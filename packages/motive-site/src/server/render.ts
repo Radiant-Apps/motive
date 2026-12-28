@@ -39,6 +39,7 @@ export interface DocumentOptions<P, M, Msg, Events> {
   readonly description?: string
   readonly extraCss?: string
   readonly machinePreloads?: readonly string[]
+  readonly canonicalPath?: string
 }
 
 const defaultOrigin = "https://motive.radiantops.com"
@@ -113,6 +114,7 @@ export function renderSiteDocument<P, M, Msg, Events>({
   description,
   extraCss = "",
   machinePreloads = [],
+  canonicalPath,
 }: DocumentOptions<P, M, Msg, Events>) {
   const url = typeof route === "string" ? route : SiteRoute.print(route)
   const path = url.split("?", 1)[0] ?? "/"
@@ -151,7 +153,7 @@ export function renderSiteDocument<P, M, Msg, Events>({
             ? renderedTitle.replaceAll('"', "&quot;")
             : escapeHtml(title ?? "Motive")
         const metaDescription = renderedDescription ?? (description ? escapeHtml(description) : "")
-        const canonical = escapeHtml(siteOrigin + path)
+        const canonical = escapeHtml(siteOrigin + (canonicalPath ?? path))
         const image = escapeHtml(siteOrigin + assetBase.replace(/\/$/, "") + "/og-card.png")
         const imageAlt = escapeHtml(ogImageAlt)
         const social = [

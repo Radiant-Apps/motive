@@ -630,6 +630,9 @@ describe("repeat site build", () => {
     expect(manifest.assets.map(({ file }) => file)).toEqual(
       expect.arrayContaining(["robots.txt", "sitemap.xml"]),
     )
+    const sectionHtml = await readFile(join(outDir, "docs/start/index.html"), "utf8")
+    expect(sectionHtml).toContain(`<link rel="canonical" href="${origin}/docs/start/getting-started">`)
+    expect(sectionHtml).toContain(`<meta property="og:url" content="${origin}/docs/start/getting-started">`)
   })
 
   it("links the Back exercise directly to the interactive Nested Routing step", async () => {

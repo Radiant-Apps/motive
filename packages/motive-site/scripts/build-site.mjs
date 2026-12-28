@@ -371,6 +371,13 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
       renderWorkbench,
       workbenchOwnsBar: true,
     }
+    const landing =
+      route._tag === "DocsSection"
+        ? catalog.getLesson(catalog.curriculum.find(({ id }) => id === route.params.section)?.landing ?? "")
+        : undefined
+    const canonicalPath = landing
+      ? SiteRoute.DocsLesson.href({ params: { section: landing.sectionId, slug: landing.slug } })
+      : undefined
     const document = await renderSiteDocument({
       app,
       props,
@@ -381,6 +388,7 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
       origin,
       extraCss,
       machinePreloads: preloads,
+      canonicalPath,
     })
     const file = path === "/" ? "index.html" : path === "/404" ? "404.html" : path.slice(1) + "/index.html"
     pages.push({ path, ...(await write(file, document)) })
