@@ -129,6 +129,18 @@ function pack(dir, destination) {
     readmeBytes < 60_000,
     `${pkg.name} README.md is ${readmeBytes} bytes. Keep it under 60,000 UTF-8 bytes to avoid npm truncation.`,
   )
+  const readmeLinks = read(join(unpacked, "README.md"))
+    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "")
+    .replace(/`[^`\n]*`/g, "")
+  for (const match of readmeLinks.matchAll(/\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+    const target = match[1]
+    if (/^(?:https?:|mailto:|#)/i.test(target)) continue
+    const normalized = target.split("#", 1)[0].split("?", 1)[0].replace(/^\.\//, "")
+    assert(
+      normalized.length > 0 && !normalized.startsWith("..") && files.includes("package/" + normalized),
+      `${pkg.name} README.md contains a relative link that breaks on npm: ${target}`,
+    )
+  }
   assert(files.includes("package/LICENSE"))
   assert.equal(
     read(join(unpacked, "LICENSE")),
