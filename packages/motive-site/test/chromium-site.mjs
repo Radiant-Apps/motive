@@ -1285,6 +1285,15 @@ const viewports = [
   [320, 700],
 ]
 const themes = ["light", "dark"]
+
+// CI divides the long home and machine proofs by viewport. A local run still visits them all.
+function viewportSlice(sizes) {
+  const shard = process.env.MOTIVE_VIEWPORT_SHARD
+  if (!shard) return sizes
+  assert(shard === "1" || shard === "2", "Expected viewport shard 1 or 2")
+  return sizes.filter((_, i) => i % 2 === Number(shard) - 1)
+}
+
 async function visual(ui, width, height, polarity, capturePrefix = null) {
   await ui.viewport(width, height, polarity)
   await ui.wait(
@@ -2353,10 +2362,10 @@ async function checkMachine(ui, chrome) {
   const labelled = (name, text) => ui.soon(async () => assert.equal(await label(name), text))
   const results = []
   await follow(true)
-  for (const [width, height, theme] of [
+  for (const [width, height, theme] of viewportSlice([
     [1440, 900, "light"],
     [390, 844, "dark"],
-  ]) {
+  ])) {
     await ui.viewport(width, height, theme)
     await chrome.navigate("/docs")
     await ui.evaluate("localStorage.removeItem('motive-site:press-2')")
@@ -3189,7 +3198,7 @@ async function checkHome(ui, chrome) {
     )
   await chrome.navigate("/")
   await ui.evaluate(`window.__app = ${get(".ms-host-app")}`)
-  for (const [width, height] of viewports) {
+  for (const [width, height] of viewportSlice(viewports)) {
     for (const theme of themes) {
       const detail = ["home", width, theme].join(" ")
       const size = width + "x" + height + "-" + theme
@@ -5688,7 +5697,7 @@ function accessibility(samples) {
 }
 
 /** The routes are the longest part, so they are shared out. */
-const shares = 4
+const shares = 8
 const shared =
   (n) =>
   ({ manifest }) =>
