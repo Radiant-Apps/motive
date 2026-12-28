@@ -8,7 +8,7 @@ Run the commands below in bash or zsh from the repository root. They need Node, 
 
 ## Release safeguards
 
-The public repository has its own history. Keep development history private and push only reviewed commits and release tags to `Radiant-Apps/motive`.
+Development happens directly on `Radiant-Apps/motive` through reviewed pull requests to `main`, and releases are cut by pushing `v*` tags on `main`.
 
 ### Protect the tags and the publish job
 
