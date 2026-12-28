@@ -261,7 +261,7 @@ export const ModelCheckBeat = Component.provide(
               h.p.children(
                 "TypeScript checks each rule on its own, not how parallel activities interleave. Run ",
                 h.code("ModelCheck"),
-                " to explore every interleaving of your events, timers, and outcomes, surfacing deadlocks, livelocks, and broken invariants before production.",
+                " to explore bounded interleavings of your events, timers, and outcomes, surfacing broken invariants and opt-in deadlock or liveness failures before production.",
               ),
             ),
           h.div.class("ms-check-figure").children(h.lazy(base), overlay(h, model)),

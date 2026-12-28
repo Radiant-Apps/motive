@@ -69,7 +69,11 @@ export function readRelease(directory: string) {
     const ContentType = mime.get(ext)
     assert(ContentType, file)
     const playground = file.startsWith("playground-types/")
-    const hashed = /^assets\/.+-[\w-]{8}(?:\.ts)?\.\w+$/u.test(file)
+    const hashed =
+      !file.startsWith("assets/fonts/") &&
+      !file.startsWith("assets/licenses/") &&
+      (ext === ".js" || ext === ".css" || ext === ".json" || file.endsWith(".ts.txt")) &&
+      /^assets\/.+-[\w-]{8}(?:\.ts)?\.\w+$/u.test(file)
     if (page) {
       assert(/^(?:404\.html|(?:[\w-]+\/)*index\.html)$/u.test(file) && !file.startsWith("_"), file)
     } else if (playground) {

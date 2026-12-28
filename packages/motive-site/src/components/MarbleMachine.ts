@@ -353,7 +353,7 @@ function floors<Msg>(h: SiteView<Msg>): View.Content<Msg> {
     floor(
       3,
       "Atomic commits and crash recovery.",
-      "Every transition commits state, idempotency receipts, and pending work in one atomic transaction across IndexedDB, SQLite, or Postgres. If a worker dies mid-flight or a browser tab reloads, the successor resumes from the last committed checkpoint without replaying history. Completed activities never re-run; in-flight work retries under a stable idempotency key so external writes stay safe to deduplicate.",
+      "Every transition commits state, idempotency receipts, and pending work in one atomic transaction across IndexedDB, SQLite, or Postgres. If a worker dies mid-flight or a browser tab reloads, the successor resumes from the last committed checkpoint without replaying history. Committed activity outcomes never re-run; work whose outcome was lost before commit retries under a stable idempotency key so external writes stay safe to deduplicate.",
       [
         readout(h, [
           ["worker", "Worker"],

@@ -276,47 +276,36 @@ export async function createStage(
 
   // A theme change moves every pigment together. The geometry and the bakes are shared.
   let theme = first
-  let previous = first
-  let blend = 1
-  const scratch = new Color()
   const now = { key: 1, environment: 1, exposure: 1, room: environment(rooms[first]) }
-  function repaint(t: number) {
-    const a = looks[previous]
-    const b = looks[theme]
-    const mixColor = (uniform: string, pick: (look: typeof a) => string) => {
-      const color = shared[uniform]!.value as Color
-      color.set(pick(a)).lerp(scratch.set(pick(b)), t)
+  function repaint() {
+    const look = looks[theme]
+    const setColor = (uniform: string, hex: string) => {
+      ;(shared[uniform]!.value as Color).set(hex)
     }
-    const mix = (pick: (look: typeof a) => number) => pick(a) + (pick(b) - pick(a)) * t
-    mixColor("uBody", (look) => look.body)
-    mixColor("uEdge", (look) => look.edge)
-    mixColor("uBrass", (look) => look.brass)
-    mixColor("uSteel", (look) => look.steel)
-    mixColor("uEnamel", (look) => look.enamel)
-    mixColor("uInkColor", (look) => look.ink)
-    mixColor("uPool", (look) => look.pool)
-    mixColor("uShade", (look) => look.shade)
+    setColor("uBody", look.body)
+    setColor("uEdge", look.edge)
+    setColor("uBrass", look.brass)
+    setColor("uSteel", look.steel)
+    setColor("uEnamel", look.enamel)
+    setColor("uInkColor", look.ink)
+    setColor("uPool", look.pool)
+    setColor("uShade", look.shade)
     ;(shared.uBodySurface!.value as Vector4).set(
-      mix((look) => look.surface[0]),
-      mix((look) => look.surface[1]),
-      mix((look) => look.surface[2]),
-      mix((look) => look.surface[3]),
+      look.surface[0],
+      look.surface[1],
+      look.surface[2],
+      look.surface[3],
     )
-    ;(shared.uGrain!.value as Vector3).set(
-      mix((look) => look.grain[0]),
-      mix((look) => look.grain[1]),
-      0,
-    )
-    shared.uShadow!.value = mix((look) => look.shadow)
-    shared.uToe!.value = mix((look) => look.toe)
+    ;(shared.uGrain!.value as Vector3).set(look.grain[0], look.grain[1], 0)
+    shared.uShadow!.value = look.shadow
+    shared.uToe!.value = look.toe
     // The canvas already holds display values here, so these do too.
-    const page = shared.uPage!.value as Color
-    page.setHex(pages[previous], "").lerp(scratch.setHex(pages[theme], ""), t)
-    shared.uDay!.value = (previous === "ceramic" ? 1 - t : 0) + (theme === "ceramic" ? t : 0)
-    renderer.toneMappingExposure = mix((look) => look.exposure)
-    now.key = mix((look) => look.key)
-    now.environment = mix((look) => look.environment)
-    now.room = environment(rooms[t < 0.5 ? previous : theme])
+    ;(shared.uPage!.value as Color).setHex(pages[theme], "")
+    shared.uDay!.value = theme === "ceramic" ? 1 : 0
+    renderer.toneMappingExposure = look.exposure
+    now.key = look.key
+    now.environment = look.environment
+    now.room = environment(rooms[theme])
     for (const deck of built) if (deck) light(deck)
   }
   function light({ index, key, materials, scene, uniforms }: DeckScene) {
@@ -463,11 +452,6 @@ export async function createStage(
       framed = false
       moved(depth)
     }
-    if (blend < 1) {
-      blend = Math.min(1, blend + dt / 0.55)
-      repaint(blend * blend * (3 - 2 * blend))
-      dirty = true
-    }
     let changed = force || dirty || moving
     for (const floor of floors) {
       const deck = built[floor]
@@ -491,7 +475,7 @@ export async function createStage(
       const { calls, triangles } = renderer.info.render
       last = { calls, triangles, cpuMs: performance.now() - started }
     }
-    return moving || blend < 1 || dirty || plant.active()
+    return moving || dirty || plant.active()
   }
 
   const timer = new Timer()
@@ -599,7 +583,7 @@ export async function createStage(
   }
 
   plant.step(0)
-  repaint(1)
+  repaint()
   settleCamera(0)
   // Until createStage returns, the mount cannot yet dispose the stage itself.
   signal?.addEventListener("abort", dispose, { once: true })
@@ -626,10 +610,8 @@ export async function createStage(
   return {
     setTheme(name) {
       if (name === theme) return
-      previous = theme
       theme = name
-      blend = 1
-      repaint(1)
+      repaint()
       dirty = true
       wake(true)
     },

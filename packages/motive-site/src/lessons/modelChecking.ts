@@ -378,12 +378,12 @@ export const report = Effect.runSync(
             {
               lead: "Inputs and outcomes",
               detail:
-                "Only listed events and outcomes are tried; use `forbidUnreachable` to spot an outcome you forgot to model.",
+                "Only listed events and outcomes are tried (up to the search bounds, defaulting to 10,000 states and depth 64); after an exhaustive run, `forbidUnreachable` flags states your model never reached.",
             },
             {
               lead: "Running work and `untried`",
               detail:
-                "The checker cannot synthesize events that a running Activity `sends` or a child `emits` (unless also listed in `events`). Active listeners for those events are recorded in `untried`, marking an otherwise clean search `Partial` instead of reporting a false deadlock.",
+                "The checker cannot synthesize events that a running Activity `sends` or a child `emits` (child emissions are always recorded as `untried`, even if the tag is listed in `events`). Active listeners for those events mark an otherwise clean search `Partial` instead of reporting a false deadlock.",
             },
             {
               lead: "Timers and Resource expiry",

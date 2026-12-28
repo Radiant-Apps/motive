@@ -9,7 +9,7 @@ import {
 
 const introduction = `# Motive 0.1.0
 
-> TypeScript statecharts for Effect 4.2.1. A state owns its data, rules and work. Run the same chart in memory, in a browser worker or on Effect Cluster.
+> TypeScript state machines for Effect 4.2.1. A state owns its data, rules and work. Run the same chart in memory, in a browser worker or on Effect Cluster.
 
 - [Documentation](/docs)
 - [Playground](/playground)

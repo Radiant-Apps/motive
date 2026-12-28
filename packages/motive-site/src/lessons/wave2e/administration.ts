@@ -244,7 +244,7 @@ export function interrupt({ target, incidentId }: Engine.Incident, requestId: st
             "Both Cluster and Browser engines decode incoming messages directly when possible. If decoding fails between versioned machines, `Migration.readsMessages` checks whether the sender's release and build appear in the recipient's `readsMessagesFrom` list.",
           ),
           paragraph(
-            "Unrecognized newer messages stay queued at the sender (retrying for up to a minute) until a compatible release takes over, while cancellation, resource wakes, and expiries never block on this check. Before rolling back, confirm no in-flight messages require decoders from the newer release.",
+            "Messages from any unlisted incompatible build (older or newer) stay queued at the sender, retrying with backoff capped at one minute until a compatible release takes over, while cancellation, resource wakes, and expiries never block on this check. Before rolling back, confirm no in-flight messages require decoders from the newer release.",
           ),
           paragraph(
             "Messages from matching or listed builds, and messages involving unversioned builds, follow standard error handling. Inspect `CheckpointIncompatible.phase` (`BeforeCommit`, `Read`, `Reply`) and `StorageError.phase` (`BeforeCommit`, `AfterCommit`, `Read`, `Unknown`), and check receipts before retrying an uncertain write. See the Migrations guide (`migration-commit-01`) for a full SQLite example.",

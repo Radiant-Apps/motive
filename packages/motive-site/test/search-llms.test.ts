@@ -622,11 +622,31 @@ describe("repeat site build", () => {
     expect(sitemap.querySelector("urlset")?.getAttribute("xmlns")).toBe(
       "http://www.sitemaps.org/schemas/sitemap/0.9",
     )
-    expect(Array.from(sitemap.querySelectorAll("urlset > url > loc"), (loc) => loc.textContent)).toEqual(
-      getStaticRoutes(createSiteCatalog())
-        .filter((path) => path !== "/404")
-        .map((path) => origin + path),
-    )
+    const catalog = createSiteCatalog()
+    const expectedCanonical = [
+      ...new Set(
+        getStaticRoutes(catalog)
+          .filter((path) => path !== "/404")
+          .map((path) => {
+            const parsed = SiteRoute.parse(path)
+            if (Option.isSome(parsed) && parsed.value._tag === "DocsSection") {
+              const sectionId = parsed.value.params.section
+              const landing = catalog.getLesson(
+                catalog.curriculum.find(({ id }) => id === sectionId)?.landing ?? "",
+              )
+              if (landing)
+                return SiteRoute.DocsLesson.href({
+                  params: { section: landing.sectionId, slug: landing.slug },
+                })
+            }
+            return path
+          }),
+      ),
+    ]
+    const locs = Array.from(sitemap.querySelectorAll("urlset > url > loc"), (loc) => loc.textContent)
+    expect(locs).toEqual(expectedCanonical.map((path) => origin + path))
+    expect(locs).not.toContain(origin + "/docs/start")
+    expect(locs).toContain(origin + "/docs/start/getting-started")
     expect(manifest.assets.map(({ file }) => file)).toEqual(
       expect.arrayContaining(["robots.txt", "sitemap.xml"]),
     )

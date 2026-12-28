@@ -1162,7 +1162,7 @@ it("follows the machine with its data, its stuck order, its secrets, two decisio
     "https://github.com/Radiant-Apps/motive/blob/main/packages/motive-cluster/proof/Scale.ts",
   )
   expect(element(host, '[data-floor="3"]').textContent).toContain(
-    "Completed activities never re-run; in-flight work retries under a stable idempotency key so external writes stay safe to deduplicate.",
+    "Committed activity outcomes never re-run; work whose outcome was lost before commit retries under a stable idempotency key so external writes stay safe to deduplicate.",
   )
   expect(home).toContain(
     "With shared PostgreSQL, another runner takes over automatically when the shard lease expires",
@@ -1171,8 +1171,10 @@ it("follows the machine with its data, its stuck order, its secrets, two decisio
     "/docs/deployment/overview#single-sqlclient-architecture",
   )
   expect(home).toContain("a browser worker, a SQLite file, or a live Postgres cluster")
-  expect(home).toContain("surfacing deadlocks, livelocks, and broken invariants before production")
-  expect(home).toContain("explore every interleaving of your events, timers, and outcomes")
+  expect(home).toContain(
+    "surfacing broken invariants and opt-in deadlock or liveness failures before production",
+  )
+  expect(home).toContain("explore bounded interleavings of your events, timers, and outcomes")
   expect(home).toContain("When you need Docker, Fly.io, or AWS ECS + RDS, swap one")
   expect(home).not.toMatch(/[\u2013\u2014]|statecharts?\b/u)
   // The press runs on without the visitor, and never asks them to leave.

@@ -257,8 +257,27 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   // Names change with the content, so remove what an earlier build left here.
   for (const name of await readdir(join(rootDir, "assets")).catch(() => []))
     if (/\.(?:js|css|json)$/u.test(name)) await rm(join(rootDir, "assets", name))
+  const canonicalRoutePath = (route) => {
+    if (route._tag !== "DocsSection") return undefined
+    const landing = catalog.getLesson(
+      catalog.curriculum.find(({ id }) => id === route.params.section)?.landing ?? "",
+    )
+    return landing
+      ? SiteRoute.DocsLesson.href({ params: { section: landing.sectionId, slug: landing.slug } })
+      : undefined
+  }
+  const canonicalRoutes = [
+    ...new Set(
+      routes
+        .filter((path) => path !== "/404")
+        .map((path) => {
+          const parsed = SiteRoute.parse(path)
+          return parsed._tag === "Some" ? (canonicalRoutePath(parsed.value) ?? path) : path
+        }),
+    ),
+  ]
   const origin = process.env.MOTIVE_SITE_ORIGIN
-  const { robots, sitemap } = renderCrawlFiles(routes, origin)
+  const { robots, sitemap } = renderCrawlFiles(canonicalRoutes, origin)
   const assets = [
     await write("llms.txt", summary),
     await write("llms-full.txt", full),
@@ -371,13 +390,7 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
       renderWorkbench,
       workbenchOwnsBar: true,
     }
-    const landing =
-      route._tag === "DocsSection"
-        ? catalog.getLesson(catalog.curriculum.find(({ id }) => id === route.params.section)?.landing ?? "")
-        : undefined
-    const canonicalPath = landing
-      ? SiteRoute.DocsLesson.href({ params: { section: landing.sectionId, slug: landing.slug } })
-      : undefined
+    const canonicalPath = canonicalRoutePath(route)
     const document = await renderSiteDocument({
       app,
       props,

@@ -29,6 +29,9 @@ for (const [key, type] of [
   ["robots.txt", "text/plain; charset=utf-8"],
   ["sitemap.xml", "application/xml; charset=utf-8"],
   ["assets/og-card.png", "image/png"],
+  ["assets/fonts/plus-jakarta-sans-var.woff2", "font/woff2"],
+  ["assets/fonts/instrument-serif-italic.woff2", "font/woff2"],
+  ["assets/fonts/jetbrains-mono-var.woff2", "font/woff2"],
   ["llms-full.txt", "text/plain; charset=utf-8"],
 ]) {
   const object = other.find(({ Key }) => Key === key)
