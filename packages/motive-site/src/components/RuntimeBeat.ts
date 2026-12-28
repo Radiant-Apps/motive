@@ -165,6 +165,7 @@ export const RuntimeBeat = Component.provide(
                     h.p.class("ms-engine-survives").children(survives),
                     h.p(
                       use,
+                      id === "cluster" && " ",
                       id === "cluster" &&
                         h.a
                           .attr(
@@ -173,7 +174,7 @@ export const RuntimeBeat = Component.provide(
                               params: { section: "deployment", slug: "overview" },
                             }) + "#single-sqlclient-architecture",
                           )
-                          .children(" Set up the cluster →"),
+                          .children("Set up the cluster →"),
                     ),
                     h.code(layer),
                   )

@@ -96,10 +96,11 @@ export function SpeedBeat<Msg>(h: SiteView<Msg>): View.Content<Msg> {
                     .attrs({ viewBox: "0 0 241 40", "aria-hidden": "true" })
                     .children(gauges[gauge](h)),
                   detail,
+                  gauge === "writes" && " ",
                   gauge === "writes" &&
                     h.a
                       .attr("href", repositoryUrl + "/blob/main/packages/motive-cluster/proof/Scale.ts")
-                      .children(" See the scale test →"),
+                      .children("See the scale test →"),
                 ),
             ),
           ),

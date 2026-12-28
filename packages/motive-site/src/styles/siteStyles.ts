@@ -1036,6 +1036,7 @@ ${machineStyles}
     .ms-prose li + li { margin-block-start: .6em; }
     .ms-prose li::marker { color: var(--ms-ink-muted); }
     .ms-prose :is(td,th) { padding: 10px 8px; }
+    .ms-prose td a { display: inline-block; min-block-size: 24px; padding-block: 3px; }
     .ms-prose figcaption { color: var(--ms-ink-muted); font-size: 13px; }
     .ms-prose .ms-code-frame { text-wrap: wrap; }
     .ms-callout {
