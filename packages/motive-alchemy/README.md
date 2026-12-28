@@ -101,7 +101,7 @@ Pass `OldTicketChart` directly when the prior release had no lineage version. Se
 
 ## Browser origins and request limits
 
-- **WebSocket `Origin` checks:** `Node.run` and `Node.serve` require same-origin (`http://<Host>`) by default for browser upgrades (returning HTTP 403 otherwise; headerless non-browser clients remain allowed). Behind TLS termination or a separate frontend origin, set `allowedOrigins: ["https://desk.example.com"]` explicitly.
+- **WebSocket `Origin` checks:** `Node.run` and `Node.serve` require same-origin (`http://<Host>`) by default for browser upgrades (returning HTTP 403 otherwise; headerless non-browser clients remain allowed). Behind TLS termination or a separate frontend origin, set `allowedOrigins: ["https://desk.example.com"]` (on `Node.run`, `Node.serve`, or any host target) or `MOTIVE_ALLOWED_ORIGINS`. AWS Fargate and Fly targets default `MOTIVE_ALLOWED_ORIGINS` to their published HTTPS origin.
 - **Request size (`maxRequestSize`):** Defaults to **4 MiB** (min 65,536 bytes; max 32 MiB behind Cloudflare Workers, 1 GiB elsewhere). Oversized sends fail locally with `RequestTooLarge` without dropping open Views; set the same byte limit across client (`connect`), server (`Node.run` / `MOTIVE_MAX_REQUEST_SIZE`), and gateway (`Node.serveGateway` / `createGatewayHandler`).
 - **PostgreSQL `maxMessageSize`:** Defaults to **16 MiB** per stored value (`storage.maxMessageSize` or `MOTIVE_POSTGRES_MAX_MESSAGE_SIZE`, 65,536 bytes to 1 GiB). Oversized values fail with `PostgresMessageExceedsMaxMessageSize`; keep the same limit across all runners.
 

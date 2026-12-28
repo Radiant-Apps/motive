@@ -51,7 +51,13 @@ import {
   type WorkbenchExposure,
 } from "./contracts.js"
 import { leaveRoot } from "./internal/leaveRoot.js"
-import { isSize, sizeRange } from "./internal/limits.js"
+import {
+  allowedOriginsMessage,
+  isAllowedOrigin,
+  isSize,
+  parseAllowedOriginsEnv,
+  sizeRange,
+} from "./internal/limits.js"
 import { handleWorkbenchRequest, type WorkbenchHostResponse } from "./workbench.js"
 
 export {
@@ -168,18 +174,19 @@ function settings(app: Definition, options: NodeServerOptions) {
   return Effect.gen(function* () {
     if (typeof options !== "object" || !options || Array.isArray(options))
       return yield* configFailure("options", "Expected Node server options")
-    const allowedOrigins = options.allowedOrigins
-    if (
-      allowedOrigins !== undefined &&
-      (!Array.isArray(allowedOrigins) ||
-        allowedOrigins.some(
-          (origin) =>
-            typeof origin !== "string" ||
-            !/^https?:\/\//.test(origin) ||
-            URL.parse(origin)?.origin !== origin,
-        ))
-    )
-      return yield* configFailure("allowedOrigins", "Expected HTTP or HTTPS origins without paths")
+    let allowedOrigins = options.allowedOrigins
+    if (allowedOrigins !== undefined) {
+      if (!Array.isArray(allowedOrigins) || allowedOrigins.some((origin) => !isAllowedOrigin(origin)))
+        return yield* configFailure("allowedOrigins", allowedOriginsMessage)
+    } else {
+      const configured = yield* optional(Config.String("MOTIVE_ALLOWED_ORIGINS"))
+      if (configured !== undefined) {
+        const parsed = parseAllowedOriginsEnv(configured)
+        if (parsed === undefined)
+          return yield* configFailure("MOTIVE_ALLOWED_ORIGINS", allowedOriginsMessage)
+        allowedOrigins = parsed
+      }
+    }
     const storage = options.storage
     const resolved = yield* resolveStorage(storage)
 

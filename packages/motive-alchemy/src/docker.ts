@@ -24,6 +24,7 @@ import {
   runtimeEnv,
   sqliteFile,
   validPort,
+  validateAllowedOrigins,
   validateHost,
 } from "./internal/validateTarget.js"
 import { Host, type HostLayer, type HostShape } from "./platform.js"
@@ -47,6 +48,7 @@ export interface DockerHostOptions {
   readonly dockerfile?: string
   readonly context?: string
   readonly network?: string
+  readonly allowedOrigins?: readonly string[]
 }
 
 const dockerId: unique symbol = Symbol.for("@radiantops/motive-alchemy/DockerPostgres")
@@ -122,6 +124,10 @@ export function host(
       const storage = yield* Database
       const { port = DEFAULT_PORT, replicas = 1 } = options
       yield* validateHost("docker", storage, port, replicas)
+      const allowedOrigins =
+        options.allowedOrigins !== undefined
+          ? yield* validateAllowedOrigins("docker", options.allowedOrigins)
+          : undefined
       if (storage._tag === "Rds" || (storage._tag === "Postgres" && storage.source === "fly"))
         return yield* invalid(
           "docker",
@@ -143,7 +149,7 @@ export function host(
       const deploy: HostShape["deploy"] = (request) =>
         Effect.gen(function* () {
           const { id } = request
-          const runtime = yield* runtimeEnv(port, request.rpcPath, file?.path)
+          const runtime = yield* runtimeEnv(port, request.rpcPath, file?.path, allowedOrigins)
           const entry = yield* serviceEntry(request.main)
           const network = yield* Docker.Network(
             id + "Network",

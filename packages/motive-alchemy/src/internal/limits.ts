@@ -7,3 +7,15 @@ export const sizeRange = "Expected a number of bytes between 65,536 and 1,073,74
 export const workerMax = 2 ** 25
 export const workerRange =
   "Expected a number of bytes between 65,536 and 33,554,432, the most that a Cloudflare Worker receives"
+
+export const allowedOriginsMessage = "Expected HTTP or HTTPS origins without paths"
+
+export function isAllowedOrigin(origin: unknown): origin is string {
+  return typeof origin === "string" && /^https?:\/\//.test(origin) && URL.parse(origin)?.origin === origin
+}
+
+export function parseAllowedOriginsEnv(raw: string): readonly string[] | undefined {
+  if (raw === "") return []
+  const origins = raw.split(",").map((part) => part.trim())
+  return origins.some((origin) => !isAllowedOrigin(origin)) ? undefined : origins
+}

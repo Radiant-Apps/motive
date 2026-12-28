@@ -18,6 +18,7 @@ import {
   invalid,
   nonEmpty,
   runtimeEnv,
+  validateAllowedOrigins,
   validateHost,
 } from "./internal/validateTarget.js"
 import { Host, type HostShape } from "./platform.js"
@@ -36,6 +37,7 @@ export interface FlyServiceOptions {
   readonly replicas?: number
   readonly port?: number
   readonly image?: string
+  readonly allowedOrigins?: readonly string[]
 }
 
 function appNameValid(name: string) {
@@ -96,6 +98,10 @@ export function service(options: FlyServiceOptions = {}): PostgresHostLayer<FlyP
       const database = yield* Database
       const { region = "iad", replicas = 1, port = DEFAULT_PORT, image } = options
       yield* validateHost("fly", database, port, replicas)
+      const explicitOrigins =
+        options.allowedOrigins !== undefined
+          ? yield* validateAllowedOrigins("fly", options.allowedOrigins)
+          : undefined
       if (database._tag !== "Postgres")
         return yield* invalid("fly", "database", "Fly requires managed or external PostgreSQL")
       if (!nonEmpty(region)) return yield* invalid("fly", "region", "Expected a Fly region")
@@ -113,7 +119,12 @@ export function service(options: FlyServiceOptions = {}): PostgresHostLayer<FlyP
           yield* Fly.IpAssignment(id + "Address", { app, type: "shared_v4" })
           const serviceId = id + "Service"
           const entry = yield* serviceEntry(main, { type: "Fly.OIDC", id: serviceId })
-          const runtime = yield* runtimeEnv(port, request.rpcPath)
+          const runtime = yield* runtimeEnv(
+            port,
+            request.rpcPath,
+            undefined,
+            explicitOrigins ?? ["https://" + appName + ".fly.dev"],
+          )
 
           // Alchemy may inspect effectful props again during onCreate. The real
           // Fly.Service must remain Self for all application binding policies.

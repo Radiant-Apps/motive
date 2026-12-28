@@ -637,3 +637,72 @@ it.effect("keeps the original refs when cancelling renamed timer and Activity fa
     Migration.validate(program, next.snapshot, stopped.aliases)
   }),
 )
+
+it.effect("drops aliases when cancelling and unmapping renamed timer and Activity family members", () =>
+  Effect.gen(function* () {
+    const Next = Schema.TaggedStruct("Next", {})
+    const Jobs = Job.each("Jobs")
+    const LaterJobs = Job.each("LaterJobs")
+    const LaterTicks = Tick.each("LaterTicks")
+    class First extends State.Atomic<First>()("Schedule") {
+      static rules = Rules.of<typeof First>()(this, ({ invoke, arm }) => [
+        arm(Many, () => ({ a: 3 })),
+        invoke(Jobs, () => ["a"]),
+      ])
+    }
+    class Second extends State.Atomic<Second>()("Schedule", { keep: Schema.Boolean }) {
+      static rules = Rules.of<typeof Second>()(this, ({ invoke, arm, on }) => [
+        arm(LaterTicks, ({ state }) => (state.keep ? { a: 3 } : {})),
+        invoke(LaterJobs, ({ state }) => (state.keep ? ["a"] : [])),
+        on(Next),
+      ])
+    }
+    const from = Statechart.make(First)
+    const to = Statechart.make(Second, {
+      input: Schema.Boolean,
+      init: ({ input }) => [new Second({ keep: input })],
+      accepts: [Next],
+    })
+    const { snapshot } = yield* Simulator.make(from, { timers: { Tick: 20 } })
+    const move = Migration.make({
+      migrationId: "rename-families-drop",
+      from,
+      to,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        to.restore({
+          _tag: "Running",
+          configuration: [new Second({ keep: true })],
+          dispositions: [
+            Migration.retain(Option.getOrThrow(s.timer(Many, "a")), LaterTicks),
+            Migration.retain(Option.getOrThrow(s.activity(Jobs, "a")), LaterJobs),
+          ],
+        }),
+    })
+    const moved = yield* Migration.prepare(move, Migration.source({ chart: from, snapshot }))
+    const drop = Migration.make({
+      migrationId: "cancel-and-unmap-families",
+      from: to,
+      to,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        to.restore({
+          _tag: "Running",
+          configuration: [new Second({ keep: false })],
+          dispositions: [
+            Migration.cancel(Option.getOrThrow(s.timer(LaterTicks, "a"))),
+            Migration.cancel(Option.getOrThrow(s.activity(LaterJobs, "a"))),
+          ],
+        }),
+    })
+    const dropped = yield* Migration.prepare(
+      drop,
+      Migration.source({ chart: to, snapshot: moved.snapshot }),
+      { aliases: moved.aliases },
+    )
+    expect(dropped.aliases).toEqual([])
+    expect(dropped.snapshot.timers).toEqual([])
+    expect(dropped.snapshot.activities).toEqual([])
+    Migration.validate(dropped.snapshot.program, dropped.snapshot, dropped.aliases)
+  }),
+)

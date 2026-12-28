@@ -1713,7 +1713,10 @@ function arming<F extends Chart, T extends Chart>(
     microsteps: 0,
     book: set.transaction.finish(),
   }
-  return { decision, retained, aliases }
+  const surviving = new Set<string>()
+  for (const cohort of Object.values(work))
+    for (const member of Object.values(cohort.rows)) surviving.add(member.ref)
+  return { decision, retained, aliases: aliases.filter((a) => surviving.has(a.ref)) }
 }
 
 /** Reconcile before invoking a cancellation saga, including when a caller

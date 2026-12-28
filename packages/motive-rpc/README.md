@@ -48,7 +48,7 @@ export const remote = Effect.gen(function* () {
 
 This exposes `Statechart/Ticket/read`, `Statechart/Ticket/observe`, and `Statechart/Ticket/send`. Replace `ViewRpc.allowAll` with `{ authorize }` for private data, and place per-frame revocable checks in the View's own `authorize` hook.
 
-Authorization policies must return a definite `boolean` or succeed with `Effect.void` (failing with `new AccessDenied()` to refuse); throwing or returning any other value fails closed with `AccessDenied`.
+Authorization policies return an `Effect` succeeding with `true` (e.g. `Effect.succeed(user?.admin === true)`) or `Effect.void` (failing with `new AccessDenied()` or returning `false` to refuse). Returning `undefined` is treated as void, so coerce optional checks explicitly (`=== true`); any other value fails closed with `AccessDenied` on `ViewRpc`, `InspectRpc`, and `OpsRpc` (or `InvalidView` / declared refusal on `View.withView` hooks).
 
 ```ts
 const ticket = yield * remote

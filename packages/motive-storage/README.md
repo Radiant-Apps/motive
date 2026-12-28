@@ -52,7 +52,7 @@ Delete ended root trees and their Cluster messages with `Purge.purgeEndedTree(st
 
 Use `ProviderFence` against your external provider's SQL database so a paused runner cannot overwrite work after a shard takeover:
 
-- Initialize `new ProviderFence(providerSql, { prefix })` and pass it as the Cluster engine's `fence`.
+- Construct `const fence = new ProviderFence(providerSql, { prefix })`, run `yield* fence.initialize()` once against the external database to create its fence table, and pass `fence` to the Cluster engine.
 - Inside your provider write transaction, wrap the mutation in `fence.mutate(grant, localWrite)` or `fence.current(localWrite)` using `CurrentGrant` from the worker context.
 - Within a single epoch, deduplicate by operation identity (`commit.id`) and fence out-of-order settlements with [`order`](https://github.com/Radiant-Apps/motive/blob/main/ARCHITECTURE.md#settlement-order).
 

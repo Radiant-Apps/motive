@@ -87,7 +87,7 @@ const bindWorker = (worker: ElkWorkerPort): ElkClient => {
       !Number.isSafeInteger(data.id) ||
       data.id < 0
     ) {
-      stop("Invalid ELK layout worker reply")
+      close("Invalid ELK layout worker reply", "dispose")
       return
     }
     const resume = pending.get(data.id)

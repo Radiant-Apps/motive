@@ -11,7 +11,13 @@ import {
   type TargetKind,
 } from "../contracts.js"
 import type { DatabaseShape } from "../database.js"
-import { isSize, sizeRange } from "./limits.js"
+import {
+  allowedOriginsMessage,
+  isAllowedOrigin,
+  isSize,
+  parseAllowedOriginsEnv,
+  sizeRange,
+} from "./limits.js"
 import type { Captured } from "./platformRuntime.js"
 
 // Alchemy.Stack accepts ConfigError. Preserve the domain error for unwrapConfigError,
@@ -47,6 +53,16 @@ export function publicOrigin(value: string): string | undefined {
   const url = new URL(value)
   if (url.username || url.password || url.search || url.hash || url.pathname !== "/") return
   return url.origin
+}
+
+export function validateAllowedOrigins(
+  target: TargetKind | "servers",
+  origins: unknown,
+  field = "allowedOrigins",
+): Effect.Effect<readonly string[], InvalidDeploymentConfigError> {
+  if (!Array.isArray(origins) || origins.some((origin) => !isAllowedOrigin(origin)))
+    return Effect.fail(new InvalidDeploymentConfigError({ target, field, reason: allowedOriginsMessage }))
+  return Effect.succeed(origins)
 }
 
 const system = /^\/(?:bin|boot|dev|etc|lib(?:32|64|x32)?|proc|sbin|sys|usr|(?:var\/)?run\/secrets)(?:\/|$)/
@@ -121,14 +137,38 @@ const tuning = (name: string) =>
     return { [name]: String(bytes) }
   })
 
-export function runtimeEnv(port: number, rpcPath: string, sqlite?: string) {
+export function runtimeEnv(
+  port: number,
+  rpcPath: string,
+  sqlite?: string,
+  allowedOrigins?: readonly string[],
+) {
   return Effect.gen(function* () {
     const stack = yield* StackContext
+    const envOrigins = Option.getOrUndefined(yield* Config.option(Config.String("MOTIVE_ALLOWED_ORIGINS")))
+    let originsEnv: { readonly MOTIVE_ALLOWED_ORIGINS?: string } = {}
+    if (allowedOrigins !== undefined) {
+      originsEnv = { MOTIVE_ALLOWED_ORIGINS: allowedOrigins.join(",") }
+    } else if (envOrigins !== undefined) {
+      const parsed = parseAllowedOriginsEnv(envOrigins)
+      if (parsed === undefined)
+        return yield* Effect.fail(
+          asConfigError(
+            new InvalidDeploymentConfigError({
+              target: "servers",
+              field: "MOTIVE_ALLOWED_ORIGINS",
+              reason: allowedOriginsMessage,
+            }),
+          ),
+        )
+      originsEnv = { MOTIVE_ALLOWED_ORIGINS: parsed.join(",") }
+    }
     const env: Record<string, string> = {
       PORT: String(port),
       ALCHEMY_STACK_NAME: stack.name,
       ALCHEMY_STAGE: stack.stage,
       MOTIVE_RPC_PATH: rpcPath,
+      ...originsEnv,
       ...(yield* tuning("MOTIVE_MAX_REQUEST_SIZE")),
       ...(sqlite === undefined
         ? { MOTIVE_STORAGE_KIND: "postgres", ...(yield* tuning("MOTIVE_POSTGRES_MAX_MESSAGE_SIZE")) }

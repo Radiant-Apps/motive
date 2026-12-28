@@ -364,6 +364,31 @@ it.effect(backend + " / checks the WebSocket Origin before the direct host upgra
       for (const origin of ["null", "https://desk.example.other", "http://desk.example"])
         expect(yield* upgradeStatus(rpc, origin)).toBe(403)
     }
+
+    // Generated Alchemy deployments configure origins via MOTIVE_ALLOWED_ORIGINS behind TLS termination.
+    const { config: envConfig } = yield* storage
+    const envServer = yield* Node.serve(app, { host, port: 0, storage: envConfig }).pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({
+          MOTIVE_ALLOWED_ORIGINS: "https://api.desk.example, https://app.desk.example",
+        }),
+      ),
+    )
+    expect(yield* upgradeStatus(envServer.url + "/rpc", "https://api.desk.example")).toBe(101)
+    expect(yield* upgradeStatus(envServer.url + "/rpc", "https://app.desk.example")).toBe(101)
+    expect(yield* upgradeStatus(envServer.url + "/rpc", envServer.url)).toBe(403)
+    expect(yield* upgradeStatus(envServer.url + "/rpc", "https://evil.example")).toBe(403)
+    expect(
+      yield* Effect.flip(
+        Node.serve(app, { host, port: 0, storage: envConfig }).pipe(
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromUnknown({ MOTIVE_ALLOWED_ORIGINS: "https://desk.example/path" }),
+          ),
+        ),
+      ),
+    ).toBeInstanceOf(App.InvalidDeploymentConfigError)
   }).pipe(Effect.scoped, TestClock.withLive),
 )
 
