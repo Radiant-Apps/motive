@@ -431,6 +431,9 @@ importers:
       '@alchemy.run/neon':
         specifier: 2.0.0-beta.88
         version: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@effect/sql-pg@4.2.1(effect@4.2.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.2(@types/node@26.6.12)(yaml@2.9.1))(ws@8.23.2))(effect@4.2.1)
+      '@distilled.cloud/aws':
+        specifier: 1.0.0-rc.23
+        version: 1.0.0-rc.23(effect@4.2.1)
       '@radiantops/motive-alchemy':
         specifier: workspace:*
         version: link:../motive-alchemy

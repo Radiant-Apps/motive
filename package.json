@@ -47,6 +47,7 @@
     "cluster:crash": "node packages/motive-cluster/.local/proof/motive-cluster/proof/Crash.js",
     "diagram:chromium": "node packages/motive-workbench/test/chromium-diagram.mjs",
     "workbench:chromium": "node packages/motive-workbench/test/chromium-workbench.mjs",
+    "site:plan": "node packages/motive-site/deploy/plan.ts",
     "site:chromium": "node packages/motive-site/test/chromium-site.mjs",
     "site:speed": "node packages/motive-site/test/chromium-site.mjs speed",
     "verify:release": "node scripts/verify-release.mjs",

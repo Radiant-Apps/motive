@@ -240,7 +240,11 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
     const destination = join(rootDir, file)
     await mkdir(dirname(destination), { recursive: true })
     await writeFile(destination, content)
-    return { file, bytes: Buffer.byteLength(content) }
+    return {
+      file,
+      bytes: Buffer.byteLength(content),
+      sha256: createHash("sha256").update(content).digest("base64"),
+    }
   }
   // Keep the generated HTML and bundled third-party code out of source
   // checks and Git, including on repeat builds in a fresh checkout.

@@ -251,7 +251,7 @@ jobs:
         run: pnpm run workbench:chromium
       - run: pnpm --filter @radiantops/motive-site run build:site
       - if: matrix.extra == 'true'
-        run: node scripts/deploy-site-prod.mjs --dry-run
+        run: pnpm run site:plan
       - run: pnpm run site:chromium ${{ matrix.parts }}
 
   chromium-machine:

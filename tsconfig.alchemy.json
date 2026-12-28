@@ -7,7 +7,10 @@
   "include": [
     "packages/motive-alchemy/src",
     "packages/motive-alchemy/test",
-    "packages/motive-alchemy/consumer/*.ts"
+    "packages/motive-alchemy/consumer/*.ts",
+    "packages/motive-site/alchemy.run.ts",
+    "packages/motive-site/deploy",
+    "packages/motive-site/test/deployment.test.ts"
   ],
   "exclude": []
 }
