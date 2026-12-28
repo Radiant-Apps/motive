@@ -1,7 +1,7 @@
 import { Command, type DiagramModel, type ReadModel } from "@radiantops/motive-ui"
 import { Predicate, Schema } from "effect"
 import { Html } from "effect/ui/html"
-import type { ForkBranchState, ManualSendRequest } from "../Contracts.js"
+import type { ForkBranchState, ManualSendRequest, WorkbenchProps } from "../Contracts.js"
 import { EventControls, type EventSchemas, type SendEvent } from "../Controls.js"
 import { lostCapture, surface } from "../workbench/Html.js"
 import type { ForkComparison } from "./ForkEngine.js"
@@ -134,7 +134,7 @@ export const ForkPanel = surface(
 export interface TimeTravelScrubberProps extends Timeline {
   readonly playing?: boolean
   readonly disabled?: boolean
-  readonly onCommand: (command: Command.WorkbenchCommand) => void
+  readonly onCommand: WorkbenchProps["onCommand"]
   readonly onForkAtStep?: (seq: number) => void
   readonly forkPanel?: ForkPanelProps
 }
@@ -173,12 +173,15 @@ export const TimeTravelScrubber = Html.component({
         : idleScrub
     }
     if (message._tag === "Fork") {
-      $.props.onForkAtStep?.(message.seq)
+      if ($.model.gesture === null && $.model.seq === null && message.seq === $.props.selectedSeq)
+        $.props.onForkAtStep?.(message.seq)
       return $.model
     }
     const frame = scrubFrame($.props, $.model, message)
     if (frame.command) {
-      $.props.onCommand(frame.command)
+      const accepted = $.props.onCommand(frame.command)
+      if (accepted === false && frame.command._tag !== "PreviewMacrostep")
+        return $.set(idleScrub).emit({ _tag: "Preview", seq: null })
       if (frame.command._tag === "PreviewMacrostep")
         return $.set(frame.draft).emit({ _tag: "Preview", seq: frame.command.seq })
       if (frame.command._tag === "ReleaseMacrostep") {
@@ -197,7 +200,7 @@ export const TimeTravelScrubber = Html.component({
     const ratio = draft.fraction ?? timelineFraction(p, seq)
     const track = h.id("track")
     const position = draft.seq === null ? p : { ...p, selectedSeq: seq, pinned: seq !== end }
-    const badge = lagBadge(position)
+    const badge = draft.seq !== null && seq === end ? "PREVIEW" : lagBadge(position)
     const button = (label: string, text: string, command: Command.MacrostepListCommand, disabled = false) =>
       h.button
         .attrs({ type: "button", "aria-label": label, title: label })
@@ -282,7 +285,7 @@ export const TimeTravelScrubber = Html.component({
           h.button
             .class("mw-fork-here")
             .attr("type", "button")
-            .disabled(p.disabled === true || draft.gesture !== null)
+            .disabled(p.disabled === true || draft.gesture !== null || draft.seq !== null)
             .on("click", { _tag: "Fork", seq })
             .children("Fork Here"),
       ),

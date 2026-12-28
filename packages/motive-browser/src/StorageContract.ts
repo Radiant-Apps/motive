@@ -358,7 +358,12 @@ export type InspectDuty = Inspection.Duty
 export type InspectInstanceSummary = Inspection.InstanceSummary
 export type InspectParkEntry = Inspection.ParkEntry
 
-export type BrowserInspectError = Engine.StorageError | Engine.GenerationProtocolFailure
+export const BrowserInspectError = Schema.Union([
+  Engine.StorageError,
+  Engine.GenerationProtocolFailure,
+  Engine.RequestCapacityExceeded,
+])
+export type BrowserInspectError = typeof BrowserInspectError.Type
 
 export interface BrowserInspectApi {
   readonly headCheckpoint: (key: Target) => Effect.Effect<Option.Option<InspectHead>, BrowserInspectError>

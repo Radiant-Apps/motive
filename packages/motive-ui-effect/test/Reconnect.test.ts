@@ -185,6 +185,32 @@ it.effect("hides the value half a minute after the connection was lost, and keep
   }).pipe(Effect.scoped, Effect.provide(Live)),
 )
 
+it.effect("hides the value half a minute after the last of many lost connections", () =>
+  Effect.gen(function* () {
+    yield* started
+    const { reads, cut, refuse, opens } = yield* open("http")
+    // Each loss leaves an outage behind. Only the last may hide the value.
+    for (let i = 0; i < 5; i++) {
+      cut()
+      yield* reads("Sam (reconnecting)")
+      const before = opens.length
+      while (opens.length === before) {
+        yield* TestClock.adjust("100 millis")
+        yield* TestHost.settle
+      }
+      yield* reads("Sam")
+    }
+    // A temporary status keeps the stream retrying for the rest of the test.
+    refuse(503)
+    cut()
+    yield* reads("Sam (reconnecting)")
+    yield* elapse(29)
+    yield* reads("Sam (reconnecting)")
+    yield* elapse(1)
+    yield* reads("Hidden")
+  }).pipe(Effect.scoped, Effect.provide(Live)),
+)
+
 for (const protocol of ["websocket", "http"] as const) {
   it.effect("hides the value when a reopened " + protocol + " stream ends without one", () =>
     Effect.gen(function* () {

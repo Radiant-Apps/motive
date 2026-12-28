@@ -1,0 +1,18 @@
+# Optional pre-commit checks. Nothing installs them: run `lefthook install` once
+# to opt in. They check only staged files and never change them. CI and
+# `pnpm run check` still run the full gates.
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: "*.{ts,tsx,mts,cts,js,mjs,cjs,json,jsonc,md,yml,yaml,css,html}"
+      exclude:
+        - pnpm-lock.yaml
+      run: pnpm exec oxfmt --check {staged_files}
+    lint:
+      glob: "*.{ts,tsx,mts,cts,js,mjs,cjs}"
+      run: pnpm exec oxlint --type-aware --deny-warnings {staged_files}
+    # The fence proves the checker configuration, so it runs when that changes.
+    effect-falsify:
+      glob: "{package.json,tsconfig.json,tsconfig.base.json,.oxlintrc.json,scripts/falsify-effects.ts}"
+      run: pnpm run effect:falsify

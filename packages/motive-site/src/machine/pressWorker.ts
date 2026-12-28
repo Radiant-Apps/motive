@@ -100,8 +100,10 @@ function run(indexedDB: IDBFactory, inbox: Queue.Queue<unknown>, post: (response
     }
     const target = { chartName: PressChart.name, instanceId }
     const roll = yield* paper(indexedDB, database)
-    const head = yield* Queue.unbounded<number>()
-    const changed = yield* Queue.unbounded<void>()
+    // The Stamp waiting for its arm reads past older contacts, so keep the newest.
+    const head = yield* Queue.sliding<number>(64)
+    // A journal read after the latest commit covers every commit before it.
+    const changed = yield* Queue.sliding<void>(1)
 
     const observe = Effect.gen(function* () {
       const rows = yield* checkpoint(db, target)
@@ -174,7 +176,7 @@ function run(indexedDB: IDBFactory, inbox: Queue.Queue<unknown>, post: (response
 }
 
 export function pressRuntime(indexedDB: IDBFactory, post: (response: PressResponse) => void) {
-  const inbox = Effect.runSync(Queue.unbounded<unknown>())
+  const inbox = Effect.runSync(Queue.bounded<unknown>(1024))
   const controller = new AbortController()
   const done = Effect.runPromise(Effect.scoped(run(indexedDB, inbox, post)), {
     signal: controller.signal,
@@ -183,7 +185,8 @@ export function pressRuntime(indexedDB: IDBFactory, post: (response: PressRespon
   })
   return {
     postMessage(data: PressRequest) {
-      Queue.offerUnsafe(inbox, data)
+      if (!Queue.offerUnsafe(inbox, data))
+        post({ _tag: "Failure", message: "The press worker fell behind." })
     },
     terminate() {
       controller.abort()

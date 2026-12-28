@@ -234,6 +234,25 @@ it.effect("a worker that ends by choice closes, and its tabs find the next one",
   }),
 )
 
+for (const [name, value] of [
+  ["maximumRequestsPerTab", 0],
+  ["maximumStreamsPerTab", 1.5],
+  ["inboxCapacity", Number.MAX_SAFE_INTEGER + 1],
+] as const)
+  it.effect(`an invalid ${name} reaches the tab before the worker closes`, () =>
+    Effect.gen(function* () {
+      const { boot, tab } = makeProfile()
+      const worker = yield* boot({ [name]: value })
+      const page = yield* tab(worker.open)
+      expect(yield* reason(page.start)).toMatchObject({
+        reason: "WorkerStartFailed",
+        detail: expect.stringContaining(name),
+      })
+      expect(worker.starts()).toBe(1)
+      expect(worker.running()).toBe(false)
+    }),
+  )
+
 // An app's own error can have the name of an instruction to the tab.
 for (const name of ["NoVault", "ReloadRequired", "StoreLost"])
   it.effect(

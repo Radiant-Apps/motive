@@ -119,7 +119,7 @@ function previewable(
   }
   const onCommand: WorkbenchInput["onCommand"] = (command) => {
     if (command._tag === "PreviewMacrostep" && preview(command.seq)) return
-    input.onCommand(command)
+    return input.onCommand(command)
   }
   const view = format({ ...input, onCommand })
   return { workbench: view, preview }
