@@ -1233,7 +1233,7 @@ it.runIf(postgres)("books a provider's last place once, where serializable is th
   )
 })
 
-it.runIf(postgres)("reads a step that is larger than one row, in pieces that belong together", async () => {
+it("reads a page of large steps in at most two statements, keeping their pieces together", async () => {
   const maxMessageSize = 65536
   // What fits into one row, and what one piece holds.
   const room = maxMessageSize - 8192
@@ -1243,6 +1243,7 @@ it.runIf(postgres)("reads a step that is larger than one row, in pieces that bel
       const store = yield* driverStorage
       const { sql } = store.db
       const steps = store.db.table("steps")
+      const owner = yield* store.reserve(target)
       const read = Effect.map(rawSteps(store.db, target), (rows) =>
         rows.map(({ seq, event_json, undo_json }) => ({ seq, event_json, undo_json })),
       )
@@ -1258,15 +1259,27 @@ it.runIf(postgres)("reads a step that is larger than one row, in pieces that bel
       )
       const saved = texts.map((text, i) => ({ seq: i + 1, event_json: text, undo_json: i % 2 ? text : "" }))
       for (const row of saved) yield* save(row.seq, row.event_json, row.undo_json)
-      expect(yield* read).toEqual(saved)
+      const statements: string[] = []
+      const count: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          statements.push(statement.compile()[0])
+          return statement
+        })
+      expect(yield* Effect.provideService(read, Statement.CurrentTransformer, count)).toEqual(saved)
+      expect(statements).toHaveLength(postgres ? 2 : 1)
+      statements.length = 0
       const columns = sql.literal(
         ["seq", "occurred_at", "undo_json"].map((name) => Steps.column(store.db, name, true)).join(","),
       )
       // A reader that only goes back in time gets no event, not even in pieces.
-      const undos = yield* sql<Steps.Row>`SELECT ${columns} FROM ${steps} ORDER BY seq`
-      const back = yield* Effect.forEach(undos, (row) => Steps.whole(store.db, target, row))
-      expect(back.map((row) => row?.undo_json)).toEqual(saved.map((row) => row.undo_json))
+      const rewind = sql<Steps.Row>`SELECT ${columns} FROM ${steps} ORDER BY seq DESC`.pipe(
+        Effect.flatMap((rows) => Steps.page(store.db, target, rows, owner.startId)),
+      )
+      const back = yield* Effect.provideService(rewind, Statement.CurrentTransformer, count)
+      expect(back.map((row) => row?.undo_json)).toEqual(saved.map((row) => row.undo_json).reverse())
       expect(back.filter((row) => row?.event_json)).toEqual([])
+      expect(statements).toHaveLength(postgres ? 2 : 1)
+      if (!postgres) return
 
       // Take the second and third row away, and replace the fourth, between the query and
       // its pieces. The query has already read the first.
@@ -1286,11 +1299,61 @@ it.runIf(postgres)("reads a step that is larger than one row, in pieces that bel
       ])
     }).pipe(
       Effect.provide(
-        StatechartStorage.layerPostgres({ ...pgConfig(), maxMessageSize }, { prefix: "pieces" }),
+        postgres
+          ? StatechartStorage.layerPostgres({ ...pgConfig(), maxMessageSize }, { prefix: "pieces" })
+          : database({ prefix: "pieces" }),
       ),
     ),
   )
 })
+
+it.runIf(postgres)("does not splice oversized history across a same-millisecond restart after purge", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* driverStorage
+      const save = (owner: Reserved, name: string) => {
+        const commit = change(owner, 1)
+        return store.commit(target, {
+          ...commit,
+          status: "done",
+          step: {
+            ...commit.step,
+            event_json: JSON.stringify({ name, text: "x".repeat(65536) }),
+            provenance_json: JSON.stringify({ _tag: "ExternalAdmission", admissionId: name }),
+          },
+        })
+      }
+      const old = yield* store.reserve(target)
+      yield* save(old, "old")
+      let replacement: string | undefined
+      const replace: Statement.Transformer = (statement) =>
+        Effect.gen(function* () {
+          if (!replacement && statement.compile()[0].includes("generate_series")) {
+            yield* Purge.purgeEndedTree(store.db, target)
+            const next = yield* store.reserve(target)
+            replacement = next.startId
+            yield* save(next, "new")
+          }
+          return statement
+        }).pipe(Effect.orDie)
+      const read = rawSteps(store.db, target)
+      expect(yield* Effect.provideService(read, Statement.CurrentTransformer, replace)).toHaveLength(0)
+      expect(replacement).toBeDefined()
+      expect(replacement).not.toBe(old.startId)
+      const [current] = yield* read
+      expect(current).toMatchObject({ seq: 1, occurred_at: 1 })
+      expect(JSON.parse(current!.event_json)).toMatchObject({ name: "new" })
+      expect(JSON.parse(current!.provenance_json)).toMatchObject({ admissionId: "new" })
+    }).pipe(
+      Effect.provide(
+        StatechartStorage.layerPostgres(
+          { ...pgConfig(), maxMessageSize: 65536 },
+          { prefix: "pieces_reborn" },
+        ),
+      ),
+    ),
+  ),
+)
 
 it.runIf(postgres)("refuses a reservation in a transaction with a fixed snapshot", async () =>
   Effect.runPromise(

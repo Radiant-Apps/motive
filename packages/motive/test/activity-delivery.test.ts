@@ -1,7 +1,14 @@
 import { expect, it } from "@effect/vitest"
-import { Clock, Effect, Exit, Fiber, Option, Schema, Scope } from "effect"
+import { Cause, Clock, Context, Effect, Exit, Fiber, Option, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Activity, Rules, State, Statechart, StatechartEngine as Engine } from "@radiantops/motive"
+import {
+  Activity,
+  Incident,
+  Rules,
+  State,
+  Statechart,
+  StatechartEngine as Engine,
+} from "@radiantops/motive"
 import { activation, ActivityHost, Kernel, type Host } from "@radiantops/motive/driver"
 import { journal } from "./author-errors.js"
 import { waitFor } from "./contract.js"
@@ -15,6 +22,7 @@ const Count = Activity.make("Count", {
 })
 const rules = Rules.of<typeof Meter>()
 class Meter extends State.Atomic<Meter>()("Meter", {
+  incident: Schema.optionalKey(Incident.Record),
   log: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
 }) {
   static rules = rules(this, ({ invoke, on }) => [
@@ -22,7 +30,7 @@ class Meter extends State.Atomic<Meter>()("Meter", {
     on(Tick).update(this, ({ state, event }) => ({ log: state.log + event.digit })),
     on(Count.Done).update(this, ({ state }) => ({ log: state.log + "!" })),
     on(Count.Error).update(this, () => ({ log: "modeled" })),
-    on(Count.Defect).update(this, () => ({ log: "defect" })),
+    on(Count.Defect).update(this, ({ event }) => ({ log: "defect", incident: event.incident })),
   ])
 }
 const meter = Statechart.make(Meter)
@@ -200,6 +208,63 @@ for (const end of ["interrupted", "replaced", "closed"])
       expect(calls).toBe(2)
     }),
   )
+
+it.effect(
+  "a defect during interrupted encoding reaches the host log and preserves interruption IDs",
+  () => {
+    const log = journal()
+    return Effect.gen(function* () {
+      const { host, frame } = yield* machine(({ emit }) =>
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(emit(one))
+          if (Exit.isSuccess(exit)) throw new Error("Expected interruption")
+          expect(Cause.hasDies(exit.cause)).toBe(true)
+          expect(Cause.interruptors(exit.cause)).toEqual(new Set([71, 72]))
+          expect(Cause.pretty(exit.cause)).not.toContain("encoding-secret")
+        }),
+      )
+      const cause = Cause.combine(Cause.die(new Error("encoding-secret")), Cause.interrupt(71))
+      yield* ActivityHost.run({
+        ...host,
+        encode: () => Effect.failCause(Cause.combine(cause, Cause.interrupt(72))),
+      })
+      expect(log.about("encoding-secret")).toHaveLength(1)
+      expect(frame().states[0]).toMatchObject({ log: "!" })
+    }).pipe(Effect.provide(log.logger))
+  },
+)
+
+it.effect("an uncaught mixed encoding failure reaches the current owner in reason order", () => {
+  const log = journal()
+  return Effect.gen(function* () {
+    const { host, frame } = yield* machine(({ emit }) => emit(one))
+    const note = Context.Reference("test/EncodingNote", { defaultValue: () => "" })
+    const cause = Cause.annotate(
+      Cause.combine(Cause.die(new Error("encoding-secret")), Cause.interrupt(71)),
+      Context.make(note, "annotation-secret"),
+    )
+    yield* ActivityHost.run({ ...host, encode: () => Effect.failCause(cause) })
+    const state = frame().states[0]
+    expect(state).toMatchObject({
+      log: "defect",
+      incident: {
+        cause: {
+          reasons: [
+            { _tag: "Die", defect: { _tag: "ActivityHandlerDefect" } },
+            { _tag: "Interrupt", fiberId: 71 },
+          ],
+        },
+      },
+    })
+    const { incident } = yield* Schema.decodeUnknownEffect(Schema.Struct({ incident: Incident.Record }))(
+      state,
+    )
+    for (const reason of incident.cause.reasons) expect(reason.annotations.has(note.key)).toBe(false)
+    expect(Cause.pretty(incident.cause)).not.toContain("encoding-secret")
+    expect(JSON.stringify(state)).not.toContain("encoding-secret")
+    expect(log.about("encoding-secret")).toHaveLength(1)
+  }).pipe(Effect.provide(log.logger))
+})
 
 it.effect("a malformed event in memory can be corrected before its first delivery", () =>
   Effect.gen(function* () {

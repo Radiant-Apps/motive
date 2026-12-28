@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { outboundKinds } from "@radiantops/motive/internal"
-import { failure } from "./Database.js"
+import { coordinateColumns, failure } from "./Database.js"
 import type { Database, Failure, Target } from "./Database.js"
 import * as Births from "./Births.js"
 import { stale, type Grant, type Reserved } from "./Heads.js"
@@ -303,7 +303,16 @@ export class Duties {
       WHERE chart_name=${target.chartName} AND instance_id=${target.instanceId}${this.except(without)}
       ORDER BY seq,action_index`
   }
-  /** @internal The same work, without the payloads. */
+  /** @internal Check every locked owner without reading held payloads. */
+  failedMany(owners: readonly Pick<Job, "chart_name" | "instance_id">[]) {
+    const { sql } = this.db
+    return sql<Pick<Job, "chart_name" | "instance_id" | "id">>`SELECT chart_name,instance_id,id
+      FROM ${this.db.table("duties")} WHERE status='failed'
+        AND (chart_name,instance_id) IN (${this.db.rows(owners, coordinateColumns)})
+      ORDER BY chart_name,instance_id,seq,action_index`
+  }
+
+  /** @internal All work for one machine, without the payloads. */
   listed(target: Target) {
     const { sql } = this.db
     return sql<Listed>`SELECT ${sql.literal(listed)} FROM ${this.db.table("duties")}

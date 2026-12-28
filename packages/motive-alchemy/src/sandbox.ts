@@ -8,11 +8,12 @@ import { toFqn } from "alchemy/FQN"
 import { CurrentNamespace } from "alchemy/Namespace"
 import * as Output from "alchemy/Output"
 import type { State } from "alchemy/State/State"
-import { Cause, Data, Duration, Effect, Layer, Option } from "effect"
+import { Data, Duration, Effect, Layer, Option } from "effect"
 import { DEFAULT_PORT, type DeploymentCapabilities } from "./contracts.js"
 import { Database, type DatabaseLayer, type ExternalPostgresLayer } from "./database.js"
 import { serviceEntry } from "./internal/entryBootstrap.js"
 import { manage } from "./internal/managed.js"
+import { protectProvider } from "./internal/providerFailure.js"
 import { nodeBundle } from "./internal/nodeBundle.js"
 import { databaseValue, type Revision, sealEnv } from "./internal/secretStore.js"
 import {
@@ -100,7 +101,16 @@ export function modal<R>(options: HostOptions<R>) {
   return sandbox("modal", options)
 }
 
-class SandboxStartError extends Data.TaggedError("SandboxStartError")<{ readonly sandboxId: string }> {}
+class SandboxStartError extends Data.TaggedError("SandboxStartError")<{
+  readonly sandboxId: string
+  readonly reason: "InvalidPid" | "LaunchFailed"
+}> {
+  override get message() {
+    return this.reason === "InvalidPid"
+      ? "Sandbox returned an invalid process ID"
+      : "Sandbox startup failed"
+  }
+}
 
 function revisionOf(stack: Stack["Service"], fqn: string, env: Readonly<Record<string, Revision>>) {
   const keys = Object.keys(env).sort()
@@ -256,16 +266,13 @@ function sandbox<R>(provider: SandboxProviderKind, options: HostOptions<R>) {
                     for (const file of bundle.files)
                       yield* client.files.write(dir + "/" + file.path, file.content)
                     const server = yield* client.start(["node", dir + "/server.mjs"], { tag: "motive" })
-                    const pid = server.pid
-                    if (!Number.isSafeInteger(pid) || pid < 1)
-                      return yield* new SandboxStartError({ sandboxId })
-                    return { sandboxId, pid }
+                    return { sandboxId, pid: server.pid }
                   }).pipe(
                     Effect.scoped,
-                    Effect.catchCause((cause) =>
-                      Cause.hasInterrupts(cause)
-                        ? Effect.interrupt
-                        : Effect.fail(new SandboxStartError({ sandboxId })),
+                    protectProvider(() => new SandboxStartError({ sandboxId, reason: "LaunchFailed" })),
+                    Effect.filterOrFail(
+                      ({ pid }) => Number.isSafeInteger(pid) && pid > 0,
+                      () => new SandboxStartError({ sandboxId, reason: "InvalidPid" }),
                     ),
                   ),
               )

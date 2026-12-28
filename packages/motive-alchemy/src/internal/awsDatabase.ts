@@ -2,8 +2,9 @@ import * as AWS from "@alchemy.run/aws"
 import { Action } from "alchemy/Action"
 import * as Output from "alchemy/Output"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
-import { Effect } from "effect"
+import { Cause, Data, Effect } from "effect"
 import type { RdsOptions } from "../database.js"
+import { protectProvider, providerFailure } from "./providerFailure.js"
 import { postgresContext } from "./entryBootstrap.js"
 
 export type Text = Output.Output<string, never>
@@ -13,13 +14,23 @@ export interface SecretReference {
   readonly field?: string
 }
 
-function required(value: string | undefined): string {
-  if (!value) throw new Error("Expected a resolved RDS endpoint or Secrets Manager identifier")
-  return value
+class DatabaseBindingMissing extends Data.TaggedError("DatabaseBindingMissing")<{
+  readonly field: "endpointAddress" | "masterUserSecretArn" | "versionId"
+}> {
+  override get message() {
+    return "Missing database binding " + this.field
+  }
 }
 
+const required =
+  (field: DatabaseBindingMissing["field"]) =>
+  (value: string | undefined): string => {
+    if (!value) throw new DatabaseBindingMissing({ field })
+    return value
+  }
+
 export function reference(secret: AWS.SecretsManager.Secret): SecretReference {
-  return { arn: secret.secretArn, version: Output.map(secret.versionId, required) }
+  return { arn: secret.secretArn, version: Output.map(secret.versionId, required("versionId")) }
 }
 
 export function pinned({ arn, version, field = "" }: SecretReference): Text {
@@ -48,6 +59,83 @@ interface Initialize {
   readonly group: string
 }
 
+class DatabaseTaskLaunchError extends Data.TaggedError("DatabaseTaskLaunchError")<{
+  readonly reason: "RunTaskFailed" | "Rejected" | "MissingTask" | "WrongDefinition"
+}> {
+  override get message() {
+    return "Failed to start the requested Motive database setup task (" + this.reason + ")"
+  }
+}
+class DatabaseTaskFailed extends Data.TaggedError("DatabaseTaskFailed")<{
+  readonly reason: "DescribeFailed" | "Stopped"
+  readonly exitCode?: number
+}> {
+  override get message() {
+    return "Motive database setup failed (" + this.reason + ")"
+  }
+}
+class DatabaseTaskTimeout extends Data.TaggedError("DatabaseTaskTimeout")<{ readonly attempts: number }> {
+  override get message() {
+    return "Motive database setup did not finish within ten minutes"
+  }
+}
+
+interface TaskReport {
+  readonly tasks?:
+    | readonly {
+        readonly taskArn?: string | undefined
+        readonly taskDefinitionArn?: string | undefined
+        readonly lastStatus?: string | undefined
+        readonly containers?: readonly { readonly exitCode?: number | undefined }[] | undefined
+      }[]
+    | undefined
+  readonly failures?: readonly unknown[] | undefined
+}
+
+export function runSetup<E, E2>(
+  taskDefinition: string,
+  launch: Effect.Effect<TaskReport, E>,
+  describe: (arn: string) => Effect.Effect<TaskReport, E2>,
+) {
+  return Effect.gen(function* () {
+    const launched = yield* launch.pipe(
+      protectProvider(() => new DatabaseTaskLaunchError({ reason: "RunTaskFailed" })),
+    )
+    const started = launched.tasks?.[0]
+    if (!started?.taskArn || started.taskDefinitionArn !== taskDefinition || launched.failures?.length)
+      return yield* providerFailure(
+        new DatabaseTaskLaunchError({
+          reason: launched.failures?.length
+            ? "Rejected"
+            : !started?.taskArn
+              ? "MissingTask"
+              : "WrongDefinition",
+        }),
+        Cause.fail(launched),
+      )
+    const arn = started.taskArn
+    const attempts = 120
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      yield* Effect.sleep("5 seconds")
+      const result = yield* Effect.suspend(() => describe(arn)).pipe(
+        protectProvider(() => new DatabaseTaskFailed({ reason: "DescribeFailed" })),
+      )
+      const stopped = result.tasks?.[0]
+      if (stopped?.lastStatus !== "STOPPED") continue
+      const exitCode = stopped.containers?.[0]?.exitCode
+      if (exitCode === 0) return
+      return yield* providerFailure(
+        new DatabaseTaskFailed({
+          reason: "Stopped",
+          ...(exitCode !== undefined && { exitCode }),
+        }),
+        Cause.fail(result),
+      )
+    }
+    return yield* new DatabaseTaskTimeout({ attempts })
+  })
+}
+
 function initializeRole(
   id: string,
   cluster: AWS.ECS.Cluster,
@@ -66,29 +154,24 @@ function initializeRole(
       const start = yield* AWS.ECS.RunTask(cluster, task).pipe(Effect.provide(AWS.ECS.RunTaskHttp))
       const describe = yield* AWS.ECS.DescribeTasks(cluster).pipe(Effect.provide(AWS.ECS.DescribeTasksHttp))
       return Effect.fn(function* ({ taskDefinition, revision, subnets, group }: Initialize) {
-        const launched = yield* start({
-          launchType: "FARGATE",
-          count: 1,
-          networkConfiguration: {
-            awsvpcConfiguration: {
-              subnets,
-              securityGroups: [group],
-              assignPublicIp: "ENABLED",
-            },
-          },
-        })
-        const started = launched.tasks?.[0]
-        if (!started?.taskArn || started.taskDefinitionArn !== taskDefinition || launched.failures?.length)
-          return yield* Effect.die(new Error("Failed to start the requested Motive database setup task"))
-        for (let attempt = 0; attempt < 120; attempt++) {
-          yield* Effect.sleep("5 seconds")
-          const result = yield* describe({ tasks: [started.taskArn] })
-          const stopped = result.tasks?.[0]
-          if (stopped?.lastStatus !== "STOPPED") continue
-          if (stopped.containers?.[0]?.exitCode === 0) return revision
-          return yield* Effect.die(new Error("Motive database setup failed"))
-        }
-        return yield* Effect.die(new Error("Motive database setup did not finish within ten minutes"))
+        yield* runSetup(
+          taskDefinition,
+          Effect.suspend(() =>
+            start({
+              launchType: "FARGATE",
+              count: 1,
+              networkConfiguration: {
+                awsvpcConfiguration: {
+                  subnets,
+                  securityGroups: [group],
+                  assignPublicIp: "ENABLED",
+                },
+              },
+            }),
+          ),
+          (arn) => describe({ tasks: [arn] }),
+        )
+        return revision
       })
     }),
   )
@@ -130,8 +213,8 @@ export function provision(
       dbSubnetGroupName: subnets.dbSubnetGroupName,
       vpcSecurityGroupIds: [ingress.groupId],
     }).pipe(RemovalPolicy.protect(options.protect))
-    const host = Output.map(instance.endpointAddress, required)
-    const master = Output.map(instance.masterUserSecretArn, required)
+    const host = Output.map(instance.endpointAddress, required("endpointAddress"))
+    const master = Output.map(instance.masterUserSecretArn, required("masterUserSecretArn"))
     const login = yield* AWS.SecretsManager.Secret(id + "DatabaseLogin", {
       generateSecretString: { PasswordLength: 40, ExcludePunctuation: true, generateStringKey: "password" },
     }).pipe(RemovalPolicy.protect(options.protect))

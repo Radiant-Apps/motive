@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Layer, Option, Schedule, Schema } from "effect"
-import { Migration, Statechart } from "@radiantops/motive"
+import { Statement } from "effect/sql"
+import { Migration, State, Statechart } from "@radiantops/motive"
 import { Engine, type Registration } from "@radiantops/motive/driver"
 import { StatechartMigration, driverStorage } from "@radiantops/motive-storage/internal"
 import { database } from "../../motive-storage/test/backend.js"
@@ -286,4 +287,65 @@ it.live(
       ).toMatchObject({ _tag: "Migrated", seq: 3 })
     }).pipe(Effect.provide(database({ prefix: "mo_version" }))),
   30_000,
+)
+
+it.live("batches saved provider checks and reports invalid profiles in declaration order", () =>
+  Effect.gen(function* () {
+    class Bare extends State.Atomic<Bare>()("Writer") {}
+    const bare = Statechart.make(Bare)
+    const { lease, file } = yield* setup()
+    const next = yield* idle.registration().pipe(Effect.provide(Layer.merge(lease, file)))
+    yield* Effect.gen(function* () {
+      yield* begin
+      const { check } = yield* StatechartMigration.MigrationParticipant
+      const store = yield* driverStorage
+      const { sql } = store.db
+      const head = (yield* store.head(target))!
+      const request = { target, head, store, migrationId: "check", epoch: "epoch" }
+      const queries: string[] = []
+      const capture: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          queries.push(statement.compile()[0])
+          return statement
+        })
+      const added = check!({ ...request, from: bare, to: idle }).pipe(
+        Effect.provideService(Statement.CurrentTransformer, capture),
+      )
+      yield* added
+      expect(queries).toHaveLength(3)
+      queries.length = 0
+      yield* check!({ ...request, from: idle, to: bare }).pipe(
+        Effect.provideService(Statement.CurrentTransformer, capture),
+      )
+      expect(queries).toHaveLength(1)
+      const rows = yield* sql<{
+        provider_id: string
+        ledger_json: string
+      }>`SELECT provider_id,ledger_json FROM mo_batch_provider_ledgers ORDER BY provider_id`
+      expect(rows).toHaveLength(2)
+      const problem = (tag: string) => ({
+        _tag: "CheckpointIncompatible",
+        artifact: 'The new chart cannot read what is saved for its provider "' + tag + '".',
+      })
+      const broken = rows.map((row) => ({
+        provider_id: row.provider_id,
+        ledger_json: JSON.stringify({ ...JSON.parse(row.ledger_json), profile: "invalid" }),
+      }))
+      yield* sql`UPDATE mo_batch_provider_ledgers AS l SET ledger_json=b.ledger_json
+        FROM (${store.db.rows(broken, { provider_id: "text", ledger_json: "text" })}) AS b WHERE l.provider_id=b.provider_id`
+      // File sorts first in SQL, but the author declared Lease first.
+      expect(yield* Effect.flip(added)).toMatchObject(problem("Lease"))
+      const last = rows[1]!
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${last.ledger_json} WHERE provider_id=${last.provider_id}`
+      expect(yield* Effect.flip(added)).toMatchObject(problem("File"))
+      // File's invalid revision must neither mask Lease nor lose its own attribution.
+      const fileRow = rows[0]!
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${fileRow.ledger_json},revision=9007199254740992
+        WHERE provider_id=${fileRow.provider_id}`
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${broken[1]!.ledger_json} WHERE provider_id=${last.provider_id}`
+      expect(yield* Effect.flip(added)).toMatchObject(problem("Lease"))
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${last.ledger_json} WHERE provider_id=${last.provider_id}`
+      expect(yield* Effect.flip(added)).toMatchObject(problem("File"))
+    }).pipe(Effect.provide(host("mo_batch", next)))
+  }).pipe(Effect.provide(database({ prefix: "mo_batch" }))),
 )

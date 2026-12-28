@@ -115,6 +115,7 @@ for (const args of [[], ["--fix"]]) {
     expect(result.status, "checking nothing must not succeed").toBe(2)
     expect(result.stdout).toBe("")
     expect(result.stderr).toContain("Pass the files to check")
+    expect(result.stderr).not.toContain(cwd)
   })
 }
 
@@ -146,7 +147,7 @@ for (const flag of ["--allow-api-changes", "--allow-identity-changes"]) {
     const { run, read } = fixture()
     const result = run(flag, chart)
     expect(result.status, "the flag without --fix must exit 2").toBe(2)
-    expect(result.stderr).toContain("requires --fix")
+    expect(result.stderr.trim()).toBe(flag + " requires --fix")
     expect(read(chart)).toBe(original)
   })
 }

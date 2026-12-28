@@ -178,7 +178,8 @@ export const publicPart = (error: unknown) =>
 /** Settle a failure where application code meets Motive, before a caller sees it.
  * Interruption stays interruption. A finalizer can throw while its work stops, so
  * tell the host about that, and let only the fiber IDs through, because defects
- * and annotations can be private. `failed` settles every other cause.
+ * and annotations can be private. An Activity can also carry sanitized defects
+ * to its supervisor via `mixed`. `failed` settles causes without interruption.
  *
  * Effect skips an error handler when its own fiber has been interrupted, so an
  * ordinary `catchCause` would miss the work that a caller cancels. */
@@ -186,11 +187,13 @@ export function settled<A, E, R, E2>(
   effect: Effect.Effect<A, E, R>,
   at: object,
   failed: (cause: Cause.Cause<E>) => Effect.Effect<never, E2>,
+  mixed?: (cause: Cause.Cause<E>) => Effect.Effect<never, E2>,
 ): Effect.Effect<A, E2, R> {
   return Effect.uninterruptibleMask((restore) =>
     Effect.catchCause(restore(effect), (cause) => {
       const interrupts = cause.reasons.filter(Cause.isInterruptReason)
       if (!interrupts.length) return failed(cause)
+      if (mixed && !Cause.hasInterruptsOnly(cause)) return mixed(cause)
       const stopped = Effect.failCause(
         Cause.fromReasons<never>(interrupts.map((r) => Cause.makeInterruptReason(r.fiberId))),
       )

@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect"
+import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { Incident } from "@radiantops/motive"
 import { Engine, ResourceProtocol as Protocol } from "@radiantops/motive/driver"
 import { admitRequest, newIncidentId } from "@radiantops/motive/internal"
@@ -383,73 +383,127 @@ export function completed(env: Session, request: string) {
         WHERE ${scope(env)} AND epoch=${env.epoch}${db.lock}`
     if (!row) return yield* stale(owner)
     if (row.resolving !== json(request)) return
-    const { value } = defined(yield* disposition(store, owner, request), "MissingDisposition")
-    // Every event of a running redrive comes here. Read no payloads.
-    const jobs = yield* sql<Pick<Job, "id">>`SELECT id FROM ${db.table("duties")} WHERE ${scope(env)}
-      AND id IN (${db.rows(
-        value.pending.map((id) => ({ id })),
-        { id: "text" },
-      )})`
-    const remaining = new Set(jobs.map((job) => job.id))
-    const pending = value.pending.filter((id) => remaining.has(id))
-    if (pending.length) {
-      if (pending.length < value.pending.length) yield* update(env, { ...value, pending })
-      return
-    }
-    const failed = yield* sql<Pick<Job, "id">>`SELECT id FROM ${db.table("duties")} WHERE ${scope(env)}
-      AND status='failed' ORDER BY seq,action_index`
-    if (failed.length) {
-      yield* overlay(env, "parked", row.incident_id, null, row.seq)
-      yield* update(env, {
-        ...value,
-        outcome: "StillParked",
-        seq: row.seq,
-        pending: failed.map((j) => j.id),
-      })
-      return
-    }
-    yield* resume(env, row)
-    yield* update(env, { ...value, outcome: "ReplayCommitted", seq: row.seq, pending: [] })
+    yield* finish(env, [
+      { ...row, chart_name: owner.chartName, instance_id: owner.instanceId, epoch: env.epoch },
+    ])
   })
 }
+
+type Recovery = Pick<Session, "store" | "enqueue" | "notify">
+type Address = Pick<Head, "chart_name" | "instance_id">
+type Locked = Address & Pick<Head, "seq" | "epoch" | "resolving" | "incident_id" | "head_json">
+const address = ({ chart_name, instance_id }: Address) => ({ chart_name, instance_id })
+const key = ({ chart_name, instance_id }: Address) => JSON.stringify([chart_name, instance_id])
+const machine = ({ chart_name, instance_id }: Address) => ({
+  chartName: chart_name,
+  instanceId: instance_id,
+})
+
 /** A foreign acknowledgement can retire the last failed expiry, even
  * during its redrive. Serialize this exceptional case on the source head.
  * Ordinary acknowledgements never take another chart's writer lock. */
-export function retired(env: Session, rows: readonly import("./Book.js").Retired[]) {
-  const { store } = env
-  const { db } = store
-  const { sql } = db
-  return Effect.gen(function* () {
-    const owners = rows.map(({ chart_name, instance_id }) => ({ chart_name, instance_id }))
-    const parked = yield* sql<
-      Pick<Head, "chart_name" | "instance_id" | "seq" | "epoch" | "resolving" | "head_json">
-    >`SELECT chart_name,instance_id,seq,epoch,resolving,head_json FROM ${db.table("heads")} WHERE incident_id IS NOT NULL AND
-      (chart_name,instance_id) IN (${db.rows(owners, { chart_name: "text", instance_id: "text" })})
-      ORDER BY chart_name,instance_id${db.lock}`
-    for (const head of parked) {
-      const owner = { chartName: head.chart_name, instanceId: head.instance_id }
-      const source = { ...env, owner, epoch: head.epoch }
-      const removed = rows.filter(
-        (r) => r.chart_name === head.chart_name && r.instance_id === head.instance_id,
-      )
-      if (head.resolving) {
-        yield* completed(source, parse<string>(head.resolving))
-      } else if (
-        removed.some((r) => r.status === "failed") &&
-        !(yield* store.duties.listed(owner)).some((d) => d.status === "failed")
-      ) {
-        yield* resume(source, head)
-      }
-    }
-  })
-}
-function resume(env: Session, row: Pick<Head, "seq" | "head_json">) {
+export function retired(env: Recovery, rows: readonly import("./Book.js").Retired[]) {
   const { db } = env.store
   const { sql } = db
   return Effect.gen(function* () {
-    yield* sql`UPDATE ${db.table("duties")} SET status='pending',claim_epoch=NULL WHERE ${scope(env)} AND status='deferred'`
-    yield* overlay(env, parseStatus(row.head_json), null, null, row.seq)
-    yield* env.enqueue(env.owner)
+    const removed = new Set(rows.filter((row) => row.status === "failed").map(key))
+    const parked =
+      yield* sql<Locked>`SELECT chart_name,instance_id,seq,epoch,resolving,incident_id,head_json
+      FROM ${db.table("heads")} WHERE incident_id IS NOT NULL AND
+      (chart_name,instance_id) IN (${db.rows(rows.map(address), coordinateColumns)})
+      ORDER BY chart_name,instance_id${db.lock}`
+    yield* finish(
+      env,
+      parked.filter((head) => head.resolving || removed.has(key(head))),
+    )
+  })
+}
+
+/** The head locks precede these reads. A fresh statement sees everything
+ * committed by the previous owner, including the last duty it retired. */
+function finish(env: Recovery, heads: readonly Locked[]) {
+  const { db, duties } = env.store
+  const { sql } = db
+  return Effect.gen(function* () {
+    const requests = heads.flatMap((h) => (h.resolving ? [{ ...address(h), request_id: h.resolving }] : []))
+    const records = requests.length
+      ? yield* sql<Address & { disposition_json: string }>`
+      SELECT chart_name,instance_id,disposition_json FROM ${db.table("park_dispositions")}
+      WHERE (chart_name,instance_id,request_id) IN (${db.rows(requests, { ...coordinateColumns, request_id: "text" })})`
+      : []
+    const redrives = new Map<string, Engine.Disposition>()
+    for (const row of records)
+      redrives.set(
+        key(row),
+        yield* Schema.decodeUnknownEffect(Engine.Disposition)(parse<unknown>(row.disposition_json)),
+      )
+
+    // Check only the selected IDs on the hot path of a running redrive.
+    const selected = [...redrives.values()].flatMap((d) => d.pending.map((id) => ({ id })))
+    const jobs = selected.length
+      ? yield* sql<Address & { id: string }>`SELECT chart_name,instance_id,id
+      FROM ${db.table("duties")} WHERE id IN (${db.rows(selected, { id: "text" })})`
+      : []
+    const live = new Map(jobs.map((row) => [row.id, key(row)]))
+    const updates: (Address & { request_id: string; disposition_json: string })[] = []
+    const ready = heads.filter((h) => {
+      if (!h.resolving) return true
+      const owner = key(h)
+      const value = defined(redrives.get(owner), "MissingDisposition")
+      const pending = value.pending.filter((id) => live.get(id) === owner)
+      if (!pending.length) return true
+      if (pending.length < value.pending.length)
+        updates.push({
+          ...address(h),
+          request_id: h.resolving,
+          disposition_json: json({ ...value, pending }),
+        })
+      return false
+    })
+    const failed = ready.length ? Arr.groupBy(yield* duties.failedMany(ready.map(address)), key) : {}
+    const changes = []
+    const resume = []
+    for (const h of ready) {
+      const pending = failed[key(h)]?.map((job) => job.id) ?? []
+      if (h.resolving) {
+        const value = defined(redrives.get(key(h)), "MissingDisposition")
+        const outcome = pending.length ? "StillParked" : "ReplayCommitted"
+        updates.push({
+          ...address(h),
+          request_id: h.resolving,
+          disposition_json: json({ ...value, outcome, seq: h.seq, pending }),
+        })
+      } else if (pending.length) continue
+      if (!pending.length) resume.push(address(h))
+      changes.push({
+        ...address(h),
+        seq: h.seq,
+        epoch: h.epoch,
+        status: pending.length ? "parked" : parseStatus(h.head_json),
+        incident_id: pending.length ? h.incident_id : null,
+      })
+    }
+    if (resume.length)
+      yield* sql`UPDATE ${db.table("duties")} SET status='pending',claim_epoch=NULL
+        WHERE status='deferred' AND (chart_name,instance_id) IN (${db.rows(resume, coordinateColumns)})`
+    if (changes.length) {
+      const saved =
+        yield* sql<Address>`UPDATE ${db.table("heads")} AS h SET status=b.status,incident_id=b.incident_id,resolving=NULL
+        FROM (${db.rows(changes, { ...coordinateColumns, seq: "double precision", epoch: "integer", status: "text", incident_id: "text" })}) AS b
+        WHERE (h.chart_name,h.instance_id,h.seq,h.epoch)=(b.chart_name,b.instance_id,b.seq,b.epoch)
+        RETURNING ${sql.literal(db.pg ? "h.chart_name,h.instance_id" : "chart_name,instance_id")}`
+      if (saved.length !== changes.length) {
+        const done = new Set(saved.map(key))
+        return yield* stale(machine(changes.find((row) => !done.has(key(row)))!))
+      }
+      yield* afterCommit(db, env.notify)
+    }
+    if (updates.length)
+      yield* sql`UPDATE ${db.table("park_dispositions")} AS d SET disposition_json=b.disposition_json
+        FROM (${db.rows(updates, { ...coordinateColumns, request_id: "text", disposition_json: "text" })}) AS b
+        WHERE (d.chart_name,d.instance_id,d.request_id)=(b.chart_name,b.instance_id,b.request_id)`
+    // Cluster persists one Perform message at each distinct entity address.
+    for (const row of resume) yield* env.enqueue(machine(row))
   })
 }
 

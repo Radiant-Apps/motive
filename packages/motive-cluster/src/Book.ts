@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import {
   ResourceProtocol as Protocol,
   ResourceScheduling as Scheduling,
@@ -147,9 +147,19 @@ export function lock(db: Database, providerIds: readonly string[]) {
         WHERE provider_id IN (${db.rows(wanted, { id: "text" })}) ORDER BY provider_id${db.lock}`)
     : Effect.void
 }
+// Fetch BIGINT as text so even a value outside the JS range reaches the
+// provider's own validation, instead of failing the whole SQLite query.
+const revisionOf = Schema.decodeEffect(Schema.NumberFromString.check(Schema.isInt()))
+
 /** One lock order for local, delegated and foreign providers. The queue
  * belongs to the granting site. Descendants never update ancestor heads. */
-export function read(db: Database, registry: Reader, providerIds: readonly string[], write: boolean) {
+export function read(
+  db: Database,
+  registry: Reader,
+  providerIds: readonly string[],
+  write: boolean,
+  reading?: (id: string) => void,
+) {
   const { sql } = db
   return Effect.gen(function* () {
     const book: Record<string, Provider> = Object.create(null)
@@ -163,8 +173,8 @@ export function read(db: Database, registry: Reader, providerIds: readonly strin
     const rows = yield* sql<{
       provider_id: string
       ledger_json: string
-      revision: unknown
-    }>`SELECT provider_id,ledger_json,revision
+      revision: string
+    }>`SELECT provider_id,ledger_json,CAST(revision AS TEXT) AS revision
       FROM ${db.table("provider_ledgers")} WHERE provider_id IN (${wanted}) ORDER BY provider_id${write ? db.lock : db.share}`
     if (rows.length) {
       const entries = group(
@@ -174,8 +184,13 @@ export function read(db: Database, registry: Reader, providerIds: readonly strin
         yield* sql<Held>`SELECT provider_id,obligation_id,payload_json,next_deliver_at
         FROM ${db.table("provider_obligations")} WHERE provider_id IN (${wanted}) AND kind='Retention'`,
       )
-      for (const { provider_id: id, ledger_json, revision: stored } of rows) {
-        const rev = db.integer(stored)
+      // A migration validates in declaration order, independently of lock order.
+      const byId = reading && new Map(rows.map((row) => [row.provider_id, row]))
+      for (const row of byId ? providerIds.map((id) => byId.get(id)) : rows) {
+        if (!row) continue
+        const { provider_id: id, ledger_json } = row
+        reading?.(id)
+        const rev = yield* revisionOf(row.revision)
         const image: Image = {
           ledger_json,
           revision: rev,
@@ -183,8 +198,8 @@ export function read(db: Database, registry: Reader, providerIds: readonly strin
           retained: new Map(retained.get(id)?.map((e) => [e.obligation_id, e])),
         }
         images.set(id, image)
-        book[id] = yield* decode(registry, id, image)
         revision += rev
+        book[id] = yield* decode(registry, id, image)
       }
     }
     return { book: Object.freeze(book), revision, images }
