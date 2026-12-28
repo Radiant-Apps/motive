@@ -196,32 +196,29 @@ function floors<Msg>(h: SiteView<Msg>): View.Content<Msg> {
                   .children("Start Tutorial →"),
                 h.a.class("ms-button").attr("href", SiteRoute.Playground.href()).children("Playground"),
                 // Every commit lands here, far too often to read aloud, so it only describes the button.
-                h.button
-                  .class("ms-live")
-                  .attrs({
-                    type: "button",
-                    "data-do": "source",
-                    "aria-expanded": "false",
-                    "aria-controls": "machine-source",
-                    "aria-labelledby": "machine-invite",
-                    "aria-describedby": "machine-latest",
-                  })
-                  .children(
-                    h.span
-                      .class("ms-live-head")
-                      .children(
-                        h.span.class("ms-beacon").attr("aria-hidden", "true"),
-                        h.span
-                          .class("ms-invite")
-                          .attrs({ id: "machine-invite", "data-label": "source" })
-                          .children("Watch live TypeScript"),
-                        h.span.class("ms-arrow").attr("aria-hidden", "true").children("→"),
-                      ),
-                    h.span
-                      .class("ms-latest")
-                      .attrs({ id: "machine-latest", "data-read": "latest" })
-                      .children("Loading machine"),
-                  ),
+                h.div.class("ms-live-panel").children(
+                  h.button
+                    .class("ms-live")
+                    .attrs({
+                      type: "button",
+                      "data-do": "source",
+                      "aria-expanded": "false",
+                      "aria-controls": "machine-source",
+                      "aria-describedby": "machine-latest",
+                    })
+                    .children(
+                      h.span.class("ms-beacon").attr("aria-hidden", "true"),
+                      h.span
+                        .class("ms-invite")
+                        .attr("data-label", "source")
+                        .children("Watch live TypeScript"),
+                      h.span.class("ms-arrow").attr("aria-hidden", "true").children("→"),
+                    ),
+                  h.span
+                    .class("ms-latest")
+                    .attrs({ id: "machine-latest", "data-read": "latest" })
+                    .children("Loading machine"),
+                ),
               ),
             ),
           ),

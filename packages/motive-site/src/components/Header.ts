@@ -62,12 +62,11 @@ export function Header<Msg>(h: SiteView<Msg>, props: HeaderProps<Msg>): View.Con
         .class("ms-brand")
         .attrs({
           href: SiteRoute.Home.href(),
-          "aria-label": "Motive",
           "aria-current": props.route._tag === "Home" ? "page" : undefined,
         })
         .children(
           MotiveMark(h),
-          h.span.class("ms-wordmark").children(h.span("Motive"), h.small("by RadiantOps")),
+          h.span.class("ms-wordmark").children(h.span("Motive"), " ", h.small("by RadiantOps")),
         ),
       h.nav
         .class("ms-nav")
@@ -82,7 +81,7 @@ export function Header<Msg>(h: SiteView<Msg>, props: HeaderProps<Msg>): View.Con
           .class("ms-search-trigger")
           .attrs({
             type: "button",
-            "aria-label": "Search",
+            "aria-label": "Search ⌘K",
             "aria-haspopup": "dialog",
             "aria-keyshortcuts": "Meta+K Control+K",
             title: "Search (⌘K or Ctrl+K)",

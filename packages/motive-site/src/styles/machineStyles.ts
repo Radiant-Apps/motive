@@ -72,7 +72,7 @@ ${loaderStyles}
       display: grid; grid-template-columns: minmax(max-content, 1.15fr) minmax(max-content, 1fr);
       gap: 8px; inline-size: clamp(304px, 23.5vw, 336px);
     }
-    .ms-hero-actions :is(.ms-clipboard, .ms-live) { grid-column: 1 / -1; }
+    .ms-hero-actions :is(.ms-clipboard, .ms-live-panel) { grid-column: 1 / -1; }
     .ms-window { position: relative; min-block-size: 0; }
     .ms-hero .ms-window { flex: 1; transition: margin 240ms ease; }
 
@@ -128,8 +128,8 @@ ${loaderStyles}
     .ms-stops button[aria-pressed="true"] { color: var(--ms-accent); font-weight: 650; }
 
     /* The machine's latest commit, and the way in to the source it is running. */
-    .ms-live {
-      display: flex; flex-direction: column; align-items: stretch; gap: 0;
+    .ms-live-panel {
+      position: relative;
       inline-size: 100%; padding: 0; overflow: hidden; text-align: start;
       border-radius: var(--ms-inner);
       background: linear-gradient(
@@ -145,8 +145,10 @@ ${loaderStyles}
       transition: color 110ms ease, background-color 140ms ease, border-color 140ms ease,
         box-shadow 180ms ease, transform 90ms ease;
     }
-    .ms-live-head {
-      display: flex; align-items: center; gap: 9px; min-block-size: 36px; padding: 7px 13px;
+    .ms-live:focus-visible, .ms-excerpt pre:focus-visible { outline-offset: -3px; }
+    .ms-live::after { content: ""; position: absolute; inset: 0; }
+    .ms-live {
+      display: flex; inline-size: 100%; border: 0; align-items: center; gap: 9px; min-block-size: 36px; padding: 7px 13px;
     }
     .ms-live .ms-beacon {
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--ms-accent) 18%, transparent);
@@ -167,7 +169,7 @@ ${loaderStyles}
       font: 450 11.5px/1.35 var(--ms-mono); letter-spacing: -.01em; color: var(--ms-ink-muted);
     }
     @media (hover: hover) {
-      .ms-live:hover {
+      .ms-live-panel:has(.ms-live:hover) {
         border-color: var(--ms-accent);
         background: linear-gradient(
           180deg,
@@ -181,8 +183,8 @@ ${loaderStyles}
       }
       .ms-live:hover .ms-arrow { translate: 3px 0; }
     }
-    .ms-live:active { transform: translateY(1px); }
-    .ms-live[aria-expanded="true"] {
+    .ms-live-panel:has(.ms-live:active) { transform: translateY(1px); }
+    .ms-live-panel:has(.ms-live[aria-expanded="true"]) {
       border-color: var(--ms-accent);
       box-shadow:
         inset 0 1px 0 rgb(255 255 255 / .1),
@@ -427,7 +429,7 @@ ${loaderStyles}
       .ms-hero-actions .ms-button, .ms-install { min-block-size: 44px; }
       .ms-chip { min-block-size: 44px; }
       .ms-stops button { min-block-size: 42px; }
-      .ms-live-head { min-block-size: 38px; }
+      .ms-live { min-block-size: 38px; }
       .ms-cue[data-away] .ms-extra { display: none; }
       .ms-floor:not(.ms-hero) .ms-pin { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
       .ms-stage::after { content: none; }
@@ -455,7 +457,7 @@ ${loaderStyles}
       .ms-drawer small { display: none; }
       .ms-machine[data-drawer="open"] .ms-hero .ms-strip { margin-inline-end: 0; padding-inline: var(--ms-gutter); }
       .ms-machine[data-drawer="open"] .ms-hero .ms-window { margin-inline-end: 0; }
-      .ms-machine[data-renderer="svg"][data-drawer="open"] [data-cues="0"] { visibility: hidden; }
+      .ms-machine[data-drawer="open"] [data-cues="0"] { visibility: hidden; }
     }
     /* A short screen cannot hold a whole floor, so its text scrolls with the page. */
     @media (max-height: 640px), (max-width: 760px) and (max-height: 780px) {
@@ -478,7 +480,7 @@ ${loaderStyles}
       box-shadow: 0 0 0 5px color-mix(in srgb, var(--ms-accent) 14%, transparent), 0 0 44px color-mix(in srgb, var(--ms-accent) 46%, transparent);
     }
     @media (forced-colors: active) {
-      .ms-chip, .ms-live { border-color: ButtonText; background: Canvas; }
+      .ms-chip, .ms-live-panel { border-color: ButtonText; background: Canvas; }
       .ms-stops button[aria-pressed="true"] { text-decoration: underline 2px; }
       .ms-passage[data-lit] { border-color: Highlight; }
     }

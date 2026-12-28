@@ -283,7 +283,8 @@ it("keeps the draft through stale props, releasing the live edge exactly once", 
       _tag: "Confirm",
     }).draft,
   ).toBe(idleScrub)
-  expect(lagBadge({ ...timeline, liveHeadSeq: 111 })).toBe("-51 steps")
+  expect(lagBadge({ ...timeline, liveHeadSeq: 61 })).toBe("1 step back")
+  expect(lagBadge({ ...timeline, liveHeadSeq: 111 })).toBe("51 steps back")
   expect(
     ["j", "ArrowDown", "k", "ArrowUp", "Home", "End", "Enter"].map((key) => timelineKey(key, 60)?._tag),
   ).toEqual([

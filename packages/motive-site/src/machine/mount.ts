@@ -332,6 +332,7 @@ export async function mountMachine(
       reading = false
       if (open) setDrawerPaused(false)
       host.dataset.drawer = open ? "open" : "closed"
+      showCallouts()
       button("source").setAttribute("aria-expanded", String(open))
       label("source", open ? "Hide live code" : "Watch live TypeScript")
       if (!open) return
@@ -446,6 +447,7 @@ export async function mountMachine(
     callouts.resize(
       plans ? windows.map((room, i) => ({ ...room, top: room.top + spans[i]!.top })) : windows,
     )
+    showCallouts()
     stage?.resize(windows)
     scrolled(true)
   }
@@ -457,8 +459,12 @@ export async function mountMachine(
       ? laneTags.map((tag) => [tag.offsetWidth, tag.offsetHeight])
       : []
   }
+  function showCallouts() {
+    callouts.show(plans ? () => true : near, narrow && host.dataset.drawer === "open")
+  }
   /** Set the instructions beside their parts. The stage asks for this only when its camera moves. */
   function point() {
+    showCallouts()
     const placeLanes = (project: (point: readonly [number, number, number]) => Spot) => {
       const room2 = windows[2]
       if (!room2 || !laneTagSizes.length) return
@@ -474,7 +480,6 @@ export async function mountMachine(
     }
     if (plans) {
       // Each plan is a square centred in its window, so a part keeps its percentage of the side.
-      callouts.show(() => true)
       const mapPlan = (floor: number, [x, , z]: readonly [number, number, number]): Spot => {
         const { width, height } = windows[floor]!
         const side = Math.min(width, height, 744) - 24
@@ -484,7 +489,6 @@ export async function mountMachine(
       placeLanes((part) => mapPlan(2, part))
     } else if (stage) {
       const { project } = stage
-      callouts.show(near)
       const mapStage = (floor: Floor, part: readonly [number, number, number]): Spot => {
         const [x, y] = project(floor, part)
         return [x - windows[floor]!.left, y - windows[floor]!.top]

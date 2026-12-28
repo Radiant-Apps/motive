@@ -141,7 +141,7 @@ interface Fitted {
 }
 export interface Callouts {
   /** The floors whose instructions show. */
-  readonly show: (near: (floor: Floor) => boolean) => void
+  readonly show: (near: (floor: Floor) => boolean, heroCovered: boolean) => void
   /** Put every card on the floors that show beside its part. */
   readonly place: (project: (floor: Floor, point: Point) => Spot, style: "wide" | "narrow" | "plan") => void
   /** The room on the screen for each floor's cards, measured from the corner of their layer. */
@@ -226,11 +226,12 @@ export function createCallouts(host: HTMLElement, resized: () => void, signal: A
   }
   for (const node of layers) node.inert = !node.hasAttribute("data-near")
   return {
-    show(near) {
+    show(near, heroCovered) {
       for (const [floor, node] of layers.entries()) {
         const on = near(floor as Floor)
         if (node.hasAttribute("data-near") !== on) node.toggleAttribute("data-near", on)
-        if (node.inert !== !on) node.inert = !on
+        const inert = !on || (floor === 0 && heroCovered)
+        if (node.inert !== inert) node.inert = inert
       }
     },
     resize(next) {

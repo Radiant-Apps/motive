@@ -383,7 +383,7 @@ export const report = Effect.runSync(
             {
               lead: "Running work and `untried`",
               detail:
-                "The checker cannot synthesize events that a running Activity `sends` or a child `emits` (child emissions are always recorded as `untried`, even if the tag is listed in `events`). Active listeners for those events mark an otherwise clean search `Partial` instead of reporting a false deadlock.",
+                "For events that active rules can hear, the checker marks a running Activity’s event as `untried` only if the search skipped that tag in this state. If the search tried it here, a clean run can still report `Passed` with `exhaustive: true`. A running child’s emission always counts as `untried`, even if `events` lists the same tag. An `untried` event makes an otherwise clean run `Partial` and rules out a deadlock verdict for that state.",
             },
             {
               lead: "Timers and Resource expiry",

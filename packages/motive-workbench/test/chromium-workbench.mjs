@@ -399,7 +399,7 @@ const note = "Error rate back to baseline"
 const noteField = '.mw-controls input[name="note"]'
 
 async function position(ui, seq, head, pinned) {
-  const label = pinned ? `-${head - seq} ${head - seq === 1 ? "step" : "steps"}` : "LIVE"
+  const label = pinned ? `${head - seq} ${head - seq === 1 ? "step" : "steps"} back` : "LIVE"
   await ui.wait(
     `${get(badge)}.textContent === "${label}" && ${get(selected)}?.dataset.seq === "${seq}" && ${get(liveRow)}?.dataset.seq === "${head}"`,
   )
