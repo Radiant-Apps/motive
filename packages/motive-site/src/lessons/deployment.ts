@@ -279,7 +279,7 @@ export const deployment = defineLesson({
         },
         {
           _tag: "Code",
-          filename: "alchemy-server.ts",
+          filename: "server.ts",
           language: "ts",
           code: serverCode,
         },
@@ -908,7 +908,11 @@ export const host = Sandbox.modal({
         },
         {
           _tag: "Paragraph",
-          text: "`TimelySqlMessageStorage` tracks the next deadline. PostgreSQL notifications wake other runners when an earlier timer or retry arrives. The example runs a single Node host against PostgreSQL.",
+          text: "`TimelySqlMessageStorage` tracks the next deadline. PostgreSQL notifications wake other runners when an earlier timer or retry arrives. The example starts one runner.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'For automatic takeover, run several hosts against the same PostgreSQL database with `runnerStorage: "sql"`. Give each runner its own `shardingConfig.runnerAddress` and at least three database connections. Use the same table prefixes and shard count on every host. When a runner crashes, another can take over after the shard lease expires. The default `runnerStorage: "memory"` is for one runner.',
         },
         {
           _tag: "Code",

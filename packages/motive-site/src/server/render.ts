@@ -84,6 +84,23 @@ function escapeHtml(text: string) {
     .replaceAll('"', "&quot;")
 }
 
+export function renderCrawlFiles(routes: readonly string[], origin = defaultOrigin) {
+  const base = origin.replace(/\/$/u, "")
+  const urls = routes
+    .filter((path) => path !== "/404")
+    .map((path) => "  <url><loc>" + escapeHtml(base + path) + "</loc></url>")
+  return {
+    robots: "User-agent: *\nAllow: /\n\nSitemap: " + base + "/sitemap.xml\n",
+    sitemap: [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls,
+      "</urlset>",
+      "",
+    ].join("\n"),
+  }
+}
+
 export function renderSiteDocument<P, M, Msg, Events>({
   app,
   props,

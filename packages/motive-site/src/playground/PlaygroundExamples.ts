@@ -334,8 +334,7 @@ export function playgroundSiblings(
   for (const section of lesson?.proseSections ?? []) {
     for (const block of section.blocks) {
       if (block._tag !== "Code" || block.language !== "ts" || !block.filename) continue
-      const name = block.filename === "alchemy-server.ts" ? "server.ts" : block.filename
-      available.set(name, block.code)
+      available.set(block.filename, block.code)
     }
   }
   const files = new Map<string, string>()

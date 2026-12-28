@@ -198,7 +198,7 @@ async function pruneRoutes(dir) {
 }
 
 export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
-  const { getStaticRoutes, renderSiteDocument } = await import("../dist/server/render.js")
+  const { getStaticRoutes, renderCrawlFiles, renderSiteDocument } = await import("../dist/server/render.js")
   const { buildSearchIndex } = await import("../dist/search/index.js")
   const { generateLlmsTxt } = await import("../dist/llms/generate.js")
   const { SiteRoute } = await import("../dist/contracts.js")
@@ -257,7 +257,14 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   // Names change with the content, so remove what an earlier build left here.
   for (const name of await readdir(join(rootDir, "assets")).catch(() => []))
     if (/\.(?:js|css|json)$/u.test(name)) await rm(join(rootDir, "assets", name))
-  const assets = [await write("llms.txt", summary), await write("llms-full.txt", full)]
+  const origin = process.env.MOTIVE_SITE_ORIGIN
+  const { robots, sitemap } = renderCrawlFiles(routes, origin)
+  const assets = [
+    await write("llms.txt", summary),
+    await write("llms-full.txt", full),
+    await write("robots.txt", robots),
+    await write("sitemap.xml", sitemap),
+  ]
   async function writeHashed(name, content) {
     names[name] = withHash(name, content)
     assets.push(await write("assets/" + names[name], content))
@@ -352,7 +359,6 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   const pages = []
   const polarity = "light"
   const assetBase = "/assets"
-  const origin = process.env.MOTIVE_SITE_ORIGIN ?? "https://motive.radiantops.com"
   const renderWorkbench = makeWorkbenchSlotRenderer()
   for (const path of routes) {
     const parsed = SiteRoute.parse(path)

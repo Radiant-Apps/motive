@@ -642,7 +642,7 @@ it("switches all seven typed deployment plans without restarting a paused Desk",
   expect(beat(deployment, 1).sourceCode).toContain("Motive.make")
   expect(beat(deployment, 3).sourceCode).toContain("Sandbox.externalVault")
   expect(deployment.proseSections.flatMap((section) => section.blocks)).toContainEqual(
-    expect.objectContaining({ _tag: "Code", filename: "alchemy-server.ts" }),
+    expect.objectContaining({ _tag: "Code", filename: "server.ts" }),
   )
   const run = runtime(deployment, 2)
   const paused = run.dispatch("Pause")
@@ -1147,22 +1147,29 @@ it("follows the machine with its data, its stuck order, its secrets, two decisio
     "11.3 µs",
     "708 B",
     "10,000",
-    "4.5 KB",
+    "4",
   ])
   expect([...host.querySelectorAll(".ms-engine-list code")].map((name) => name.textContent)).toEqual([
     "StatechartEngine.layerMemory",
     "BrowserStatechartEngine.layer",
-    "ClusterStatechartEngine.layerSingle",
+    'ClusterStatechartEngine.layerSingle({ runnerStorage: "sql", shardingConfig })',
   ])
   const home = element(host, ".ms-home").textContent!
   expect(home).toContain("78,000 transitions a second on one thread, measured on a two-state counter")
-  expect(home).toContain("runs the same checkpoint write count as a single activity")
-  expect(home).toContain("Average WAL per step for a machine holding a 100 KB unchanged field")
+  expect(home).toContain("raised the limit from 4,096 to 20,000")
+  expect(home).toContain("four SQL writes to add, restart, or finish one activity at every size")
+  expect(element(host, ".ms-speed a").getAttribute("href")).toBe(
+    "https://github.com/Radiant-Apps/motive/blob/main/packages/motive-cluster/proof/Scale.ts",
+  )
   expect(element(host, '[data-floor="3"]').textContent).toContain(
     "Saved Activity outcomes are not re-run; work still in flight, or outbound settlement after a crash, can retry under a stable idempotency key and monotonic settlement order",
   )
-  expect(home).toContain("while durable storage stays intact")
-  expect(home).toContain("after shard lock expiry")
+  expect(home).toContain(
+    "With shared PostgreSQL, another runner takes over automatically when the shard lease expires",
+  )
+  expect(element(host, '.ms-engine-list [data-engine="cluster"] a').getAttribute("href")).toBe(
+    "/docs/deployment/overview#single-sqlclient-architecture",
+  )
   expect(home).toContain("any host supplying a memory timeline")
   expect(home).toContain("plus livelocks when you add a liveness property")
   expect(home).toContain("outcomes you supply, up to your search bound, to surface deadlocks")

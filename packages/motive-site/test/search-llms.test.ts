@@ -482,6 +482,25 @@ describe("documentation and shell", () => {
 })
 
 describe("machine-readable documentation", () => {
+  it("preserves TypeScript type arguments inside fenced programs and inline code", () => {
+    const { full } = generateLlmsTxt(createSiteCatalog())
+    const programs = Array.from(full.matchAll(/^(`{3,})ts\n([\s\S]*?)\n\1$/gmu), (match) => match[2]!)
+    expect(programs.some((source) => source.includes('Playback.as<Track>()("Track")'))).toBe(true)
+    expect(programs.join("\n")).not.toMatch(/&(?:lt|gt);/u)
+    expect(full).not.toContain("alchemy-server.ts")
+    expect(full).toContain('import { app } from "./server.ts"')
+
+    const inline = "`read<Input>()` and ``pick<Map, Select, Option>(`key`)``"
+    const source = 'const marker = "```"\nconst input = read<Input>()\nconst tag = `<track>`'
+    const result = generateLlmsTxt({
+      ...rich(),
+      lessons: [{ ...lesson, deck: "Use<div>" + inline + "</div> <track> `" }],
+      playgroundExamples: [{ ...example, sourceCode: source }],
+    })
+    expect(result.full).toContain("Use&lt;div&gt;" + inline + "&lt;/div&gt; &lt;track&gt;")
+    expect(result.full).toContain("````ts\n" + source + "\n````")
+  })
+
   it("prints each source once, links repeat programs and projects the initial adaptive note", () => {
     const catalog = createSiteCatalog()
     const { full } = generateLlmsTxt(catalog)
@@ -583,12 +602,42 @@ describe("repeat site build", () => {
     await writeFile(join(outDir, "assets/marble-lookdev-obsolete.js"), "Retired")
     await writeFile(join(outDir, ".keep"), "preserved")
     vi.stubEnv("MOTIVE_SITE_LOOKDEV", undefined)
+    vi.stubEnv("MOTIVE_SITE_ORIGIN", undefined)
     manifest = (await buildSite({ outDir })).manifest
   }, 60_000)
 
   afterAll(async () => {
     vi.unstubAllEnvs()
     await rm(outDir, { recursive: true, force: true })
+  })
+
+  it("publishes a crawl policy and a sitemap of every canonical page", async () => {
+    const origin = "https://motive.radiantops.com"
+    expect(await readFile(join(outDir, "robots.txt"), "utf8")).toBe(
+      "User-agent: *\nAllow: /\n\nSitemap: " + origin + "/sitemap.xml\n",
+    )
+    const xml = await readFile(join(outDir, "sitemap.xml"), "utf8")
+    const sitemap = new DOMParser().parseFromString(xml, "application/xml")
+    expect(sitemap.querySelector("parsererror")).toBeNull()
+    expect(sitemap.querySelector("urlset")?.getAttribute("xmlns")).toBe(
+      "http://www.sitemaps.org/schemas/sitemap/0.9",
+    )
+    expect(Array.from(sitemap.querySelectorAll("urlset > url > loc"), (loc) => loc.textContent)).toEqual(
+      getStaticRoutes(createSiteCatalog())
+        .filter((path) => path !== "/404")
+        .map((path) => origin + path),
+    )
+    expect(manifest.assets.map(({ file }) => file)).toEqual(
+      expect.arrayContaining(["robots.txt", "sitemap.xml"]),
+    )
+  })
+
+  it("links the Back exercise directly to the interactive Nested Routing step", async () => {
+    const html = await readFile(join(outDir, "docs/recipes/overview/index.html"), "utf8")
+    const page = new DOMParser().parseFromString(html, "text/html")
+    const row = Array.from(page.querySelectorAll("#jobs tr")).find((tr) => tr.textContent.includes("Back"))
+    expect(row?.querySelector("a")?.getAttribute("href")).toBe("/docs/recipes/nested-routing#beat-1")
+    expect(row?.textContent).not.toContain("Playground")
   })
 
   it("omits the marble lookdev page, script and asset mapping by default", async () => {

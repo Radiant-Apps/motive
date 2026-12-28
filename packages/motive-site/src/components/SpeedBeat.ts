@@ -1,9 +1,10 @@
 import type { View } from "effect/ui"
+import { repositoryUrl } from "./Header.js"
 import type { SiteView } from "./Html.js"
 import type { Shapes } from "./isometric.js"
 
 const medianUs = 11.3
-const deltaKB = 4.5
+const checkpointWrites = 4
 const range = (count: number) => Array.from({ length: count }, (_, i) => i)
 
 /** Each gauge draws the sentence beside it to scale, and nothing it cannot support. */
@@ -30,18 +31,16 @@ const gauges = {
     ),
   ],
   // Log scale for the three measured rosters (1, 100, 10,000).
-  // Five checkpoint writes at every size.
+  // Four checkpoint writes at every size.
   level: (h) => [
     h.path.class("ms-gauge-bars").attr("d", "M17 36V32M120 36V20M223 36V8"),
     h.path.class("ms-gauge-mark").attr("d", "M0 4H240"),
   ],
-  // Compare step writes with the unchanged 100 KB field on the same scale.
-  delta: (h) => [
-    h.path.class("ms-gauge-cells").attr("d", "M0 10H240V30H0Z"),
-    h.rect
-      .class("ms-gauge-mark")
-      .attrs({ x: "0", y: "6", width: String((240 * deltaKB) / 100), height: "28" }),
-  ],
+  // One cell per SQL statement in the checkpoint writer.
+  writes: (h) =>
+    range(checkpointWrites).map((i) =>
+      h.rect.class("ms-gauge-mark").attrs({ x: String(i * 63), y: "10", width: "51", height: "20" }),
+    ),
 } satisfies Record<string, <Msg>(h: SiteView<Msg>) => Shapes<Msg>>
 
 const figures = [
@@ -64,14 +63,14 @@ const figures = [
     "10,000",
     "",
     "level",
-    "Adding, updating, or finishing one runs the same checkpoint write count as a single activity.",
+    "We raised the limit from 4,096 to 20,000 and tested groups of 1, 100, and 10,000 activities.",
   ],
   [
-    "Written to Postgres per step",
-    String(deltaKB),
-    "KB",
-    "delta",
-    "Average WAL per step for a machine holding a 100 KB unchanged field. Unchanged fields and members are written again only when they change.",
+    "Checkpoint writes per change",
+    String(checkpointWrites),
+    "",
+    "writes",
+    "The checkpoint took four SQL writes to add, restart, or finish one activity at every size.",
   ],
 ] as const
 
@@ -97,6 +96,10 @@ export function SpeedBeat<Msg>(h: SiteView<Msg>): View.Content<Msg> {
                     .attrs({ viewBox: "0 0 241 40", "aria-hidden": "true" })
                     .children(gauges[gauge](h)),
                   detail,
+                  gauge === "writes" &&
+                    h.a
+                      .attr("href", repositoryUrl + "/blob/main/packages/motive-cluster/proof/Scale.ts")
+                      .children(" See the scale test →"),
                 ),
             ),
           ),

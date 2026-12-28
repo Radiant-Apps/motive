@@ -86,10 +86,10 @@ export const recipes = defineLesson({
               "`pnpm run typecheck`, then `pnpm start` and `pnpm run client Sam` in `starters/ticket-alchemy`",
             ],
             [
-              "Nested route drafts (`Nested Routing`)",
+              "Nested route drafts",
               "Route scope owns local notes while server owns `Ticket`",
-              "Click `Back` with a dirty draft; `Ticket` stays `Assigned`",
-              "Interactive step in `Nested Routing` or Playground",
+              "Click `Type note`, `Assign ticket`, then `Back`. `Ticket` stays `Assigned`.",
+              "[Nested Routing](/docs/recipes/nested-routing#beat-1)",
             ],
             [
               "`ModelCheck` with input and timers (`#modelcheck-input-and-timers`)",

@@ -208,7 +208,6 @@ export const homeStyles = `
     }
     .ms-gauge-dots { stroke-width: 4; stroke-linecap: round; }
     .ms-gauge-bars { stroke-width: 34; stroke: color-mix(in oklab, var(--ms-ink-muted) 34%, transparent); }
-    .ms-gauge-cells { stroke: color-mix(in oklab, var(--ms-ink-muted) 60%, transparent); }
     .ms-gauge path.ms-gauge-mark { stroke: var(--ms-accent); stroke-width: 2.5; }
     .ms-gauge rect.ms-gauge-mark { stroke: none; fill: var(--ms-accent); }
 
