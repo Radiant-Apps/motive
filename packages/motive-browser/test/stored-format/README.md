@@ -22,7 +22,7 @@ The two events of a line are stored in the opposite order, because a random name
 
 Both were recorded with the simulated IndexedDB of the other tests. `stored-format.test.ts` replays them there. `cases.ts` says what each part has to do, and `record.ts` records both histories again.
 
-[`real-browsers.mjs`](../real-browsers.mjs) does all this in Chromium, Firefox and WebKit, or in a browser that you open by hand. Its first lines say how to start it. Each browser stores both databases, and workers in it record both histories again. Then the browser is closed and opened. It has to find every database unchanged, and all machines have to go on.
+[`real-browsers.ts`](../real-browsers.ts) does all this in Chromium, Firefox and WebKit, or in a browser that you open by hand. Its first lines say how to start it. Each browser stores both databases, and workers in it record both histories again. Then the browser is closed and opened. It has to find every database unchanged, and all machines have to go on.
 
 The new recordings have to match the files here. `compare.ts` leaves out times, random names and what is made from these, and how often a message to a parked parent was tried. But it checks that the same names belong together and keep their format, that a timer, a retry or an expiry has the same delay everywhere it is saved, and that a receipt is kept as long as before. It does not compare the two keys, which the replay checks.
 

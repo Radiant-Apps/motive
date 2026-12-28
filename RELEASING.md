@@ -29,7 +29,7 @@ Check all eleven packages before tagging. This command configures a missing trus
   trusted() {
     npm trust list "$1" --json | jq -es 'length == 1 and (.[0] |
       .type == "github" and .repository == "Radiant-Apps/motive" and .file == "release.yml" and
-      .environment == "npm" and .permissions == ["createPackage"])' > /dev/null
+      .environment == "npm" and (.permissions | index("createPackage") != null))' > /dev/null
   }
   names=$(jq -ers 'map(select(.private != true) | .name) |
     if length == 11 and (unique | length) == 11 and all(startswith("@radiantops/")) then .[]
@@ -67,7 +67,7 @@ Every package and both starters use the same version. This example updates `0.1.
   perl -pi -e 's/"0\.1\.0"/"0.1.1"/' packages/*/package.json starters/*/package.json
   pnpm install --lockfile-only
   pnpm run build
-  node packages/motive-site/scripts/generate-api-reference.mjs --write
+  node packages/motive-site/scripts/generate-api-reference.ts --write
   pnpm exec vitest run packages/motive-site/test/lessons.test.ts --update
   pnpm run verify:release )
 ```

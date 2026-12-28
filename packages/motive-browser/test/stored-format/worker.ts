@@ -9,7 +9,7 @@ import { recordings, type Make, type Recorded } from "./cases.js"
 import { read } from "./database.js"
 import { record } from "./record.js"
 
-// The worker of `real-browsers.mjs`. Its name says what it does, and with which database.
+// The worker of `real-browsers.ts`. Its name says what it does, and with which database.
 declare const self: SharedWorkerHostLike & {
   readonly name: string
   readonly navigator: { readonly locks: LockManagerLike }

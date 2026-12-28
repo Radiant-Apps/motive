@@ -18,7 +18,7 @@ import ts from "typescript-ts6"
 import type { DraftCall } from "../src/lessons/charts/draft.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
-import { bundleBrowser } from "../scripts/build-site.mjs"
+import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
 

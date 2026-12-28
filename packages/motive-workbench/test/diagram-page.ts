@@ -275,7 +275,8 @@ async function acquire() {
   function pose() {
     const rect = (state: Element) => {
       const body = state.querySelector(':scope > rect:not([fill="none"])')!
-      return ["x", "y", "width", "height", "rx"].map((key) => Number(body.getAttribute(key)))
+      const value = (key: string) => Number(body.getAttribute(key))
+      return [value("x"), value("y"), value("width"), value("height"), value("rx")] as const
     }
     const root = element('[data-state="state:"]')
     const group =
@@ -453,4 +454,5 @@ async function acquire() {
   }
 }
 
+export type DiagramService = Awaited<ReturnType<typeof acquire>>
 Object.assign(window, { acquire })

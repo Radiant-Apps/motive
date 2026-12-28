@@ -14,7 +14,7 @@ import { delimiter, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it, onTestFinished } from "vitest"
 
-const source = fileURLToPath(new URL("../publish-release.mjs", import.meta.url))
+const source = fileURLToPath(new URL("../publish-release.ts", import.meta.url))
 
 // Stands in for npm. The registry is a directory with one integrity file per published archive.
 const npm = `#!/usr/bin/env node
@@ -52,9 +52,11 @@ const fixture = () => {
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
   const bin = join(cwd, "bin")
   const registry = join(cwd, "registry")
-  const script = join(cwd, "scripts/publish-release.mjs")
+  const script = join(cwd, "scripts/publish-release.ts")
   const release = join(cwd, "release")
   for (const directory of [bin, registry, release, dirname(script)]) mkdirSync(directory)
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ type: "module" }))
+  writeFileSync(join(bin, "package.json"), JSON.stringify({ type: "commonjs" }))
   copyFileSync(source, script)
   writeFileSync(join(bin, "npm"), npm)
   chmodSync(join(bin, "npm"), 0o755)

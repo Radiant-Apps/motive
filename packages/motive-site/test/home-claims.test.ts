@@ -2,7 +2,7 @@ import { Activity, Resource, Rules, State, Statechart, StatechartEngine, States 
 import { Deferred, Effect, Exit, Schema } from "effect"
 import ts from "typescript-ts6"
 import { describe, expect, it } from "vitest"
-import { checkTypeChecks, diagnose } from "../scripts/type-checks.mjs"
+import { checkTypeChecks, diagnose } from "../scripts/type-checks.ts"
 import { typeChecks, underlined } from "../src/data/typeChecks.js"
 import { serialize } from "../src/lessons/wave2d/inputs.js"
 
