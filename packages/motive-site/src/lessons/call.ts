@@ -52,7 +52,7 @@ function registration(step: number, ...focus: string[]) {
       host ? "{ Effect, Layer, Schema }" : step >= 10 ? "{ Effect, Schema }" : "{ Schema }",
     )
   const install = host
-    ? "// pnpm add @radiantops/motive@0.1.0 effect@4.2.1 @effect/platform-node@4.2.1\n"
+    ? "// pnpm add @radiantops/motive@0.1.1 effect@4.2.1 @effect/platform-node@4.2.1\n"
     : ""
   const program = install + imports + "\n\n" + source
   return {
@@ -235,7 +235,7 @@ export const call = defineLesson({
         {
           _tag: "Code",
           language: "bash",
-          code: `pnpm add -D @radiantops/motive-lint@0.1.0
+          code: `pnpm add -D @radiantops/motive-lint@0.1.1
 pnpm exec motive-lint call.ts`,
         },
       ],

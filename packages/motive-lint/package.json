@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-lint",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Chart-definition house-style analyzer, oxlint plugin, and codemod CLI for Motive",
   "keywords": [
     "effect",

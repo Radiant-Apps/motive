@@ -6,7 +6,7 @@ export const apiReferenceData = {
   packages: [
     {
       name: "@radiantops/motive",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Typed state machines for Effect",
       subpaths: [
         {
@@ -211,7 +211,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-storage",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Durable SQL state machine storage and inspection",
       subpaths: [
         {
@@ -246,7 +246,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-cluster",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "An Effect Cluster engine for Motive state machines",
       subpaths: [
         {
@@ -268,7 +268,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-rpc",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Remote Motive views, inspection and operator commands over Effect RPC",
       subpaths: [
         {
@@ -298,7 +298,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-browser",
-      version: "0.1.0",
+      version: "0.1.1",
       description:
         "Durable browser SharedWorker engine, IndexedDB storage, and multi-tab client bridge for Motive",
       subpaths: [
@@ -353,7 +353,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-ui",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Renderer-neutral UI, diagram read-model, layout, and workbench contracts for Motive",
       subpaths: [
         {
@@ -680,7 +680,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-ui-effect",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Motive chart sources, components and test bridges for Effect UI",
       subpaths: [
         {
@@ -718,7 +718,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-layout-elkjs",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "ELK layout provider for Motive state machine UI contracts",
       subpaths: [
         {
@@ -742,7 +742,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-workbench",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Interactive state machine diagrams, timeline and inspector for Motive and Effect UI",
       subpaths: [
         {
@@ -992,7 +992,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-lint",
-      version: "0.1.0",
+      version: "0.1.1",
       description: "Chart-definition house-style analyzer, oxlint plugin, and codemod CLI for Motive",
       subpaths: [
         {
@@ -1095,7 +1095,7 @@ export const apiReferenceData = {
     },
     {
       name: "@radiantops/motive-alchemy",
-      version: "0.1.0",
+      version: "0.1.1",
       description:
         "Infrastructure-as-Effects deployment adapter and turnkey durable Node host for Motive state machines on Alchemy v2",
       subpaths: [

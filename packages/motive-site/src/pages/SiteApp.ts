@@ -252,7 +252,7 @@ function metadata({ route }: Model, catalog: SiteCatalog) {
     case "DocsIndex":
       return {
         title: "Motive Docs",
-        description: "Interactive TypeScript state machine guides and API reference for Motive 0.1.0.",
+        description: "Interactive TypeScript state machine guides and API reference for Motive 0.1.1.",
       }
     case "DocsSection":
     case "DocsLesson": {
