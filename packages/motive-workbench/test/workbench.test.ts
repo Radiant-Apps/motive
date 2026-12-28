@@ -755,6 +755,49 @@ it.effect("drives all five chart regions through typed commands and projects a c
   }).pipe(Effect.provide(StatechartEngine.layerMemory)),
 )
 
+it.live("keeps the latest target of a fast scrub, and every command between two scrubs", () =>
+  Effect.gen(function* () {
+    const { controller, client } = yield* open
+    // A drag reports far more positions than the mailbox can hold.
+    for (let i = 0; i < 1000; i++) controller.onCommand(new Command.PreviewMacrostep({ seq: 1 + (i % 2) }))
+    controller.onCommand(new Command.SelectMode({ mode: "JSON" }))
+    for (let i = 0; i < 1000; i++) controller.onCommand(new Command.PreviewMacrostep({ seq: 2 - (i % 2) }))
+    // Only the second drag ends at the first step.
+    while ((yield* controller.read).selectedSeq !== 1) yield* Effect.sleep("10 millis")
+    const tags = (yield* client.timeline()).entries.map(({ event }) =>
+      typeof event === "object" && event !== null && "_tag" in event ? event._tag : undefined,
+    )
+    expect(tags.filter((tag) => tag === "PreviewMacrostep").length).toBeLessThanOrEqual(4)
+    expect(tags).toContain("SelectMode")
+    expect(tags.lastIndexOf("PreviewMacrostep")).toBeGreaterThan(tags.indexOf("SelectMode"))
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
+it.live("reports a command it has no room for and keeps the ones it took", () =>
+  Effect.gen(function* () {
+    const { client, data } = yield* open
+    const errors: unknown[] = []
+    const controller = yield* bindWorkbenchChart(client, () => data, {
+      commandCapacity: 2,
+      onError: (cause) => errors.push(Cause.squash(cause)),
+    })
+    controller.onCommand(new Command.SelectMode({ mode: "JSON" }))
+    controller.onCommand(new Command.ShowObservedPaint())
+    controller.onCommand(new Command.ResizeInspector({ widthPercent: 42 }))
+    controller.onCommand(new Command.ShowModelPaint())
+    expect(errors.at(-1)).toMatchObject({
+      _tag: "CommandCapacityExceeded",
+      command: "ShowModelPaint",
+      capacity: 2,
+    })
+    for (;;) {
+      const view = yield* controller.read
+      if (view.inspectorMode === "JSON" && view.paintMode === "observed") break
+      yield* Effect.sleep("10 millis")
+    }
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
 it.effect(
   "forks the visible pin from the hydrated shell and compares a simulated Cancel with a separate live subject",
   () =>

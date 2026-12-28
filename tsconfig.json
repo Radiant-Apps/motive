@@ -170,6 +170,7 @@
           "effect/workers/WorkerError#WorkerUnknownError"
         ],
         "diagnosticSeverity": {
+          "effectFnOpportunity": "error",
           "floatingEffect": "error",
           "floatingEffectInVitest": "error",
           "globalRandom": "error",
@@ -181,7 +182,8 @@
           "missingEffectError": "error",
           "missingLayerContext": "error",
           "runEffectInsideEffect": "error",
-          "returnEffectInGen": "error"
+          "returnEffectInGen": "error",
+          "tryCatchInEffectGen": "error"
         },
         "overrides": [
           {
@@ -292,6 +294,7 @@
     "packages/*/fixtures",
     "packages/*/test",
     "packages/*/consumer/*.ts",
+    "scripts/*.ts",
     "scripts/test"
   ],
   "exclude": ["packages/motive-alchemy/**", "packages/motive-site/test/deployment.test.ts"]

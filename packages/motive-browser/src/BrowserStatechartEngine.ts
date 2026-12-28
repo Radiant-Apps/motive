@@ -189,11 +189,27 @@ export interface ResidentOptions {
   readonly lockName?: string
   readonly onRetire?: Effect.Effect<void>
   readonly retireTimeoutMs?: number
+  /** How many requests one tab can have unanswered. A request beyond these is
+   * answered at once with `RequestCapacityExceeded`. Defaults to 1,024. */
+  readonly maximumRequestsPerTab?: number
+  /** How many streams one tab can have open. Defaults to 256. */
+  readonly maximumStreamsPerTab?: number
+  /** How many messages from all tabs wait for the worker to read them.
+   * Defaults to 4,096. */
+  readonly inboxCapacity?: number
+}
+const limit = (value: number | undefined, fallback: number, name: string) => {
+  const chosen = value ?? fallback
+  if (!Number.isSafeInteger(chosen) || chosen < 1)
+    throw new RangeError(name + " must be a positive integer, not " + String(value))
+  return chosen
 }
 
 interface Peer {
   readonly port: PortLike
   readonly streams: Map<string, Fiber.Fiber<void>>
+  /** Requests this tab is waiting for. */
+  requests: number
   readonly close: () => void
   /** Close a port whose tab may still be listening. */
   readonly drop: () => void
@@ -205,6 +221,15 @@ interface Inbound {
   readonly peer: Peer
   readonly message: ClientWireMessage
 }
+type Addressed = WireRequestOp | WireStreamOp
+/** Whom a refused request was for. Only the operator's list has no instance. */
+function addressOf(op: Addressed) {
+  if ("target" in op) return whoOf(op.target)
+  if ("request" in op) return whoOf(op.request.target)
+  return { chartName: op.chartName, instanceId: "instanceId" in op ? op.instanceId : "" }
+}
+const refusal = (op: Addressed, capacity: number) =>
+  encodeFault(new Engine.RequestCapacityExceeded({ ...addressOf(op), capacity }))
 
 /** Why a worker could not start, in the app's own terms. */
 function startFailure(cause: Cause.Cause<unknown>) {
@@ -237,10 +262,13 @@ export function runWithRuntime<E = never, R = never>(
 ): Effect.Effect<void, E | Engine.GenerationProtocolFailure, Exclude<R, Scope.Scope>> {
   return Effect.suspend(() => {
     const { worker } = options
+    const maximumRequests = limit(options.maximumRequestsPerTab, 1024, "maximumRequestsPerTab")
+    const maximumStreams = limit(options.maximumStreamsPerTab, 256, "maximumStreamsPerTab")
+    const inboxCapacity = limit(options.inboxCapacity, 4096, "inboxCapacity")
     const locks: LockManagerLike | undefined = options.locks ?? globalThis.navigator?.locks
     let alive: ReturnType<typeof beginRequest> | undefined
     const serveTabs = Effect.gen(function* () {
-      const inbox = yield* Queue.unbounded<Inbound>()
+      const inbox = yield* Queue.bounded<Inbound>(inboxCapacity)
       const drained = yield* Deferred.make<void>()
       const visited = yield* Deferred.make<void>()
       const peers = new Map<PortLike, Peer>()
@@ -286,7 +314,18 @@ export function runWithRuntime<E = never, R = never>(
             if (data.kind === "RetireAck" && data.generation === retiring) acknowledge(peer)
             return
           }
-          Queue.offerUnsafe(inbox, { peer, message: data })
+          if (!Queue.offerUnsafe(inbox, { peer, message: data })) overflow(data)
+        }
+        // The worker is so far behind that it has no room for this message.
+        // Answer a request or stream at once. Anything else would be lost, so the
+        // tab has to connect again.
+        function overflow(data: ClientWireMessage) {
+          if (data.kind !== "Request" && data.kind !== "StreamOpen") return drop()
+          const error = refusal(data.op, inboxCapacity)
+          const reply = { __motiveBrowser: BrowserWireVersion, generation: data.generation } as const
+          if (data.kind === "Request")
+            return peer.post({ ...reply, kind: "Response", requestId: data.requestId, ok: false, error })
+          peer.post({ ...reply, kind: "StreamEnd", streamId: data.streamId, error })
         }
         // A newer tab can ask for something this release does not have. Answer
         // that request alone, so the tab keeps its other work.
@@ -326,6 +365,7 @@ export function runWithRuntime<E = never, R = never>(
         const peer: Peer = {
           port,
           streams,
+          requests: 0,
           close,
           drop,
           post(data) {
@@ -458,6 +498,15 @@ export function runWithRuntime<E = never, R = never>(
               return
             case "Request": {
               const { requestId } = m
+              if (peer.requests >= maximumRequests)
+                return peer.post({
+                  ...base,
+                  kind: "Response",
+                  requestId,
+                  ok: false,
+                  error: refusal(m.op, maximumRequests),
+                })
+              peer.requests++
               const reply = Effect.gen(function* () {
                 const result = yield* outcome(serve(runtime, m.op))
                 if (retiring !== undefined || !peers.has(peer.port)) return
@@ -469,13 +518,26 @@ export function runWithRuntime<E = never, R = never>(
                     ? { ok: false, error: encodeFault(result.failure) }
                     : { ok: true, value: result.success }),
                 })
-              })
+              }).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    peer.requests--
+                  }),
+                ),
+              )
               yield* Effect.forkIn(reply, scope)
               return
             }
             case "StreamOpen": {
               const { streamId } = m
               if (peer.streams.has(streamId)) return peer.drop()
+              if (peer.streams.size >= maximumStreams)
+                return peer.post({
+                  ...base,
+                  kind: "StreamEnd",
+                  streamId,
+                  error: refusal(m.op, maximumStreams),
+                })
               const consume = Effect.gen(function* () {
                 const result = yield* outcome(
                   Stream.runForEach(watch(runtime, m.op), (frame) =>

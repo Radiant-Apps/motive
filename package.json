@@ -27,7 +27,7 @@
     "elk:chromium": "node packages/motive-layout-elkjs/test/chromium-elk.mjs",
     "lint:pack": "node packages/motive-lint/scripts/pack.mjs",
     "lint:falsify": "node packages/motive-lint/scripts/falsify.mjs",
-    "effect:falsify": "node scripts/falsify-effects.mjs",
+    "effect:falsify": "node scripts/falsify-effects.ts",
     "browser:pack": "node packages/motive-browser/scripts/pack.mjs",
     "browser:falsify": "node packages/motive-browser/scripts/falsify.mjs",
     "browser:chromium": "node packages/motive-browser/test/chromium-send.mjs",

@@ -51,6 +51,10 @@ export interface Options extends Limits {
   readonly timelineRetention?: number
   readonly development?: boolean
   readonly receiptLifetimeMillis?: number
+  /** How many discarded sends one machine holds before it takes them. A send
+   * beyond these fails with `RequestCapacityExceeded`. Defaults to 4,096, as
+   * Cluster's `mailboxCapacity` does. */
+  readonly mailboxCapacity?: number
 }
 type Call<A> = Effect.Effect<A, Fault>
 /** Work that can fail and then runs again. Only then is it handed the redrive. */
@@ -341,6 +345,8 @@ export function makeRuntime(scope: Scope.Scope, options: Options = {}) {
     (!Number.isSafeInteger(options.receiptLifetimeMillis) || options.receiptLifetimeMillis < 0)
   )
     fail("InvalidReceiptLifetime")
+  const mailboxCapacity = options.mailboxCapacity ?? 4096
+  if (!Number.isSafeInteger(mailboxCapacity) || mailboxCapacity < 1) fail("InvalidMailboxCapacity")
   let book: Protocol.LedgerTable = Object.freeze({})
   const get = (name: string, id: string) => charts.get(name)?.instances.get(id)
   // Only instances with a subscriber need to be revisited when another
@@ -1782,6 +1788,8 @@ export function makeRuntime(scope: Scope.Scope, options: Options = {}) {
             const { chartName, instanceId } = c
             if (!c.head && c.reg.program.chart.input)
               throw new Engine.InstanceNotStarted({ chartName, instanceId })
+            if (c.line && c.line.length >= mailboxCapacity)
+              throw new Engine.RequestCapacityExceeded({ chartName, instanceId, capacity: mailboxCapacity })
             const item = { run, event, taken: Deferred.makeUnsafe<void>() }
             if (c.line) return void c.line.push(item)
             c.starters = (c.starters ?? 0) + 1

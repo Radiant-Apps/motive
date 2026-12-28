@@ -12,5 +12,42 @@
       "error",
       { "additionalTestBlockFunctions": ["contract", "it.effect", "it.live"] }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "Queue",
+            "property": "unbounded",
+            "message": "Production code bounds its queues. Use Queue.bounded, Queue.sliding or Queue.dropping, and decide what a full queue means."
+          },
+          {
+            "object": "PubSub",
+            "property": "unbounded",
+            "message": "Production code bounds its PubSubs. Use PubSub.bounded, PubSub.sliding or PubSub.dropping."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "effect/Queue",
+                "importNames": ["unbounded"],
+                "message": "Production code bounds its queues. Use Queue.bounded, Queue.sliding or Queue.dropping, and decide what a full queue means."
+              },
+              {
+                "name": "effect/PubSub",
+                "importNames": ["unbounded"],
+                "message": "Production code bounds its PubSubs."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

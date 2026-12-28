@@ -2,7 +2,7 @@
 export const apiReferenceData = {
   packageCount: 11,
   subpathCount: 50,
-  symbolCount: 951,
+  symbolCount: 952,
   packages: [
     {
       name: "@radiantops/motive",
@@ -961,6 +961,7 @@ export const apiReferenceData = {
           stability: "public",
           symbols: [
             { name: "BindOptions", kind: "interface" },
+            { name: "CommandCapacityExceeded", kind: "class" },
             { name: "ConfigurationPreview", kind: "value" },
             { name: "MAX_MOUNTED_ROWS", kind: "value" },
             { name: "MacrostepList", kind: "value" },

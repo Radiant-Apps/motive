@@ -1,7 +1,19 @@
 import { type Frame, Selection, type Statechart } from "@radiantops/motive"
 import { eventName } from "@radiantops/motive/driver"
 import { type Command, DiagramModel, ReadModel, WorkbenchChart as W } from "@radiantops/motive-ui"
-import { Cause, DateTime, Effect, Equal, Option, Predicate, Queue, Result, Stream, Struct } from "effect"
+import {
+  Cause,
+  DateTime,
+  Effect,
+  Equal,
+  Option,
+  Predicate,
+  Queue,
+  Result,
+  Schema,
+  Stream,
+  Struct,
+} from "effect"
 import type { MacrostepSummaryRow, ManualSendRequest, WorkbenchProps } from "../Contracts.js"
 import type { EventSchemas, SendEvent } from "../Controls.js"
 import {
@@ -563,7 +575,26 @@ export function dispatchWorkbench(client: WorkbenchClient, command: Command.Work
 export interface BindOptions extends Omit<WorkbenchBindings, "onCommand"> {
   readonly fork?: ForkBridge
   readonly onError?: (cause: Cause.Cause<DispatchError | ProjectionError>) => void
+  /** How many commands can wait for the chart. Defaults to 256. A command beyond
+   * these is reported to `onError` as `CommandCapacityExceeded` and dropped. */
+  readonly commandCapacity?: number
 }
+/** The inspector fell so far behind that it dropped a command. */
+export class CommandCapacityExceeded extends Schema.TaggedError<
+  CommandCapacityExceeded,
+  { readonly brand: unique symbol }
+>()("CommandCapacityExceeded", { command: Schema.String, capacity: Schema.Int }) {
+  override get message(): string {
+    return `The Workbench dropped ${this.command} because ${this.capacity} commands were already waiting.`
+  }
+}
+/** While one of these waits, the next of the same kind replaces it. A drag, a
+ * scroll or a resize only needs its latest position. */
+const latestWins: ReadonlySet<Command.WorkbenchCommand["_tag"]> = new Set([
+  "PreviewMacrostep",
+  "RequestWindow",
+  "ResizeInspector",
+])
 type ProjectionError =
   | ReadModel.ReadModelProjectionError
   | W.RowResolutionError
@@ -574,6 +605,7 @@ type DispatchError =
   | Effect.Error<ReturnType<typeof dispatchWorkbench>>
   | ForkCreationError
   | ForkNotFoundError
+  | CommandCapacityExceeded
 type Source = (cursor: WorkbenchCursor) => WorkbenchData
 
 function forkSubmit(bridge: ForkBridge) {
@@ -589,27 +621,49 @@ function forkSubmit(bridge: ForkBridge) {
  * leaves a notice on its checked fallback. An unchecked page stays inert. */
 export function bindWorkbenchChart(client: WorkbenchClient, source: Source, options: BindOptions = {}) {
   return Effect.gen(function* () {
-    const { fork, onError, ...hooks } = options
-    const mailbox = yield* Queue.unbounded<Effect.Effect<unknown, DispatchError>>()
+    const { fork, onError, commandCapacity = 256, ...hooks } = options
+    if (!Number.isSafeInteger(commandCapacity) || commandCapacity < 1)
+      return yield* Effect.die(new RangeError("commandCapacity must be a positive integer"))
+    const mailbox = yield* Queue.bounded<Effect.Effect<unknown, DispatchError>>(commandCapacity)
     yield* Effect.addFinalizer(() => Queue.shutdown(mailbox))
-    const submit = (task: Effect.Effect<unknown, DispatchError>) => {
-      Queue.offerUnsafe(mailbox, task)
-    }
     const report = (cause: Cause.Cause<DispatchError | ProjectionError>) =>
       onError ? Effect.sync(() => onError(cause)) : Effect.logError(cause)
+    const context = yield* Effect.context<never>()
+    /** The last command waiting in the mailbox, if a later one may replace it. */
+    let tail: { command: Command.WorkbenchCommand } | undefined
+    const offer = (task: Effect.Effect<unknown, DispatchError>, name: string) => {
+      if (Queue.offerUnsafe(mailbox, task)) return true
+      const dropped = new CommandCapacityExceeded({ command: name, capacity: commandCapacity })
+      Effect.runForkWith(context)(report(Cause.fail(dropped)))
+      return false
+    }
+    const submit = (task: Effect.Effect<unknown, DispatchError>, name: string) => {
+      tail = undefined
+      offer(task, name)
+    }
     yield* Queue.take(mailbox).pipe(
       Effect.flatMap((task) => Effect.catchCause(task, report)),
       Effect.forever,
       Effect.forkScoped,
     )
     const dispatch = (command: Command.WorkbenchCommand) => dispatchWorkbench(client, command)
+    const command = (next: Command.WorkbenchCommand) => {
+      if (tail?.command._tag === next._tag) return void (tail.command = next)
+      const entry = { command: next }
+      const task = Effect.suspend(() => {
+        // Once it runs, a later command waits behind it instead.
+        if (tail === entry) tail = undefined
+        return dispatch(entry.command)
+      })
+      tail = offer(task, next._tag) && latestWins.has(next._tag) ? entry : undefined
+    }
     const bindings: WorkbenchBindings = {
       ...hooks,
-      onCommand: (command) => submit(dispatch(command)),
+      onCommand: command,
       ...(fork && {
-        onForkAtStep: (seq: number) => submit(fork.open(seq)),
+        onForkAtStep: (seq: number) => submit(fork.open(seq), "ForkAtStep"),
         onForkSend: forkSubmit(fork),
-        onCloseFork: (id: string) => submit(fork.close(id)),
+        onCloseFork: (id: string) => submit(fork.close(id), "CloseFork"),
       }),
     }
     const liveFrame = (branch: ForkSession | null) => (branch ? fork?.source.live() : undefined)

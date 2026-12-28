@@ -281,7 +281,10 @@ export function fromView<
   const layer = service.toLayer(() =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const outages = yield* Queue.unbounded<Outage<Error>>()
+        // Only the newest outage can still hide the value. A connection that keeps
+        // dropping replaces the one waiting here, and the one already counting down
+        // ends before it, because it began earlier.
+        const outages = yield* Queue.sliding<Outage<Error>>(1)
         const kept = yield* service.peek({})
         let shown: object | undefined =
           kept._tag === "Success" && outageOf.has(kept.value) ? kept.value : undefined
