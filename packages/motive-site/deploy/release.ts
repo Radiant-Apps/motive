@@ -7,6 +7,8 @@ import { Effect, Schema } from "effect"
 export const domain = "motive.radiantops.com"
 export const region = "us-east-1"
 
+const metadata = new Set(["llms.txt", "llms-full.txt", "robots.txt", "sitemap.xml"])
+
 const entry = Schema.Struct({
   file: Schema.String,
   bytes: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -23,6 +25,7 @@ const mime = new Map([
   [".css", "text/css; charset=utf-8"],
   [".json", "application/json"],
   [".txt", "text/plain; charset=utf-8"],
+  [".xml", "application/xml; charset=utf-8"],
   [".webp", "image/webp"],
   [".png", "image/png"],
   [".svg", "image/svg+xml"],
@@ -73,7 +76,7 @@ export function readRelease(directory: string) {
       assert(/^playground-types\/[a-f0-9]{8}\/.+$/u.test(file), file)
       if (ext === ".html") assert.equal(file, build.files["playground-types"] + "/sandbox.html")
     } else {
-      assert(file.startsWith("assets/") || file === "llms.txt" || file === "llms-full.txt", file)
+      assert(file.startsWith("assets/") || metadata.has(file), file)
       assert(ext !== ".html", file)
       if ([".js", ".css", ".json"].includes(ext)) assert(hashed, "Needs a hash " + file)
     }
@@ -89,6 +92,7 @@ export function readRelease(directory: string) {
 
   for (const file of build.assets) include(file, false)
   for (const file of build.pages) include(file, true)
+  for (const file of [...metadata, "assets/og-card.png"]) assert(seen.has(file), "Missing " + file)
   const home = pages.find(({ Key }) => Key === "index.html")?.Body.toString()
   assert(
     home && home.includes(`<link rel="canonical" href="https://${domain}/">`),

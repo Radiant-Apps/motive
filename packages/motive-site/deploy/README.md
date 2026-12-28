@@ -7,6 +7,7 @@ pnpm install --frozen-lockfile
 pnpm run build
 pnpm --filter @radiantops/motive-site run build:site
 pnpm run site:plan
+node packages/motive-site/test/verify-upload.mjs
 ```
 
 The offline plan uses empty in-memory state, an external certificate placeholder and no cloud reads. It cannot detect existing resources or drift. The build manifest pins each file's size and SHA-256 digest. Only listed files are uploaded. Keep earlier hashed objects available for open tabs.

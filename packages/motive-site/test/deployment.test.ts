@@ -98,6 +98,10 @@ it("resolves the viewer rewrite, cache, error pages and separate browser policie
     ["/docs", "/docs/index.html"],
     ["/docs/", "/docs/index.html"],
     ["/chunk.js", "/chunk.js"],
+    ["/robots.txt", "/robots.txt"],
+    ["/sitemap.xml", "/sitemap.xml"],
+    ["/llms-full.txt", "/llms-full.txt"],
+    ["/assets/og-card.png", "/assets/og-card.png"],
   ] as const) {
     expect(rewrite({ request: { uri } })).toEqual({ uri: expected })
   }

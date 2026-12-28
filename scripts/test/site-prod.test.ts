@@ -31,6 +31,10 @@ function fixture() {
     write(types + "/sandbox.html"),
     write("llms.txt"),
     write("assets/site-12345678.js"),
+    write("llms-full.txt", "Full guide"),
+    write("robots.txt", "User-agent: *"),
+    write("sitemap.xml", "<urlset/>"),
+    write("assets/og-card.png", "card"),
     write(types + "/manifest.json"),
     write(types + "/sandbox.js"),
     write("assets/" + files["workbench-worker.js"]),
@@ -60,24 +64,41 @@ it("pins verified bytes, uploads only manifest entries in order and revalidates 
   const types = new Map([
     [".html", "text/html; charset=utf-8"],
     [".txt", "text/plain; charset=utf-8"],
+    [".xml", "application/xml; charset=utf-8"],
+    [".png", "image/png"],
     [".json", "application/json"],
     [".js", "text/javascript; charset=utf-8"],
   ])
+  const revalidated = ["assets/og-card.png", "llms-full.txt", "llms.txt", "robots.txt", "sitemap.xml"]
+  expect(release.batches.other.map(({ Key }) => Key).sort()).toEqual(revalidated)
   expect(requests.find(({ Key }) => Key === "assets/site-12345678.js")?.Body.toString()).toBe("test")
   for (const { Key, Body, ContentType, CacheControl, ChecksumSHA256 } of requests) {
     expect(ChecksumSHA256).toBe(createHash("sha256").update(Body).digest("base64"))
     expect(ContentType).toBe(types.get(extname(Key)))
     expect(CacheControl).toBe(
-      Key.endsWith(".html") || Key === "llms.txt"
+      Key.endsWith(".html") || revalidated.includes(Key)
         ? "no-cache, must-revalidate"
         : "public, max-age=31536000, immutable",
     )
   }
   const uploaded = requests.map(({ Key }) => Key)
-  expect(uploaded.slice(-4, -2)).toEqual(["llms.txt", "playground-types/abcdef12/sandbox.html"])
+  expect(uploaded.slice(-3 - revalidated.length, -3).sort()).toEqual(revalidated)
+  expect(uploaded.at(-3)).toBe("playground-types/abcdef12/sandbox.html")
   expect(uploaded.slice(-2).sort()).toEqual(["404.html", "index.html"])
   expect(uploaded.toSorted()).toEqual([...assets, ...pages].map(({ file }) => file).sort())
 })
+
+it.each(["llms.txt", "llms-full.txt", "robots.txt", "sitemap.xml", "assets/og-card.png"])(
+  "rejects a manifest missing %s even if the file exists on disk",
+  (name) => {
+    const { assets, read } = fixture()
+    assets.splice(
+      assets.findIndex(({ file }) => file === name),
+      1,
+    )
+    expect(read).toThrow("Missing " + name)
+  },
+)
 
 it("never publishes HTML after a failed asset upload", async () => {
   const calls: string[] = []
@@ -94,12 +115,16 @@ it("never publishes HTML after a failed asset upload", async () => {
 it("rejects traversal, hidden paths, symlinks, unsupported formats and unversioned bundles", () => {
   const { root, assets, read, write } = fixture()
   symlinkSync(join(root, "llms.txt"), join(root, "assets/link.txt"))
+  write("private.txt")
+  write("private.xml")
   for (const file of [
     "assets/../llms.txt",
     "assets/link.txt",
     "_lookdev/private/index.html",
     "assets/.hidden.txt",
     "assets/temp.exe",
+    "private.txt",
+    "private.xml",
     "assets/site.js",
     "assets/site-12345678.js",
   ]) {
