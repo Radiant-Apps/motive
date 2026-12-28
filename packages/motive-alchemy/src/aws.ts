@@ -101,7 +101,7 @@ export function fargate(options: FargateOptions): PostgresHostLayer<FargateProvi
       const allowedOrigins =
         options.allowedOrigins !== undefined
           ? yield* validateAllowedOrigins("aws", options.allowedOrigins)
-          : ["https://" + name.toLowerCase()]
+          : undefined
       for (const [key, value] of Object.entries({ replicas, port, cpu, memoryMb })) {
         if (!Number.isSafeInteger(value) || value < 1)
           return yield* invalid("aws", key, "Expected a positive integer")
@@ -134,6 +134,13 @@ export function fargate(options: FargateOptions): PostgresHostLayer<FargateProvi
       const deploy: HostShape["deploy"] = (request) =>
         Effect.gen(function* () {
           const { id, main } = request
+          const env: Record<string, string | Text> = yield* runtimeEnv(
+            port,
+            request.rpcPath,
+            undefined,
+            allowedOrigins,
+            "https://" + name.toLowerCase(),
+          )
           const context = yield* buildContext(main).pipe(Effect.orDie)
           const cluster = yield* AWS.ECS.Cluster(id + "Cluster", {})
           const network = yield* AWS.EC2.Network(id + "Network", {
@@ -155,12 +162,6 @@ export function fargate(options: FargateOptions): PostgresHostLayer<FargateProvi
             toPort: port,
             referencedGroupId: runner.groupId,
           })
-          const env: Record<string, string | Text> = yield* runtimeEnv(
-            port,
-            request.rpcPath,
-            undefined,
-            allowedOrigins,
-          )
           const secrets = new Map<string, SecretReference>()
           let protectedResources: readonly string[] = []
           if (database._tag === "Rds") {

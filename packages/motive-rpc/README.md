@@ -77,17 +77,17 @@ const protocol = RpcClient.layerProtocolHttp({ url }).pipe(
 
 Import `* as ViewHttpApi from "@radiantops/motive-rpc/http"` and call `ViewHttpApi.make(surface)` to serve JSON POST endpoints (`/statecharts/<Chart>/read` and `/statecharts/<Chart>/send`) with an independent `authorize` policy and a default **4 MiB** body cap (`maxBodyBytes`).
 
-| Status | Meaning                                                                                                     |
-| ------ | ----------------------------------------------------------------------------------------------------------- |
-| `400`  | Malformed JSON, schema mismatch (`MalformedEvent`), unaccepted event, key > 1,100 bytes, or header conflict |
-| `403`  | Request or View policy denied access                                                                        |
-| `404`  | Machine not started or unknown View                                                                         |
-| `409`  | `EventRefused`, `InstanceEnded`, key `Conflict`, or `PositionMismatch`                                      |
-| `410`  | `ReceiptExpired` (reconcile against current state before issuing a new key)                                 |
-| `413`  | Body exceeds `maxBodyBytes`                                                                                 |
-| `500`  | Server failure or parked machine awaiting operator intervention                                             |
+| Status | Meaning                                                                                                                                  |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | Malformed JSON, schema mismatch (`MalformedEvent`), unaccepted event, key over 1,100 UTF-8 bytes after JSON encoding, or header conflict |
+| `403`  | Request or View policy denied access                                                                                                     |
+| `404`  | Machine not started or unknown View                                                                                                      |
+| `409`  | `EventRefused`, `InstanceEnded`, key `Conflict`, or `PositionMismatch` on a read                                                         |
+| `410`  | `ReceiptExpired` (reconcile against current state before issuing a new key)                                                              |
+| `413`  | Body exceeds `maxBodyBytes`                                                                                                              |
+| `500`  | Server failure, parked machine awaiting operator intervention, or `PositionMismatch` on a send that may already have committed           |
 
-Only handled keyed sends store receipts; retry the exact original payload, event address, and key after a lost reply or 500. `MalformedEvent` reports the failing field path while omitting rejected values.
+Only handled keyed sends store receipts. After a lost reply or a 500, retry a keyed send with the original payload, event address, and key. Check the current state before repeating an unkeyed send. `MalformedEvent` reports the failing field path while omitting rejected values.
 
 ## Operations and inspection
 

@@ -1,0 +1,29 @@
+name: Bug report
+description: Show us how to reproduce a problem in Motive.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Report security vulnerabilities privately](https://github.com/Radiant-Apps/motive/blob/main/SECURITY.md).
+        Remove secrets and private data from examples and logs.
+  - type: input
+    id: environment
+    attributes:
+      label: Packages and runtime
+      description: Include the Motive package and version, Effect version, and relevant Node.js, browser, or database versions.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: Share the smallest example you can and the steps to run it. For a state machine, include the starting state and sequence of events.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include any relevant error message or TypeScript diagnostic.
+    validations:
+      required: true
