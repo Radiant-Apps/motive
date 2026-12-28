@@ -105,6 +105,13 @@ interface Edit {
   readonly bindingScope?: Scope
 }
 
+const sourceExtensions: Readonly<Record<string, readonly string[]>> = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx", ".ts"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+}
+
 /** Resolve sources in the supplied map only. NodeNext authors import .js from .ts files. */
 const resolveSpecifier = (
   files: ReadonlyMap<string, string>,
@@ -114,6 +121,9 @@ const resolveSpecifier = (
 ): string | undefined => {
   const resolve = (base: string) => {
     const stem = base.replace(/\.[cm]?jsx?$/, "")
+    if (/\.[cm]?tsx?$/.test(importer))
+      for (const extension of sourceExtensions[posix.extname(base)] ?? [])
+        if (files.has(stem + extension)) return stem + extension
     const candidates = [
       base,
       stem + ".ts",
@@ -122,6 +132,14 @@ const resolveSpecifier = (
       stem + ".cts",
       stem + "/index.ts",
       stem + "/index.tsx",
+      stem + ".js",
+      stem + ".jsx",
+      stem + ".mjs",
+      stem + ".cjs",
+      stem + "/index.js",
+      stem + "/index.jsx",
+      stem + "/index.mjs",
+      stem + "/index.cjs",
     ]
     return candidates.find((path) => files.has(path))
   }

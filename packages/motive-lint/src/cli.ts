@@ -46,9 +46,15 @@ class ChartStyleSourcesNotFound extends Schema.TaggedError<
   override readonly [Runtime.errorExitCode] = 2
   override readonly [Runtime.errorReported] = false
   override get message() {
-    return "No TypeScript sources found under src, test, tests, examples, scripts, packages or apps. Pass the files to check."
+    return "No source files found. Pass the files to check or a directory containing TypeScript or JavaScript."
   }
 }
+
+const noSources = Effect.gen(function* () {
+  const error = new ChartStyleSourcesNotFound()
+  yield* Console.error(error.message)
+  return yield* error
+})
 
 const PackageManifest = Schema.Struct({
   name: Schema.String,
@@ -75,7 +81,12 @@ const loadWorkspacePackages = Effect.fnUntraced(function* (cwd: string) {
     const directory = path.join(cwd, root)
     if (!(yield* fs.exists(directory)) || (yield* fs.lstat(directory)).type !== "Directory") continue
     for (const entry of (yield* fs.readDirectory(directory)).sort()) {
-      if (entry === "node_modules" || (yield* fs.lstat(path.join(directory, entry))).type !== "Directory")
+      if (
+        entry.startsWith(".") ||
+        entry === "dist" ||
+        entry === "node_modules" ||
+        (yield* fs.lstat(path.join(directory, entry))).type !== "Directory"
+      )
         continue
       const manifestPath = path.join(directory, entry, "package.json")
       if (!(yield* fs.exists(manifestPath)) || (yield* fs.lstat(manifestPath)).type !== "File") continue
@@ -118,7 +129,7 @@ const reportDiagnostics = Effect.fnUntraced(function* (
 const command = Command.make(
   "motive-lint",
   {
-    files: Argument.String("file").pipe(Argument.variadic()),
+    files: Argument.String("path").pipe(Argument.variadic()),
     fix: Flag.Boolean("fix").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Rewrite the source where that cannot change behavior, exports or saved tags."),
@@ -148,18 +159,10 @@ const command = Command.make(
         return yield* error
       }
 
-      const discovered = files.length === 0 || allowApiChanges ? yield* discoverSourceFiles(cwd) : []
-      const targets =
-        files.length === 0
-          ? discovered
-          : files.map((file) => (path.isAbsolute(file) ? file : path.join(cwd, file)))
-      if (targets.length === 0) {
-        const error = new ChartStyleSourcesNotFound()
-        yield* Console.error(error.message)
-        return yield* error
-      }
-
       if (fix) {
+        const targets = yield* discoverSourceFiles(cwd, files)
+        if (targets.length === 0) return yield* noSources
+        const discovered = allowApiChanges && files.length > 0 ? yield* discoverSourceFiles(cwd) : []
         const registry = new Map<string, string>()
         for (const file of new Set([...discovered, ...targets])) {
           registry.set(path.relative(cwd, file), yield* fs.readFileString(file))
@@ -202,14 +205,12 @@ const command = Command.make(
         return
       }
 
-      const result = yield* checkChartStyle({ cwd, files: targets })
+      const result = yield* checkChartStyle({ cwd, files })
+      if (result.files.length === 0) return yield* noSources
       if (result.diagnostics.length > 0) {
         yield* reportDiagnostics(result.diagnostics, result.files.length)
-        return yield* new ChartStyleFailure({
-          diagnostics: result.diagnostics,
-        })
+        return yield* new ChartStyleFailure({ diagnostics: result.diagnostics })
       }
-
       yield* Console.log(`✓ chart style: ${result.files.length} source files checked`)
     }),
 ).pipe(

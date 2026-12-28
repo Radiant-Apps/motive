@@ -140,6 +140,41 @@ it("renames a local binding listed as an export only with explicit API authority
   )
 })
 
+for (const ext of ["js", "jsx", "mjs", "cjs"]) {
+  it(`resolves extensionless imports of .${ext} files and directory indexes`, () => {
+    const files = new Map([
+      ["chart." + ext, 'export class Foo extends State.Atomic()("Bar") {}'],
+      ["barrel/index." + ext, 'export { Foo } from "../chart"'],
+      ["view.jsx", 'import { Foo } from "./barrel"\nuse(Foo)'],
+    ])
+    const result = fixChartStyle(files, [], apiOnly)
+    expect(result.files.get("barrel/index." + ext)).toBe('export { Bar } from "../chart"')
+    expect(result.files.get("view.jsx")).toBe('import { Bar } from "./barrel"\nuse(Bar)')
+  })
+}
+
+for (const [script, source] of [
+  ["js", "ts"],
+  ["js", "tsx"],
+  ["jsx", "tsx"],
+  ["jsx", "ts"],
+  ["mjs", "mts"],
+  ["cjs", "cts"],
+] as const) {
+  it(`prefers .${source} for NodeNext .${script} imports and keeps exact JavaScript imports`, () => {
+    const consumer = `import { Foo } from "./chart.${script}"\nuse(Foo)`
+    const files = new Map([
+      ["chart." + source, exported],
+      ["chart." + script, "export class Foo {}"],
+      ["view." + source, consumer],
+      ["view." + script, consumer],
+    ])
+    const result = fixChartStyle(files, [], apiOnly)
+    expect(result.files.get("view." + source)).toBe(consumer.replaceAll("Foo", "Bar"))
+    expect(result.files.get("view." + script)).toBe(consumer)
+  })
+}
+
 it("propagates a selected rename through named, namespace, aliased and wildcard imports across packages", () => {
   const path = "packages/app/src/item.ts"
   const files = new Map([

@@ -1545,6 +1545,7 @@ export function inspectStepRow(
 interface Geometry {
   readonly model: StatechartReadModel
   readonly states: ReadonlyMap<string, StateFact>
+  readonly facetLabels: ReadonlyMap<string, string>
   readonly edges: ReadonlyMap<string, TransitionFact>
   readonly mounts: readonly MountFact[]
   readonly byId: ReadonlyMap<string, MountFact>
@@ -1608,7 +1609,7 @@ function indexModel(model: StatechartReadModel): Geometry {
       if (sends) commands.add(name.slice(name.lastIndexOf("/") + 1))
     }
   }
-  return { model, states, edges, mounts, byId, commands }
+  return { model, states, edges, mounts, byId, commands, facetLabels: facetLabels(model.semanticOrder) }
 }
 
 export function findElement(
@@ -3070,15 +3071,30 @@ function nowView(input: InspectionInput, selected: SelectedMacrostep, g: Geometr
 
 // Step -----------------------------------------------------------------------
 
-const localName = (path: string) => path.slice(path.lastIndexOf(".") + 1)
-function facetChanges(before: Schema.JsonObject, after: Schema.JsonObject): readonly DataChangeFact[] {
+// Scope labels to the chart so a placement keeps its name even when only one copy changes.
+function facetLabels(paths: readonly string[]) {
+  const counts = new Map<string, number>()
+  const candidates = paths.map((path) => {
+    const segments = path.split(".")
+    const suffixes = segments.map((_, i) => segments.slice(-i - 1).join("."))
+    for (const suffix of suffixes) counts.set(suffix, (counts.get(suffix) ?? 0) + 1)
+    return { path, suffixes }
+  })
+  const labels = new Map<string, string>()
+  for (const { path, suffixes } of candidates)
+    labels.set(path, suffixes.find((suffix) => counts.get(suffix) === 1) ?? path)
+  return labels
+}
+
+function facetChanges(
+  before: Schema.JsonObject,
+  after: Schema.JsonObject,
+  labels: ReadonlyMap<string, string>,
+): readonly DataChangeFact[] {
   const changes: DataChangeFact[] = []
   function diff(a: Schema.Json | undefined, b: Schema.Json | undefined, path: readonly string[]) {
-    if (Object.is(a, b)) return
-    const records =
-      Predicate.isReadonlyObject(a) &&
-      Predicate.isReadonlyObject(b) &&
-      Array.isArray(a) === Array.isArray(b)
+    if (Equal.equals(a, b)) return
+    const records = Predicate.isReadonlyObject(a) && Predicate.isReadonlyObject(b)
     if (
       records ||
       (a === undefined && Predicate.isReadonlyObject(b)) ||
@@ -3099,7 +3115,7 @@ function facetChanges(before: Schema.JsonObject, after: Schema.JsonObject): read
     }
     const [owner, ...fields] = path
     if (owner === undefined || fields.length === 0 || fields[0] === "_tag") return
-    const name = (owner === "" ? fields : [localName(owner), ...fields]).join(".")
+    const name = (owner === "" ? fields : [labels.get(owner) ?? owner, ...fields]).join(".")
     changes.push(
       new DataChangeFact({
         name,
@@ -3168,7 +3184,9 @@ function stepView(
     result: new StepResultFact({
       enteredNames: names(selected.microsteps.flatMap((s) => s.enteredPaths)),
       exitedNames: names(selected.microsteps.flatMap((s) => s.exitedPaths)),
-      dataChanges: predecessor ? facetChanges(predecessor.facets, selected.snapshot.facets) : [],
+      dataChanges: predecessor
+        ? facetChanges(predecessor.facets, selected.snapshot.facets, g.facetLabels)
+        : [],
       predecessorAvailable: predecessor !== undefined,
       occurredAt: selected.occurredAt,
     }),

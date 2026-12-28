@@ -1148,11 +1148,11 @@ function step(
           evidence(d.snapshot.cause),
           claim?.id ?? defined(work, "MissingDuty").job.id,
         )
-        if (work && s._tag === "ChildOutcome") {
-          const { chart_name: chartName, instance_id: instanceId, id: duty } = work.job
+        if (work && s._tag === "ChildOutcome" && provenance._tag === "CommittedIntent") {
+          // A held duty belongs to the parent. Its original sender survives in provenance.
           yield* afterCommit(
             store.db,
-            Original.reportChild({ chartName, instanceId }, { ...owner, incidentId, duty }),
+            Original.reportChild(provenance.owner, { ...owner, incidentId, duty: work.job.id }),
           )
         }
         return { type: "Deferred" } as const

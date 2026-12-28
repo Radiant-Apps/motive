@@ -334,6 +334,58 @@ class Payment extends State.Atomic<Payment>()("Payment") {
 }
 const payment = Statechart.make(Payment)
 
+class Order extends State.Atomic<Order>()("Order") {
+  static rules = Rules.of<typeof Order>()(this, ({ spawn }) => [spawn(payment)])
+}
+const order = Statechart.make(Order)
+
+it.live(backend + ": redriving a held child failure still logs the child that sent it", () =>
+  Effect.gen(function* () {
+    const log = journal()
+    yield* Effect.gen(function* () {
+      const engine = yield* Engine.StatechartEngine
+      const ops = yield* Engine.StatechartOps
+      let repaired = false
+      yield* payment.register({
+        activities: { Pay: () => (repaired ? Effect.succeed(1) : boom("pay-secret")) },
+      })
+      yield* order.register()
+      yield* engine.start(order.name, "one")
+      const parked = (previous?: string) =>
+        ops.listParked(order.name).pipe(
+          Effect.repeat({
+            until: ([row]) => !!row && row.incidentId !== previous && log.about(row.incidentId).length > 0,
+            schedule: Schedule.spaced("20 millis"),
+          }),
+          Effect.timeout("4 seconds"),
+          Effect.map((rows) => rows[0]!),
+        )
+      const first = yield* parked()
+      const child = (yield* only(log, "pay-secret")).annotations
+      expect(child).toMatchObject({ chartName: payment.name, instanceId: expect.stringMatching(/^child-/) })
+      repaired = true
+      // The parent's held outcome replays without starting a new Payment.
+      yield* ops.redriveParked({
+        target: first.target,
+        expectedIncidentId: first.incidentId,
+        requestId: "retry",
+      })
+      const second = yield* parked(first.incidentId)
+      for (const incident of [first, second]) {
+        expect(log.about(incident.incidentId)).toMatchObject([
+          {
+            annotations: {
+              ...first.target,
+              childChartName: payment.name,
+              childInstanceId: child.instanceId,
+            },
+          },
+        ])
+      }
+    }).pipe(Effect.provide(services().pipe(Layer.provideMerge(log.logger))))
+  }),
+)
+
 it.live(backend + ": work that keeps failing to save is logged once while it is tried again", () =>
   Effect.gen(function* () {
     const log = journal()
