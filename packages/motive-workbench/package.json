@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-workbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Interactive state machine diagrams, timeline and inspector for Motive and Effect UI",
   "keywords": [
     "debugger",

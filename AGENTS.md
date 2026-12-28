@@ -16,7 +16,7 @@ Motive is a durable-first TypeScript state machine library built on Effect. Read
 - `packages/motive-lint`: Chart style analyzer, Oxlint presets, and `motive-lint` CLI (`@radiantops/motive-lint`)
 - `packages/motive-alchemy`: Infrastructure as Effects deployment Layers, scoped Node host, and browser-safe `/client` (`@radiantops/motive-alchemy`)
 - `packages/motive-site`: Documentation website, interactive Playground, and embedded Workbench (`@radiantops/motive-site`)
-- `starters/ticket-alchemy` & `starters/browser-workbench`: Standalone starters pinned to `0.1.0`
+- `starters/ticket-alchemy` & `starters/browser-workbench`: Standalone starters pinned to `0.1.1`
 
 ## Verification commands
 

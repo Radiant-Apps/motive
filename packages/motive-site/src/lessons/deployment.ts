@@ -251,7 +251,7 @@ export const deployment = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Save these files alongside `deskChart.ts` (included in Playground's companion files). Use `@radiantops/motive-alchemy@0.1.0`, Effect 4.2.1, and matching Alchemy v2 packages at `2.0.0-beta.88`. Importing `server.ts` constructs a description. The Node host opens SQL, registers the chart, and waits for recovery before running `beforeServe`. Starting the same desk again preserves its reviews.",
+          text: "Save these files alongside `deskChart.ts` (included in Playground's companion files). Use `@radiantops/motive-alchemy@0.1.1`, Effect 4.2.1, and matching Alchemy v2 packages at `2.0.0-beta.88`. Importing `server.ts` constructs a description. The Node host opens SQL, registers the chart, and waits for recovery before running `beforeServe`. Starting the same desk again preserves its reviews.",
         },
         {
           _tag: "Code",

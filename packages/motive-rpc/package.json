@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-rpc",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Remote Motive views, inspection and operator commands over Effect RPC",
   "keywords": [
     "effect",

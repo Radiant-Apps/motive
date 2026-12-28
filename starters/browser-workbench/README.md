@@ -4,7 +4,7 @@ A SharedWorker owns ticket 42 and its fifteen-minute review timer. Each tab has 
 
 ## Run the workbench
 
-Copy this directory, including its `.gitignore`, outside the workspace. Use Node 24.12 or later, pnpm 12.25.1 and a registry with the pinned Motive 0.1.0 packages.
+Copy this directory, including its `.gitignore`, outside the workspace. Use Node 24.12 or later, pnpm 12.25.1 and a registry with the pinned Motive 0.1.1 packages.
 
 ```sh
 pnpm install

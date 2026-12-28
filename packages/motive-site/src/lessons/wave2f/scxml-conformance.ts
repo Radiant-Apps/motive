@@ -48,7 +48,7 @@ export const scxml = defineLesson({
       blocks: [
         {
           _tag: "Table",
-          headers: ["W3C SCXML Appendix D", "Motive 0.1.0 behavior"],
+          headers: ["W3C SCXML Appendix D", "Motive 0.1.1 behavior"],
           rows: [
             [
               "`selectTransitions`",

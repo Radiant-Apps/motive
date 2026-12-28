@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-ui-effect",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Motive chart sources, components and test bridges for Effect UI",
   "keywords": [
     "effect",
