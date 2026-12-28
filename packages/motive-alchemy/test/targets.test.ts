@@ -1155,6 +1155,50 @@ for (const kind of ["e2b", "daytona", "modal"] as const) {
   })
 }
 
+for (const target of ["aws", "fly"] as const) {
+  it(`uses explicit origins, then deployer origins, then the published HTTPS origin on ${target}`, async () => {
+    const origins = (configured?: string, allowedOrigins?: readonly string[]) => {
+      const options = allowedOrigins === undefined ? {} : { allowedOrigins }
+      const host: TestHost =
+        target === "aws"
+          ? AwsTarget.fargate({
+              ...options,
+              domain: {
+                name: "Desk.example.org",
+                cert: "arn:aws:acm:us-east-1:123456789012:certificate/offline",
+                dns: { type: "AWS.Route53", zone: "Z000000000000000" },
+              },
+              availabilityZones: ["us-east-1a", "us-east-1b"],
+            }).pipe(Layer.provide(external))
+          : FlyTarget.service({ ...options, appName: "desk" }).pipe(Layer.provide(external))
+      const fixture = stackFixture(directory, messages, {
+        ...deployer,
+        ...(configured === undefined ? {} : { MOTIVE_ALLOWED_ORIGINS: configured }),
+      })
+      return fixture(Motive.providers(testHosts), Effect.result(desk(host)), ({ output, resources }) =>
+        Effect.succeed(
+          Result.isFailure(output)
+            ? { error: unwrapConfigError(output.failure), resources: Object.keys(resources) }
+            : resources.DeskService?.Props.env.MOTIVE_ALLOWED_ORIGINS,
+        ),
+      )
+    }
+    const published = target === "aws" ? "https://desk.example.org" : "https://desk.fly.dev"
+    expect(await origins()).toBe(published)
+    expect(await origins("https://a.example, https://b.example")).toBe(
+      "https://a.example,https://b.example",
+    )
+    // The default ConfigProvider treats an empty environment value as absent.
+    expect(await origins("")).toBe(published)
+    expect(await origins("https://a.example/path")).toMatchObject({
+      error: invalid("MOTIVE_ALLOWED_ORIGINS"),
+      resources: [],
+    })
+    expect(await origins("https://a.example/path", ["https://app.example"])).toBe("https://app.example")
+    expect(await origins("https://a.example", [])).toBe("")
+  })
+}
+
 it("refuses a wrong limit of the deployer before it declares a server", async () => {
   const docker = DockerTarget.host()
   const alone = docker.pipe(Layer.provide(sqlite))

@@ -140,7 +140,9 @@ The default suite uses SQLite. The PostgreSQL suite, `cluster:timely`, `cluster:
 
 ## Contributing & Security
 
-Motive is maintained by RadiantOps. Bug reports and minimal reproductions are always welcome in GitHub Issues. Pull requests follow an issue-first, maintainer-vouched workflow; see [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR, and [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+RadiantOps maintains Motive. Small, self-contained fixes are welcome as pull requests, including typos, documentation clarifications, and clear bug fixes with a focused test. For a feature, API change, or refactor, [open or join an issue](https://github.com/Radiant-Apps/motive/issues) first to agree on design and scope before writing code.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for testing and AI disclosure guidelines. [Report security vulnerabilities privately](SECURITY.md).
 
 ## License
 

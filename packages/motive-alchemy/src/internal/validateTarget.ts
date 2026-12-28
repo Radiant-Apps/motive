@@ -137,38 +137,36 @@ const tuning = (name: string) =>
     return { [name]: String(bytes) }
   })
 
+const configuredOrigins = Effect.gen(function* () {
+  const field = "MOTIVE_ALLOWED_ORIGINS"
+  const raw = Option.getOrUndefined(yield* Config.option(Config.String(field)))
+  if (raw === undefined) return undefined
+  const origins = parseAllowedOriginsEnv(raw)
+  if (origins === undefined)
+    return yield* Effect.fail(
+      asConfigError(
+        new InvalidDeploymentConfigError({ target: "servers", field, reason: allowedOriginsMessage }),
+      ),
+    )
+  return origins.join(",")
+})
+
 export function runtimeEnv(
   port: number,
   rpcPath: string,
   sqlite?: string,
   allowedOrigins?: readonly string[],
+  defaultOrigin?: string,
 ) {
   return Effect.gen(function* () {
     const stack = yield* StackContext
-    const envOrigins = Option.getOrUndefined(yield* Config.option(Config.String("MOTIVE_ALLOWED_ORIGINS")))
-    let originsEnv: { readonly MOTIVE_ALLOWED_ORIGINS?: string } = {}
-    if (allowedOrigins !== undefined) {
-      originsEnv = { MOTIVE_ALLOWED_ORIGINS: allowedOrigins.join(",") }
-    } else if (envOrigins !== undefined) {
-      const parsed = parseAllowedOriginsEnv(envOrigins)
-      if (parsed === undefined)
-        return yield* Effect.fail(
-          asConfigError(
-            new InvalidDeploymentConfigError({
-              target: "servers",
-              field: "MOTIVE_ALLOWED_ORIGINS",
-              reason: allowedOriginsMessage,
-            }),
-          ),
-        )
-      originsEnv = { MOTIVE_ALLOWED_ORIGINS: parsed.join(",") }
-    }
+    const origins = allowedOrigins?.join(",") ?? (yield* configuredOrigins) ?? defaultOrigin
     const env: Record<string, string> = {
       PORT: String(port),
       ALCHEMY_STACK_NAME: stack.name,
       ALCHEMY_STAGE: stack.stage,
       MOTIVE_RPC_PATH: rpcPath,
-      ...originsEnv,
+      ...(origins === undefined ? {} : { MOTIVE_ALLOWED_ORIGINS: origins }),
       ...(yield* tuning("MOTIVE_MAX_REQUEST_SIZE")),
       ...(sqlite === undefined
         ? { MOTIVE_STORAGE_KIND: "postgres", ...(yield* tuning("MOTIVE_POSTGRES_MAX_MESSAGE_SIZE")) }

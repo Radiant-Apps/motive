@@ -1,0 +1,27 @@
+name: Feature request
+description: Discuss a feature, API change, or refactor before writing code.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Let's agree on the design and scope here before you start work.
+        [Small fixes can go straight to a pull request](https://github.com/Radiant-Apps/motive/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Give a concrete example and explain where Motive gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would you like to happen?
+      description: A short example of the behavior or API you want is helpful.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried?
+      description: Describe any workarounds and their drawbacks.

@@ -114,17 +114,18 @@ export function service(options: FlyServiceOptions = {}): PostgresHostLayer<FlyP
           const appName = options.appName ?? id.toLowerCase().replaceAll("_", "-")
           if (!appNameValid(appName))
             return yield* Effect.fail(asConfigError(invalid("fly", "appName", "Expected a Fly app name")))
+          const runtime = yield* runtimeEnv(
+            port,
+            request.rpcPath,
+            undefined,
+            explicitOrigins,
+            "https://" + appName + ".fly.dev",
+          )
           const db = yield* database.connect(id, { appName, region })
           const app = yield* Fly.App(id + "App", { name: appName })
           yield* Fly.IpAssignment(id + "Address", { app, type: "shared_v4" })
           const serviceId = id + "Service"
           const entry = yield* serviceEntry(main, { type: "Fly.OIDC", id: serviceId })
-          const runtime = yield* runtimeEnv(
-            port,
-            request.rpcPath,
-            undefined,
-            explicitOrigins ?? ["https://" + appName + ".fly.dev"],
-          )
 
           // Alchemy may inspect effectful props again during onCreate. The real
           // Fly.Service must remain Self for all application binding policies.
