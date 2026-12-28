@@ -5,6 +5,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  FiberSet,
   Layer,
   Option,
   Schema,
@@ -212,7 +213,6 @@ interface Peer {
   readonly scope: Scope.Closeable
   readonly streams: Map<string, { fiber?: Fiber.Fiber<void> }>
   pendingHellos: number
-  reads: number
   readonly close: () => void
   /** Close a port whose tab may still be listening. */
   readonly drop: () => void
@@ -221,6 +221,19 @@ interface Peer {
   unwatch?: () => void
 }
 type Work = Extract<ClientWireMessage, { kind: "Request" | "StreamOpen" }>
+
+// A reservation belongs to the tab across reconnects. Even a cancelled queue
+// entry still occupies the inbox until dispatch takes it.
+function reserve(counts: Map<string, number>, id: string, capacity: number) {
+  const pending = counts.get(id) ?? 0
+  if (pending >= capacity) return
+  counts.set(id, pending + 1)
+  return () => {
+    const left = counts.get(id)! - 1
+    if (left) counts.set(id, left)
+    else counts.delete(id)
+  }
+}
 
 // An admitted write can still commit after the tab loses its reply.
 function mutates(op: WireRequestOp) {
@@ -281,7 +294,8 @@ export function runWithRuntime<E = never, R = never>(
     let alive: ReturnType<typeof beginRequest> | undefined
     const serveTabs = Effect.gen(function* () {
       const scope = yield* Effect.scope
-      const run = Effect.runForkWith(yield* Effect.context<never>())
+      const closing = yield* FiberSet.make<void, never>()
+      const runClose = yield* FiberSet.runtime(closing)()
       let ready: ((peer: Peer, message: ClientWireMessage) => void) | undefined
       const drained = yield* Deferred.make<void>()
       const visited = yield* Deferred.make<void>()
@@ -353,7 +367,7 @@ export function runWithRuntime<E = never, R = never>(
           port.removeEventListener("message", message)
           port.removeEventListener("messageerror", drop)
           peer.streams.clear()
-          run(Scope.close(peer.scope, Exit.void))
+          runClose(Scope.close(peer.scope, Exit.void), { uninterruptible: true })
           acknowledge(peer)
           port.close()
         }
@@ -373,7 +387,6 @@ export function runWithRuntime<E = never, R = never>(
           scope: Scope.forkUnsafe(scope, "parallel"),
           streams: new Map(),
           pendingHellos: 0,
-          reads: 0,
           close,
           drop,
           post(data) {
@@ -473,8 +486,8 @@ export function runWithRuntime<E = never, R = never>(
       const base = { __motiveBrowser: BrowserWireVersion, generation } as const
       const inbox = yield* Queue.bounded<Effect.Effect<void>>(inboxCapacity)
       const nudges = yield* Queue.dropping<void>(1)
-      // A reconnect with the same client ID inherits the charge for unfinished writes.
-      const writes = new Map<string, number>()
+      const requests = new Map<string, number>()
+      const streams = new Map<string, number>()
       /** A tab waits until it is answered, so also answer when the app's code
        * interrupts itself or throws what no engine error describes. */
       function outcome<A, R>(request: Effect.Effect<A, Engine.Fault, R>) {
@@ -530,20 +543,9 @@ export function runWithRuntime<E = never, R = never>(
             return
           }
           case "Request": {
-            const pending = writes.get(id) ?? 0
-            if (peer.reads + pending >= maximumRequests) return overflow(peer, m, maximumRequests)
+            const release = reserve(requests, id, maximumRequests)
+            if (!release) return overflow(peer, m, maximumRequests)
             const write = mutates(m.op)
-            if (write) writes.set(id, pending + 1)
-            else peer.reads++
-            const release = () => {
-              if (!write) {
-                peer.reads--
-                return
-              }
-              const left = writes.get(id)! - 1
-              if (left) writes.set(id, left)
-              else writes.delete(id)
-            }
             const reply = Effect.gen(function* () {
               const result = yield* outcome(serve(runtime, m.op))
               if (retiring !== undefined || !peers.has(peer.port)) return
@@ -571,7 +573,8 @@ export function runWithRuntime<E = never, R = never>(
           case "StreamOpen": {
             const { streamId } = m
             if (peer.streams.has(streamId)) return peer.drop()
-            if (peer.streams.size >= maximumStreams) return overflow(peer, m, maximumStreams)
+            const release = reserve(streams, id, maximumStreams)
+            if (!release) return overflow(peer, m, maximumStreams)
             const stream: { fiber?: Fiber.Fiber<void> } = {}
             peer.streams.set(streamId, stream)
             // A close can arrive before dispatch, followed by a new open with the same ID.
@@ -595,14 +598,18 @@ export function runWithRuntime<E = never, R = never>(
               })
             })
             const dispatch = Effect.gen(function* () {
-              if (!current()) return
+              if (!current()) return release()
               stream.fiber = yield* Effect.forkIn(consume, peer.scope)
               stream.fiber.addObserver(() => {
                 if (current()) peer.streams.delete(streamId)
+                release()
               })
+              // The dispatcher can yield during the fork, before close can see the fiber.
+              if (!current()) stream.fiber.interruptUnsafe()
             })
             if (!Queue.offerUnsafe(inbox, dispatch)) {
               peer.streams.delete(streamId)
+              release()
               overflow(peer, m, inboxCapacity)
             }
           }
@@ -629,6 +636,9 @@ export function runWithRuntime<E = never, R = never>(
               orElse: () => Effect.void,
             })
           closeAll()
+          // A disconnected peer's scope can still be finalizing. Keep the
+          // runtime and store lock alive until those closes finish too.
+          yield* FiberSet.awaitEmpty(closing)
         }),
       )
       yield* Effect.raceAllFirst([

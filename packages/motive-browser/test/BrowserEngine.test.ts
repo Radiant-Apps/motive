@@ -12,6 +12,7 @@ import {
   Option,
   PrimaryKey,
   Queue,
+  Scheduler,
   Schema,
   Stream,
 } from "effect"
@@ -1875,7 +1876,7 @@ const limitedWorker = Effect.fnUntraced(function* (
   const host = yield* workerFixture
   const runtime = Context.get(yield* Layer.build(boot), BrowserGeneration)
   yield* runtime.driver.start(desk.name, id)
-  yield* Effect.forkScoped(
+  const fiber = yield* Effect.forkScoped(
     runWithRuntime(
       { ...runtime, ...override(runtime) },
       {
@@ -1889,17 +1890,18 @@ const limitedWorker = Effect.fnUntraced(function* (
     ),
   )
   yield* host.attached
-  return Effect.fnUntraced(function* (clientId: string) {
+  const connect = Effect.fnUntraced(function* (clientId: string) {
     const page = yield* makePage(true, clientId)
     host.connect(page)
     yield* page.next("Welcome")
     return page
   })
+  return { connect, open: host.open, fiber }
 })
 
 it.effect("reserves each tab's share before a burst reaches the shared inbox", () =>
   Effect.gen(function* () {
-    const connect = yield* limitedWorker()
+    const { connect } = yield* limitedWorker()
     const a = yield* connect("a")
     const b = yield* connect("b")
     const first = a.ask(snapshot)
@@ -1919,7 +1921,7 @@ it.effect("reserves each tab's share before a burst reaches the shared inbox", (
 
 it.effect("a full inbox still accepts stream cancellation and returns refused reservations", () =>
   Effect.gen(function* () {
-    const connect = yield* limitedWorker()
+    const { connect } = yield* limitedWorker()
     const a = yield* connect("a")
     const b = yield* connect("b")
     const watch = { op: "Changes", ...target } as const
@@ -1954,7 +1956,7 @@ it.effect("reconnecting after overflow interrupts the old tab's outstanding snap
     const entered = yield* Queue.bounded<void>(1)
     let active = 0
     let peak = 0
-    const connect = yield* limitedWorker(() => ({
+    const { connect } = yield* limitedWorker(() => ({
       wireSnapshot: () =>
         Effect.gen(function* () {
           peak = Math.max(peak, ++active)
@@ -1982,11 +1984,138 @@ it.effect("reconnecting after overflow interrupts the old tab's outstanding snap
   }),
 )
 
+it.effect("a reconnect cannot reuse a read or stream while its finalizer is running", () =>
+  Effect.gen(function* () {
+    const entered = yield* Queue.bounded<void>(2)
+    const stopping = yield* Queue.bounded<void>(2)
+    const release = yield* Deferred.make<void>()
+    const hold = Effect.andThen(Queue.offer(entered, undefined), Effect.never).pipe(
+      Effect.ensuring(Effect.andThen(Queue.offer(stopping, undefined), Deferred.await(release))),
+    )
+    let reads = 0
+    let streams = 0
+    const { connect } = yield* limitedWorker((runtime) => ({
+      wireSnapshot: (who) => (++reads === 1 ? hold : runtime.wireSnapshot(who)),
+      wireChanges: (who) => (++streams === 1 ? Stream.fromEffect(hold) : runtime.wireChanges(who)),
+    }))
+    yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined))
+    const first = yield* connect("tab")
+    const watch = { op: "Changes", ...target } as const
+    first.ask(snapshot)
+    first.stream("watch", watch)
+    yield* Queue.take(entered)
+    yield* Queue.take(entered)
+    const second = yield* connect("tab")
+    yield* Queue.take(stopping)
+    yield* Queue.take(stopping)
+    const refused = { _tag: "RequestCapacityExceeded", capacity: 1 }
+    expect(yield* second.failure(snapshot)).toMatchObject(refused)
+    const third = yield* connect("tab")
+    third.stream("watch", watch)
+    expect(yield* third.next("StreamEnd")).toMatchObject({ streamId: "watch", error: refused })
+    expect(yield* third.failure(snapshot)).toMatchObject(refused)
+    expect({ reads, streams }).toEqual({ reads: 1, streams: 1 })
+    yield* Deferred.succeed(release, undefined)
+    yield* TestClock.adjust(1)
+    expect(yield* third.request(snapshot)).toMatchObject({ seq: 1 })
+    third.stream("watch", watch)
+    yield* third.next("StreamFrame")
+  }),
+)
+
+it.effect("closing a stream keeps its place through cleanup and worker shutdown", () =>
+  Effect.gen(function* () {
+    const stopping = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const cleanup = Effect.andThen(Deferred.succeed(stopping, undefined), Deferred.await(release))
+    const { connect, fiber } = yield* limitedWorker((runtime) => ({
+      wireChanges: (who) => runtime.wireChanges(who).pipe(Stream.ensuring(cleanup)),
+    }))
+    yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined))
+    const page = yield* connect("tab")
+    const watch = { op: "Changes", ...target } as const
+    page.stream("watch", watch)
+    yield* page.next("StreamFrame")
+    page.cancel("watch")
+    page.stream("watch", watch)
+    yield* Deferred.await(stopping)
+    expect(yield* page.next("StreamEnd")).toMatchObject({
+      streamId: "watch",
+      error: { _tag: "RequestCapacityExceeded", capacity: 1 },
+    })
+    const replacement = yield* connect("tab")
+    const shutdown = yield* Effect.forkChild(Fiber.interrupt(fiber))
+    yield* replacement.closed
+    yield* TestClock.adjust(1)
+    expect(fiber.pollUnsafe()).toBeUndefined()
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(shutdown)
+  }),
+)
+
+it.live("cancelled stream opens cannot fill the shared inbox before dispatch", () =>
+  Effect.gen(function* () {
+    // Hold the worker's dispatcher while the real ports deliver the entire burst.
+    const held = new Set<() => void>()
+    const normal = new Scheduler.MixedScheduler()
+    let paused = false
+    const scheduler = new Scheduler.MixedScheduler("async", (task) => {
+      if (!paused) return normal.setImmediate(task)
+      held.add(task)
+      return () => held.delete(task)
+    })
+    const resume = Effect.sync(() => {
+      paused = false
+      for (const task of held) task()
+      held.clear()
+    })
+    let started = 0
+    const { open } = yield* limitedWorker((runtime) => ({
+      wireChanges: (who) => {
+        started++
+        return runtime.wireChanges(who)
+      },
+    })).pipe(Effect.provideService(Scheduler.Scheduler, scheduler))
+    const tab = Effect.fnUntraced(function* (clientId: string) {
+      const { port } = open()
+      const welcome = yield* Deferred.make<void>()
+      const ack = yield* Deferred.make<void>()
+      const reply = yield* Deferred.make<unknown>()
+      port.onmessage = ({ data }) => {
+        if (!record(data)) return
+        if (data.kind === "Welcome") Deferred.doneUnsafe(welcome, Effect.void)
+        if (data.kind === "HeartbeatAck") Deferred.doneUnsafe(ack, Effect.void)
+        if (data.kind === "Response") Deferred.doneUnsafe(reply, Effect.succeed(data))
+        if (data.kind === "Retiring") port.postMessage({ ...current, kind: "RetireAck" })
+      }
+      port.postMessage(hello(clientId))
+      yield* Deferred.await(welcome)
+      return { port, flushed: Deferred.await(ack), reply: Deferred.await(reply) }
+    })
+    const a = yield* tab("a")
+    const b = yield* tab("b")
+    yield* Effect.addFinalizer(() => resume)
+    paused = true
+    for (const streamId of ["one", "two"]) {
+      a.port.postMessage({ ...current, kind: "StreamOpen", streamId, op: { op: "Changes", ...target } })
+      a.port.postMessage({ ...current, kind: "StreamClose", streamId })
+    }
+    a.port.postMessage(heartbeat)
+    yield* a.flushed
+    b.port.postMessage({ ...current, kind: "Request", requestId: "read", op: snapshot })
+    b.port.postMessage(heartbeat)
+    yield* b.flushed
+    yield* resume
+    expect(yield* b.reply).toMatchObject({ requestId: "read", ok: true, value: { seq: 1 } })
+    expect(started).toBe(0)
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds")),
+)
+
 it.effect("a disconnected tab's admitted write still commits and occupies its place until then", () =>
   Effect.gen(function* () {
     const release = yield* Deferred.make<void>()
     const done = yield* Deferred.make<void>()
-    const connect = yield* limitedWorker((runtime) => ({
+    const { connect } = yield* limitedWorker((runtime) => ({
       wireSend: (...args) =>
         Effect.gen(function* () {
           const fiber = yield* Effect.fiber
