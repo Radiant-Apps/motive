@@ -3,7 +3,7 @@ import * as Output from "alchemy/Output"
 import { tryFindProviderByType } from "alchemy/Provider"
 import type { ResourceLike } from "alchemy/Resource"
 import { Data, Effect, Option, Redacted } from "effect"
-import { providerFailure } from "./providerFailure.js"
+import { protectProvider } from "./providerFailure.js"
 import { manage, type Managed } from "./managed.js"
 
 export const databaseTypes = ["Neon.Project", "Neon.Branch", "Fly.Postgres"] as const
@@ -135,7 +135,7 @@ export function directConnection<R extends ResourceLike>(
           if (!provider?.lookup) return yield* invalid("LookupUnavailable")
           const live = yield* Effect.suspend(() => provider.lookup!(lookupInput(attrs))).pipe(
             Effect.provideContext(context),
-            Effect.catchCause((cause) => providerFailure(invalid("LookupFailed"), cause)),
+            protectProvider(() => invalid("LookupFailed")),
           )
           if (!live) return yield* invalid("NotFound")
           if (Unowned.is(live)) return yield* invalid("Unowned")

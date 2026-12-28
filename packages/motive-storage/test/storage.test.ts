@@ -1243,6 +1243,7 @@ it("reads a page of large steps in at most two statements, keeping their pieces 
       const store = yield* driverStorage
       const { sql } = store.db
       const steps = store.db.table("steps")
+      const owner = yield* store.reserve(target)
       const read = Effect.map(rawSteps(store.db, target), (rows) =>
         rows.map(({ seq, event_json, undo_json }) => ({ seq, event_json, undo_json })),
       )
@@ -1272,7 +1273,7 @@ it("reads a page of large steps in at most two statements, keeping their pieces 
       )
       // A reader that only goes back in time gets no event, not even in pieces.
       const rewind = sql<Steps.Row>`SELECT ${columns} FROM ${steps} ORDER BY seq DESC`.pipe(
-        Effect.flatMap((rows) => Steps.page(store.db, target, rows)),
+        Effect.flatMap((rows) => Steps.page(store.db, target, rows, owner.startId)),
       )
       const back = yield* Effect.provideService(rewind, Statement.CurrentTransformer, count)
       expect(back.map((row) => row?.undo_json)).toEqual(saved.map((row) => row.undo_json).reverse())
@@ -1305,6 +1306,54 @@ it("reads a page of large steps in at most two statements, keeping their pieces 
     ),
   )
 })
+
+it.runIf(postgres)("does not splice oversized history across a same-millisecond restart after purge", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* driverStorage
+      const save = (owner: Reserved, name: string) => {
+        const commit = change(owner, 1)
+        return store.commit(target, {
+          ...commit,
+          status: "done",
+          step: {
+            ...commit.step,
+            event_json: JSON.stringify({ name, text: "x".repeat(65536) }),
+            provenance_json: JSON.stringify({ _tag: "ExternalAdmission", admissionId: name }),
+          },
+        })
+      }
+      const old = yield* store.reserve(target)
+      yield* save(old, "old")
+      let replacement: string | undefined
+      const replace: Statement.Transformer = (statement) =>
+        Effect.gen(function* () {
+          if (!replacement && statement.compile()[0].includes("generate_series")) {
+            yield* Purge.purgeEndedTree(store.db, target)
+            const next = yield* store.reserve(target)
+            replacement = next.startId
+            yield* save(next, "new")
+          }
+          return statement
+        }).pipe(Effect.orDie)
+      const read = rawSteps(store.db, target)
+      expect(yield* Effect.provideService(read, Statement.CurrentTransformer, replace)).toHaveLength(0)
+      expect(replacement).toBeDefined()
+      expect(replacement).not.toBe(old.startId)
+      const [current] = yield* read
+      expect(current).toMatchObject({ seq: 1, occurred_at: 1 })
+      expect(JSON.parse(current!.event_json)).toMatchObject({ name: "new" })
+      expect(JSON.parse(current!.provenance_json)).toMatchObject({ admissionId: "new" })
+    }).pipe(
+      Effect.provide(
+        StatechartStorage.layerPostgres(
+          { ...pgConfig(), maxMessageSize: 65536 },
+          { prefix: "pieces_reborn" },
+        ),
+      ),
+    ),
+  ),
+)
 
 it.runIf(postgres)("refuses a reservation in a transaction with a fixed snapshot", async () =>
   Effect.runPromise(

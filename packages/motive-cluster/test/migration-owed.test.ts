@@ -338,6 +338,14 @@ it.live("batches saved provider checks and reports invalid profiles in declarati
       const last = rows[1]!
       yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${last.ledger_json} WHERE provider_id=${last.provider_id}`
       expect(yield* Effect.flip(added)).toMatchObject(problem("File"))
+      // File's invalid revision must neither mask Lease nor lose its own attribution.
+      const fileRow = rows[0]!
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${fileRow.ledger_json},revision=9007199254740992
+        WHERE provider_id=${fileRow.provider_id}`
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${broken[1]!.ledger_json} WHERE provider_id=${last.provider_id}`
+      expect(yield* Effect.flip(added)).toMatchObject(problem("Lease"))
+      yield* sql`UPDATE mo_batch_provider_ledgers SET ledger_json=${last.ledger_json} WHERE provider_id=${last.provider_id}`
+      expect(yield* Effect.flip(added)).toMatchObject(problem("File"))
     }).pipe(Effect.provide(host("mo_batch", next)))
   }).pipe(Effect.provide(database({ prefix: "mo_batch" }))),
 )

@@ -13,7 +13,7 @@ it("recovers parked owners in one batch including selective redrives and duplica
       const store = yield* driverStorage
       const { sql } = store.db
       const requestId = 'again\u0000"'
-      const removed = []
+      const removed: Retired[] = []
       // The same instance and request IDs occur under several chart names.
       const owners = ["A", "B", "C", "D", "E", "F"].map((chartName) => ({ chartName, instanceId: "one" }))
       for (const target of owners) {
@@ -57,19 +57,50 @@ it("recovers parked owners in one batch including selective redrives and duplica
           return statement
         })
       const wakes: Target[] = []
-      yield* store.db.transaction(
-        retired(
-          {
-            store,
-            notify: Effect.void,
-            enqueue: (target) =>
-              Effect.sync(() => {
-                wakes.push(target)
-              }),
-          },
-          removed,
-        ).pipe(Effect.provideService(Statement.CurrentTransformer, capture)),
+      let notifications = 0
+      const retire = retired(
+        {
+          store,
+          notify: Effect.sync(() => {
+            notifications++
+          }),
+          enqueue: (target) =>
+            Effect.sync(() => {
+              wakes.push(target)
+            }),
+        },
+        removed,
       )
+      const saved = Effect.gen(function* () {
+        const heads =
+          yield* sql`SELECT status,incident_id,resolving FROM ${store.db.table("heads")} ORDER BY chart_name`
+        const duties = yield* sql`SELECT id,status FROM ${store.db.table("duties")} ORDER BY id`
+        const records =
+          yield* sql`SELECT disposition_json FROM ${store.db.table("park_dispositions")} ORDER BY chart_name`
+        return { heads, duties, records }
+      })
+      const initial = yield* saved
+      const injected = new Error("failed after updating heads")
+      const failAfterHeads = Effect.gen(function* () {
+        const partial = yield* saved
+        expect(partial.heads[0]).toMatchObject({ status: "running", incident_id: null })
+        expect(partial.records).toEqual(initial.records)
+        return yield* Effect.die(injected)
+      }).pipe(Effect.orDie)
+      const failDisposition: Statement.Transformer = (statement) =>
+        statement.compile()[0].includes('UPDATE "retiredowners_park_dispositions"')
+          ? failAfterHeads
+          : Effect.succeed(statement)
+      const failed = yield* Effect.exit(
+        store.db.transaction(
+          retire.pipe(Effect.provideService(Statement.CurrentTransformer, failDisposition)),
+        ),
+      )
+      expect(failed).toMatchObject({ _tag: "Failure", cause: { reasons: [{ defect: injected }] } })
+      expect(yield* saved).toEqual(initial)
+      expect(wakes).toEqual([])
+      expect(notifications).toBe(0)
+      yield* store.db.transaction(retire.pipe(Effect.provideService(Statement.CurrentTransformer, capture)))
       expect(statements).toHaveLength(7)
       expect(wakes).toEqual([owners[0], owners[2]])
       const heads = yield* sql<{
@@ -99,6 +130,11 @@ it("recovers parked owners in one batch including selective redrives and duplica
           seq,
         })
       }
+      const committed = yield* saved
+      yield* store.db.transaction(retire)
+      expect(yield* saved).toEqual(committed)
+      expect(wakes).toEqual([owners[0], owners[2]])
+      expect(notifications).toBe(1)
     }).pipe(Effect.provide(database({ prefix: "retiredowners" }))),
   )
 })

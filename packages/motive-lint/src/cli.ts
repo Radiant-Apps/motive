@@ -42,7 +42,7 @@ class ChartStyleFixRequired extends Schema.TaggedError<
 class ChartStyleSourcesNotFound extends Schema.TaggedError<
   ChartStyleSourcesNotFound,
   { readonly brand: unique symbol }
->()("ChartStyleSourcesNotFound", { cwd: Schema.String }) {
+>()("ChartStyleSourcesNotFound", {}) {
   override readonly [Runtime.errorExitCode] = 2
   override readonly [Runtime.errorReported] = false
   override get message() {
@@ -154,7 +154,7 @@ const command = Command.make(
           ? discovered
           : files.map((file) => (path.isAbsolute(file) ? file : path.join(cwd, file)))
       if (targets.length === 0) {
-        const error = new ChartStyleSourcesNotFound({ cwd })
+        const error = new ChartStyleSourcesNotFound()
         yield* Console.error(error.message)
         return yield* error
       }

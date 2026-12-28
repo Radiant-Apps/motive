@@ -13,7 +13,7 @@ import { DEFAULT_PORT, type DeploymentCapabilities } from "./contracts.js"
 import { Database, type DatabaseLayer, type ExternalPostgresLayer } from "./database.js"
 import { serviceEntry } from "./internal/entryBootstrap.js"
 import { manage } from "./internal/managed.js"
-import { providerFailure } from "./internal/providerFailure.js"
+import { protectProvider } from "./internal/providerFailure.js"
 import { nodeBundle } from "./internal/nodeBundle.js"
 import { databaseValue, type Revision, sealEnv } from "./internal/secretStore.js"
 import {
@@ -269,9 +269,7 @@ function sandbox<R>(provider: SandboxProviderKind, options: HostOptions<R>) {
                     return { sandboxId, pid: server.pid }
                   }).pipe(
                     Effect.scoped,
-                    Effect.catchCause((cause) =>
-                      providerFailure(new SandboxStartError({ sandboxId, reason: "LaunchFailed" }), cause),
-                    ),
+                    protectProvider(() => new SandboxStartError({ sandboxId, reason: "LaunchFailed" })),
                     Effect.filterOrFail(
                       ({ pid }) => Number.isSafeInteger(pid) && pid > 0,
                       () => new SandboxStartError({ sandboxId, reason: "InvalidPid" }),

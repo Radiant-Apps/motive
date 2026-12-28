@@ -214,6 +214,7 @@ function progress(host: Host, scope: Scope.Scope) {
           mistakes.add(error)
           return Effect.andThen(tell(Cause.fail(error)), Effect.fail(error))
         },
+        (cause) => Effect.andThen(tell(cause), Effect.failCause(sanitized(cause))),
       )
       return { payload, discard: isRecord(options) && options.discard === true }
     })
@@ -556,23 +557,21 @@ function abandon(host: Host, staged: Map<string, Provider>) {
     { discard: true },
   )
 }
-/** No material or annotations from a mixed output-bearing defect may
- * reach an incident. Preserve the reason positions without inventing keys. */
-function redacted(cause: Cause.Cause<unknown>) {
-  return Exit.failCause(
-    withOriginal(
-      Cause.fromReasons(
-        cause.reasons.map((r) =>
-          Cause.isInterruptReason(r)
-            ? Cause.makeInterruptReason(r.fiberId)
-            : Cause.makeDieReason({
-                _tag: Cause.isFailReason(r) ? "RedactedActivityFailure" : "ActivityHandlerDefect",
-              }),
-        ),
-      ),
-      cause,
+/** No material or annotations from a failed codec or output-bearing defect
+ * may reach an incident. Preserve the reason positions without inventing keys. */
+function sanitized(cause: Cause.Cause<unknown>) {
+  return Cause.fromReasons<never>(
+    cause.reasons.map((r) =>
+      Cause.isInterruptReason(r)
+        ? Cause.makeInterruptReason(r.fiberId)
+        : Cause.makeDieReason({
+            _tag: Cause.isFailReason(r) ? "RedactedActivityFailure" : "ActivityHandlerDefect",
+          }),
     ),
   )
+}
+function redacted(cause: Cause.Cause<unknown>) {
+  return Exit.failCause(withOriginal(sanitized(cause), cause))
 }
 function project(host: Host, attempt: Attempt, staged: Map<string, Provider>, outputs: Output[]) {
   const { member, mount } = host

@@ -4,7 +4,7 @@ import * as Output from "alchemy/Output"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
 import { Cause, Data, Effect } from "effect"
 import type { RdsOptions } from "../database.js"
-import { providerFailure } from "./providerFailure.js"
+import { protectProvider, providerFailure } from "./providerFailure.js"
 import { postgresContext } from "./entryBootstrap.js"
 
 export type Text = Output.Output<string, never>
@@ -99,9 +99,7 @@ export function runSetup<E, E2>(
 ) {
   return Effect.gen(function* () {
     const launched = yield* launch.pipe(
-      Effect.catchCause((cause) =>
-        providerFailure(new DatabaseTaskLaunchError({ reason: "RunTaskFailed" }), cause),
-      ),
+      protectProvider(() => new DatabaseTaskLaunchError({ reason: "RunTaskFailed" })),
     )
     const started = launched.tasks?.[0]
     if (!started?.taskArn || started.taskDefinitionArn !== taskDefinition || launched.failures?.length)
@@ -120,9 +118,7 @@ export function runSetup<E, E2>(
     for (let attempt = 0; attempt < attempts; attempt++) {
       yield* Effect.sleep("5 seconds")
       const result = yield* Effect.suspend(() => describe(arn)).pipe(
-        Effect.catchCause((cause) =>
-          providerFailure(new DatabaseTaskFailed({ reason: "DescribeFailed" }), cause),
-        ),
+        protectProvider(() => new DatabaseTaskFailed({ reason: "DescribeFailed" })),
       )
       const stopped = result.tasks?.[0]
       if (stopped?.lastStatus !== "STOPPED") continue

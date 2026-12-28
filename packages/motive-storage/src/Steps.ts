@@ -26,9 +26,11 @@ export function page(
   db: Database,
   { chartName, instanceId }: Target,
   rows: readonly Row[],
+  startId: string | null | undefined,
   standalone = false,
 ): Effect.Effect<readonly (Step | undefined)[], SqlError.SqlError> {
   if (rows.every((row) => row.undo_json !== null)) return Effect.succeed(rows)
+  if (startId == null) return Effect.succeed(rows.map((row) => (row.undo_json === null ? undefined : row)))
   const large = rows.filter((row) => row.undo_json === null)
   const { sql } = db
   const size = sql.literal(String(Math.floor(room(db)! / 4)))
@@ -46,6 +48,8 @@ export function page(
     FROM ${db.table("steps")} CROSS JOIN LATERAL (VALUES${event}('undo',undo_json)) AS t(name,text)
       CROSS JOIN LATERAL generate_series(1,octet_length(text)/${size}+1) AS n
     WHERE chart_name=${chartName} AND instance_id=${instanceId} AND (seq,occurred_at) IN (${wanted})
+      AND EXISTS (SELECT 1 FROM ${db.table("heads")}
+        WHERE chart_name=${chartName} AND instance_id=${instanceId} AND start_id=${startId})
     ORDER BY seq,name,n`
   return Effect.map(standalone ? pieces.unprepared : pieces, (parts) => {
     const grouped = new Map<number, { event: string[]; undo: string[] }>()

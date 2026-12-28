@@ -115,6 +115,7 @@ for (const args of [[], ["--fix"]]) {
     expect(result.status, "checking nothing must not succeed").toBe(2)
     expect(result.stdout).toBe("")
     expect(result.stderr).toContain("Pass the files to check")
+    expect(result.stderr).not.toContain(cwd)
   })
 }
 

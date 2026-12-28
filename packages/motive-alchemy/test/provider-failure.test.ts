@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Cause, Effect, Exit, Fiber, Redacted } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { runSetup } from "../src/internal/awsDatabase.js"
 import { vaultCredentials } from "../src/internal/secretStore.js"
@@ -39,6 +39,31 @@ it.effect("keeps mixed vault causes in process and lets pure interruption pass t
     expect(yield* Effect.flip(vaultCredentials("E2B.Sandbox", credentials, owner))).toMatchObject({
       reason: "MissingVault",
     })
+  }),
+)
+
+it.effect("redacts a vault finalizer defect when its fiber is interrupted", () =>
+  Effect.gen(function* () {
+    const writing = yield* Deferred.make<void>()
+    const write = vaultCredentials("E2B.Sandbox", credentials, {
+      ...owner,
+      vault: externalVault({
+        read: () => Effect.die("unexpected"),
+        write: () =>
+          Effect.andThen(Deferred.succeed(writing, undefined), Effect.never).pipe(
+            Effect.ensuring(Effect.die(new Error(canary))),
+          ),
+      }),
+    })
+    const fiber = yield* Effect.forkChild(write)
+    yield* Deferred.await(writing)
+    yield* Fiber.interrupt(fiber)
+    const exit = yield* Fiber.await(fiber)
+    if (Exit.isSuccess(exit)) throw new Error("Expected cancellation")
+    expect(Cause.hasInterrupts(exit.cause)).toBe(true)
+    expect(Cause.hasDies(exit.cause)).toBe(false)
+    expect(JSON.stringify(exit)).not.toContain(canary)
+    expect(Cause.pretty(exit.cause)).not.toContain(canary)
   }),
 )
 

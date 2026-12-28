@@ -9,7 +9,7 @@ import { Resource } from "alchemy/Resource"
 import type { State } from "alchemy/State/State"
 import { Context, Data, Effect, Layer, Option, Redacted } from "effect"
 import { currentDeployment, registration, Registrations, type Managed } from "./managed.js"
-import { providerFailure } from "./providerFailure.js"
+import { protectProvider } from "./providerFailure.js"
 import { databaseTypes, scrubDatabase } from "./sanitizeProvider.js"
 import { secretAddress, type SandboxSecret } from "./vault.js"
 
@@ -264,7 +264,7 @@ export function vaultCredentials(type: "E2B.Sandbox" | "Daytona.Sandbox", attrs:
         const vault = owner.vault
         yield* Effect.suspend(() =>
           vault.write(secretAddress(owner, vendor, id, kind), Redacted.make(raw)),
-        ).pipe(Effect.catchCause((cause) => providerFailure(invalid("WriteFailed"), cause)))
+        ).pipe(protectProvider(() => invalid("WriteFailed")))
       })
     if (vendor === "e2b") {
       if ("trafficAccessToken" in attrs) yield* write("trafficAccessToken", attrs.trafficAccessToken)

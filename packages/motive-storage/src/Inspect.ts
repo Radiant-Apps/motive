@@ -95,11 +95,18 @@ const since = (cursor: Inspection.TimeCursor | undefined) =>
 
 export function rawSteps(db: Database, key: Target & Page, standalone = false) {
   const { sql } = db
-  return sql<Steps.Row>`SELECT ${columnsOf(db, "steps", (name) => Steps.column(db, name))} FROM ${db.table("steps")}
+  // Read the start in the same snapshot as the page. A replacement can have
+  // the same sequence and timestamp before we fetch the oversized values.
+  const start = db.pg
+    ? sql`,(SELECT start_id FROM ${db.table("heads")} WHERE chart_name=${key.chartName} AND instance_id=${key.instanceId}) AS start_id`
+    : sql.literal("")
+  return sql<
+    Steps.Row & { start_id?: string | null }
+  >`SELECT ${columnsOf(db, "steps", (name) => Steps.column(db, name))}${start} FROM ${db.table("steps")}
      WHERE chart_name=${key.chartName} AND instance_id=${key.instanceId} AND seq>=${key.fromSeq ?? 1}
        AND seq<=${key.toSeq ?? Number.MAX_SAFE_INTEGER} ORDER BY seq LIMIT ${pageSize(key.limit)}`.pipe(
     (statement) => (standalone ? statement.unprepared : statement),
-    Effect.flatMap((rows) => Steps.page(db, key, rows, standalone)),
+    Effect.flatMap((rows) => Steps.page(db, key, rows, rows[0]?.start_id, standalone)),
     // One that was pruned since the query is a gap for the reader.
     Effect.map((rows) => rows.filter((row) => row !== undefined)),
   )

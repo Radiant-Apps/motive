@@ -166,7 +166,7 @@ function walk<A>(
         AND seq BETWEEN ${from} AND ${at} ORDER BY seq DESC LIMIT 128`
       if (!rows.length) return yield* gap(who, at, state.row.seq)
       const page: { step: Step; image: WireFrame; roster: MemberRow[] }[] = []
-      const complete = yield* Steps.page(db, who, rows)
+      const complete = yield* Steps.page(db, who, rows, state.row.start_id)
       for (const [index, saved] of rows.entries()) {
         if (saved.seq !== at) return yield* gap(who, at, saved.seq)
         const row = complete[index]
