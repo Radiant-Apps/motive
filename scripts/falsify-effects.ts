@@ -128,6 +128,12 @@ export const value = Effect.map(Queue.unbounded<number>(), Queue.sizeUnsafe)
 `
 const lint = plant({
   "no-restricted-properties": ["src", unbounded],
+  "no-restricted-properties.pubsub": [
+    "src",
+    `import { PubSub } from "effect"
+export const value = PubSub.unbounded<number>()
+`,
+  ],
   "no-restricted-imports": [
     "src",
     `import { unbounded } from "effect/Queue"
@@ -151,11 +157,13 @@ const reports = found.output
   .trim()
   .split(/\r?\n/)
   .filter((line) => /:\d+:\d+: /.test(line))
-for (const [rule, file] of lint)
+for (const [probe, file] of lint) {
+  const [rule] = probe.split(".")
   assert(
     reports.some((line) => line.startsWith(relative(workspace, file) + ":") && line.includes(`(${rule})`)),
-    `Missing ${rule}\n${found.output}`,
+    `Missing ${probe}\n${found.output}`,
   )
+}
 assert.equal(reports.length, lint.size, found.output)
 clean(lint)
 clean(allowed)

@@ -155,7 +155,10 @@ export interface WorkbenchProps<DiagramOut = unknown> {
   readonly outbox?: ReadonlyArray<WorkbenchOutboxItem>
   readonly lintDiagnostics?: ReadonlyArray<WorkbenchLintDiagnostic>
   readonly activeFork?: ForkBranchState | null
-  readonly onCommand: (command: Command.WorkbenchCommand) => void
+  /** Return false when the command could not be queued. */
+  readonly onCommand:
+    | ((command: Command.WorkbenchCommand) => boolean)
+    | ((command: Command.WorkbenchCommand) => void)
   readonly onBrushChange?: (next: BrushHighlight) => void
   readonly onSend?: (request: ManualSendRequest) => void
   readonly onForkAtStep?: (seq: number) => void

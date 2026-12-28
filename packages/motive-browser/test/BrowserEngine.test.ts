@@ -1863,6 +1863,149 @@ it.effect("a worker that cannot watch a tab's lock drops the tab and says so", (
   }),
 )
 
+const limitedWorker = Effect.fnUntraced(function* (
+  override: (
+    runtime: typeof BrowserGeneration.Service,
+  ) => Partial<typeof BrowserGeneration.Service> = () => ({}),
+) {
+  const boot = BrowserStatechartEngine.layer(desk.toLayer(), {
+    generationId: generation,
+    beforeReady: Effect.void,
+  }).pipe(Layer.provide(storage(makeStore())))
+  const host = yield* workerFixture
+  const runtime = Context.get(yield* Layer.build(boot), BrowserGeneration)
+  yield* runtime.driver.start(desk.name, id)
+  yield* Effect.forkScoped(
+    runWithRuntime(
+      { ...runtime, ...override(runtime) },
+      {
+        worker: host.worker,
+        locks: makeLocks().owner().locks,
+        lockName: "desk",
+        maximumRequestsPerTab: 1,
+        maximumStreamsPerTab: 1,
+        inboxCapacity: 2,
+      },
+    ),
+  )
+  yield* host.attached
+  return Effect.fnUntraced(function* (clientId: string) {
+    const page = yield* makePage(true, clientId)
+    host.connect(page)
+    yield* page.next("Welcome")
+    return page
+  })
+})
+
+it.effect("reserves each tab's share before a burst reaches the shared inbox", () =>
+  Effect.gen(function* () {
+    const connect = yield* limitedWorker()
+    const a = yield* connect("a")
+    const b = yield* connect("b")
+    const first = a.ask(snapshot)
+    const excess = a.ask(snapshot)
+    const other = b.ask(snapshot)
+    b.send(heartbeat)
+    expect(yield* a.response(excess)).toMatchObject({
+      ok: false,
+      error: { _tag: "RequestCapacityExceeded", capacity: 1 },
+    })
+    yield* b.next("HeartbeatAck")
+    expect(yield* b.response(other)).toMatchObject({ ok: true })
+    expect(yield* a.response(first)).toMatchObject({ ok: true })
+    expect(a.closes() + b.closes()).toBe(0)
+  }),
+)
+
+it.effect("a full inbox still accepts stream cancellation and returns refused reservations", () =>
+  Effect.gen(function* () {
+    const connect = yield* limitedWorker()
+    const a = yield* connect("a")
+    const b = yield* connect("b")
+    const watch = { op: "Changes", ...target } as const
+    a.stream("queued", watch)
+    a.stream("extra", watch)
+    const first = a.ask(snapshot)
+    const refused = b.ask(snapshot)
+    b.stream("full", watch)
+    a.cancel("queued")
+    expect(yield* a.next("StreamEnd")).toMatchObject({
+      streamId: "extra",
+      error: { _tag: "RequestCapacityExceeded", capacity: 1 },
+    })
+    expect(yield* b.response(refused)).toMatchObject({
+      ok: false,
+      error: { _tag: "RequestCapacityExceeded", capacity: 2 },
+    })
+    expect(yield* b.next("StreamEnd")).toMatchObject({ streamId: "full", error: { capacity: 2 } })
+    expect(yield* a.response(first)).toMatchObject({ ok: true })
+    yield* b.request(snapshot)
+    for (const page of [a, b]) {
+      page.stream("queued", watch)
+      yield* page.next("StreamFrame")
+      page.cancel("queued")
+      expect(page.closes()).toBe(0)
+    }
+  }),
+)
+
+it.effect("reconnecting after overflow interrupts the old tab's outstanding snapshot", () =>
+  Effect.gen(function* () {
+    const entered = yield* Queue.bounded<void>(1)
+    let active = 0
+    let peak = 0
+    const connect = yield* limitedWorker(() => ({
+      wireSnapshot: () =>
+        Effect.gen(function* () {
+          peak = Math.max(peak, ++active)
+          yield* Queue.offer(entered, undefined)
+          return yield* Effect.never
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              active--
+            }),
+          ),
+        ),
+    }))
+    let page = yield* connect("tab")
+    for (let i = 0; i < 3; i++) {
+      page.ask(snapshot)
+      yield* Queue.take(entered)
+      expect(yield* page.failure(snapshot)).toMatchObject({ _tag: "RequestCapacityExceeded", capacity: 1 })
+      const next = yield* connect("tab")
+      yield* page.closed
+      page = next
+    }
+    yield* TestClock.adjust(1)
+    expect({ active, peak }).toEqual({ active: 0, peak: 1 })
+  }),
+)
+
+it.effect("a disconnected tab's admitted write still commits and occupies its place until then", () =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>()
+    const done = yield* Deferred.make<void>()
+    const connect = yield* limitedWorker((runtime) => ({
+      wireSend: (...args) =>
+        Effect.gen(function* () {
+          const fiber = yield* Effect.fiber
+          fiber.addObserver(() => Deferred.doneUnsafe(done, Effect.void))
+          yield* Deferred.await(release)
+          return yield* runtime.wireSend(...args)
+        }),
+    }))
+    const before = yield* connect("tab")
+    before.ask({ op: "Send", ...target, event: { _tag: "Tick", by: 1 } })
+    const after = yield* connect("tab")
+    yield* before.closed
+    expect(yield* after.failure(snapshot)).toMatchObject({ _tag: "RequestCapacityExceeded", capacity: 1 })
+    yield* Deferred.succeed(release, undefined)
+    yield* Deferred.await(done)
+    expect(yield* after.request(snapshot)).toMatchObject({ seq: 2 })
+  }),
+)
+
 it.effect("a tab that connects again or goes away leaves no subscription behind", () =>
   Effect.gen(function* () {
     const store = makeStore()

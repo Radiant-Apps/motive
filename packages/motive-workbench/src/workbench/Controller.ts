@@ -6,6 +6,7 @@ import {
   DateTime,
   Effect,
   Equal,
+  Exit,
   Option,
   Predicate,
   Queue,
@@ -624,38 +625,65 @@ export function bindWorkbenchChart(client: WorkbenchClient, source: Source, opti
     const { fork, onError, commandCapacity = 256, ...hooks } = options
     if (!Number.isSafeInteger(commandCapacity) || commandCapacity < 1)
       return yield* Effect.die(new RangeError("commandCapacity must be a positive integer"))
-    const mailbox = yield* Queue.bounded<Effect.Effect<unknown, DispatchError>>(commandCapacity)
-    yield* Effect.addFinalizer(() => Queue.shutdown(mailbox))
+    type Entry = { command: Command.WorkbenchCommand } | { task: Effect.Effect<unknown, DispatchError> }
+    const mailbox = yield* Queue.bounded<Entry>(commandCapacity)
     const report = (cause: Cause.Cause<DispatchError | ProjectionError>) =>
       onError ? Effect.sync(() => onError(cause)) : Effect.logError(cause)
     const context = yield* Effect.context<never>()
-    /** The last command waiting in the mailbox, if a later one may replace it. */
-    let tail: { command: Command.WorkbenchCommand } | undefined
-    const offer = (task: Effect.Effect<unknown, DispatchError>, name: string) => {
-      if (Queue.offerUnsafe(mailbox, task)) return true
+    let tail: Entry | undefined
+    yield* Effect.addFinalizer(() => {
+      tail = undefined
+      return Queue.shutdown(mailbox)
+    })
+    const offer = (entry: Entry, name: string) => {
+      if (Queue.offerUnsafe(mailbox, entry)) {
+        tail = entry
+        return true
+      }
       const dropped = new CommandCapacityExceeded({ command: name, capacity: commandCapacity })
       Effect.runForkWith(context)(report(Cause.fail(dropped)))
       return false
     }
     const submit = (task: Effect.Effect<unknown, DispatchError>, name: string) => {
-      tail = undefined
-      offer(task, name)
+      offer({ task }, name)
     }
+    const dispatch = (command: Command.WorkbenchCommand) => dispatchWorkbench(client, command)
     yield* Queue.take(mailbox).pipe(
-      Effect.flatMap((task) => Effect.catchCause(task, report)),
+      Effect.flatMap((entry) => {
+        if (tail === entry) tail = undefined
+        const task = "task" in entry ? entry.task : Effect.suspend(() => dispatch(entry.command))
+        return Effect.catchCause(task, report)
+      }),
       Effect.forever,
       Effect.forkScoped,
     )
-    const dispatch = (command: Command.WorkbenchCommand) => dispatchWorkbench(client, command)
     const command = (next: Command.WorkbenchCommand) => {
-      if (tail?.command._tag === next._tag) return void (tail.command = next)
-      const entry = { command: next }
-      const task = Effect.suspend(() => {
-        // Once it runs, a later command waits behind it instead.
-        if (tail === entry) tail = undefined
-        return dispatch(entry.command)
-      })
-      tail = offer(task, next._tag) && latestWins.has(next._tag) ? entry : undefined
+      const finish = next._tag === "ReleaseMacrostep" || next._tag === "ReturnToLive"
+      if (
+        tail &&
+        "command" in tail &&
+        ((tail.command._tag === next._tag && latestWins.has(next._tag)) ||
+          (finish && tail.command._tag === "PreviewMacrostep"))
+      ) {
+        tail.command = next
+        return true
+      }
+      if (finish && Queue.isFullUnsafe(mailbox)) {
+        // A window request or another command may have followed the preview.
+        // Keep those commands in order and put the release after them.
+        const waiting: Entry[] = []
+        while (Queue.sizeUnsafe(mailbox)) {
+          const item = Queue.takeUnsafe(mailbox)
+          if (!item || Exit.isFailure(item)) break
+          waiting.push(item.value)
+        }
+        const preview = waiting.findLastIndex(
+          (e) => "command" in e && e.command._tag === "PreviewMacrostep",
+        )
+        if (preview >= 0) waiting.splice(preview, 1)
+        Queue.offerAllUnsafe(mailbox, waiting)
+      }
+      return offer({ command: next }, next._tag)
     }
     const bindings: WorkbenchBindings = {
       ...hooks,
@@ -742,7 +770,7 @@ export function bindWorkbenchChart(client: WorkbenchClient, source: Source, opti
     const changes = frames.pipe(
       Stream.filterMapEffect(([frame, branch]) => Effect.result(show(frame, branch))),
     )
-    return { read, changes, dispatch, onCommand: bindings.onCommand, project }
+    return { read, changes, dispatch, onCommand: command, project }
   })
 }
 export type WorkbenchController = Effect.Success<ReturnType<typeof bindWorkbenchChart>>

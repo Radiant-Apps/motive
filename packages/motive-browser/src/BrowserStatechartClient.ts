@@ -30,7 +30,12 @@ import {
 } from "effect"
 import { onReleased, takeLock } from "./Locks.js"
 import { startInput } from "./BrowserCodec.js"
-import { BrowserInspect, type BrowserInspectApi, type Target } from "./StorageContract.js"
+import {
+  BrowserInspect,
+  BrowserInspectError,
+  type BrowserInspectApi,
+  type Target,
+} from "./StorageContract.js"
 import {
   BrowserWireVersion,
   deriveBrowserEventPrimaryKey,
@@ -630,10 +635,9 @@ function maybe<A>(is: Guard<A>): Guard<A | undefined | null> {
   return (raw): raw is A | undefined | null => raw === null || raw === undefined || is(raw)
 }
 function inspection({ request, bad }: Transport): BrowserInspectApi {
-  const errors = Schema.Union([Engine.StorageError, Engine.GenerationProtocolFailure])
   function read<A, I>(op: WireRequestOp, codec: Schema.Codec<A, I>) {
     return Effect.flatMap(
-      request(op, errors, Schema.is(Schema.toEncoded(codec))),
+      request(op, BrowserInspectError, Schema.is(Schema.toEncoded(codec))),
       ({ value, connection }) =>
         Schema.decodeUnknownEffect(codec)(value).pipe(
           Effect.mapError(() => bad(connection, "Malformed " + op.op + " reply")),

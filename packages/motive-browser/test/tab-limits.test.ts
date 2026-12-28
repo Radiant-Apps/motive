@@ -5,7 +5,12 @@ import { IDBFactory } from "fake-indexeddb"
 import { afterEach, vi } from "vitest"
 import { Rules, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
-import { BrowserStatechartClient, BrowserStatechartEngine, IndexedDbStorage } from "../src/index.js"
+import {
+  BrowserInspect,
+  BrowserStatechartClient,
+  BrowserStatechartEngine,
+  IndexedDbStorage,
+} from "../src/index.js"
 import { makeLocks, makeSharedWorker } from "./sharedWorkers.js"
 
 const Ring = Schema.TaggedStruct("Ring", {})
@@ -53,7 +58,10 @@ const profile = (ring: () => Effect.Effect<number>) =>
           workerFactory: worker.open,
         }),
       )
-      return Context.get(services, Engine.StatechartEngine)
+      return {
+        ...Context.get(services, Engine.StatechartEngine),
+        inspect: Context.get(services, BrowserInspect),
+      }
     })
     return { tab }
   })
@@ -80,6 +88,13 @@ it.live("a tab waits for at most its share of requests, and other tabs keep work
     const refused = yield* Effect.flip(first.snapshot(door.name, "three"))
     expect(refused).toBeInstanceOf(Engine.RequestCapacityExceeded)
     expect(refused).toMatchObject({ chartName: door.name, instanceId: "three", capacity: 2 })
+    for (const error of [
+      yield* Effect.flip(first.inspect.headCheckpoint({ chartName: door.name, instanceId: "three" })),
+      yield* Effect.flip(first.inspect.instancesByStatus({ chartName: door.name, status: "running" })),
+    ]) {
+      expect(error).toBeInstanceOf(Engine.RequestCapacityExceeded)
+      expect(error).toMatchObject({ chartName: door.name, capacity: 2 })
+    }
     // The limit is the first tab's. The second one is still answered.
     expect(yield* second.snapshot(door.name, "three")).toMatchObject({ seq: 1 })
     yield* second.send(door.name, "three", Ring.make({})).pipe(Effect.forkChild)

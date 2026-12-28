@@ -773,6 +773,90 @@ it.live("keeps the latest target of a fast scrub, and every command between two 
   }).pipe(Effect.provide(StatechartEngine.layerMemory)),
 )
 
+it.effect("a release or return to live replaces a queued preview without losing other commands", () =>
+  Effect.gen(function* () {
+    const { client, data } = yield* open
+    const errors: unknown[] = []
+    const bind = (commandCapacity: number) =>
+      bindWorkbenchChart(client, () => data, {
+        commandCapacity,
+        onError: (cause) => errors.push(Cause.squash(cause)),
+      })
+    const one = yield* bind(1)
+    expect(one.onCommand(new Command.PreviewMacrostep({ seq: 1 }))).toBe(true)
+    expect(one.onCommand(new Command.ReleaseMacrostep({ seq: 2 }))).toBe(true)
+    yield* client.awaitPresent(W.chart.at(W.Resolved))
+    expect(yield* one.read).toMatchObject({ selectedSeq: 2, pinned: true })
+    const two = yield* bind(2)
+    two.onCommand(new Command.PreviewMacrostep({ seq: 1 }))
+    two.onCommand(new Command.SelectMode({ mode: "JSON" }))
+    expect(two.onCommand(new Command.ReturnToLive())).toBe(true)
+    yield* client.awaitPresent(W.chart.at(W.FollowingHead))
+    expect(yield* two.read).toMatchObject({ selectedSeq: 3, pinned: false, inspectorMode: "JSON" })
+    expect(errors).toEqual([])
+    const tags = (yield* client.timeline()).entries.map(({ event }) =>
+      typeof event === "object" && event !== null && "_tag" in event ? event._tag : undefined,
+    )
+    expect(tags).not.toContain("PreviewMacrostep")
+    expect(tags.indexOf("SelectMode")).toBeLessThan(tags.indexOf("ReturnToLive"))
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
+it.effect("a refused release clears the scrubber and leaves Fork Here at the confirmed pin", () =>
+  Effect.gen(function* () {
+    const { client, data } = yield* open
+    const errors: unknown[] = []
+    const controller = yield* bindWorkbenchChart(client, () => data, {
+      commandCapacity: 1,
+      onError: (cause) => errors.push(Cause.squash(cause)),
+    })
+    yield* controller.dispatch(new Command.SelectMacrostep({ seq: 2 }))
+    yield* client.awaitPresent(W.chart.at(W.Resolved))
+    const forks: number[] = []
+    const { get } = yield* mount({
+      ...(yield* controller.read),
+      onCommand: (command) => {
+        if (command._tag === "PreviewMacrostep") return true
+        // Hold the only place with unrelated work during the same UI turn.
+        controller.onCommand(new Command.ShowObservedPaint())
+        return controller.onCommand(command)
+      },
+      onForkAtStep: (seq) => {
+        forks.push(seq)
+      },
+    })
+    const track = get('[role="slider"]')
+    track.getBoundingClientRect = () => new DOMRect(0, 0, 400, 28)
+    track.setPointerCapture = () => {}
+    const pointer = (type: string, x: number) =>
+      track.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: x,
+          pointerId: 7,
+          button: 0,
+          bubbles: true,
+          pointerType: "mouse",
+        }),
+      )
+    for (const x of [400, 0]) {
+      pointer("pointerdown", 200)
+      yield* frame
+      pointer("pointermove", x)
+      yield* frame
+      yield* frame
+      expect(get(".mw-badge").textContent).not.toBe("LIVE")
+      pointer("pointerup", x)
+      yield* frame
+      expect(errors.at(-1)).toMatchObject({ _tag: "CommandCapacityExceeded", command: "ReleaseMacrostep" })
+      expect(track.getAttribute("aria-valuenow")).toBe("2")
+      expect(get(".mw-badge").textContent).toBe("-1 step")
+      get(".mw-fork-here").click()
+      yield* frame
+    }
+    expect(forks).toEqual([2, 2])
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
 it.live("reports a command it has no room for and keeps the ones it took", () =>
   Effect.gen(function* () {
     const { client, data } = yield* open

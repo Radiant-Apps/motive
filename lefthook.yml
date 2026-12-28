@@ -11,7 +11,7 @@ pre-commit:
       run: pnpm exec oxfmt --check {staged_files}
     lint:
       glob: "*.{ts,tsx,mts,cts,js,mjs,cjs}"
-      run: pnpm exec oxlint --deny-warnings {staged_files}
+      run: pnpm exec oxlint --type-aware --deny-warnings {staged_files}
     # The fence proves the checker configuration, so it runs when that changes.
     effect-falsify:
       glob: "{package.json,tsconfig.json,tsconfig.base.json,.oxlintrc.json,scripts/falsify-effects.ts}"

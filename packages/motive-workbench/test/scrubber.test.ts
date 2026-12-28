@@ -324,9 +324,8 @@ it.effect(
       const history: Command.WorkbenchCommand[] = []
       const props = {
         ...timeline,
-        onCommand: (c: Command.WorkbenchCommand) => {
-          history.push(c)
-        },
+        onForkAtStep: () => expect.fail("Cannot fork an unconfirmed release"),
+        onCommand: (c: Command.WorkbenchCommand) => history.push(c),
       }
       const page = yield* HtmlServer.renderToHtml(TimeTravelScrubber, props)
       expect(page.failures).toEqual([])
@@ -370,5 +369,7 @@ it.effect(
         new Command.ReleaseMacrostep({ seq: 110 }),
       ])
       expect(track.getAttribute("aria-valuenow")).toBe("110")
+      expect(host.querySelector(".mw-badge")?.textContent).toBe("PREVIEW")
+      expect(host.querySelector<HTMLButtonElement>(".mw-fork-here")?.disabled).toBe(true)
     }),
 )
