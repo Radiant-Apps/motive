@@ -660,7 +660,9 @@ function startSampling() {
   }
 
   const list = document.querySelector<HTMLElement>(".mw-diary")!
-  const head = () => Number(list.querySelector<HTMLElement>('[data-live="true"]')!.dataset.seq)
+  // The scrubber tracks the live head even when a pin puts the live row outside the virtual window.
+  const track = document.querySelector<HTMLElement>(".mw-track")!
+  const head = () => Number(track.getAttribute("aria-valuemax"))
   const samples: number[] = []
   const receipts: Promise<Receipt>[] = []
   const trial: Trial[] = []
@@ -693,7 +695,7 @@ function startSampling() {
       )
     }
   })
-  changed.observe(list, { subtree: true, attributes: true, attributeFilter: ["aria-setsize"] })
+  changed.observe(track, { attributes: true, attributeFilter: ["aria-valuemax"] })
   list.addEventListener(
     "pointerdown",
     (event) => {
