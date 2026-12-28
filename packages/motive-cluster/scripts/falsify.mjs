@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { shard } from "../../../scripts/shard.mjs"
 
 // Never edit the checkout. Install the exact frozen workspace in an isolated
 // directory per mutant, and give each trial a fresh SQL namespace and files.
@@ -103,7 +104,9 @@ function run(cwd, [command, ...args], env = {}, allowFailure = false) {
   return { output, exit: result.status }
 }
 const requested = process.argv.slice(2)
-for (const name of requested.length ? requested : Object.keys(mutants)) {
+const selected =
+  requested.length && requested[0] !== "--shard" ? requested : shard(Object.keys(mutants), requested)
+for (const name of selected) {
   assert(Object.hasOwn(mutants, name))
   const { file, plant, proof, expected, cuts = "send" } = mutants[name]
   if (proof === "handoff")

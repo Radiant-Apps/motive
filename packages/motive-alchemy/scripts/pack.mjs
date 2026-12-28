@@ -18,6 +18,10 @@ import {
   write,
 } from "../../motive/scripts/compiler.mjs"
 
+const args = process.argv.slice(2)
+const lanes = args.length ? args : Object.keys(compiler)
+for (const lane of lanes) assert(Object.hasOwn(compiler, lane), "Unknown compiler " + lane)
+
 const workspace = resolve(root, "../..")
 const dir = realpathSync(fresh("alchemy-consumer"))
 assert(!dir.startsWith(realpathSync(workspace) + sep), "Install outside the workspace")
@@ -258,7 +262,7 @@ const proof = {
   exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
 }
 const results = []
-for (const lane of Object.keys(compiler)) {
+for (const lane of lanes) {
   const version = compilerVersion(lane, dir)
   for (const mode of ["NodeNext", "bundler"]) {
     const scope = lane + "-" + mode

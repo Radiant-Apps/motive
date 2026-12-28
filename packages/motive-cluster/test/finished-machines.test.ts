@@ -296,7 +296,7 @@ it.live(
 it.live(
   "a child gives back a Resource through its parent after the parent has left memory",
   () =>
-    run("child", ({ engine, loaded, log, quiet, pass }) => {
+    run("child", ({ engine, store, loaded, log, quiet, pass }) => {
       const release = Deferred.makeUnsafe<void>()
       return Effect.gen(function* () {
         const writing = yield* Deferred.make<void>()
@@ -327,15 +327,19 @@ it.live(
         yield* engine.start(desk.name, "one")
         yield* Deferred.await(writing)
         expect(yield* loaded).toBe(2)
+        const { db } = store
+        const duties = db.sql<{ kind: string }>`SELECT kind FROM ${db.table("duties")}`
         yield* engine.send(desk.name, "one", Close.make({}))
+        // The parent's Stop must have reached the child before we age the parent.
+        yield* until(duties, (rows) => rows.length === 1 && rows[0]!.kind === "Release")
         yield* quiet
         yield* pass(seconds(600), 1)
         expect(log).toEqual(["open"])
         yield* Deferred.succeed(release, undefined)
-        yield* until(
-          Effect.sync(() => log.length),
-          (n) => n === 3,
-        )
+        // The hook logs before its acknowledgement enters the mailbox. A late
+        // acknowledgement would restart the idle clock after the time jump.
+        yield* until(duties, (rows) => rows.length === 0)
+        expect(log).toEqual(["open", "release", "releaseGrant"])
         yield* quiet
         yield* pass(seconds(130), 0)
         expect(log).toEqual(["open", "release", "releaseGrant", "close"])

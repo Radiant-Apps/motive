@@ -24,12 +24,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          cache: "pnpm"
           node-version: "26.15.1"
-      - &pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - &install
         run: pnpm install --frozen-lockfile
       - run: pnpm run format:check
@@ -52,19 +53,25 @@ jobs:
       matrix:
         # The oldest supported Node and the workspace pin.
         node: ["24.12.0", "26.15.1"]
+        shard: [1, 2, 3, 4]
     steps:
       - *checkout
+      - *pnpm
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          cache: "pnpm"
           node-version: ${{ matrix.node }}
-      - *pnpm
       - *install
       - run: pnpm run build
-      - run: pnpm exec vitest run --maxWorkers=2
+      - run: pnpm exec vitest run --maxWorkers=2 --shard=${{ matrix.shard }}/4
 
   test-postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:18.4
@@ -73,18 +80,19 @@ jobs:
         ports:
           - "127.0.0.1:15432:5432"
         options: >-
+          --tmpfs /var/lib/postgresql:rw,size=2g
           --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
     steps:
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: pnpm run build
       - run: >-
-          pnpm exec vitest run --maxWorkers=2
+          pnpm exec vitest run --maxWorkers=2 --shard=${{ matrix.shard }}/4
           packages/motive-storage packages/motive-cluster packages/motive-alchemy packages/motive-ui-effect
         env:
           MOTIVE_DISPOSABLE: "1"
@@ -100,29 +108,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: packages
-            free_space: "false"
-            verify_release: "true"
-            scripts: "browser:pack rpc:pack ui:pack elk:pack lint:pack ui-effect:pack cluster:pack"
-          - name: alchemy-and-core
-            free_space: "true"
-            verify_release: "false"
-            scripts: "alchemy:pack proof"
+          - scripts: "proof"
+            verify_release: true
+          - scripts: "browser:pack rpc:pack"
+          - scripts: "ui:pack elk:pack"
+          - scripts: "ui-effect:pack cluster:pack lint:pack"
+          # Each compiler checks both NodeNext and bundler in fresh exporter and consumer installs.
+          - compiler: ts7
+          - compiler: effect
+          - compiler: ts6
     steps:
-      - name: Make room for the twelve Alchemy exporter and consumer installs
-        if: matrix.free_space == 'true'
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          df -h "$RUNNER_TEMP"
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: pnpm run build
-      - if: matrix.verify_release == 'true'
+      - if: matrix.verify_release
         run: pnpm run verify:release
+      - if: matrix.compiler
+        run: pnpm run alchemy:pack ${{ matrix.compiler }}
       # cluster:pack also compiles and runs the examples in the storage and Cluster READMEs.
       - name: Check packed exporters and consumers
+        if: matrix.scripts
         shell: bash
         run: |
           for script in ${{ matrix.scripts }}; do
@@ -134,16 +141,20 @@ jobs:
           done
 
   alchemy-falsify:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: pnpm run build
       - name: Check that the Alchemy and release hygiene tests catch planted regressions
-        run: pnpm run alchemy:falsify
+        run: pnpm run alchemy:falsify --shard ${{ matrix.shard }}/4
 
   core-falsify:
     runs-on: ubuntu-latest
@@ -164,14 +175,14 @@ jobs:
             echo "cluster=false" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
             packages/motive packages/motive-storage packages/motive-cluster \
-            package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
+            scripts/shard.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
             .github/workflows/ci.yml .github/workflows/cluster-falsify.yml; then
             echo "cluster=false" >> "$GITHUB_OUTPUT"
           else
             echo "cluster=true" >> "$GITHUB_OUTPUT"
           fi
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: pnpm run lint:falsify
       - run: pnpm run rpc:falsify
@@ -184,8 +195,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: pnpm run elk:falsify
       - run: pnpm run ui:falsify
@@ -203,8 +214,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: pnpm run build
       - name: Exercise generated startup and replace live SQLite and PostgreSQL containers
@@ -225,19 +236,16 @@ jobs:
           - name: core
             extra: "true"
             parts: "visits docs exercises workbench"
-          - name: pages-a
-            extra: "false"
-            parts: "pages-1 pages-2"
-          - name: pages-b
-            extra: "false"
-            parts: "pages-3 pages-4"
-          - name: interactive
-            extra: "false"
-            parts: "home lessons playground"
+          - parts: "pages-1"
+          - parts: "pages-2"
+          - parts: "pages-3"
+          - parts: "pages-4"
+          - parts: "home"
+          - parts: "lessons playground"
     steps:
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: npx playwright install --with-deps chromium
       - run: pnpm run build
@@ -261,8 +269,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - *checkout
-      - *node
       - *pnpm
+      - *node
       - *install
       - run: npx playwright install chromium
       - run: pnpm run build

@@ -851,6 +851,12 @@ it.live(
       },
     }
     const id = Statechart.id("drop-renamed-1")
+    // Each new host can take ownership of the live Activity between the migration's
+    // read and commit. Re-read once if that takeover invalidates the source.
+    const takeover = {
+      while: (error: { _tag: string }) => error._tag === "MigrationSourceChanged",
+      times: 1,
+    }
     const host = (reg: Engine.Registration, sources: readonly Engine.Registration[]) =>
       Layer.effectDiscard(Effect.flatMap(Engine.StatechartEngine, (engine) => engine.register(reg))).pipe(
         Layer.provideMerge(
@@ -867,11 +873,15 @@ it.live(
         yield* Deferred.await(started)
       }).pipe(Effect.provide(host(r1, []), { local: true }))
       yield* Effect.gen(function* () {
-        const moved = yield* SM.migrate({ declaration: rename, instanceId: id })
+        const moved = yield* SM.migrate({ declaration: rename, instanceId: id }).pipe(
+          Effect.retry(takeover),
+        )
         expect(moved._tag).toBe("Migrated")
       }).pipe(Effect.provide(host(r2, [r1]), { local: true }))
       yield* Effect.gen(function* () {
-        const dropped = yield* SM.migrate({ declaration: cancelAndUnmap, instanceId: id })
+        const dropped = yield* SM.migrate({ declaration: cancelAndUnmap, instanceId: id }).pipe(
+          Effect.retry(takeover),
+        )
         expect(dropped._tag).toBe("Migrated")
         const third = (yield* v3.client)(id)
         const snapshot = yield* third.snapshot

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { cpSync, realpathSync } from "node:fs"
 import { basename, join, resolve, sep } from "node:path"
 import { directory, execute, fresh, hash, json, read, root, write } from "../../motive/scripts/compiler.mjs"
+import { shard } from "../../../scripts/shard.mjs"
 
 const policies = "refuses absent policies at the call site and rechecks forged exposures on validation"
 const authorities = "SQLite / keeps inspection, operator actions and Workbench authority independent"
@@ -204,6 +205,8 @@ const cases = {
   },
 }
 
+const hygiene = ["README.md", ".github/workflows/ci.yml"]
+const selected = new Set(shard([...Object.keys(cases), ...hygiene], process.argv.slice(2)))
 const original = realpathSync(join(root, "../.."))
 const dir = realpathSync(fresh("alchemy-falsify"))
 assert(!dir.startsWith(original + sep), "Plant defects outside the workspace")
@@ -217,7 +220,6 @@ cpSync(original, cwd, {
     ),
 })
 // Exercise the tracked-file branch of the real scanner in its own repository.
-const workflow = ".github/workflows/ci.yml"
 execute(cwd, ["git", "init", "--quiet"], join(dir, "git-init.log"))
 execute(cwd, ["git", "add", "--", "."], join(dir, "git-add.log"))
 execute(cwd, ["pnpm", "install", "--frozen-lockfile", "--offline"], join(dir, "install.log"))
@@ -225,9 +227,9 @@ const build = ["pnpm", "exec", "tsc", "-b", "packages/motive-alchemy"]
 execute(cwd, [...build, "--force"], join(dir, "build.log"))
 
 const results = []
-for (const [
-  name,
-  {
+for (const name of Object.keys(cases)) {
+  if (!selected.has(name)) continue
+  const {
     file,
     pattern,
     replacement,
@@ -235,8 +237,7 @@ for (const [
     expected,
     rebuild = false,
     suite = "packages/motive-alchemy/test/node.test.ts",
-  },
-] of Object.entries(cases)) {
+  } = cases[name]
   const relative = join("packages/motive-alchemy/src", file)
   const path = join(cwd, relative)
   assert.equal(realpathSync(path), path)
@@ -325,7 +326,8 @@ for (const [
   })
   console.log(name, "failed as intended and passed after restoration")
 }
-for (const file of ["README.md", workflow]) {
+for (const file of hygiene) {
+  if (!selected.has(file)) continue
   const name = "hygiene-" + basename(file)
   const path = join(cwd, file)
   const source = read(path)
