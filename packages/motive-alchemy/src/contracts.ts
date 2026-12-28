@@ -148,7 +148,7 @@ export interface WorkbenchExposure<R = never> {
   readonly authorize: (
     request: { readonly method: string; readonly path: string },
     headers: RequestHeaders,
-  ) => Effect.Effect<void, { readonly _tag: "AccessDenied"; readonly reason: string }, R>
+  ) => Engine.AccessCheck<{ readonly _tag: "AccessDenied"; readonly reason: string }, R>
   readonly charts: ReadonlyArray<Statechart.AnyStatechart>
   readonly path: string
   readonly title: string
@@ -205,6 +205,9 @@ export interface RuntimeStorageConfig {
 }
 
 export interface NodeServerOptions {
+  /** Exact HTTP(S) origins for WebSocket upgrades. Defaults to the direct HTTP
+   * origin of the request. Clients without an Origin header may always connect. */
+  readonly allowedOrigins?: readonly string[]
   readonly host?: string
   readonly port?: number
   readonly rpcPath?: string

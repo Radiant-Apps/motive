@@ -1,6 +1,7 @@
 import { Context, Schema } from "effect"
 import { Context as IncidentContext } from "./Incident.js"
 import { Evidence } from "./Evidence.js"
+export type { AccessCheck } from "./Access.js"
 export { Evidence } from "./Evidence.js"
 import type { Effect, Stream } from "effect"
 import type { Chart } from "./Declaration.js"

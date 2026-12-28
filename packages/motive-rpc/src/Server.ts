@@ -14,7 +14,7 @@ export type Request =
  * responsible for revocation on every eligible observation frame. */
 export interface Policy<R> {
   /** Fail with `AccessDenied` to refuse a request. `false` refuses it too. */
-  readonly authorize: (request: Request, headers: Headers) => Effect.Effect<void, AccessDenied, R>
+  readonly authorize: (request: Request, headers: Headers) => Engine.AccessCheck<AccessDenied, R>
 }
 
 export type Services<D extends Views, A extends Event> =

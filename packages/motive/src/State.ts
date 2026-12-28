@@ -10,7 +10,7 @@ export type Kind = "Atomic" | "Compound" | "Parallel" | "Done" | "Error" | "Hist
 export type Fields = Schema.Struct.Fields
 export type Shape = Fields | Schema.Struct<Fields>
 export type FieldsOf<F extends Shape> = F extends Schema.Struct<infer R> ? R : F extends Fields ? F : never
-export type AuthoredTag<N extends string> = N extends `${string}/${string}` ? never : N
+export type AuthoredTag<N extends string> = N extends `${string}${"/" | "."}${string}` ? never : N
 
 /** No static class side here. In particular, rules cannot reach other rules through a Fact. */
 export interface Fact<
@@ -141,6 +141,7 @@ function* iterator(this: Ref): Generator<unknown, unknown, unknown> {
 export function declare(def: Definition, discover?: () => void): Function {
   const { tag, kind, struct, annotations } = def
   if (tag.includes("/")) fail("AuthoredTagsMustNotContainSlash", tag)
+  if (tag.includes(".")) fail("AuthoredTagsMustNotContainDot", tag)
   if ("_tag" in struct.fields) fail("ReservedStateField", "_tag")
   const Base =
     kind === "History"

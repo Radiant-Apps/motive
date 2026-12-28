@@ -9,7 +9,13 @@ import {
   type Program,
   type Snapshot,
 } from "@radiantops/motive/driver"
-import { malformedEvent, reportRefused } from "@radiantops/motive/internal"
+import {
+  eventJson,
+  malformedEvent,
+  readAfterTimeout,
+  reportRefused,
+  viewFrames,
+} from "@radiantops/motive/internal"
 import {
   Clock,
   Context,
@@ -41,6 +47,8 @@ import * as Inspect from "./InspectCodec.js"
 import * as Protocol from "./Protocol.js"
 
 export interface ResidentClientOptions {
+  /** Limit the wait for a unary View read's requested position. Defaults to 30 seconds. */
+  readonly readAfterTimeoutMillis?: number
   readonly workerUrl: string | URL
   readonly workerName: string
   readonly workerFactory?: (
@@ -560,39 +568,6 @@ interface Local {
 }
 type Transport = ReturnType<typeof bridge>
 
-// JSON.stringify would drop undefined fields, invoke getters and replace holes
-// and non-finite values with null. Copy only own data, keeping the raw symbol
-// out of the event and retaining a single immutable value for every attempt.
-function frozenJson(value: unknown, seen = new Set<object>(), root = false): unknown {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  )
-    return value
-  if (typeof value !== "object" || seen.has(value)) throw new TypeError("Expected JSON")
-  seen.add(value)
-  const array = Array.isArray(value)
-  if (!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
-    throw new TypeError("Expected plain JSON")
-  const entries: [string, unknown][] = []
-  for (const key of Reflect.ownKeys(value)) {
-    if ((root && key === Engine.EventPrimaryKeyTypeId) || (array && key === "length")) continue
-    const field = Object.getOwnPropertyDescriptor(value, key)
-    if (
-      typeof key !== "string" ||
-      !field?.enumerable ||
-      !("value" in field) ||
-      (array && key !== String(entries.length))
-    )
-      throw new TypeError("Expected own data")
-    entries.push([key, frozenJson(field.value, seen)])
-  }
-  if (array && entries.length !== value.length) throw new TypeError("Sparse array")
-  seen.delete(value)
-  return Object.freeze(array ? entries.map(([, item]) => item) : Object.fromEntries(entries))
-}
 function envelope(
   local: Local | undefined,
   target: Target,
@@ -603,7 +578,7 @@ function envelope(
   return Effect.gen(function* () {
     const { event, key } = yield* Effect.try({
       try: () => {
-        const event = frozenJson(raw, new Set(), true)
+        const event = eventJson(raw, Engine.EventPrimaryKeyTypeId)
         const key: unknown = Object.getOwnPropertyDescriptor(raw, Engine.EventPrimaryKeyTypeId)?.value
         return { event, key }
       },
@@ -702,7 +677,7 @@ function inspection({ request, bad }: Transport): BrowserInspectApi {
       ),
   }
 }
-function services(transport: Transport) {
+function services(transport: Transport, timeout: number) {
   const { request, subscribe, bad } = transport
   const charts = new Map<string, Local>()
   function install(chart: Declaration, context: Context.Context<object>) {
@@ -772,57 +747,39 @@ function services(transport: Transport) {
       }),
     )
   }
-  const observeView: Engine.Driver["observeView"] = (surface, instanceId, view, opts) =>
-    Stream.unwrap(
-      Effect.gen(function* () {
-        const chartName = surface.chart.name
-        const target = { chartName, instanceId }
-        const floor = opts?.after
-        const mismatch = () =>
-          new Engine.PositionMismatch({
-            ...target,
-            ...(floor && Number.isSafeInteger(floor.seq) && { floor: floor.seq }),
-          })
-        if (
-          floor &&
-          (floor.chart !== chartName ||
-            floor.instance !== instanceId ||
-            !Number.isSafeInteger(floor.seq) ||
-            floor.seq < 1)
-        )
-          return yield* mismatch()
-        if (
-          !isView(surface) ||
-          !Statechart.isStatechart(surface.chart) ||
-          !Object.hasOwn(surface.viewIds, view)
-        )
-          return yield* new Engine.UnknownView({ ...target, view })
-        const local = install(
-          surface.chart,
-          Context.makeUnsafe<object>((yield* Effect.context()).mapUnsafe),
-        )
-        if (!local) return yield* new Engine.UnknownView({ ...target, view })
-        return changes(chartName, instanceId).pipe(
-          Stream.filterEffect(({ snapshot }) =>
-            !floor || snapshot.seq >= floor.seq
-              ? Effect.succeed(true)
-              : snapshot._tag === "Running"
-                ? Effect.succeed(false)
-                : Effect.fail(mismatch()),
-          ),
-          Stream.mapEffect(({ snapshot }) =>
-            projectView(surface, view, snapshot).pipe(
-              Effect.provideContext(local.context),
-              Effect.map((value) => ({
-                position: Object.freeze({ chart: chartName, instance: instanceId, seq: snapshot.seq }),
-                value,
-              })),
+  const views =
+    (limit?: number): Engine.Driver["observeView"] =>
+    (surface, instanceId, view, opts) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const chartName = surface.chart.name
+          const target = { chartName, instanceId }
+          if (
+            !isView(surface) ||
+            !Statechart.isStatechart(surface.chart) ||
+            !Object.hasOwn(surface.viewIds, view)
+          )
+            return yield* new Engine.UnknownView({ ...target, view })
+          const local = install(
+            surface.chart,
+            Context.makeUnsafe<object>((yield* Effect.context()).mapUnsafe),
+          )
+          if (!local) return yield* new Engine.UnknownView({ ...target, view })
+          const frames = Stream.map(changes(chartName, instanceId), ({ snapshot }) => snapshot)
+          return viewFrames(frames, target, opts?.after, limit).pipe(
+            Stream.mapEffect((snapshot) =>
+              projectView(surface, view, snapshot).pipe(
+                Effect.provideContext(local.context),
+                Effect.map((value) => ({
+                  position: Object.freeze({ chart: chartName, instance: instanceId, seq: snapshot.seq }),
+                  value,
+                })),
+              ),
             ),
-          ),
-          Stream.changesWith((a, b) => ResourceProtocol.same(a.value, b.value)),
-        )
-      }),
-    )
+            Stream.changesWith((a, b) => ResourceProtocol.same(a.value, b.value)),
+          )
+        }),
+      )
   function send(
     chartName: string,
     instanceId: string,
@@ -970,9 +927,9 @@ function services(transport: Transport) {
         ),
         (r) => r.value,
       ),
-    observeView,
+    observeView: views(),
     readView: (...args) =>
-      observeView(...args).pipe(
+      views(timeout)(...args).pipe(
         Stream.runHead,
         Effect.flatMap((o) =>
           Effect.fromOption(o, () => Protocol.protocolFailure("View ended before delivery")),
@@ -1054,7 +1011,7 @@ export function layerResident(
       yield* Effect.forkScoped(
         Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(interval)), Effect.sync(tab.heartbeat))),
       )
-      return services(tab)
+      return services(tab, readAfterTimeout(options.readAfterTimeoutMillis))
     }),
   )
 }

@@ -562,3 +562,78 @@ it.effect("a machine that started keeps its Resources when a migration ends it w
     expect((yield* back).snapshot.facets.delegations).toEqual(delegations)
   }),
 )
+
+it.effect("keeps the original refs when cancelling renamed timer and Activity family members", () =>
+  Effect.gen(function* () {
+    const Next = Schema.TaggedStruct("Next", {})
+    const Jobs = Job.each("Jobs")
+    const LaterJobs = Job.each("LaterJobs")
+    const LaterTicks = Tick.each("LaterTicks")
+    class First extends State.Atomic<First>()("Schedule") {
+      static rules = Rules.of<typeof First>()(this, ({ invoke, arm }) => [
+        arm(Many, () => ({ a: 3 })),
+        invoke(Jobs, () => ["a"]),
+      ])
+    }
+    class Second extends State.Atomic<Second>()("Schedule") {
+      static rules = Rules.of<typeof Second>()(this, ({ invoke, arm, on }) => [
+        arm(LaterTicks, () => ({ a: 3 })),
+        invoke(LaterJobs, () => ["a"]),
+        on(Next),
+      ])
+    }
+    const from = Statechart.make(First)
+    const to = Statechart.make(Second, { accepts: [Next] })
+    const { snapshot } = yield* Simulator.make(from, { timers: { Tick: 20 } })
+    const move = Migration.make({
+      migrationId: "rename-families",
+      from,
+      to,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        to.restore({
+          _tag: "Running",
+          configuration: [new Second()],
+          dispositions: [
+            Migration.retain(Option.getOrThrow(s.timer(Many, "a")), LaterTicks),
+            Migration.retain(Option.getOrThrow(s.activity(Jobs, "a")), LaterJobs),
+          ],
+        }),
+    })
+    const moved = yield* Migration.prepare(move, Migration.source({ chart: from, snapshot }))
+    expect(moved.aliases).toHaveLength(2)
+    const cancel = Migration.make({
+      migrationId: "cancel-families",
+      from: to,
+      to,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        to.restore({
+          _tag: "Running",
+          configuration: [new Second()],
+          dispositions: [
+            Migration.cancel(Option.getOrThrow(s.timer(LaterTicks, "a"))),
+            Migration.cancel(Option.getOrThrow(s.activity(LaterJobs, "a"))),
+          ],
+        }),
+    })
+    const stopped = yield* Migration.prepare(
+      cancel,
+      Migration.source({ chart: to, snapshot: moved.snapshot }),
+      { aliases: moved.aliases },
+    )
+    expect(stopped.aliases).toEqual(moved.aliases)
+    const program = stopped.snapshot.program
+    const next = Kernel.step(program, stopped.snapshot, { _tag: "Event", event: Next.make({}) })
+    expect(next.outcome).toBe("Handled")
+    expect(next.plan).toEqual([])
+    for (const member of [...snapshot.timers, ...snapshot.activities]) {
+      expect(Snapshot.member(next.snapshot, member.mount, "a")).toMatchObject({
+        ref: member.ref,
+        status: "Settled",
+        exit: Exit.interrupt(),
+      })
+    }
+    Migration.validate(program, next.snapshot, stopped.aliases)
+  }),
+)

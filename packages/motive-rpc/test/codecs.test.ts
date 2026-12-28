@@ -276,3 +276,34 @@ for (const backend of backends)
       },
     )
   }
+
+it.effect("omits undefined optional event fields before checking the RPC payload", () =>
+  Effect.gen(function* () {
+    const Write = Schema.TaggedStruct("Write", {
+      note: Schema.optional(Schema.String),
+      edits: Schema.Array(Schema.Struct({ note: Schema.optional(Schema.NullOr(Schema.String)) })),
+    })
+    class Draft extends State.Atomic<Draft>()("Draft") {
+      static rules = Rules.of<typeof Draft>()(this, ({ on }) => [on(Write)])
+    }
+    const chart = Statechart.make(Draft, { accepts: [Write] })
+    const endpoint = ViewRpc.make(View.make(chart).withSend(Write))
+    const position = { chart: chart.name, instance: "42", seq: 2 }
+    const events: unknown[] = []
+    const client = endpoint.client(
+      {
+        "Statechart/Draft/send": ({ event }) => {
+          events.push(event)
+          return Effect.succeed({ _tag: "Handled", position })
+        },
+      },
+      "42",
+    )
+    const receipt = yield* client.send.Write({
+      note: undefined,
+      edits: [{ note: undefined }, { note: null }],
+    })
+    expect(receipt.position).toEqual(position)
+    expect(events).toStrictEqual([{ _tag: "Write", edits: [{}, { note: null }] }])
+  }),
+)

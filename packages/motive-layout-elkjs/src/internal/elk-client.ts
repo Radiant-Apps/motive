@@ -8,6 +8,7 @@ import { type ElkCommand, ElkNode, type ElkWorkerPort } from "./elk-types.js"
 type Resume = (reply: Effect.Effect<unknown, string>) => void
 
 export interface ElkClient {
+  readonly crashed: boolean
   readonly layout: (graph: ElkNode) => Effect.Effect<ElkNode, string>
   readonly terminate: () => void
 }
@@ -53,6 +54,8 @@ const bindWorker = (worker: ElkWorkerPort): ElkClient => {
   const pending = new Map<number, Resume>()
   let nextId = 0
   let failure: string | undefined
+  let port: ElkWorkerPort | undefined = worker
+  let crashed = false
 
   const stop = (reason: string) => {
     failure = reason
@@ -60,8 +63,23 @@ const bindWorker = (worker: ElkWorkerPort): ElkClient => {
     pending.clear()
   }
 
-  worker.onerror = (event) => stop(event.message || failureReason(event.error))
-  worker.onmessageerror = () => stop("Could not deserialize a message from the ELK layout worker")
+  const close = (reason: string, cause: "crash" | "dispose") => {
+    const active = port
+    if (!active) return
+    port = undefined
+    crashed = cause === "crash"
+    stop(reason)
+    try {
+      active.onmessage = null
+      active.onerror = null
+      active.onmessageerror = null
+    } finally {
+      active.terminate()
+    }
+  }
+
+  worker.onerror = (event) => close(event.message || failureReason(event.error), "crash")
+  worker.onmessageerror = () => close("Could not deserialize a message from the ELK layout worker", "crash")
   worker.onmessage = ({ data }) => {
     if (
       !Predicate.hasProperty(data, "id") ||
@@ -85,9 +103,10 @@ const bindWorker = (worker: ElkWorkerPort): ElkClient => {
   }
 
   const send = (command: ElkCommand, resume: Resume) => {
+    if (!port) return resume(Effect.fail(failure ?? "The ELK layout worker has stopped"))
     pending.set(command.id, resume)
     try {
-      worker.postMessage(command)
+      port.postMessage(command)
     } catch (error) {
       if (pending.delete(command.id)) resume(Effect.fail(failureReason(error)))
     }
@@ -98,6 +117,9 @@ const bindWorker = (worker: ElkWorkerPort): ElkClient => {
   })
 
   return {
+    get crashed() {
+      return crashed
+    },
     layout: (graph) =>
       Deferred.await(registered).pipe(
         Effect.andThen(
@@ -121,15 +143,6 @@ const bindWorker = (worker: ElkWorkerPort): ElkClient => {
         ),
         Effect.flatMap((value) => decodeGraph(value).pipe(Effect.mapError(String))),
       ),
-    terminate: () => {
-      stop("The ELK layout provider has been disposed")
-      try {
-        worker.onmessage = null
-        worker.onerror = null
-        worker.onmessageerror = null
-      } finally {
-        worker.terminate()
-      }
-    },
+    terminate: () => close("The ELK layout provider has been disposed", "dispose"),
   }
 }

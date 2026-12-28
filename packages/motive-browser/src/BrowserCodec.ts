@@ -78,7 +78,7 @@ export const decodeFault = Schema.decodeUnknownSync(fault)
 
 /** Copy wire data before admission. Metadata symbols are read on the original
  * envelope only. Do not let a toJSON method coerce live objects into commands. */
-export function wireSafe(value: unknown): Schema.Json {
+export function wireSafe(value: unknown, omitUndefined = false): Schema.Json {
   if (
     value === null ||
     typeof value === "boolean" ||
@@ -86,10 +86,14 @@ export function wireSafe(value: unknown): Schema.Json {
     (typeof value === "number" && Number.isFinite(value))
   )
     return value
-  if (Array.isArray(value)) return Array.from(value, wireSafe)
+  if (Array.isArray(value)) return Array.from(value, (v) => wireSafe(v, omitUndefined))
   if (!record(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value)))
     return reject("EncodedDataRequired")
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, wireSafe(v)]))
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, v]) => !omitUndefined || v !== undefined)
+      .map(([k, v]) => [k, wireSafe(v, omitUndefined)]),
+  )
 }
 /** Structured clone preserves the required input key even for Schema.Void.
  * Only the top-level value may be undefined. Keep it distinct from JSON null. */

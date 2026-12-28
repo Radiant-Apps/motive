@@ -479,11 +479,19 @@ class Fold {
         this.row("reconcile", none, none, none)
         continue
       }
-      if (!this.queue || offset >= this.queue.length) break
-      const s = this.queue[offset++]!
-      if (s.batch && this.work[s.batch.mount]?.token !== s.batch.token) continue
-      if (this.retired?.has(s)) continue
-      this.decide(s)
+      // Entry and accepted work (even a silent timer firing) reconcile above.
+      // At this fixed point an ignored notification changes nothing. Only a
+      // selected transition can enable more eventless work or change a roster.
+      for (;;) {
+        if (!this.queue || offset >= this.queue.length) {
+          this.current = spontaneous
+          return
+        }
+        const s = this.queue[offset++]!
+        if (s.batch && this.work[s.batch.mount]?.token !== s.batch.token) continue
+        if (this.retired?.has(s)) continue
+        if (this.decide(s) || this.status !== "Running") break
+      }
     }
   }
   private answer(committed: boolean, outcome: Decision["outcome"]): Decision {

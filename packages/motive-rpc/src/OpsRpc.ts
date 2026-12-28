@@ -46,12 +46,12 @@ export interface Policy<R> {
   readonly authorize: (
     request: Request,
     headers: Readonly<Record<string, string>>,
-  ) => Effect.Effect<void, AccessDenied, R>
+  ) => Engine.AccessCheck<AccessDenied, R>
   /** Refuses in the same way as `authorize`. */
   readonly authorizeRow: (
     request: Row,
     headers: Readonly<Record<string, string>>,
-  ) => Effect.Effect<void, AccessDenied, R>
+  ) => Engine.AccessCheck<AccessDenied, R>
 }
 
 export interface Outbox<I, M> {
@@ -109,7 +109,7 @@ export function handlers<R, I = never, M = never>(
   host: Policy<R>,
   delivery?: Outbox<I, M> | "engine",
 ) {
-  const policy: Policy<R> = {
+  const policy = {
     authorize: (request, headers) =>
       admit(() => host.authorize(request, headers), {
         ...("target" in request ? request.target : { chartName: request.chartName }),
@@ -121,7 +121,7 @@ export function handlers<R, I = never, M = never>(
         operation: request.operation,
         duty: request.rowId,
       }),
-  }
+  } satisfies Policy<R>
   /** An error can name another machine, such as the one to resolve first. Pass
    * it on only to a caller who may do the same to that machine. */
   function attempt(

@@ -168,6 +168,18 @@ function settings(app: Definition, options: NodeServerOptions) {
   return Effect.gen(function* () {
     if (typeof options !== "object" || !options || Array.isArray(options))
       return yield* configFailure("options", "Expected Node server options")
+    const allowedOrigins = options.allowedOrigins
+    if (
+      allowedOrigins !== undefined &&
+      (!Array.isArray(allowedOrigins) ||
+        allowedOrigins.some(
+          (origin) =>
+            typeof origin !== "string" ||
+            !/^https?:\/\//.test(origin) ||
+            URL.parse(origin)?.origin !== origin,
+        ))
+    )
+      return yield* configFailure("allowedOrigins", "Expected HTTP or HTTPS origins without paths")
     const storage = options.storage
     const resolved = yield* resolveStorage(storage)
 
@@ -228,6 +240,7 @@ function settings(app: Definition, options: NodeServerOptions) {
           readyPath,
           rpcPath,
           maxRequestSize,
+          allowedOrigins: allowedOrigins && new Set(allowedOrigins),
           workbenchPath,
           storage: resolved,
           storagePrefix,
@@ -467,9 +480,23 @@ class HostServer extends Server {
       const path = request.url?.split("?", 1)[0]
       const { rpcPath, healthPath, readyPath } = this.config
       if (event === "upgrade" && target instanceof Duplex) {
-        if (path !== rpcPath || !this.ready || request.headers.upgrade?.toLowerCase() !== "websocket") {
-          const status =
-            path !== rpcPath ? "404 Not Found" : !this.ready ? "503 Service Unavailable" : "400 Bad Request"
+        const { origin, host, upgrade } = request.headers
+        const allowed =
+          origin === undefined ||
+          (this.config.allowedOrigins
+            ? this.config.allowedOrigins.has(origin)
+            : host !== undefined && origin === "http://" + host)
+        const status =
+          path !== rpcPath
+            ? "404 Not Found"
+            : !this.ready
+              ? "503 Service Unavailable"
+              : upgrade?.toLowerCase() !== "websocket"
+                ? "400 Bad Request"
+                : !allowed
+                  ? "403 Forbidden"
+                  : undefined
+        if (status) {
           target.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () =>
             target.destroy(),
           )

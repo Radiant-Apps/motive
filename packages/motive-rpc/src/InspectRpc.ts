@@ -66,7 +66,7 @@ export type Reader = {
 export type Authorize<R> = (
   request: Request,
   headers: Readonly<Record<string, string>>,
-) => Effect.Effect<void, AccessDenied, R>
+) => Engine.AccessCheck<AccessDenied, R>
 
 /** Inspection requires a read-only service, never an engine or a writable store. */
 export function toLayer<I, R>(

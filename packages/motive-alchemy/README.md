@@ -99,6 +99,12 @@ export const app = MotiveAlchemy.make({
 
 Give `registration` the bindings and the version that the old release was registered with. This chart needs no bindings, so they are `undefined`. The old bindings never run. If the release had no version, list the chart alone: `migrationSources: [OldTicketChart]`. The host reads the list when it starts, before it has a storage or an engine. If a registration fails, the server does not start. [Migrating a live tree](https://github.com/Radiant-Apps/motive/blob/main/ARCHITECTURE.md#migrating-a-live-tree) explains the upgrade itself.
 
+## Browser connections to the Node server
+
+By default, `Node.run` and `Node.serve` accept a browser WebSocket upgrade only when its `Origin` matches `http://` followed by the request's `Host`. If a proxy terminates TLS or a different site serves the page, set `allowedOrigins: ["https://desk.example.com"]` in the server options. List each trusted page origin exactly, including a non-default port and omitting the trailing slash. This list replaces the default. An empty list refuses every request with an `Origin` header.
+
+A disallowed origin gets HTTP 403 before the upgrade. Clients without an `Origin` header can still connect. Keep checking credentials and permissions on each RPC.
+
 ## How large a request can be
 
 The default limit is 4 MiB per WebSocket request, including JSON encoding and headers. A larger send fails locally with `RequestTooLarge`. The connection and its open Views stay active.

@@ -161,6 +161,8 @@ The current database version is 9. Version 8 upgrades in place. Versions 1 throu
 
 `BrowserStatechartClient.layerResident` needs only a worker URL and name. It supplies the engine, operator commands and `BrowserInspect` without a chart list or storage layer on the page. Binding a client declares that chart's codecs locally. Layer construction can fail with `GenerationProtocolFailure`.
 
+A View read with `{ after: position }` waits up to 30 seconds for the instance to reach that position, then fails with `PositionMismatch`. Set `readAfterTimeoutMillis` on `layerResident` for reads in a tab or on `BrowserStatechartEngine.layer` for reads inside the worker. Observations have no such timeout.
+
 ```ts
 import { Effect } from "effect"
 import { BrowserInspect } from "@radiantops/motive-browser"

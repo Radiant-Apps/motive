@@ -124,6 +124,11 @@ function pack(dir, destination) {
   assert(!JSON.stringify(pkg).includes("workspace:"), "Unresolved workspace: dependency")
   const files = run(destination, "tar", "-tzf", archive).trim().split("\n")
   assert(files.includes("package/README.md"), "The npm page would be blank")
+  const readmeBytes = statSync(join(unpacked, "README.md")).size
+  assert(
+    readmeBytes < 60_000,
+    `${pkg.name} README.md is ${readmeBytes} bytes. Keep it under 60,000 UTF-8 bytes to avoid npm truncation.`,
+  )
   assert(files.includes("package/LICENSE"))
   assert.equal(
     read(join(unpacked, "LICENSE")),

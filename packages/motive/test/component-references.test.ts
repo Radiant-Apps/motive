@@ -53,6 +53,14 @@ class Customers extends SearchField.as<Customers>()("Customers") {
       .restart(Customers.timers.Delay),
   ])
 }
+it("reserves dots for paths in state and placement tags", () => {
+  // @ts-expect-error The literal would collide with the path of B inside A.
+  expect(() => State.Atomic<Customers>()("A.B")).toThrow("AuthoredTagsMustNotContainDot")
+  // @ts-expect-error A placement contributes a single path segment too.
+  expect(() => SearchField.as<Customers>()("A.B")).toThrow("AuthoredTagsMustNotContainDot")
+  const dynamic: string = "A.B"
+  expect(() => State.DeepHistory()(dynamic)).toThrow("AuthoredTagsMustNotContainDot")
+})
 const value = Query.gen(function* () {
   return (yield* Customers).value
 })

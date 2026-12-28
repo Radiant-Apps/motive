@@ -1,5 +1,5 @@
 import { Cause, Schema, Effect, type Option, Stream } from "effect"
-import { admitted } from "./Access.js"
+import { admitted, type AccessCheck } from "./Access.js"
 import * as Engine from "./Engine.js"
 import { evidenceOf } from "./Evidence.js"
 import { catchInPull, report, settled, withOriginal } from "./Original.js"
@@ -30,7 +30,7 @@ export interface Spec<
   /** A host can revoke permission between any two deliveries. Fail with the
    * View's `error` to refuse one. `false` refuses it too, but the caller then
    * gets `InvalidView`, because only your code can make an `error`. */
-  readonly authorize?: (request: Access) => Effect.Effect<void, NoInfer<Failure["Type"]>>
+  readonly authorize?: (request: Access) => AccessCheck<NoInfer<Failure["Type"]>>
 }
 export interface Access {
   readonly id: Engine.ViewId
@@ -223,7 +223,11 @@ export function deliver(
         Effect.flatMap((ok) =>
           ok
             ? Effect.void
-            : Effect.die(new Error("`authorize` answered false. Fail with the View's error instead.")),
+            : Effect.die(
+                new Error(
+                  "`authorize` answered false or returned an invalid value. Fail with the View's error instead.",
+                ),
+              ),
         ),
         Effect.result,
         protect,
