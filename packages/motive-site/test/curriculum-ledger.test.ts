@@ -1,0 +1,339 @@
+import { Statechart, issues } from "@radiantops/motive"
+import { Option } from "effect"
+import { expect, it } from "vitest"
+import { searchSite } from "../src/components/CommandPalette.js"
+import { SiteRoute, type SiteCatalog } from "../src/contracts.js"
+import { createSiteCatalog } from "../src/data/catalog.js"
+import { generateLlmsTxt } from "../src/llms/generate.js"
+import { buildSearchIndex, type SearchEntry } from "../src/search/index.js"
+import { querySearchIndex } from "../src/search/query.js"
+import { getStaticRoutes } from "../src/server/render.js"
+
+// An independent release inventory. A missing publication must fail even if
+// every menu, generated file and compiled program still agrees with the registry.
+const sections = [
+  "start",
+  "state-modeling",
+  "data-and-queries",
+  "completion-and-history",
+  "events-and-transitions",
+  "actions",
+  "side-effects",
+  "time",
+  "child-charts",
+  "supervision",
+  "multiplicity",
+  "resource-boundaries",
+  "capacity-and-settlement",
+  "recursive-systems",
+  "components",
+  "run-and-observe",
+  "observability",
+  "operations",
+  "versioning-and-migrations",
+  "understand",
+  "recipes",
+  "reference",
+  "views-and-rpc",
+  "effect-ui",
+  "deployment",
+  "lint",
+]
+// The Playground prefix defaults to the lesson slug.
+const published: readonly (readonly [string, number, string?])[] = [
+  ["start/getting-started", 12, "call"],
+  ["start/crash-course", 5, "checkout"],
+  ["state-modeling/chart-and-instance", 8],
+  ["state-modeling/atomic-states", 4, "signal"],
+  ["state-modeling/compound-states", 3],
+  ["state-modeling/parallel-states", 3],
+  ["data-and-queries/data-and-facets", 3],
+  ["data-and-queries/queries", 2],
+  ["data-and-queries/query-gen", 2],
+  ["data-and-queries/query-option", 2, "packing"],
+  ["data-and-queries/query-fn", 2],
+  ["data-and-queries/composing-queries", 2],
+  ["completion-and-history/done", 3],
+  ["completion-and-history/error", 3],
+  ["completion-and-history/shallow-history", 2],
+  ["completion-and-history/deep-history", 2],
+  ["events-and-transitions/event-schemas", 2],
+  ["events-and-transitions/on", 2],
+  ["events-and-transitions/guards", 3, "keypad"],
+  ["events-and-transitions/match", 2],
+  ["events-and-transitions/targetless-on", 2],
+  ["events-and-transitions/always", 3],
+  ["events-and-transitions/internal-descendant-transitions", 2],
+  ["events-and-transitions/reenter", 2],
+  ["actions/entry", 2],
+  ["actions/exit", 2],
+  ["actions/update", 3],
+  ["actions/raise", 3],
+  ["side-effects/emit", 2],
+  ["side-effects/activities-and-invoke", 2, "review"],
+  ["side-effects/activity-done", 2],
+  ["side-effects/activity-error", 2],
+  ["time/timers-and-arm", 3],
+  ["time/timer-inputs", 2],
+  ["time/timer-done", 2],
+  ["time/named-timer-occurrences", 2],
+  ["time/restart-and-cancel", 2],
+  ["child-charts/child-charts-and-spawn", 3],
+  ["child-charts/child-inputs-and-lifecycle", 2],
+  ["child-charts/child-done", 2],
+  ["child-charts/child-error", 2],
+  ["child-charts/child-mail-and-send", 3],
+  ["child-charts/child-emissions", 2],
+  ["child-charts/ports", 3],
+  ["supervision/modeled-error-and-defect", 2],
+  ["supervision/activity-defect", 2],
+  ["supervision/child-defect", 2],
+  ["supervision/causes-and-defect-channels", 2],
+  ["supervision/retry-policies-and-exhaustion", 3],
+  ["supervision/required-and-optional-defect-dispositions", 2],
+  ["multiplicity/named-occurrences", 2],
+  ["multiplicity/fixed-families", 2],
+  ["multiplicity/dynamic-families", 2],
+  ["multiplicity/keys-and-incarnation-identity", 3],
+  ["multiplicity/membership-epochs", 2],
+  ["multiplicity/member-outcomes-and-aggregate-barriers", 3],
+  ["multiplicity/dynamic-family-views", 2],
+  ["resource-boundaries/overview", 1, "resource-boundaries"],
+  ["resource-boundaries/confidential-and-external-data", 3],
+  ["resource-boundaries/durable-keys-and-resource-input", 2],
+  ["resource-boundaries/scoped-acquisition-and-release", 3, "draft"],
+  ["resource-boundaries/durable-publication-with-resource-output", 3],
+  ["resource-boundaries/providers-and-requirement-closure", 3],
+  ["resource-boundaries/delegating-resource-authority-with-attenuation", 3],
+  ["capacity-and-settlement/contention-and-weighted-capacity", 3],
+  ["capacity-and-settlement/resource-settlement-and-retention", 3],
+  ["capacity-and-settlement/expiration-and-acknowledgement", 4],
+  ["recursive-systems/overview", 1, "recursive-systems"],
+  ["recursive-systems/statechart-contract", 4],
+  ["recursive-systems/depth-and-recursion-queries", 3],
+  ["recursive-systems/child-lifecycle-and-restart", 3],
+  ["recursive-systems/mutually-recursive-groups", 3],
+  ["recursive-systems/recursive-resource-propagation", 3],
+  ["components/component-definitions-and-placements", 3],
+  ["components/repeated-placements-and-occurrence-identity", 3],
+  ["components/parameterized-component-factories", 3],
+  ["components/parameterization-safety-and-identity", 4],
+  ["run-and-observe/overview", 1, "run-and-observe-overview"],
+  ["run-and-observe/engines", 3],
+  ["run-and-observe/choose-an-engine", 1],
+  ["run-and-observe/persistence-and-recovery", 2, "approval"],
+  ["run-and-observe/client-reads-and-timeline", 3],
+  ["run-and-observe/selections-and-perspectives", 3],
+  ["run-and-observe/simulation-and-trace", 3],
+  ["run-and-observe/virtual-time", 3],
+  ["run-and-observe/activity-and-child-outcomes", 3],
+  ["run-and-observe/model-checking", 5],
+  ["observability/overview", 1, "observability-overview"],
+  ["observability/committed-inspection-and-provenance", 3],
+  ["observability/inspect-an-instance", 1],
+  ["observability/provenance-causation-and-tracing", 3],
+  ["observability/explorer", 1],
+  ["operations/overview", 1, "operations-overview"],
+  ["operations/incidents-and-parking", 3],
+  ["versioning-and-migrations/overview", 1, "versioning-and-migrations-overview"],
+  ["versioning-and-migrations/migrations", 3, "account"],
+  ["understand/concepts", 1],
+  ["understand/introduction", 6],
+  ["understand/honest-comparison", 2],
+  ["understand/macrostep", 2],
+  ["understand/macrosteps-and-atomic-publication", 3],
+  ["understand/events-selection-and-refusal", 1],
+  ["understand/state-topology-and-history", 2],
+  ["understand/completion-and-terminal-lifecycle", 4],
+  ["understand/determinism-canonical-ir-and-identity", 1],
+  ["understand/testing-simulation-and-conformance", 1],
+  ["understand/laws", 1],
+  ["understand/scxml-conformance", 1],
+  ["recipes/overview", 1, "recipes"],
+  ["recipes/build-a-machine", 2],
+  ["recipes/nested-routing", 1],
+  ["reference/overview", 2, "reference"],
+  ["views-and-rpc/overview", 2, "views-and-rpc"],
+  ["effect-ui/overview", 2, "effect-ui"],
+  ["deployment/overview", 3, "deployment"],
+  ["lint/overview", 2, "lint"],
+]
+const builtins = [
+  "call",
+  "checkout",
+  "keypad-guard",
+  "ticket",
+  "strict-read",
+  "stuck-order",
+  "alchemy-host",
+]
+const programIds = [
+  ...builtins,
+  "recovery-readiness-01",
+  "migration-commit-01",
+  ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
+    Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
+  ),
+]
+const catalog = createSiteCatalog()
+const routes = getStaticRoutes(catalog)
+const index = buildSearchIndex(catalog)
+
+function coverage(site: SiteCatalog) {
+  for (const section of sections)
+    if (!site.curriculum.some(({ id }) => id === section)) throw new Error("Missing section " + section)
+  for (const [id, count] of published) {
+    const lesson = site.lessons.find((entry) => entry.id === id)
+    if (!lesson || lesson.beats.length !== count) throw new Error("Incomplete lesson " + id)
+    for (const beat of lesson.beats) {
+      const program = site.getPlaygroundExample(beat.playgroundExampleId)
+      if (
+        !program ||
+        program.lessonId !== id ||
+        program.beatId !== beat.id ||
+        !beat.sourceCode.trim() ||
+        !program.sourceCode.includes(beat.sourceCode)
+      )
+        throw new Error("Detached program " + beat.playgroundExampleId)
+    }
+  }
+}
+
+it("publishes the section inventory exactly once and reserves lesson URLs for real programs", () => {
+  coverage(catalog)
+  expect(published).toHaveLength(116)
+  expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
+  expect(programIds).toHaveLength(302)
+  expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
+  expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
+  for (const id of programIds) {
+    const href = "/playground?example=" + id
+    expect(
+      querySearchIndex(index, "playground " + id, { dedupeByPage: false }).some((hit) => hit.href === href),
+    ).toBe(true)
+  }
+  expect(catalog.curriculum.map(({ id }) => id)).toEqual(sections)
+  expect(new Set(routes).size).toBe(routes.length)
+  expect(new Set(index.records.map(({ href }) => href)).size).toBe(index.records.length)
+  for (const id of sections) {
+    const path = "/docs/" + id
+    expect(routes).toContain(path)
+    expect(Option.getOrThrow(SiteRoute.parse(path))).toMatchObject({
+      _tag: "DocsSection",
+      params: { section: id },
+    })
+  }
+  for (const section of catalog.curriculum) {
+    for (const { id } of section.pages)
+      expect(routes.includes("/docs/" + id)).toBe(catalog.getLesson(id) !== undefined)
+  }
+})
+
+it.each(published.map(([id, count]) => [id, count] as const))(
+  "runs the complete %s lesson and its %i authored beats",
+  (id, count) => {
+    const path = "/docs/" + id
+    const route = Option.getOrThrow(SiteRoute.parse(path))
+    expect(route._tag).toBe("DocsLesson")
+    expect(SiteRoute.print(route)).toBe(path)
+    expect(routes).toContain(path)
+    const lesson = catalog.getLesson(id)!
+    expect(lesson.beats).toHaveLength(count)
+    expect(
+      querySearchIndex(index, "docs " + lesson.title, { dedupeByPage: false }).some(
+        (hit) => hit.href === path,
+      ),
+    ).toBe(true)
+    for (const beat of lesson.beats) {
+      if (!Statechart.isStatechart(beat.chart) || !beat.createRuntime)
+        throw new Error("No executable chart for " + beat.id)
+      expect(issues(beat.chart)).toEqual([])
+      expect(beat.createRuntime().snapshot().trace.length).toBeGreaterThan(0)
+      const program = catalog.getPlaygroundExample(beat.playgroundExampleId)!
+      expect(catalog.playgroundExamples).toContain(program)
+      expect(program.chart).toBe(beat.chart)
+      expect(index.records.some(({ href }) => href === path + "#" + beat.id)).toBe(true)
+    }
+    expect(lesson.exercises.length).toBeGreaterThan(0)
+    for (const exercise of lesson.exercises) {
+      expect(exercise.prompt.trim()).toBeTruthy()
+      expect(exercise.expected.trim()).toBeTruthy()
+      expect(exercise.check).toBeTypeOf("function")
+      expect(lesson.beats.some((beat) => beat.id === exercise.beatId)).toBe(true)
+    }
+  },
+)
+
+function bodyHits(records: readonly SearchEntry[], term: string) {
+  const passages = records.map(({ id, kind, body, href }) => ({
+    id,
+    kind,
+    body,
+    href,
+    title: "",
+    keywords: [],
+    symbols: [],
+    diagnostics: [],
+  }))
+  return querySearchIndex({ version: 1, records: passages }, term, { dedupeByPage: false }).map(
+    ({ href }) => href,
+  )
+}
+
+it.each([
+  ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
+  ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
+  ["releaseGrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
+  ["Rules.of", "/docs/start/getting-started#beat-3"],
+])("finds %s in the passage alone and highlights the anchored result", (term, url) => {
+  expect(bodyHits(index.records, term)).toContain(url)
+  const passage = index.records.find(({ href }) => href === url)!
+  expect(bodyHits([{ ...passage, body: "" }], term)).toEqual([])
+  const hit = searchSite(catalog, term)[0]!
+  expect(hit.href).toBe(url)
+  expect(hit.excerpt.some((part) => part.match && part.text === term)).toBe(true)
+  expect(passage.body).toContain(
+    hit.excerpt
+      .map((part) => part.text)
+      .join("")
+      .replace(/^…|…$/gu, ""),
+  )
+})
+
+function documentation(text: string) {
+  for (const token of [
+    "Motive 0.1.0",
+    "Rules.of",
+    "accepts:",
+    "Query.option",
+    "View.make",
+    "ViewRpc",
+    "@radiantops/motive-alchemy",
+  ])
+    if (!text.includes(token)) throw new Error("Missing " + token)
+  if (/Transitions\.make|StatechartProxy/u.test(text)) throw new Error("Obsolete API")
+}
+
+it("keeps both LLM documents on the published 0.1.0 API and canonical lesson paths", () => {
+  const { summary, full } = generateLlmsTxt(catalog)
+  for (const id of programIds) expect(full).toContain("](/playground?example=" + id + ")")
+  for (const lesson of catalog.lessons)
+    for (const beat of lesson.beats) expect(full).toContain("](/docs/" + lesson.id + "#" + beat.id + ")")
+  for (const text of [summary, full]) {
+    documentation(text)
+    for (const [id] of published) expect(text).toContain("](/docs/" + id + ")")
+    for (const api of ["Transitions.make", "StatechartProxy"])
+      expect(() => documentation(text + "\nUse " + api)).toThrow("Obsolete API")
+  }
+})
+
+it("detects dropped sections, shortened lessons and missing Playground programs", () => {
+  expect(() => coverage({ ...catalog, curriculum: catalog.curriculum.slice(1) })).toThrow(
+    "Missing section start",
+  )
+  const lessons = catalog.lessons.map((lesson) => ({ ...lesson, beats: lesson.beats.slice(1) }))
+  expect(() => coverage({ ...catalog, lessons })).toThrow("Incomplete lesson start/getting-started")
+  expect(() => coverage({ ...catalog, getPlaygroundExample: () => undefined })).toThrow(
+    "Detached program call-01",
+  )
+})

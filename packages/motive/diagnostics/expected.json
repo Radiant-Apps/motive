@@ -1,0 +1,1564 @@
+[
+  {
+    "file": "assigned-from-unassigned.ts",
+    "code": 2379,
+    "line": 4,
+    "col": 35,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "assignee",
+    "contains": [
+      "Assigned",
+      "perspective"
+    ]
+  },
+  {
+    "file": "paused-from-assigned.ts",
+    "code": 2379,
+    "line": 3,
+    "col": 33,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "Query.gen",
+    "contains": [
+      "Paused",
+      "perspective"
+    ]
+  },
+  {
+    "file": "mixed-read.ts",
+    "code": 2379,
+    "line": 4,
+    "col": 33,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "mixed",
+    "contains": [
+      "Paused"
+    ]
+  },
+  {
+    "file": "strict-rule.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 53,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "bad",
+    "contains": [
+      "Assigned",
+      "rule"
+    ]
+  },
+  {
+    "file": "strict-update.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 58,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "bad",
+    "contains": [
+      "Paused",
+      "rule"
+    ]
+  },
+  {
+    "file": "optional-foreign.ts",
+    "code": 2379,
+    "line": 4,
+    "col": 33,
+    "tag": "ReadMustBelongToChart",
+    "token": "Query.option",
+    "contains": [
+      "Elsewhere"
+    ]
+  },
+  {
+    "file": "event-in-selection.ts",
+    "code": 2379,
+    "line": 3,
+    "col": 33,
+    "tag": "QueryEventMustMatchTrigger",
+    "token": "Query.event",
+    "contains": [
+      "Assign"
+    ]
+  },
+  {
+    "file": "update-exiting.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 56,
+    "tag": "UpdateTargetMustRemainActive",
+    "token": "Assigned",
+    "contains": [
+      "Ticket.Working.Assigned"
+    ]
+  },
+  {
+    "file": "update-optional.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 50,
+    "tag": "UpdateTargetMustBeActive",
+    "token": "Assigned",
+    "contains": [
+      "Ticket.Working.Assigned"
+    ]
+  },
+  {
+    "file": "foreign.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 41,
+    "tag": "TargetMustBelongToChart",
+    "token": "Foreign",
+    "contains": [
+      "Foreign"
+    ]
+  },
+  {
+    "file": "mixed-target.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 41,
+    "tag": "TargetMustBelongToChart",
+    "token": "choice",
+    "contains": [
+      "Foreign"
+    ]
+  },
+  {
+    "file": "missing-target-data.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 43,
+    "tag": "EnteredStatesNeedProducers",
+    "token": "Assigned",
+    "contains": [
+      "Ticket.Working.Assigned"
+    ]
+  },
+  {
+    "file": "extra-data.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 53,
+    "tag": "ExactConstructorInputRequired",
+    "token": "producer",
+    "contains": [
+      "extra"
+    ]
+  },
+  {
+    "file": "wrong-tag.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 53,
+    "tag": "ExactConstructorInputRequired",
+    "token": "incorrect",
+    "contains": [
+      "supplied",
+      "expected",
+      "assignee"
+    ]
+  },
+  {
+    "file": "partial-region.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 18,
+    "tag": "EnteredStatesNeedProducers",
+    "token": "[",
+    "contains": [
+      "Board.Dashboard.Right.Only"
+    ]
+  },
+  {
+    "file": "duplicate-producer.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 53,
+    "tag": "DuplicateEntryProducer",
+    "token": "[",
+    "contains": [
+      "Assigned"
+    ]
+  },
+  {
+    "file": "unentered-producer.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 53,
+    "tag": "TransitionPropsTargetMustBeEntered",
+    "token": "[",
+    "contains": [
+      "Ticket.Paused"
+    ]
+  },
+  {
+    "file": "overlap.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 35,
+    "tag": "TargetsMustBeOrthogonal",
+    "token": "[",
+    "contains": [
+      "Idle"
+    ]
+  },
+  {
+    "file": "siblings.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 19,
+    "tag": "SiblingTagsMustBeDistinct",
+    "token": "[",
+    "contains": [
+      "Waiting"
+    ]
+  },
+  {
+    "file": "twins.ts",
+    "code": 2345,
+    "line": 13,
+    "col": 17,
+    "tag": "StateMountsAtMostOnce",
+    "token": "Root",
+    "contains": [
+      "Root.Legal.Waiting",
+      "Root.Editorial.Waiting"
+    ]
+  },
+  {
+    "file": "brand.ts",
+    "code": 2322,
+    "line": 2,
+    "col": 7,
+    "tag": "LegalWaiting",
+    "token": "legal",
+    "contains": [
+      "EditorialWaiting"
+    ]
+  },
+  {
+    "file": "private.ts",
+    "code": 2339,
+    "line": 4,
+    "col": 19,
+    "tag": "Recorded",
+    "token": "Recorded",
+    "contains": [
+      "Approve"
+    ]
+  },
+  {
+    "file": "hidden-router.ts",
+    "code": 2339,
+    "line": 2,
+    "col": 17,
+    "tag": "Unresolved",
+    "token": "Unresolved",
+    "contains": []
+  },
+  {
+    "file": "brand-read.ts",
+    "code": 2379,
+    "line": 3,
+    "col": 31,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "Query.gen",
+    "contains": [
+      "Waiting"
+    ]
+  },
+  {
+    "file": "depth.ts",
+    "code": 2379,
+    "line": 3,
+    "col": 13,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "Query.gen",
+    "contains": [
+      "Chosen"
+    ]
+  },
+  {
+    "file": "refactor.ts",
+    "code": 2379,
+    "line": 8,
+    "col": 35,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "owner",
+    "contains": [
+      "Assigned"
+    ]
+  },
+  {
+    "file": "refactor.ts",
+    "code": 2379,
+    "line": 9,
+    "col": 33,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "reason",
+    "contains": [
+      "Paused"
+    ]
+  },
+  {
+    "file": "refactor.ts",
+    "code": 2379,
+    "line": 10,
+    "col": 31,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "newTicket",
+    "contains": [
+      "Unassigned"
+    ]
+  },
+  {
+    "file": "refactor.ts",
+    "code": 2379,
+    "line": 11,
+    "col": 32,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "result",
+    "contains": [
+      "Resolved"
+    ]
+  },
+  {
+    "file": "refactor.ts",
+    "code": 2379,
+    "line": 12,
+    "col": 20,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "assignment",
+    "contains": [
+      "Assigned"
+    ]
+  },
+  {
+    "file": "duplicate-resource.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 21,
+    "tag": "DuplicateResourceRequirement",
+    "token": "{",
+    "contains": [
+      "Submission.Input"
+    ]
+  },
+  {
+    "file": "duplicate-slot-marker.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 21,
+    "tag": "DuplicateResourceRequirement",
+    "token": "{",
+    "contains": [
+      "Submission.Input"
+    ]
+  },
+  {
+    "file": "wrong-scope.ts",
+    "code": 2322,
+    "line": 6,
+    "col": 93,
+    "tag": "Type 'number' is not assignable to type 'string'",
+    "token": "prefix",
+    "contains": []
+  },
+  {
+    "file": "wrong-marker.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 24,
+    "tag": "ResourceMarkerWrongDirection",
+    "token": "{",
+    "contains": [
+      "Transcript.Output"
+    ]
+  },
+  {
+    "file": "wrong-result-marker.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 24,
+    "tag": "ResourceMarkerWrongDirection",
+    "token": "{",
+    "contains": [
+      "Submission.Input"
+    ]
+  },
+  {
+    "file": "wrong-error-marker.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 24,
+    "tag": "ResourceMarkerWrongDirection",
+    "token": "{",
+    "contains": [
+      "Submission.Input"
+    ]
+  },
+  {
+    "file": "unbound.ts",
+    "code": 2375,
+    "line": 6,
+    "col": 3,
+    "tag": "ChildResourceSlotMustBeBound",
+    "token": "spawn",
+    "contains": [
+      "Inbox"
+    ]
+  },
+  {
+    "file": "unattenuated.ts",
+    "code": 2375,
+    "line": 6,
+    "col": 3,
+    "tag": "ChildInputMustBeAttenuated",
+    "token": "spawn",
+    "contains": [
+      "Inbox"
+    ]
+  },
+  {
+    "file": "unscoped-resource.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 57,
+    "tag": "ResourceNeedsAttenuationPolicy",
+    "token": "Transcript",
+    "contains": [
+      "Transcript"
+    ]
+  },
+  {
+    "file": "wrong-binding.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 56,
+    "tag": "BindingNeedsMatchingResource",
+    "token": "Transcript",
+    "contains": [
+      "Submission"
+    ]
+  },
+  {
+    "file": "double-slot.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 11,
+    "tag": "ChildSlotAlreadyBound",
+    "token": "Audit.Inbox",
+    "contains": [
+      "Inbox"
+    ]
+  },
+  {
+    "file": "bad-ack.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 66,
+    "tag": "ExactConstructorInputRequired",
+    "token": "wrong",
+    "contains": [
+      "wrong"
+    ]
+  },
+  {
+    "file": "wrong-send.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 15,
+    "tag": "Progress",
+    "token": "Appending.make",
+    "contains": [
+      "Appending"
+    ]
+  },
+  {
+    "file": "missing-handler.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 19,
+    "tag": "timers",
+    "token": "{",
+    "contains": [
+      "Deadline"
+    ]
+  },
+  {
+    "file": "missing-outcome.ts",
+    "code": 2345,
+    "line": 8,
+    "col": 17,
+    "tag": "WorkOutcomeNeedsHandler",
+    "token": "Host",
+    "contains": [
+      "Deadline.Done"
+    ]
+  },
+  {
+    "file": "port-handler.ts",
+    "code": 2345,
+    "line": 3,
+    "col": 15,
+    "tag": "settled",
+    "token": "{",
+    "contains": []
+  },
+  {
+    "file": "missing-match.ts",
+    "code": 2349,
+    "line": 5,
+    "col": 70,
+    "tag": "MatchMustBeExhaustive",
+    "token": "exhaustive",
+    "contains": [
+      "Close"
+    ]
+  },
+  {
+    "file": "bad-outcome.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 55,
+    "tag": "OutcomeMustBelongToRegion",
+    "token": "[",
+    "contains": []
+  },
+  {
+    "file": "double-outcome.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 55,
+    "tag": "RegionClaimedTwice",
+    "token": "[",
+    "contains": [
+      "Legal"
+    ]
+  },
+  {
+    "file": "forgotten.ts",
+    "code": 2339,
+    "line": 5,
+    "col": 13,
+    "tag": "Cancel",
+    "token": "Cancel",
+    "contains": []
+  },
+  {
+    "file": "internal.ts",
+    "code": 2339,
+    "line": 5,
+    "col": 13,
+    "tag": "Verified",
+    "token": "Verified",
+    "contains": []
+  },
+  {
+    "file": "contract-extra.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 111,
+    "tag": "ContractMissingPublicEvent",
+    "token": "ByOrigin",
+    "contains": [
+      "Cancel"
+    ]
+  },
+  {
+    "file": "contract-private.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 129,
+    "tag": "InternalEventCannotBeAccepted",
+    "token": "ByOrigin",
+    "contains": [
+      "Verified"
+    ]
+  },
+  {
+    "file": "view-unknown.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 13,
+    "tag": "banner",
+    "token": "\"privateReason\"",
+    "contains": [
+      "privateReason"
+    ]
+  },
+  {
+    "file": "view-no-send.ts",
+    "code": 2339,
+    "line": 5,
+    "col": 8,
+    "tag": "send",
+    "token": "send",
+    "contains": []
+  },
+  {
+    "file": "view-no-snapshot.ts",
+    "code": 2339,
+    "line": 5,
+    "col": 8,
+    "tag": "snapshot",
+    "token": "snapshot",
+    "contains": []
+  },
+  {
+    "file": "view-private-send.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 17,
+    "tag": "ViewSendMustBePublic",
+    "token": "Verified",
+    "contains": [
+      "Verified"
+    ]
+  },
+  {
+    "file": "view-codec.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 42,
+    "tag": "ViewCodecMustMatchSelection",
+    "token": "{",
+    "contains": [
+      "string"
+    ]
+  },
+  {
+    "file": "internal-import.ts",
+    "code": 2307,
+    "line": 1,
+    "col": 25,
+    "tag": "@radiantops/motive/dist/State",
+    "token": "\"@radiantops/motive/dist/State.js\"",
+    "contains": []
+  },
+  {
+    "file": "unknown-producer.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 53,
+    "tag": "ExactConstructorInputRequired",
+    "token": "unsound",
+    "contains": []
+  },
+  {
+    "file": "unknown-update.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 58,
+    "tag": "ExactConstructorInputRequired",
+    "token": "unsound",
+    "contains": []
+  },
+  {
+    "file": "bad-init.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 65,
+    "tag": "InitiallyEnteredStatesNeedSeeds",
+    "token": "[]",
+    "contains": []
+  },
+  {
+    "file": "extra-init.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 74,
+    "tag": "SeedMustBeInitiallyEntered",
+    "token": "[",
+    "contains": []
+  },
+  {
+    "file": "duplicate-init.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 74,
+    "tag": "DuplicateSeed",
+    "token": "[",
+    "contains": []
+  },
+  {
+    "file": "default-marker.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 28,
+    "tag": "ResourceConstructorDefaultRequiresProjectionSemantics",
+    "token": "{",
+    "contains": []
+  },
+  {
+    "file": "extra-binding.ts",
+    "code": 2322,
+    "line": 5,
+    "col": 31,
+    "tag": "never",
+    "token": "Extra",
+    "contains": []
+  },
+  {
+    "file": "key-as-claim.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 47,
+    "tag": "ExactConstructorInputRequired",
+    "token": "produce",
+    "contains": []
+  },
+  {
+    "file": "ambiguous-outcome.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 55,
+    "tag": "OutcomeNeedsRegionPin",
+    "token": "[",
+    "contains": [
+      "Legal",
+      "Editorial"
+    ]
+  },
+  {
+    "file": "atomic-done.ts",
+    "code": 2345,
+    "line": 3,
+    "col": 12,
+    "tag": "StateCannotComplete",
+    "token": "Assigned",
+    "contains": []
+  },
+  {
+    "file": "incomplete-parallel.ts",
+    "code": 2345,
+    "line": 3,
+    "col": 12,
+    "tag": "StateCannotComplete",
+    "token": "Dashboard",
+    "contains": []
+  },
+  {
+    "file": "compound-error.ts",
+    "code": 2345,
+    "line": 3,
+    "col": 13,
+    "tag": "StateCannotError",
+    "token": "Working",
+    "contains": []
+  },
+  {
+    "file": "duplicate-trigger.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 33,
+    "tag": "DuplicateDeclaration",
+    "token": "[",
+    "contains": []
+  },
+  {
+    "file": "event-state.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 33,
+    "tag": "StateCannotBeEvent",
+    "token": "Assigned",
+    "contains": []
+  },
+  {
+    "file": "crossed-case.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 7,
+    "tag": "Open",
+    "token": "mixed",
+    "contains": []
+  },
+  {
+    "file": "exclusive-handler.ts",
+    "code": 2345,
+    "line": 13,
+    "col": 17,
+    "tag": "WorkOutcomeNeedsHandler",
+    "token": "Root",
+    "contains": [
+      "Pulse.Done"
+    ]
+  },
+  {
+    "file": "guarded-handler.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 17,
+    "tag": "WorkOutcomeNeedsHandler",
+    "token": "Root",
+    "contains": [
+      "Pulse.Done"
+    ]
+  },
+  {
+    "file": "inactive-provider.ts",
+    "code": 2345,
+    "line": 10,
+    "col": 17,
+    "tag": "BoundProviderMustBeActive",
+    "token": "Host",
+    "contains": [
+      "Submission"
+    ]
+  },
+  {
+    "file": "wrong-attenuation-source.ts",
+    "code": 2345,
+    "line": 10,
+    "col": 78,
+    "tag": "AttenuationNeedsMatchingResource",
+    "token": "impostor",
+    "contains": []
+  },
+  {
+    "file": "init-without-input.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 31,
+    "tag": "InitRequiresInput",
+    "token": "init",
+    "contains": []
+  },
+  {
+    "file": "extra-provider-slot.ts",
+    "code": 2345,
+    "line": 9,
+    "col": 14,
+    "tag": "ContractSlotsMustMatchClosure",
+    "token": "Client",
+    "contains": []
+  },
+  {
+    "file": "wrong-direction-contract.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 14,
+    "tag": "ContractResourcesMustMatchClosure",
+    "token": "Execute",
+    "contains": [
+      "Usage.Output"
+    ]
+  },
+  {
+    "file": "view-wrong-instance.ts",
+    "code": 2769,
+    "line": 6,
+    "col": 51,
+    "tag": "\"42\"",
+    "token": "instance",
+    "contains": []
+  },
+  {
+    "file": "view-mixed-send.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 17,
+    "tag": "ViewSendMustBePublic",
+    "token": "maybe",
+    "contains": [
+      "Verified"
+    ]
+  },
+  {
+    "file": "mixed-producer-target.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 50,
+    "tag": "ExactConstructorInputRequired",
+    "token": "incomplete",
+    "contains": []
+  },
+  {
+    "file": "terminal-table.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 7,
+    "tag": "InertStateCannotDeclareRules",
+    "token": "Resolved",
+    "contains": []
+  },
+  {
+    "file": "contract-emits.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 9,
+    "tag": "ContractEmitsMustMatchClosure",
+    "token": "ByOrigin",
+    "contains": [
+      "Verified"
+    ]
+  },
+  {
+    "file": "wrong-codec-input.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 44,
+    "tag": "ExactConstructorInputRequired",
+    "token": "encoded",
+    "contains": []
+  },
+  {
+    "file": "undeclared-send.ts",
+    "code": 2345,
+    "line": 9,
+    "col": 17,
+    "tag": "ActivitySendNeedsListener",
+    "token": "Host",
+    "contains": [
+      "Progress"
+    ]
+  },
+  {
+    "file": "private-view-selection.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 26,
+    "tag": "Ticket",
+    "token": "desk.at",
+    "contains": []
+  },
+  {
+    "file": "guard-order.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 18,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "reversed",
+    "contains": [
+      "Assigned",
+      "guard"
+    ]
+  },
+  {
+    "file": "guard-or.ts",
+    "code": 2379,
+    "line": 6,
+    "col": 33,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "owner",
+    "contains": [
+      "Assigned"
+    ]
+  },
+  {
+    "file": "guard-update.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 40,
+    "tag": "UpdateTargetMustBeActive",
+    "token": "Assigned",
+    "contains": [
+      "Assigned"
+    ]
+  },
+  {
+    "file": "vacuous-guard.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 46,
+    "tag": "ActiveGuardIsVacuous",
+    "token": "Guard.active",
+    "contains": []
+  },
+  {
+    "file": "nested-read.ts",
+    "code": 2379,
+    "line": 6,
+    "col": 35,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "composed",
+    "contains": [
+      "Assigned"
+    ]
+  },
+  {
+    "file": "missing-state-done.ts",
+    "code": 2345,
+    "line": 10,
+    "col": 17,
+    "tag": "StateCompletionNeedsHandler",
+    "token": "Root",
+    "contains": [
+      "Root/Review.Done"
+    ]
+  },
+  {
+    "file": "root-done.ts",
+    "code": 2345,
+    "line": 10,
+    "col": 17,
+    "tag": "CompletionNeedsMountedNonRootState",
+    "token": "Root",
+    "contains": [
+      "Root.Done"
+    ]
+  },
+  {
+    "file": "widened-seeds.ts",
+    "code": 2322,
+    "line": 4,
+    "col": 65,
+    "tag": "SeedsTuple",
+    "token": "seeds",
+    "contains": []
+  },
+  {
+    "file": "declared-rules.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 7,
+    "tag": "SourceMustBelongToChart",
+    "token": "Alien",
+    "contains": []
+  },
+  {
+    "file": "missing-portal.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 17,
+    "tag": "InvalidStateTopology",
+    "token": "Shell",
+    "contains": []
+  },
+  {
+    "file": "self-producer.ts",
+    "code": 2375,
+    "line": 5,
+    "col": 3,
+    "tag": "TransitionPropsTargetMustBeEntered",
+    "token": "on",
+    "contains": []
+  },
+  {
+    "file": "reentry-missing.ts",
+    "code": 2741,
+    "codes": { "ts6": 2684 },
+    "line": 5,
+    "col": 3,
+    "tag": "ReentryNeedsProducer",
+    "token": "on",
+    "contains": [
+      "Assigned",
+      "missing"
+    ]
+  },
+  {
+    "file": "reentry-patch.ts",
+    "code": 2345,
+    "line": 6,
+    "col": 13,
+    "tag": "UpdateTargetMustRemainActive",
+    "token": "Assigned",
+    "contains": []
+  },
+  {
+    "file": "method-twins.ts",
+    "code": 2345,
+    "line": 18,
+    "col": 17,
+    "tag": "StateMountsAtMostOnce",
+    "token": "Root",
+    "contains": [
+      "Root.Employer.Waiting",
+      "Root.Employee.Waiting"
+    ]
+  },
+  {
+    "file": "missing-self.ts",
+    "code": 2507,
+    "line": 2,
+    "col": 20,
+    "tag": "MissingSelf",
+    "token": "State.Atomic",
+    "contains": []
+  },
+  {
+    "file": "wrong-event-read.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 53,
+    "tag": "QueryEventMustMatchTrigger",
+    "token": "readOther",
+    "contains": []
+  },
+  {
+    "file": "extra-patch.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 58,
+    "tag": "ExactConstructorInputRequired",
+    "token": "change",
+    "contains": []
+  },
+  {
+    "file": "mixed-perspective.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 31,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "who",
+    "contains": [
+      "Assigned",
+      "perspective"
+    ]
+  },
+  {
+    "file": "mixed-guard.ts",
+    "code": 2379,
+    "line": 7,
+    "col": 33,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "who",
+    "contains": [
+      "Assigned",
+      "perspective"
+    ]
+  },
+  {
+    "file": "mixed-supply.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 53,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "producer",
+    "contains": [
+      "Paused",
+      "rule"
+    ]
+  },
+  {
+    "file": "wide-supply.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 53,
+    "tag": "ExactConstructorInputRequired",
+    "token": "producer",
+    "contains": []
+  },
+  {
+    "file": "wide-patch.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 58,
+    "tag": "ExactConstructorInputRequired",
+    "token": "producer",
+    "contains": []
+  },
+  {
+    "file": "mixed-pairs.ts",
+    "code": 2345,
+    "line": 9,
+    "col": 43,
+    "tag": "InvalidProducerAlternative",
+    "token": "chosen",
+    "contains": [
+      "EnteredStatesNeedProducers",
+      "Right.Only"
+    ]
+  },
+  {
+    "file": "history-root.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 17,
+    "tag": "HistoryCannotBeRoot",
+    "token": "LastWorking",
+    "contains": []
+  },
+  {
+    "file": "duplicate-accepted.ts",
+    "code": 2322,
+    "line": 3,
+    "col": 27,
+    "tag": "DuplicateDeclaration",
+    "token": "accepts",
+    "contains": [
+      "Request"
+    ]
+  },
+  {
+    "file": "duplicate-event-read.ts",
+    "code": 2345,
+    "line": 3,
+    "col": 13,
+    "tag": "DuplicateDeclaration",
+    "token": "[",
+    "contains": [
+      "Pause"
+    ]
+  },
+  {
+    "file": "inert-region.ts",
+    "code": 2345,
+    "line": 7,
+    "col": 17,
+    "tag": "InvalidStateTopology",
+    "token": "Root",
+    "contains": [
+      "Settled"
+    ]
+  },
+  {
+    "file": "pair-read.ts",
+    "code": 2375,
+    "line": 5,
+    "col": 65,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "bad",
+    "contains": [
+      "Assigned",
+      "rule"
+    ]
+  },
+  {
+    "file": "projection-fields.ts",
+    "code": 2339,
+    "line": 3,
+    "col": 39,
+    "tag": "fields",
+    "token": "fields",
+    "contains": [
+      "does not exist"
+    ]
+  },
+  {
+    "file": "projection-recursive.ts",
+    "code": 2353,
+    "line": 6,
+    "col": 33,
+    "tag": "text",
+    "token": "text",
+    "contains": [
+      "ResourceClaim"
+    ]
+  },
+  {
+    "file": "escalation-encode.ts",
+    "code": 2375,
+    "line": 5,
+    "col": 7,
+    "tag": "EncodeRevision",
+    "token": "bare",
+    "contains": [
+      "never"
+    ]
+  },
+  {
+    "file": "escalation-decode.ts",
+    "code": 2375,
+    "line": 5,
+    "col": 7,
+    "tag": "DecodeRevision",
+    "token": "bare",
+    "contains": [
+      "never"
+    ]
+  },
+  {
+    "file": "selection-frame.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 8,
+    "tag": "SnapshotAt",
+    "token": "frame",
+    "contains": [
+      "Frame"
+    ]
+  },
+  {
+    "file": "selection-wrong.ts",
+    "code": 2345,
+    "line": 4,
+    "col": 53,
+    "tag": "SnapshotAt",
+    "token": "frame",
+    "contains": [
+      "Paused",
+      "Assigned"
+    ]
+  },
+  {
+    "file": "selection-array.ts",
+    "code": 2740,
+    "codes": { "ts6": 2345 },
+    "line": 4,
+    "col": 17,
+    "tag": "Frame",
+    "token": "frame",
+    "contains": [
+      "missing",
+      "object[]",
+      "instanceId"
+    ]
+  },
+  {
+    "file": "query-read.ts",
+    "code": 2339,
+    "line": 3,
+    "col": 7,
+    "tag": "read",
+    "token": "read",
+    "contains": [
+      "does not exist"
+    ]
+  },
+  {
+    "file": "snapshot-error.ts",
+    "code": 2322,
+    "line": 4,
+    "col": 7,
+    "tag": "ReceiptExpired",
+    "token": "tag",
+    "contains": [
+      "ReceiptExpired"
+    ]
+  },
+  {
+    "file": "driver-registration.ts",
+    "code": 2740,
+    "codes": { "ts6": 2345 },
+    "line": 4,
+    "col": 42,
+    "tag": "Registration",
+    "token": "{}",
+    "contains": [
+      "Registration",
+      "missing",
+      "manifest"
+    ]
+  },
+  {
+    "file": "migration-callback.ts",
+    "code": 2375,
+    "line": 6,
+    "col": 18,
+    "tag": "Restoration",
+    "token": "Effect",
+    "contains": [
+      "void"
+    ]
+  },
+  {
+    "file": "view-descriptor.ts",
+    "code": 2739,
+    "codes": { "ts6": 2345 },
+    "line": 5,
+    "col": 39,
+    "tag": "Descriptor",
+    "token": "fake",
+    "contains": [
+      "viewIds",
+      "missing",
+      "[checked]"
+    ]
+  },
+  {
+    "file": "view-inline.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 76,
+    "tag": "ViewCodecMustMatchSelection",
+    "token": "{",
+    "contains": [
+      "string"
+    ]
+  },
+  {
+    "file": "author-factory.ts",
+    "code": 2339,
+    "line": 2,
+    "col": 30,
+    "tag": "declare",
+    "token": "declare",
+    "contains": [
+      "does not exist"
+    ]
+  },
+  {
+    "file": "author-infer.ts",
+    "code": 2305,
+    "line": 1,
+    "col": 10,
+    "tag": "infer",
+    "token": "infer",
+    "contains": [
+      "no exported member"
+    ]
+  },
+  {
+    "file": "view-encode.ts",
+    "code": 2375,
+    "line": 13,
+    "col": 7,
+    "tag": "Format",
+    "token": "bare",
+    "contains": [
+      "never"
+    ]
+  },
+  {
+    "file": "view-refusal-encode.ts",
+    "code": 2375,
+    "line": 11,
+    "col": 7,
+    "tag": "EncodeRevision",
+    "token": "bare",
+    "contains": [
+      "DecodeRevision"
+    ]
+  },
+  {
+    "file": "author-driver.ts",
+    "code": 2305,
+    "line": 1,
+    "col": 10,
+    "tag": "Kernel",
+    "token": "Kernel",
+    "contains": [
+      "no exported member"
+    ]
+  },
+  {
+    "file": "send-inactive-read.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 74,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "assignee",
+    "contains": [
+      "Assigned",
+      "rule"
+    ]
+  },
+  {
+    "file": "send-extra-field.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 74,
+    "tag": "ExactConstructorInputRequired",
+    "token": "extra",
+    "contains": [
+      "asignee"
+    ]
+  },
+  {
+    "file": "cancel-inactive-read.ts",
+    "code": 2379,
+    "line": 6,
+    "col": 60,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "owner",
+    "contains": [
+      "Assigned",
+      "rule"
+    ]
+  },
+  {
+    "file": "restart-inactive-read.ts",
+    "code": 2379,
+    "line": 6,
+    "col": 61,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "owner",
+    "contains": [
+      "Assigned",
+      "rule"
+    ]
+  },
+  {
+    "file": "capacity-inactive-read.ts",
+    "code": 2375,
+    "line": 7,
+    "col": 53,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "capacity",
+    "contains": [
+      "Assigned",
+      "rule"
+    ]
+  },
+  {
+    "file": "escalate-target.ts",
+    "code": 2684,
+    "line": 6,
+    "col": 29,
+    "tag": "EscalationCannotHaveTarget",
+    "token": "on",
+    "contains": []
+  },
+  {
+    "file": "escalate-entry.ts",
+    "code": 2339,
+    "line": 6,
+    "col": 60,
+    "tag": "escalate",
+    "token": "escalate",
+    "contains": [
+      "does not exist"
+    ]
+  },
+  {
+    "file": "send-erased-read.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 74,
+    "tag": "QueryReadsMustBeKnown",
+    "token": "assignee",
+    "contains": []
+  },
+  {
+    "file": "capacity-erased-read.ts",
+    "code": 2375,
+    "line": 8,
+    "col": 53,
+    "tag": "QueryReadsMustBeKnown",
+    "token": "capacity",
+    "contains": []
+  },
+  {
+    "file": "send-family-missing-input.ts",
+    "code": 2345,
+    "line": 5,
+    "col": 68,
+    "tag": "ExactConstructorInputRequired",
+    "token": "() => ({",
+    "contains": []
+  },
+  {
+    "file": "send-guard-after.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 71,
+    "tag": "StrictReadMustBeProvablyActive",
+    "token": "assignee",
+    "contains": [
+      "Assigned",
+      "before any later .when"
+    ]
+  },
+  {
+    "file": "send-object-read.ts",
+    "code": 2379,
+    "line": 5,
+    "col": 74,
+    "tag": "QueryReadsMustBeKnown",
+    "token": "assignee",
+    "contains": []
+  },
+  {
+    "file": "send-erased-event.ts",
+    "code": 2379,
+    "line": 7,
+    "col": 74,
+    "tag": "QueryReadsMustBeKnown",
+    "token": "payload",
+    "contains": []
+  }
+]

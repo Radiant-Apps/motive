@@ -1,0 +1,120 @@
+name: Release
+
+# A run started by hand only verifies. Publishing needs a version tag on the default
+# branch and an approval in the npm environment. RELEASING.md has the one-time setup.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motive-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version packages/motive/package.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Expected v$version" >&2
+            exit 1
+          fi
+          # The full name, because a tag called origin/main would win over the branch.
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/$DEFAULT_BRANCH"; then
+            echo "The tagged commit is not on $DEFAULT_BRANCH" >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run verify:release
+        env:
+          ARTIFACTS: ${{ runner.temp }}/verified
+      - name: Select the verified archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release
+          version=$(jq -r .version packages/motive/package.json)
+          for path in "$RUNNER_TEMP"/verified/motive-release-*/motive*/*.tgz; do
+            tar -xOf "$path" package/package.json | jq -e --arg v "$version" '.version == $v and .private != true'
+            cp "$path" release/
+          done
+          archives=(release/*.tgz)
+          test "${#archives[@]}" -eq 11
+      - run: node scripts/publish-release.mjs release --dry-run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: release/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # A shared runner is no place to time the website. RELEASING.md says how to measure it.
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - name: Require the speed run of this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The newest status comes first, so a later failure counts.
+          state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" |
+            jq -rs 'add // [] | map(select(.context == "site-speed")) | .[0].state // "missing"')
+          if [ "$state" != success ]; then
+            echo "The site-speed status of $GITHUB_SHA is $state. Follow \"Measure the website\" in RELEASING.md, then re-run this job." >&2
+            exit 1
+          fi
+
+  publish:
+    needs: [checks, verify, speed]
+    if: github.repository == 'Radiant-Apps/motive' && github.event_name == 'push' && github.ref_type == 'tag'
+    # The npm trusted publisher accepts only this environment, which waits for a reviewer.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # This Node release includes npm 11.21.3. Trusted publishing needs 11.5.1 or later.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: release
+      - run: node scripts/publish-release.mjs release --provenance

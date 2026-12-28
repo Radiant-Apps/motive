@@ -1,0 +1,286 @@
+{
+  "House/sending": [
+    {
+      "seq": 1,
+      "occurredAt": 1798136586229,
+      "event": {
+        "_tag": "Start"
+      },
+      "provenance": {
+        "_tag": "ExternalAdmission",
+        "admissionId": "bb33989d-7618-4890-9114-0206e2b59054"
+      },
+      "trace": [
+        {
+          "index": 1,
+          "trigger": "boot",
+          "exits": [],
+          "entries": [0, 1, 2],
+          "winners": []
+        }
+      ],
+      "rules": "ce74e45d4fdddb0a",
+      "snapshot": {
+        "_tag": "Running",
+        "seq": 1,
+        "facets": {
+          "": {
+            "_tag": "House"
+          },
+          "Upstairs": {
+            "_tag": "Upstairs"
+          },
+          "Upstairs.Front": {
+            "_tag": "Front",
+            "rings": 0
+          }
+        },
+        "configuration": ["", "Upstairs", "Upstairs.Front"],
+        "history": [],
+        "children": [],
+        "activities": [
+          {
+            "occurrence": "Press",
+            "statePath": "Upstairs.Front",
+            "ref": "[\"Ref/v1\",\"House\",\"sending\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"GBrBTqo2dfQpCZ9Zb2f/\"]",
+            "attempt": 1,
+            "status": "Running",
+            "position": {
+              "revision": 1,
+              "microstep": 1,
+              "ordinal": 0
+            }
+          }
+        ],
+        "timers": []
+      }
+    }
+  ],
+  "House/telling": [
+    {
+      "seq": 1,
+      "occurredAt": 1798136586317,
+      "event": {
+        "_tag": "Start"
+      },
+      "provenance": {
+        "_tag": "ExternalAdmission",
+        "admissionId": "58b69e15-8312-43a1-9805-8f3492dc57ab"
+      },
+      "trace": [
+        {
+          "index": 1,
+          "trigger": "boot",
+          "exits": [],
+          "entries": [0, 1, 2],
+          "winners": []
+        }
+      ],
+      "rules": "ce74e45d4fdddb0a",
+      "snapshot": {
+        "_tag": "Running",
+        "seq": 1,
+        "facets": {
+          "": {
+            "_tag": "House"
+          },
+          "Upstairs": {
+            "_tag": "Upstairs"
+          },
+          "Upstairs.Front": {
+            "_tag": "Front",
+            "rings": 0
+          }
+        },
+        "configuration": ["", "Upstairs", "Upstairs.Front"],
+        "history": [],
+        "children": [],
+        "activities": [
+          {
+            "occurrence": "Press",
+            "statePath": "Upstairs.Front",
+            "ref": "[\"Ref/v1\",\"House\",\"telling\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"VF3Mp8KXHxqMNXObVitf\"]",
+            "attempt": 1,
+            "status": "Running",
+            "position": {
+              "revision": 1,
+              "microstep": 1,
+              "ordinal": 0
+            }
+          }
+        ],
+        "timers": []
+      }
+    }
+  ],
+  "House/told": [
+    {
+      "seq": 1,
+      "occurredAt": 1798136586388,
+      "event": {
+        "_tag": "Start"
+      },
+      "provenance": {
+        "_tag": "ExternalAdmission",
+        "admissionId": "2cafbf42-40df-4b22-a8ac-a12b6388bfac"
+      },
+      "trace": [
+        {
+          "index": 1,
+          "trigger": "boot",
+          "exits": [],
+          "entries": [0, 1, 2],
+          "winners": []
+        }
+      ],
+      "rules": "ce74e45d4fdddb0a",
+      "snapshot": {
+        "_tag": "Running",
+        "seq": 1,
+        "facets": {
+          "": {
+            "_tag": "House"
+          },
+          "Upstairs": {
+            "_tag": "Upstairs"
+          },
+          "Upstairs.Front": {
+            "_tag": "Front",
+            "rings": 0
+          }
+        },
+        "configuration": ["", "Upstairs", "Upstairs.Front"],
+        "history": [],
+        "children": [],
+        "activities": [
+          {
+            "occurrence": "Press",
+            "statePath": "Upstairs.Front",
+            "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"nBlwxRVpIzR6TwL0GiE3\"]",
+            "attempt": 1,
+            "status": "Running",
+            "position": {
+              "revision": 1,
+              "microstep": 1,
+              "ordinal": 0
+            }
+          }
+        ],
+        "timers": []
+      }
+    },
+    {
+      "seq": 2,
+      "occurredAt": 1798136586451,
+      "event": {
+        "_tag": "ActivityEmit",
+        "mountId": "mount:state:House%2fUpstairs.Front/Activity/Press",
+        "packet": {
+          "_tag": "Emit",
+          "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"nBlwxRVpIzR6TwL0GiE3\"]",
+          "epoch": 1,
+          "attempt": 1,
+          "delivery": 1,
+          "through": 0,
+          "n": 1
+        }
+      },
+      "provenance": {
+        "_tag": "ExternalAdmission",
+        "admissionId": "58e8f2cb-106c-449f-bc51-aa217702a238"
+      },
+      "trace": [],
+      "rules": "ce74e45d4fdddb0a",
+      "snapshot": {
+        "_tag": "Running",
+        "seq": 2,
+        "facets": {
+          "": {
+            "_tag": "House"
+          },
+          "Upstairs": {
+            "_tag": "Upstairs"
+          },
+          "Upstairs.Front": {
+            "_tag": "Front",
+            "rings": 0
+          }
+        },
+        "configuration": ["", "Upstairs", "Upstairs.Front"],
+        "history": [],
+        "children": [],
+        "activities": [
+          {
+            "occurrence": "Press",
+            "statePath": "Upstairs.Front",
+            "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"nBlwxRVpIzR6TwL0GiE3\"]",
+            "attempt": 1,
+            "status": "Running",
+            "position": {
+              "revision": 1,
+              "microstep": 1,
+              "ordinal": 0
+            }
+          }
+        ],
+        "timers": []
+      }
+    },
+    {
+      "seq": 3,
+      "occurredAt": 1798136586543,
+      "event": {
+        "_tag": "Outcome",
+        "mountId": "mount:state:House%2fUpstairs.Front/Activity/Press",
+        "packet": {
+          "_tag": "Finish",
+          "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"nBlwxRVpIzR6TwL0GiE3\"]",
+          "epoch": 1,
+          "attempt": 1,
+          "delivery": 1,
+          "through": 1
+        }
+      },
+      "provenance": {
+        "_tag": "ExternalAdmission",
+        "admissionId": "2b9e75ca-c7a4-44cc-b6e8-8e88598fc23e"
+      },
+      "trace": [
+        {
+          "index": 1,
+          "trigger": "w:0:Done:",
+          "exits": [],
+          "entries": [],
+          "winners": [
+            {
+              "source": 2,
+              "position": 1
+            }
+          ]
+        }
+      ],
+      "rules": "ce74e45d4fdddb0a",
+      "snapshot": {
+        "_tag": "Running",
+        "seq": 3,
+        "facets": {
+          "": {
+            "_tag": "House"
+          },
+          "Upstairs": {
+            "_tag": "Upstairs"
+          },
+          "Upstairs.Front": {
+            "_tag": "Front",
+            "rings": 0
+          }
+        },
+        "configuration": ["", "Upstairs", "Upstairs.Front"],
+        "history": [],
+        "children": [],
+        "activities": [],
+        "timers": []
+      }
+    }
+  ]
+}

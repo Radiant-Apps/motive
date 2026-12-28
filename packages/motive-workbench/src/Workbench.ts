@@ -1,0 +1,6 @@
+export * from "./workbench/Controller.js"
+export * from "./workbench/Shell.js"
+export * from "./workbench/StatusBar.js"
+export * from "./workbench/VirtualList.js"
+export { paneWidth } from "./workbench/Splitter.js"
+export { workbenchStyles } from "./workbench/styles.js"

@@ -1,0 +1,11 @@
+{
+  "name": "motive-site-alchemy-types",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pg": "8.20.0",
+    "@types/react": "19.3.0",
+    "mongodb": "6.10.0",
+    "mysql2": "3.24.2"
+  }
+}

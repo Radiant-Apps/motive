@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+
+# Deployment state and the prepared images
+.alchemy/
+
+# The database of the local server
+*.sqlite
+*.sqlite-*

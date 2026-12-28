@@ -1,0 +1,1181 @@
+import { anatomyFor, buildLayoutRequest, performLayout } from "@radiantops/motive-workbench/Diagram"
+import { TactileCall, callAction } from "./TactileCall.js"
+import { Layout, ReadModel } from "@radiantops/motive-ui"
+import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
+import { Effect, Layer, Option, Predicate, Queue, Schema, Stream } from "effect"
+import { Command, Component, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
+import {
+  SiteRoute,
+  type ApplicationCard,
+  type BoundaryDiagram,
+  type LessonBeat,
+  type LessonBeatReadout,
+  type LessonBeatRuntime,
+  type LessonBeatSnapshot,
+  type LessonDefinition,
+  type TerminologyEntry,
+  type SiteCatalog,
+} from "../contracts.js"
+import { tokenizeTypeScript } from "./CodeFrame.js"
+import { renderInline, scrollRegion, type SiteView } from "./Html.js"
+import {
+  LessonDiagram,
+  chartLayoutKind,
+  chartReadModel,
+  rootLabel,
+  sourceTargets,
+  type ChartLayoutKind,
+} from "./LessonDiagram.js"
+import { fullSource, previewRange } from "../lessons/authoring.js"
+import { destinationOf } from "../lessons/runtime.js"
+import { LessonReading } from "./LessonReading.js"
+import { captureSource, morphFrame } from "./SourceMorph.js"
+import { routerService } from "../router.js"
+
+export function TerminologyCard<Msg>(h: SiteView<Msg>, entries: ReadonlyArray<TerminologyEntry>) {
+  const terms = () =>
+    h.dl(
+      entries.map(({ term, definition }) =>
+        h.div.key(term).children(h.dt(term), h.dd(renderInline(h, definition))),
+      ),
+    )
+  return h.aside
+    .class("ms-terminology")
+    .attr("aria-label", "Terminology")
+    .children(h.details.children(h.summary("Terminology"), terms()))
+}
+
+const categories = [
+  "UI",
+  "Workflows",
+  "Agents",
+  "Distributed",
+  "Control",
+  "Recursive",
+  "Migrations",
+  "Operations",
+]
+
+export function ApplicationsGrid<Msg>(
+  h: SiteView<Msg>,
+  cards: ReadonlyArray<ApplicationCard>,
+  heading = "Common use cases",
+) {
+  return h.section
+    .class("ms-applications")
+    .children(
+      h.h2(heading),
+      h.div.children(
+        cards.map(({ title, body, href, eyebrow }, index) =>
+          h.section
+            .key(title)
+            .children(
+              h.span.class("ms-eyebrow").children(eyebrow ?? categories[index] ?? "Application"),
+              h.h3(href ? h.a.attr("href", href).children(title, " →") : title),
+              h.p(renderInline(h, body)),
+            ),
+        ),
+      ),
+    )
+}
+
+export function BoundaryDiagramCards<Msg>(h: SiteView<Msg>, diagrams: ReadonlyArray<BoundaryDiagram>) {
+  return diagrams.map(({ title, columns, caption }) =>
+    h.figure
+      .key(title)
+      .class("ms-boundary-card")
+      .children(
+        h.h2(renderInline(h, title)),
+        h.div
+          .class("ms-boundary-columns")
+          .style({ "--columns": String(columns.length) })
+          .children(
+            columns.map((column) =>
+              h.section.key(column.title).children(
+                h.h3.class("ms-eyebrow").children(renderInline(h, column.title)),
+                column.items.map((item, i) => (i === 0 ? h.strong : h.p).children(renderInline(h, item))),
+              ),
+            ),
+          ),
+        caption && h.figcaption(renderInline(h, caption)),
+      ),
+  )
+}
+
+interface ExerciseProps<Msg> {
+  readonly lesson: LessonDefinition
+  readonly beat: LessonBeat
+  readonly session: Session
+  readonly onJump: (index: number) => Msg
+}
+
+export function LessonExercises<Msg>(h: SiteView<Msg>, props: ExerciseProps<Msg>) {
+  const { lesson, beat, session, onJump } = props
+  return h.section.class("ms-exercises").children(
+    h.h2("Exercises"),
+    h.ol(
+      lesson.exercises.map((exercise, exerciseIndex) => {
+        const index = lesson.beats.findIndex((item) => item.id === exercise.beatId)
+        const target = exercise.beatId ? lesson.beats[index] : beat
+        const passed = target && session.passed(target, exerciseIndex)
+        return h.li
+          .attrs({ "data-passed": String(passed), "data-exercise-beat": exercise.beatId })
+          .children(
+            h.div.children(
+              h.strong(renderInline(h, exercise.prompt)),
+              h.p(renderInline(h, exercise.expected)),
+              index >= 0 &&
+                h.button
+                  .attrs({ type: "button", "data-jump": exercise.beatId })
+                  .on("click", () => onJump(index))
+                  .children("Jump to step ", String(index + 1), " ↑"),
+            ),
+            exercise.check &&
+              h.span
+                .class("ms-lesson-badge")
+                .attrs({
+                  role: "status",
+                  "data-tone": passed ? "ok" : "neutral",
+                })
+                .children(passed ? "Passed" : "Pending"),
+          )
+      }),
+    ),
+  )
+}
+
+export interface InteractiveLessonProps {
+  readonly lesson: LessonDefinition
+  readonly catalog?: SiteCatalog
+  readonly polarity?: ResolvedPolarity
+  readonly renderProse?: <Msg>(h: SiteView<Msg>) => View.Content<Msg>
+}
+
+// A fresh session on hydration keeps executable objects out of the wire
+// state. A shared key lets several beats use the same live cursor.
+class Session extends Schema.Class<Session, { readonly brand: unique symbol }>("LessonSession")({}) {
+  readonly reading = new LessonReading()
+  visit = 0
+  readonly #runs = new Map<LessonBeat | string, LessonBeatRuntime>()
+  readonly #passed = new Map<LessonBeat | string, Set<number>>()
+  #prewarmCharts: ReadonlyArray<ReadModel.StatechartReadModel> = []
+
+  setCharts(beats: readonly LessonBeat[]) {
+    const seen = new Set<string>()
+    const list: ReadModel.StatechartReadModel[] = []
+    for (let i = 1; i < beats.length; i++) {
+      const beat = beats[i]!
+      if (!beat.chart || beat.relatedCharts?.length) continue
+      const model = chartReadModel(beat.chart)
+      const sig = anatomyFor(model).signature
+      if (seen.has(sig)) continue
+      seen.add(sig)
+      list.push(model)
+    }
+    this.#prewarmCharts = list
+  }
+
+  get charts() {
+    return this.#prewarmCharts
+  }
+
+  dispose() {
+    for (const run of this.#runs.values()) run.dispose?.()
+  }
+
+  passed(beat: LessonBeat, index: number) {
+    return this.#passed.get(beat.runtimeKey ?? beat)?.has(index) ?? false
+  }
+
+  reset(beat: LessonBeat) {
+    this.#passed.delete(beat.runtimeKey ?? beat)
+    this.get(beat)?.reset()
+  }
+
+  dispatch(lesson: LessonDefinition, beat: LessonBeat, id: string) {
+    const snapshot = this.get(beat)?.dispatch(id)
+    if (!snapshot) return
+    const key = beat.runtimeKey ?? beat
+    const passed = this.#passed.get(key) ?? new Set<number>()
+    lesson.exercises.forEach(({ beatId, check }, index) => {
+      const target = beatId ? lesson.beats.find((item) => item.id === beatId) : beat
+      if ((target?.runtimeKey ?? target) === key && check?.(snapshot)) passed.add(index)
+    })
+    this.#passed.set(key, passed)
+  }
+
+  get(beat: LessonBeat) {
+    const key = beat.runtimeKey ?? beat
+    let run = this.#runs.get(key)
+    if (!run && beat.createRuntime) {
+      run = beat.createRuntime()
+      this.#runs.set(key, run)
+    }
+    return run
+  }
+}
+
+const tabs = ["Topology", "Source", "Evidence"] as const
+const Tab = Schema.Literals(tabs)
+const CopyStatus = Schema.Literals(["Copy", "Copied", "Copy unavailable"])
+const Copied = Schema.TaggedStruct("Copied", { id: Schema.String, status: CopyStatus })
+const Anchor = Schema.TaggedStruct("Anchor", { id: Schema.String })
+const Complete = Schema.TaggedStruct("Complete", {})
+const Reading = Schema.TaggedStruct("Reading", { index: Schema.Int, visit: Schema.Int })
+const Select = Schema.TaggedStruct("Select", { index: Schema.Int, focus: Schema.Boolean })
+const Live = Schema.TaggedStruct("Live", { enabled: Schema.Boolean })
+class ConnectDiagram extends Command.Service<ConnectDiagram>()("@radiantops/motive-site/LessonDiagram", {
+  args: {},
+  success: Live,
+}) {}
+const connect = ConnectDiagram.toLayer(() =>
+  Effect.map(Effect.serviceOption(Layout.Layout), (service) =>
+    Live.make({ enabled: Option.isSome(service) }),
+  ),
+)
+const Message = Schema.Union([
+  Live,
+  Schema.TaggedStruct("Brush", { id: Schema.NullOr(Schema.String) }),
+  Select,
+  Anchor,
+  Complete,
+  Reading,
+  Copied,
+  Schema.TaggedStruct("Tab", { tab: Tab }),
+  Schema.TaggedStruct("Dispatch", { id: Schema.String }),
+  Schema.TaggedStruct("Reset", {}),
+  Schema.TaggedStruct("Copy", {}),
+])
+type Message = typeof Message.Type
+
+class Clipboard extends Command.Service<Clipboard>()("@radiantops/motive-site/LessonCopy", {
+  args: { id: Schema.String, code: Schema.String },
+  mode: "switch",
+  stream: true,
+  success: Copied,
+}) {}
+const clipboard = Clipboard.toLayer(({ code, id }) =>
+  Stream.concat(
+    Stream.fromEffect(
+      Effect.tryPromise(() => navigator.clipboard.writeText(code)).pipe(
+        Effect.match({
+          onSuccess: () => Copied.make({ id, status: "Copied" }),
+          onFailure: () => Copied.make({ id, status: "Copy unavailable" }),
+        }),
+      ),
+    ),
+    Stream.fromEffect(Effect.as(Effect.sleep(2200), Copied.make({ id, status: "Copy" }))),
+  ),
+)
+
+class Fragments extends Command.Service<Fragments>()("@radiantops/motive-site/LessonFragments", {
+  args: { session: Session, firstId: Schema.String },
+  stream: true,
+  success: Schema.Union([Anchor, Reading]),
+}) {}
+const nativeFragments = Stream.callback<typeof Anchor.Type>((queue) => {
+  if (typeof window === "undefined") return Effect.void
+  const read = () => {
+    const id = window.location.hash.slice(1)
+    Queue.offerUnsafe(queue, Anchor.make({ id }))
+  }
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      window.addEventListener("hashchange", read)
+      read()
+    }),
+    () => Effect.sync(() => window.removeEventListener("hashchange", read)),
+  )
+})
+const fragments = Fragments.toLayer(
+  Effect.gen(function* () {
+    const host = yield* Effect.serviceOption(routerService)
+    // BrowserRouter emits the current location first, then pushes and pops,
+    // including a return to the fragment-free entry.
+    return ({ session, firstId }) => {
+      // Router.location().seq stays the same on a hash-only Back. Give
+      // pushes and pops their own visits, preserving ours across replaces.
+      const anchors = Option.isSome(host)
+        ? host.value.changes.pipe(
+            Stream.map(({ hash, action }) => {
+              if (action !== "replace") session.visit++
+              return Anchor.make({ id: hash.slice(1) })
+            }),
+          )
+        : nativeFragments
+      const readings = Stream.callback<typeof Reading.Type>((queue) => {
+        if (typeof window === "undefined") return Effect.void
+        return Effect.acquireRelease(
+          Effect.sync(() =>
+            session.reading.observe(firstId, (index) => {
+              Queue.offerUnsafe(queue, Reading.make({ index, visit: session.visit }))
+            }),
+          ),
+          (stop) => Effect.sync(stop),
+        )
+      })
+      return anchors.pipe(Stream.merge(readings), Stream.ensuring(Effect.sync(() => session.dispose())))
+    }
+  }),
+)
+
+// Keep beat fragment updates inside BrowserRouter (the site's single history
+// writer) while preserving the reader's scroll position. Debounce scroll-driven
+// updates so BrowserRouter's synchronous hash scroll never fights trackpad inertia.
+class ReplaceBeat extends Command.Service<ReplaceBeat>()("@radiantops/motive-site/ReplaceBeat", {
+  args: {
+    id: Schema.String,
+    scroll: Schema.optionalKey(Schema.Struct({ session: Session, visit: Schema.Int })),
+  },
+  mode: "switch",
+  success: Complete,
+}) {}
+const replaceBeat = ReplaceBeat.toLayer(({ id, scroll }) =>
+  Effect.gen(function* () {
+    if (scroll) {
+      yield* Effect.sleep(160)
+      if (scroll.session.visit !== scroll.visit) return
+    }
+    const host = yield* Effect.serviceOption(routerService)
+    if (Option.isNone(host) || typeof window === "undefined") return
+    const { url, hash } = host.value.location()
+    const fragment = "#" + encodeURIComponent(id)
+    if (!url.startsWith("/docs/") || hash === fragment) return
+    // BrowserRouter aligns a hash to the top synchronously, even on replace.
+    // Keep the reader's position until reveal can use the patched beat's bounds.
+    const { scrollX, scrollY } = window
+    yield* host.value.navigate(url + fragment, { replace: true })
+    if (window.scrollX !== scrollX || window.scrollY !== scrollY)
+      window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" })
+  }).pipe(Effect.as(Complete.make({}))),
+)
+
+// Warm the ELK layout cache for upcoming single-diagram beats after Beat 0 paints
+// so scrolling across topology changes begins morphing on frame 0 with zero worker stall.
+class PrewarmLayouts extends Command.Service<PrewarmLayouts>()("@radiantops/motive-site/PrewarmLayouts", {
+  args: { session: Session, firstId: Schema.String },
+  mode: "switch",
+  success: Complete,
+}) {}
+const prewarmLayouts = PrewarmLayouts.toLayer(
+  Effect.gen(function* () {
+    const service = yield* Effect.serviceOption(Layout.Layout)
+    return ({ session, firstId }) =>
+      Effect.gen(function* () {
+        if (Option.isNone(service) || typeof document === "undefined") return
+        const models = session.charts
+        if (!models.length) return
+        let width = 0
+        let height = 0
+        for (let attempt = 0; attempt < 4; attempt++) {
+          yield* Effect.sleep(80)
+          const stage = document
+            .getElementById(firstId)
+            ?.closest(".ms-lesson")
+            ?.querySelector<HTMLElement>(".ms-lesson-drawing [data-stage]")
+          width = stage?.clientWidth ?? 0
+          height = stage?.clientHeight ?? 0
+          if (width > 0 && height > 0) break
+        }
+        if (!(width > 0 && height > 0)) return
+        for (const model of models) {
+          yield* performLayout(buildLayoutRequest(model, { width, height, padding: 12 }, 1)).pipe(
+            Effect.provideService(Layout.Layout, service.value),
+            Effect.ignore,
+          )
+        }
+      }).pipe(Effect.as(Complete.make({})))
+  }),
+)
+
+const select = (index: number, focus = false) => Select.make({ index, focus })
+
+interface Key {
+  readonly key: string
+  readonly meta: boolean
+  readonly ctrl: boolean
+  readonly alt: boolean
+  readonly composing: boolean
+}
+
+function move(index: number, count: number, focus: boolean) {
+  return ({ key, ctrl, meta, alt, composing }: Key) => {
+    if (meta || ctrl || alt || composing) return undefined
+    if (key === "ArrowLeft" && index > 0) return select(index - 1, focus || index === 1)
+    if (key === "ArrowRight" && index + 1 < count) return select(index + 1, focus || index + 2 === count)
+    return undefined
+  }
+}
+
+function switcher(h: SiteView<Message>, current: typeof Tab.Type) {
+  return h.div
+    .class("ms-lesson-tabs")
+    .attrs({ role: "tablist", "aria-label": "Lesson view" })
+    .children(
+      tabs.map((tab, i) =>
+        h.button
+          .key(tab)
+          .attrs({
+            type: "button",
+            role: "tab",
+            id: h.id("tab", tab),
+            "aria-controls": h.id("panel"),
+            "aria-selected": current === tab ? "true" : "false",
+            tabindex: current === tab ? "0" : "-1",
+          })
+          .on("click", { _tag: "Tab", tab })
+          .on(
+            "keydown",
+            ({ key, meta, alt, ctrl, composing }) => {
+              if (meta || ctrl || alt || composing) return undefined
+              const next =
+                key === "Home"
+                  ? tabs[0]
+                  : key === "End"
+                    ? tabs.at(-1)
+                    : key === "ArrowLeft"
+                      ? tabs.at(i - 1)
+                      : key === "ArrowRight"
+                        ? tabs[(i + 1) % tabs.length]
+                        : undefined
+              if (!next) return undefined
+              if (typeof document !== "undefined")
+                document.getElementById(h.id("tab", next))?.focus({ preventScroll: true })
+              return { _tag: "Tab", tab: next }
+            },
+            { preventDefault: true },
+          )
+          .children(tab),
+      ),
+    )
+}
+
+function progress(h: SiteView<Message>, index: number, count: number) {
+  return h.nav
+    .class("ms-lesson-progress")
+    .attr("aria-label", "Lesson steps")
+    .on("keydown", move(index, count, false), { preventDefault: true })
+    .children(
+      h.button
+        .attrs({ type: "button", "aria-label": "Previous step", "data-prev": "" })
+        .disabled(index === 0)
+        .on("click", select(index - 1, index === 1))
+        .children("←", h.span("Prev")),
+      h.span.attr("aria-live", "polite").children(`${index + 1} of ${count}`),
+      h.button
+        .attrs({ type: "button", "aria-label": "Next step", "data-next": "" })
+        .disabled(index + 1 === count)
+        .on("click", select(index + 1, index + 2 === count))
+        .children(h.span("Next"), "→"),
+    )
+}
+
+function editorial(
+  h: SiteView<Message>,
+  lesson: LessonDefinition,
+  current: number,
+  snapshot: LessonBeatSnapshot | undefined,
+) {
+  return h.div.class("ms-lesson-beats").children(
+    lesson.beats.length > 1 && progress(h, current, lesson.beats.length),
+    lesson.beats.map((beat, index) => {
+      const selected = current === index
+      const note = typeof beat.note === "function" ? selected && snapshot && beat.note(snapshot) : beat.note
+      return h.section
+        .key(beat.id)
+        .attrs({ id: beat.id, "data-selected": String(selected) })
+        .children(
+          h.h2(
+            h.button
+              .attrs({
+                type: "button",
+                "data-select-beat": beat.id,
+                "aria-current": selected ? "step" : undefined,
+                "aria-controls": h.id("stage"),
+              })
+              .on("click", select(index))
+              .on("keydown", move(index, lesson.beats.length, true), { preventDefault: true })
+              .children(h.span.class("ms-eyebrow").children(beat.eyebrow), h.span(beat.title)),
+          ),
+          h.p(renderInline(h, beat.body)),
+          note &&
+            h.p
+              .class("ms-lesson-note")
+              .attr("data-adaptive", typeof beat.note === "function" ? "" : undefined)
+              .attr("aria-live", selected ? "polite" : undefined)
+              .children(renderInline(h, note)),
+        )
+    }),
+  )
+}
+
+function paths(h: SiteView<Message>, names: readonly string[], root: string) {
+  return h.div
+    .class("ms-lesson-paths")
+    .children(
+      names.map((name) =>
+        h.code
+          .attr("data-path", name)
+          .children((name || root).split(/(?<=\.)/u).map((part) => h.span(part))),
+      ),
+    )
+}
+
+// Only the topology preview abbreviates wire data. Evidence stays copyable.
+export function topologyValue(value: string): string {
+  if (!value.startsWith("[") && !value.startsWith("{")) return value
+  try {
+    const data: unknown = JSON.parse(value)
+    if (
+      Array.isArray(data) &&
+      data[0] === "Ref/v1" &&
+      typeof data[3] === "string" &&
+      typeof data[5] === "number"
+    ) {
+      const name = data[3].split("/").at(-1)
+      if (typeof name === "string")
+        return name + (typeof data[4] === "string" ? " · " + data[4] : "") + " · gen " + data[5]
+    }
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      const entries = Object.entries(data as Record<string, unknown>)
+      if (
+        entries.length &&
+        entries.every(
+          ([key, item]) =>
+            item &&
+            typeof item === "object" &&
+            "_tag" in item &&
+            item._tag === key &&
+            Object.keys(item).length === 1,
+        )
+      )
+        return "{ " + Object.keys(data).join(", ") + " }"
+      return "{ " + entries.map(([key, item]) => key + ": " + JSON.stringify(item)).join(", ") + " }"
+    }
+  } catch {
+    // Some labels use braces for ordinary text.
+  }
+  return value
+}
+
+function readouts(h: SiteView<Message>, data: readonly LessonBeatReadout[], compact = false) {
+  return h.dl.class("ms-lesson-readouts").children(
+    data.map(({ label, value, tone }) =>
+      h.div
+        .key(label)
+        .attr("data-tone", tone)
+        .children(
+          h.dt(label.split(/(?<=\()/u).map((part) => h.span(part))),
+          h.dd(compact ? topologyValue(value) : value),
+        ),
+    ),
+  )
+}
+
+function topology(
+  h: SiteView<Message>,
+  beat: LessonBeat,
+  snapshot: LessonBeatSnapshot | undefined,
+  live: boolean,
+  hovered: string | null,
+  polarity: ResolvedPolarity,
+  stableNested: boolean,
+) {
+  const chart = destinationOf(snapshot?.trace.at(-1)) ?? beat.chart
+  const multi = Boolean(chart && beat.relatedCharts?.length)
+  const layoutKind: ChartLayoutKind | undefined =
+    chart && !multi && stableNested && chartLayoutKind(chart) === "compact" ? "nested" : undefined
+  const callLevel = beat.playgroundExampleId.startsWith("call-")
+    ? (snapshot?.activePaths
+        .map((path) => path.split(".").at(-1))
+        .find((name) => name === "Idle" || name === "Live" || name === "Muted") ?? "Call")
+    : undefined
+  return h.div
+    .class("ms-lesson-topology")
+    .attr("data-diagrams", multi ? "multi" : undefined)
+    .children(
+      !chart &&
+        !beat.relatedCharts?.length &&
+        !snapshot &&
+        h.p
+          .class("ms-lesson-evidence")
+          .children("This step is source-only. Open the Source tab to inspect the TypeScript."),
+      chart &&
+        LessonDiagram(h, {
+          chart,
+          snapshot,
+          polarity,
+          live,
+          layoutKind,
+          hovered,
+          guardLabels: beat.guardLabels,
+          key: "primary",
+          onBrush: (id) => ({ _tag: "Brush", id }),
+        }),
+      ...(beat.relatedCharts ?? []).map((chart, i) =>
+        LessonDiagram(h, { chart, live, polarity, key: "related-" + i }),
+      ),
+      snapshot &&
+        h.div.class("ms-lesson-configuration").children(
+          callLevel &&
+            TactileCall(h, callLevel, callAction(beat, snapshot, callLevel), (id) => ({
+              _tag: "Dispatch",
+              id,
+            })),
+          h.h3("Active leaves"),
+          paths(
+            h,
+            snapshot.activePaths.filter(
+              (path) =>
+                !snapshot.activePaths.some(
+                  (other) => other !== path && (!path || other.startsWith(path + ".")),
+                ),
+            ),
+            rootLabel(chart),
+          ),
+          readouts(h, snapshot.readouts.slice(0, 5), true),
+          snapshot.readouts.length > 5 &&
+            h.button
+              .class("ms-more-reads")
+              .attr("type", "button")
+              .on("click", () => {
+                const id = h.id("tab", "Evidence")
+                window.requestAnimationFrame(() => {
+                  const tab = document.getElementById(id)
+                  if (tab?.getAttribute("aria-selected") !== "true") return
+                  tab.focus({ preventScroll: true })
+                  tab.scrollIntoView({
+                    block: "nearest",
+                    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                      ? "instant"
+                      : "smooth",
+                  })
+                })
+                return { _tag: "Tab", tab: "Evidence" }
+              })
+              .children("+" + (snapshot.readouts.length - 5) + " more reads in Evidence →"),
+        ),
+    )
+}
+
+function evidence(h: SiteView<Message>, snapshot: LessonBeatSnapshot, beat: LessonBeat) {
+  return h.div.class("ms-lesson-evidence").children(
+    h.h3("Current reads"),
+    readouts(h, snapshot.readouts),
+    h.h3("Execution trace"),
+    h.ol.class("ms-lesson-trace").children(
+      snapshot.trace.map((entry, i) =>
+        h.li
+          .key(String(i))
+          .attr("data-outcome", entry.outcome)
+          .children(
+            h.div
+              .class("ms-lesson-trace-head")
+              .children(h.span("#" + entry.seq), h.code(entry.trigger), badge(h, entry.outcome)),
+            h.p(entry.summary),
+            paths(h, entry.activePaths, rootLabel(destinationOf(entry) ?? beat.chart)),
+          ),
+      ),
+    ),
+  )
+}
+
+function badge(h: SiteView<Message>, outcome: string) {
+  const tone =
+    outcome === "Handled" ? "ok" : outcome === "Refused" || outcome === "Unhandled" ? "warn" : "neutral"
+  return h.span
+    .class("ms-lesson-badge")
+    .attrs({ "data-tone": tone, "data-outcome": outcome })
+    .children(outcome)
+}
+
+function transport(h: SiteView<Message>, snapshot: LessonBeatSnapshot, empty = false) {
+  const result = snapshot.trace.at(-1)
+  if (empty) {
+    return h.div.class("ms-lesson-controls-placeholder").children(
+      h.span.class("ms-lesson-actions").children("No events on this step yet"),
+      h.div.class("ms-lesson-status").children(
+        h.span.attrs({ role: "status", "aria-atomic": "true" }).children(
+          "Step ",
+          h.span
+            .class("ms-lesson-seq")
+            .attrs({ id: h.id("seq"), "data-seq": String(snapshot.seq) })
+            .children("#" + snapshot.seq),
+          " · ",
+          h.span
+            .attr("data-outcome", result?.outcome)
+            .children(
+              result?.outcome === "Step"
+                ? (snapshot.readouts.find((item) => item.label === "Status")?.value ?? "Committed")
+                : (result?.outcome ?? "Ready"),
+            ),
+        ),
+      ),
+    )
+  }
+  type Action = LessonBeatSnapshot["actions"][number]
+  const button = ({ id, label, enabled, active, kind, hint }: Action) =>
+    h.button
+      .key(id)
+      .attrs({
+        type: "button",
+        "data-action": id,
+        "data-kind": kind,
+        "aria-pressed": active === undefined ? undefined : active ? "true" : "false",
+        title: hint,
+      })
+      .disabled(!enabled)
+      .on("click", { _tag: "Dispatch", id })
+      .children(label)
+  const controls: View.Content<Message>[] = []
+  for (let i = 0; i < snapshot.actions.length;) {
+    const action = snapshot.actions[i++]!
+    if (!action.group) {
+      controls.push(button(action))
+      continue
+    }
+    const start = i - 1
+    while (snapshot.actions[i]?.group === action.group) i++
+    controls.push(
+      h.div
+        .key(action.id)
+        .class("ms-lesson-action-group")
+        .attrs({ role: "group", "aria-label": action.group })
+        .children(
+          h.span.class("ms-lesson-group-label").children(action.group),
+          snapshot.actions.slice(start, i).map(button),
+        ),
+    )
+  }
+  return h.div.class("ms-lesson-controls").children(
+    h.div
+      .class("ms-lesson-actions")
+      .attrs({ role: "group", "aria-label": "Run this step" })
+      .children(controls),
+    h.div.class("ms-lesson-status").children(
+      h.span.attrs({ role: "status", "aria-atomic": "true" }).children(
+        "Step ",
+        h.span
+          .class("ms-lesson-seq")
+          .attrs({ id: h.id("seq"), "data-seq": String(snapshot.seq) })
+          .children("#" + snapshot.seq),
+        " · ",
+        h.span
+          .attr("data-outcome", result?.outcome)
+          .children(
+            result?.outcome === "Step"
+              ? (snapshot.readouts.find((item) => item.label === "Status")?.value ?? "Committed")
+              : (result?.outcome ?? "Ready"),
+          ),
+      ),
+      h.button
+        .class("ms-reset")
+        .attr("type", "button")
+        .on("click", { _tag: "Reset" })
+        .children(snapshot.actions.some((action) => action.label === "Reset") ? "Reset demo" : "Reset"),
+    ),
+  )
+}
+
+const morphStates = new Map([
+  ["call-06", "duplicate"],
+  ["call-07", "wrapped"],
+  ["call-08", "consolidated"],
+])
+function morphBadge(h: SiteView<Message>, beat: LessonBeat) {
+  const mode = morphStates.get(beat.playgroundExampleId)
+  return (
+    mode &&
+    h.span
+      .class("ms-lesson-badge")
+      .attr("data-morph-state", mode)
+      .children(
+        mode === "duplicate"
+          ? "2 rules"
+          : mode === "wrapped"
+            ? "2 rules inside Connected"
+            : "1 rule on Connected",
+      )
+  )
+}
+
+// Resolve against the entire module before slicing the preview. A bare event
+// name is ambiguous until its enclosing state and transition owner are known.
+const tokenCache = new WeakMap<LessonBeat, ReturnType<typeof resolveTokens>>()
+export function lessonTokens(beat: LessonBeat) {
+  const cached = tokenCache.get(beat)
+  if (cached) return cached
+  const lines = resolveTokens(beat)
+  tokenCache.set(beat, lines)
+  return lines
+}
+
+function resolveTokens(beat: LessonBeat) {
+  const targets = beat.chart ? sourceTargets(beat.chart) : undefined
+  const edges = beat.chart ? anatomyFor(ReadModel.projectStatechart(beat.chart)).edges : []
+  let owner: string | undefined
+  return tokenizeTypeScript(beat.sourceCode).map((tokens) => {
+    const text = tokens.map((item) => item.text).join("")
+    const name = /^(?:export )?class (\w+)/u.exec(text)?.[1]
+    if (name) owner = name
+    const state = owner && targets?.get(owner)
+    const local = edges.filter((edge) => edge.fact && edge.owner.value === state)
+    const items = tokens.map((token) => {
+      const matches = local.filter((edge) => edge.label === token.text)
+      const id = matches.length === 1 ? matches[0]?.id.value : targets?.get(token.text)
+      return { ...token, id }
+    })
+    const rule =
+      morphStates.has(beat.playgroundExampleId) && owner && text.includes("on(HangUp, Idle)")
+        ? "hang-up-" + owner.toLowerCase()
+        : undefined
+    if (text.startsWith("}") || (name && text.endsWith("{}"))) owner = undefined
+    return { items, rule }
+  })
+}
+
+function sourceLines(
+  h: SiteView<Message>,
+  beat: LessonBeat,
+  preview = false,
+  hovered: string | null = null,
+) {
+  const lines = lessonTokens(beat)
+  const changes = new Set(beat.changedLines)
+  const range = preview ? previewRange(beat) : { start: 0, end: lines.length }
+  if (preview && (beat.playgroundExampleId === "call-07" || beat.playgroundExampleId === "call-08")) {
+    const source = beat.sourceCode.split("\n")
+    range.start = source.findIndex((line) => line.startsWith("export class Connected "))
+    range.end = source.findIndex((line) => line.startsWith("export class Muted ")) + 3
+  }
+  const { start, end } = range
+  // Keep the same scroll origin as Connected is inserted. Revealing each new
+  // highlight independently would scroll the wrapping motion out of view.
+  const reveal = morphStates.has(beat.playgroundExampleId)
+    ? beat.sourceCode.split("\n").findIndex((line) => line.startsWith("export class Idle ")) + 1
+    : Math.max(1, (beat.highlightLines[0]?.startLine ?? 1) - 3)
+  // Keep long declarations intact while opening the nine-row window at the focus.
+  // The call morph needs both rule owners on the same, stationary surface.
+  const long = preview && end - start > 9 && !morphStates.has(beat.playgroundExampleId)
+  const region = preview && !long ? h.div : scrollRegion(h, beat.playgroundExampleId)
+  return region
+    .attrs({
+      class: "ms-code-scroll",
+      role: "region",
+      tabindex: "0",
+      "data-long-preview": long ? "" : undefined,
+      "aria-label": preview ? "Source excerpt" : "Lesson source code",
+    })
+    .children(
+      h.pre(
+        h.code.style({ "--ms-digits": String(String(lines.length).length) }).children(
+          lines.slice(start, end).map(({ items: tokens, rule }, i) => {
+            const line = start + i + 1
+            const changed = changes.has(line)
+            const highlighted = beat.highlightLines.some(
+              (span) => span.startLine <= line && line <= span.endLine,
+            )
+            const ids = tokens.map((token) => token.id)
+            const row = h.span
+              .key(String(line))
+              .class("ms-code-line")
+              .attrs({
+                "data-line": String(line),
+                "data-brushed": hovered && ids.includes(hovered) ? "" : undefined,
+                "data-changed": changed ? "" : undefined,
+                "data-highlight": highlighted ? "" : undefined,
+                "data-reveal": line === reveal ? "" : undefined,
+              })
+            const painted = tokens.map(({ text, kind, id }) => {
+              const token = h.span.attr("data-token", kind)
+              if (!id) return token.children(text)
+              return token
+                .class("ms-brush-token")
+                .attrs({
+                  tabindex: "0",
+                  "data-brush-target": id,
+                  "data-brushed": hovered === id ? "" : undefined,
+                })
+                .on("pointerenter", { _tag: "Brush", id })
+                .on("pointerleave", { _tag: "Brush", id: null })
+                .on("focus", { _tag: "Brush", id })
+                .on("blur", { _tag: "Brush", id: null })
+                .children(text)
+            })
+            if (rule) {
+              const first = tokens.findIndex(
+                (item, index) => item.text === "on" && tokens[index + 2]?.text === "HangUp",
+              )
+              const last = tokens.findIndex((item, index) => index > first && item.text === ")")
+              if (first >= 0 && last > first)
+                painted.splice(
+                  first,
+                  last - first + 1,
+                  h.span.attr("data-morph-rule", rule).children(painted.slice(first, last + 1)),
+                )
+            }
+            return row.children(
+              h.span
+                .class("ms-line-number")
+                .attr("aria-hidden", "true")
+                .children(changed && h.span("+"), String(line)),
+              h.span.class("ms-source").children(painted),
+            )
+          }),
+        ),
+      ),
+    )
+}
+
+function stage(
+  h: SiteView<Message>,
+  props: InteractiveLessonProps,
+  beat: LessonBeat,
+  snapshot: LessonBeatSnapshot | undefined,
+  live: boolean,
+  hovered: string | null,
+  tab: typeof Tab.Type,
+  copy: typeof CopyStatus.Type,
+  stableNested: boolean,
+  hasInteractiveBeats: boolean,
+) {
+  const example = props.catalog?.getPlaygroundExample(beat.playgroundExampleId)
+  const href = SiteRoute.Playground.href({ search: { example: beat.playgroundExampleId } })
+  return h.div
+    .class("ms-lesson-stage")
+    .attr("id", h.id("stage"))
+    .children(
+      h.div
+        .class("ms-lesson-stage-head")
+        .children(
+          switcher(h, tab),
+          h.span
+            .class("ms-file")
+            .children(
+              tab === "Source" && h.span.class("ms-file-type").children("TS"),
+              tab === "Source"
+                ? (example?.filename ?? "chart.ts")
+                : (destinationOf(snapshot?.trace.at(-1))?.name ?? beat.chart?.name ?? beat.eyebrow),
+            ),
+          tab === "Source" &&
+            h.button
+              .class("ms-copy")
+              .attrs({ type: "button", "aria-label": "Copy code", "aria-live": "polite" })
+              .on("click", { _tag: "Copy" })
+              .children(copy),
+          h.a
+            .class("ms-lesson-playground")
+            .attrs({ href, "aria-label": "Open in Playground" })
+            .children(h.span("Open in "), "Playground →"),
+        ),
+      snapshot &&
+        (snapshot.actions.length > 0
+          ? transport(h, snapshot, false)
+          : hasInteractiveBeats && transport(h, snapshot, true)),
+      h.div
+        .key("lesson-panel")
+        .class("ms-lesson-panel")
+        .attrs({
+          id: h.id("panel"),
+          role: "tabpanel",
+          tabindex: "0",
+          "aria-labelledby": h.id("tab", tab),
+          "data-panel": tab,
+        })
+        .children(
+          tab === "Topology"
+            ? [
+                topology(h, beat, snapshot, live, hovered, props.polarity ?? "light", stableNested),
+                morphFrame(h, beat.playgroundExampleId, "preview")
+                  .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")
+                  .attr("data-language", "ts")
+                  .children(
+                    h.div
+                      .class("ms-code-head")
+                      .children(
+                        h.span
+                          .class("ms-file")
+                          .children(
+                            h.span.class("ms-file-type").children("TS"),
+                            example?.filename ?? "chart.ts",
+                          ),
+                        morphBadge(h, beat),
+                        h.button
+                          .attr("type", "button")
+                          .on("click", { _tag: "Tab", tab: "Source" })
+                          .children("Full source →"),
+                      ),
+                    h.lazy(sourceLines, beat, true, hovered),
+                  ),
+              ]
+            : tab === "Evidence"
+              ? snapshot
+                ? evidence(h, snapshot, beat)
+                : h.p("Static source step (no runtime attached).")
+              : morphFrame(h, beat.playgroundExampleId, "source")
+                  .attr("class", "ms-code-frame ms-lesson-source")
+                  .attr("data-language", "ts")
+                  .children(
+                    morphBadge(h, beat),
+                    h.lazy(sourceLines, fullSource(beat, example), false, hovered),
+                  ),
+        ),
+    )
+}
+
+function initialTab(beat: LessonBeat | undefined): typeof Tab.Type {
+  return beat?.chart || beat?.relatedCharts?.length || beat?.createRuntime ? "Topology" : "Source"
+}
+
+export const InteractiveLesson = Component.provide(
+  Html.component({
+    name: "MotiveInteractiveLesson",
+    props: Schema.declare<InteractiveLessonProps>(
+      (value): value is InteractiveLessonProps =>
+        Predicate.hasProperty(value, "lesson") && Predicate.hasProperty(value.lesson, "beats"),
+    ),
+    model: Schema.Struct({
+      session: Session,
+      live: Schema.Boolean,
+      hovered: Schema.NullOr(Schema.String),
+      index: Schema.Int,
+      tab: Tab,
+      revision: Schema.Int,
+      copy: CopyStatus,
+    }),
+    message: Message,
+    restore: false,
+  }).make({
+    init: ($) =>
+      $.set({
+        session: new Session(),
+        live: false,
+        hovered: null,
+        index: 0,
+        tab: initialTab($.props.lesson.beats[0]),
+        revision: 0,
+        copy: "Copy",
+      }).run(ConnectDiagram.make({})),
+    update: ($, action) => {
+      const { model, props } = $
+      const { beats } = props.lesson
+      const beat = beats[model.index]
+      if (!beat) return model
+      switch (action._tag) {
+        case "Live": {
+          // Hydration decodes the model separately from init commands. Attach
+          // the lifetime of the adopted session to the mounted subscription.
+          model.session.setCharts(beats)
+          const commands = [
+            Fragments.make({ session: model.session, firstId: beats[0]!.id }),
+            ...(action.enabled && model.session.charts.length > 0
+              ? [PrewarmLayouts.make({ session: model.session, firstId: beats[0]!.id })]
+              : []),
+          ]
+          return $.set({ ...model, live: action.enabled }).run(...commands)
+        }
+        case "Brush":
+          return { ...model, hovered: action.id }
+        case "Complete":
+          return model
+        case "Reading":
+        case "Anchor":
+        case "Select": {
+          if (action._tag === "Reading" && action.visit !== model.session.visit) return model
+          const index =
+            action._tag === "Anchor"
+              ? action.id === ""
+                ? 0
+                : beats.findIndex((item) => item.id === action.id)
+              : action.index
+          const next = beats[index]
+          if (!next) {
+            // The router can finish its fragment scroll before a lazy lesson
+            // has mounted. Restore a known prose target without changing beats.
+            if (
+              typeof window !== "undefined" &&
+              action._tag === "Anchor" &&
+              props.lesson.proseSections.some(({ id }) => id === action.id)
+            )
+              window.requestAnimationFrame(() =>
+                document.getElementById(action.id)?.scrollIntoView({ block: "start" }),
+              )
+            return model
+          }
+          // A same-route href also emits on changes. Do not reveal our own selection twice.
+          if (action._tag === "Anchor" && index === model.index) return model
+          if (action._tag === "Select" || (action._tag === "Anchor" && action.id))
+            model.session.reading.reveal(
+              next.id,
+              action._tag === "Select" && action.focus,
+              action._tag === "Select",
+            )
+          if (index === model.index)
+            return action._tag === "Select" ? $.set(model).run(ReplaceBeat.make({ id: next.id })) : model
+          captureSource(beat.id)
+          const selection = $.set({
+            ...model,
+            index,
+            hovered: null,
+            tab:
+              initialTab(next) === "Source" || initialTab(beat) === "Source" ? initialTab(next) : model.tab,
+            copy: "Copy" as const,
+          })
+          return action._tag !== "Anchor"
+            ? selection.run(
+                ReplaceBeat.make({
+                  id: next.id,
+                  ...(action._tag === "Reading" && {
+                    scroll: { session: model.session, visit: action.visit },
+                  }),
+                }),
+              )
+            : selection
+        }
+        case "Tab":
+          return { ...model, hovered: null, tab: action.tab }
+        case "Copy": {
+          const example = props.catalog?.getPlaygroundExample(beat.playgroundExampleId)
+          return $.run(Clipboard.make({ id: beat.id, code: fullSource(beat, example).sourceCode }))
+        }
+        case "Copied":
+          return beat.id === action.id ? { ...model, copy: action.status } : model
+        case "Dispatch":
+        case "Reset": {
+          if (action._tag === "Reset") model.session.reset(beat)
+          else model.session.dispatch(props.lesson, beat, action.id)
+          return { ...model, revision: model.revision + 1 }
+        }
+      }
+    },
+    view(h, { session, index, tab, copy, live, hovered }) {
+      const { lesson, renderProse } = h.props
+      const beat = lesson.beats[index]
+      if (!beat) return h.div.children(renderProse?.(h))
+      const snapshot = session.get(beat)?.snapshot()
+      const stableNested = lesson.beats.some(
+        (item) => item.chart && !item.relatedCharts?.length && chartLayoutKind(item.chart) === "nested",
+      )
+      const hasInteractiveBeats = lesson.beats.some(
+        (item) =>
+          Boolean(item.createRuntime) &&
+          Boolean(item.chart) &&
+          anatomyFor(chartReadModel(item.chart!)).edges.some((edge) => edge.fact !== undefined),
+      )
+      return h.div.class("ms-lesson-body").children(
+        h.section
+          .class("ms-lesson")
+          .attrs({ "data-beat": beat.id, "aria-label": "Interactive lesson" })
+          .children(
+            editorial(h, lesson, index, snapshot),
+            stage(h, h.props, beat, snapshot, live, hovered, tab, copy, stableNested, hasInteractiveBeats),
+          ),
+        renderProse && h.lazy(renderProse<Message>),
+        lesson.exercises.length > 0 &&
+          LessonExercises(h, { lesson, beat, session, onJump: (target) => select(target, true) }),
+      )
+    },
+  }),
+  Layer.mergeAll(clipboard, fragments, replaceBeat, prewarmLayouts, connect),
+)

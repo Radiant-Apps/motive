@@ -1,0 +1,12 @@
+/** @internal Version-specific IndexedDB and SharedWorker protocols. */
+export * from "./StorageContract.js"
+export * from "./WireContract.js"
+export * as IndexedDbDatabase from "./IndexedDbDatabase.js"
+export * as IndexedDbStore from "./IndexedDbStore.js"
+export * as IndexedDbStorage from "./IndexedDbStorage.js"
+export * as IndexedDbInspect from "./IndexedDbInspect.js"
+export * as BrowserMigration from "./BrowserMigration.js"
+export { BrowserMigrationParticipant } from "./BrowserMigration.js"
+export * as BrowserCodec from "./BrowserCodec.js"
+export * as Protocol from "./Protocol.js"
+export { BrowserGeneration, runWithRuntime } from "./BrowserStatechartEngine.js"

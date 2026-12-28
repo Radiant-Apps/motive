@@ -1,0 +1,42 @@
+name: Cluster planted faults
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.4
+        env:
+          POSTGRES_PASSWORD: motive-ci-disposable
+        ports:
+          - "127.0.0.1:15432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run cluster:falsify
+        env:
+          MOTIVE_DISPOSABLE: "1"
+          PGHOST: "127.0.0.1"
+          PGPORT: "15432"
+          PGDATABASE: "postgres"
+          PGPASSWORD: "motive-ci-disposable"

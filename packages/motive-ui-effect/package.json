@@ -1,0 +1,67 @@
+{
+  "name": "@radiantops/motive-ui-effect",
+  "version": "0.1.0",
+  "description": "Motive chart sources, components and test bridges for Effect UI",
+  "keywords": [
+    "effect",
+    "effect-ui",
+    "hydration",
+    "state-machine",
+    "typescript"
+  ],
+  "homepage": "https://motive.radiantops.com",
+  "bugs": {
+    "url": "https://github.com/Radiant-Apps/motive/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Radiant-Apps/motive.git",
+    "directory": "packages/motive-ui-effect"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "./dist/testing.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -b --force"
+  },
+  "devDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "effect": "4.2.1",
+    "happy-dom": "21.0.4"
+  },
+  "peerDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "effect": "4.2.1"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}

@@ -1,0 +1,610 @@
+{
+  "timelines": {
+    "Host/expecting": [
+      {
+        "seq": 1,
+        "occurredAt": 1798229266175,
+        "event": {
+          "_tag": "Start"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "c54a1492c81c7785",
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "4acbfea1-91cb-4565-b6df-2f821a285496"
+        },
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Host",
+              "met": ""
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Guest",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Host\",\"expecting\",\"mount:state:Host%2f/Activity/Guest\",null,1,1,0,\"JCK6hcPTP+cWcZShtVKM\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tally/posted": [
+      {
+        "seq": 1,
+        "occurredAt": 1798229266179,
+        "event": {
+          "_tag": "Start"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "363a29be-a22d-4a50-8918-e3663ee75815"
+        },
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "0"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ]
+  },
+  "database": {
+    "version": 8,
+    "stores": {
+      "births": {
+        "keyPath": ["namespace", "chartName", "instanceId"],
+        "indexes": {
+          "by_parent": {
+            "keyPath": ["namespace", "parentChartName", "parentInstanceId"],
+            "unique": false
+          }
+        },
+        "rows": [
+          {
+            "chartName": "Caller",
+            "instanceId": "child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669",
+            "parentChartName": "Inbox",
+            "parentInstanceId": "stuck",
+            "siteId": "mount:state:Inbox%2f/Activity/Caller",
+            "memberKey": null,
+            "generation": "[\"Ref/v1\",\"Inbox\",\"stuck\",\"mount:state:Inbox%2f/Activity/Caller\",null,1,1,0,\"uAAp8rvykk+gbXxhOsLH\"]",
+            "attempt": 1,
+            "parentSeq": 1,
+            "inputJson": "null",
+            "ancestryJson": "{\"ancestors\":[{\"chartName\":\"Inbox\",\"instanceId\":\"stuck\"}],\"depth\":0}",
+            "delegationsJson": "{}",
+            "createdAt": 1798229266186,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Guest",
+            "instanceId": "child-a265df515aaf55f6ff9a57195153cb4bc568af52c9ad51596e661700960b168f",
+            "parentChartName": "Host",
+            "parentInstanceId": "expecting",
+            "siteId": "mount:state:Host%2f/Activity/Guest",
+            "memberKey": null,
+            "generation": "[\"Ref/v1\",\"Host\",\"expecting\",\"mount:state:Host%2f/Activity/Guest\",null,1,1,0,\"JCK6hcPTP+cWcZShtVKM\"]",
+            "attempt": 1,
+            "parentSeq": 1,
+            "inputJson": "{\"name\":\"Ada\"}",
+            "ancestryJson": "{\"ancestors\":[{\"chartName\":\"Host\",\"instanceId\":\"expecting\"}],\"depth\":0}",
+            "delegationsJson": "{}",
+            "createdAt": 1798229266175,
+            "namespace": "stored"
+          }
+        ]
+      },
+      "duties": {
+        "keyPath": ["namespace", "id"],
+        "indexes": {
+          "by_deadline": {
+            "keyPath": ["namespace", "chartName", "status", "nextDeliverAt"],
+            "unique": false
+          },
+          "by_lane": {
+            "keyPath": ["namespace", "chartName", "instanceId", "lane", "seq", "actionIndex"],
+            "unique": false
+          },
+          "by_position": {
+            "keyPath": ["namespace", "chartName", "instanceId", "seq", "actionIndex"],
+            "unique": true
+          }
+        },
+        "rows": [
+          {
+            "chartName": "Tally",
+            "instanceId": "fresh",
+            "id": "46bfdb6a-0039-4e95-b460-1e257a44d1d7",
+            "seq": 0,
+            "actionIndex": 1000000001,
+            "kind": "Send",
+            "source": "Held",
+            "destination": "fresh",
+            "lane": "deferred",
+            "payloadJson": "{\"kind\":\"Discard\",\"raw\":{\"_tag\":\"Add\",\"n\":\"7\"}}",
+            "status": "pending",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Tally",
+            "instanceId": "posted",
+            "id": "4fa111fe-84fd-4f19-b144-f6265cea6ade",
+            "seq": 1,
+            "actionIndex": 1000000002,
+            "kind": "Send",
+            "source": "Held",
+            "destination": "posted",
+            "lane": "deferred",
+            "payloadJson": "{\"kind\":\"Discard\",\"raw\":{\"_tag\":\"Add\",\"n\":\"2\"}}",
+            "status": "pending",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 8640000000000000,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Caller",
+            "instanceId": "child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669",
+            "id": "[\"Settlement/v1\",\"Caller\",\"child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669\",1,5,\"hx55A6jC7iEL+9iouYDP\"]",
+            "seq": 1,
+            "actionIndex": 5,
+            "kind": "ChildEmit",
+            "source": "Boot",
+            "destination": "parent",
+            "lane": "parent",
+            "payloadJson": "{\"kind\":\"Deliver\",\"target\":{\"chartName\":\"Inbox\",\"instanceId\":\"stuck\"},\"message\":{\"header\":{\"mountId\":\"mount:state:Inbox%2f/Activity/Caller\",\"packet\":{\"_tag\":\"ChildEmit\",\"ref\":\"[\\\"Ref/v1\\\",\\\"Inbox\\\",\\\"stuck\\\",\\\"mount:state:Inbox%2f/Activity/Caller\\\",null,1,1,0,\\\"uAAp8rvykk+gbXxhOsLH\\\"]\",\"attempt\":1,\"n\":2,\"address\":\"Said\"}},\"event\":{\"_tag\":\"Said\",\"word\":\"two\"}}}",
+            "status": "pending",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Caller",
+            "instanceId": "child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669",
+            "id": "[\"Settlement/v1\",\"Caller\",\"child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669\",1,6,\"hx55A6jC7iEL+9iouYDP\"]",
+            "seq": 1,
+            "actionIndex": 6,
+            "kind": "ChildEmit",
+            "source": "Boot",
+            "destination": "parent",
+            "lane": "parent",
+            "payloadJson": "{\"kind\":\"Deliver\",\"target\":{\"chartName\":\"Inbox\",\"instanceId\":\"stuck\"},\"message\":{\"header\":{\"mountId\":\"mount:state:Inbox%2f/Activity/Caller\",\"packet\":{\"_tag\":\"ChildEmit\",\"ref\":\"[\\\"Ref/v1\\\",\\\"Inbox\\\",\\\"stuck\\\",\\\"mount:state:Inbox%2f/Activity/Caller\\\",null,1,1,0,\\\"uAAp8rvykk+gbXxhOsLH\\\"]\",\"attempt\":1,\"n\":3,\"address\":\"Said\"}},\"event\":{\"_tag\":\"Said\",\"word\":\"three\"}}}",
+            "status": "pending",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Host",
+            "instanceId": "expecting",
+            "id": "[\"Settlement/v1\",\"Host\",\"expecting\",1,0,\"JCK6hcPTP+cWcZShtVKM\"]",
+            "seq": 1,
+            "actionIndex": 0,
+            "kind": "Birth",
+            "source": "Boot",
+            "destination": "child-a265df515aaf55f6ff9a57195153cb4bc568af52c9ad51596e661700960b168f",
+            "lane": "child/child-a265df515aaf55f6ff9a57195153cb4bc568af52c9ad51596e661700960b168f",
+            "payloadJson": "{\"kind\":\"Birth\",\"target\":{\"chartName\":\"Guest\",\"instanceId\":\"child-a265df515aaf55f6ff9a57195153cb4bc568af52c9ad51596e661700960b168f\"},\"sender\":{\"release\":\"1\",\"build\":\"guests-1\"}}",
+            "status": "pending",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Inbox",
+            "instanceId": "stuck",
+            "id": "a29389b9-3f6b-4262-8bf0-83c81e4b395d",
+            "seq": 1,
+            "actionIndex": 1000000002,
+            "kind": "Send",
+            "source": "Held",
+            "destination": "stuck",
+            "lane": "deferred",
+            "payloadJson": "{\"kind\":\"Discard\",\"raw\":{\"_tag\":\"Tell\",\"word\":\"five\"},\"key\":\"kept\"}",
+            "status": "deferred",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 8640000000000000,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Inbox",
+            "instanceId": "stuck",
+            "id": "c97f8c62-66f7-47e2-9bcf-d387950ab32a",
+            "seq": 1,
+            "actionIndex": 1000000001,
+            "kind": "Send",
+            "source": "Held",
+            "destination": "stuck",
+            "lane": "deferred",
+            "payloadJson": "{\"kind\":\"Discard\",\"raw\":{\"_tag\":\"Tell\",\"word\":\"four\"}}",
+            "status": "deferred",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Tally",
+            "instanceId": "posted",
+            "id": "d7010953-17ee-423c-8ccb-620b54be97a0",
+            "seq": 1,
+            "actionIndex": 1000000001,
+            "kind": "Send",
+            "source": "Held",
+            "destination": "posted",
+            "lane": "deferred",
+            "payloadJson": "{\"kind\":\"Discard\",\"raw\":{\"_tag\":\"Add\",\"n\":\"1\"},\"key\":\"kept\"}",
+            "status": "pending",
+            "attempts": 0,
+            "claimEpoch": null,
+            "nextDeliverAt": 0,
+            "namespace": "stored"
+          }
+        ]
+      },
+      "head_fields": {
+        "keyPath": ["namespace", "chartName", "instanceId", "digest"],
+        "indexes": {},
+        "rows": []
+      },
+      "heads": {
+        "keyPath": ["namespace", "chartName", "instanceId"],
+        "indexes": {
+          "by_status": {
+            "keyPath": ["namespace", "chartName", "status", "updatedAt", "instanceId"],
+            "unique": false
+          }
+        },
+        "rows": [
+          {
+            "chartName": "Caller",
+            "instanceId": "child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669",
+            "seq": 1,
+            "epoch": 1,
+            "startId": "hx55A6jC7iEL+9iouYDP",
+            "status": "running",
+            "manifestDigest": "e4511f58a3e75e70f98273cadd413ef0f4c6213d4874b2975aa3194997183189",
+            "bodyJson": "{\"version\":1,\"providers\":{},\"status\":\"Running\",\"states\":{\"state:Caller/\":{\"_tag\":\"Caller\"}},\"history\":{},\"work\":{},\"ancestors\":[{\"chartName\":\"Inbox\",\"instanceId\":\"stuck\"}],\"depth\":0,\"delegations\":{}}",
+            "fieldsJson": null,
+            "updatedAt": 1798229266192,
+            "birthDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "incidentId": null,
+            "resolving": null,
+            "through": 3,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Host",
+            "instanceId": "expecting",
+            "seq": 1,
+            "epoch": 1,
+            "startId": "JCK6hcPTP+cWcZShtVKM",
+            "status": "running",
+            "manifestDigest": "c84fdc037973ee62b756108eb69883126df6fa9c7285a99fdb781dfbad3c9851",
+            "bodyJson": "{\"version\":1,\"providers\":{},\"status\":\"Running\",\"states\":{\"state:Host/\":{\"_tag\":\"Host\",\"met\":\"\"}},\"history\":{},\"work\":{\"mount:state:Host%2f/Activity/Guest\":{\"token\":\"[\\\"Ref/v1\\\",\\\"Host\\\",\\\"expecting\\\",\\\"mount:state:Host%2f/Activity/Guest\\\",null,1,1,0,\\\"JCK6hcPTP+cWcZShtVKM\\\"]\",\"single\":{\"revision\":1,\"microstep\":1,\"ordinal\":0,\"ref\":\"[\\\"Ref/v1\\\",\\\"Host\\\",\\\"expecting\\\",\\\"mount:state:Host%2f/Activity/Guest\\\",null,1,1,0,\\\"JCK6hcPTP+cWcZShtVKM\\\"]\",\"attempt\":1,\"status\":\"Running\",\"childThrough\":0,\"depth\":0,\"input\":{\"name\":\"Ada\"},\"bindings\":{}}}},\"ancestors\":[],\"depth\":0,\"delegations\":{}}",
+            "fieldsJson": null,
+            "updatedAt": 1798229266175,
+            "birthDigest": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+            "incidentId": null,
+            "resolving": null,
+            "through": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Inbox",
+            "instanceId": "stuck",
+            "seq": 1,
+            "epoch": 1,
+            "startId": "uAAp8rvykk+gbXxhOsLH",
+            "status": "parked",
+            "manifestDigest": "bc6fa767684fd7b705f3b0d8f29c629e511a7f331aa16591f72b01a6c8d833b1",
+            "bodyJson": "{\"version\":1,\"providers\":{},\"status\":\"Running\",\"states\":{\"state:Inbox/\":{\"_tag\":\"Inbox\",\"heard\":[]}},\"history\":{},\"work\":{\"mount:state:Inbox%2f/Activity/Caller\":{\"token\":\"[\\\"Ref/v1\\\",\\\"Inbox\\\",\\\"stuck\\\",\\\"mount:state:Inbox%2f/Activity/Caller\\\",null,1,1,0,\\\"uAAp8rvykk+gbXxhOsLH\\\"]\",\"single\":{\"revision\":1,\"microstep\":1,\"ordinal\":0,\"ref\":\"[\\\"Ref/v1\\\",\\\"Inbox\\\",\\\"stuck\\\",\\\"mount:state:Inbox%2f/Activity/Caller\\\",null,1,1,0,\\\"uAAp8rvykk+gbXxhOsLH\\\"]\",\"attempt\":1,\"status\":\"Running\",\"childThrough\":0,\"depth\":0,\"input\":null,\"bindings\":{}}}},\"ancestors\":[],\"depth\":0,\"delegations\":{}}",
+            "fieldsJson": null,
+            "updatedAt": 1798229266186,
+            "birthDigest": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+            "incidentId": "incident-90c67a56-f5e0-4029-aaa9-b9fc5d3dbb9a",
+            "resolving": null,
+            "through": 0,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Tally",
+            "instanceId": "posted",
+            "seq": 1,
+            "epoch": 1,
+            "startId": "TlwoIjpYiF2gay31/u25",
+            "status": "running",
+            "manifestDigest": "3980f8ed9b3f54f9ba3d5a98ca105c8ba028c300e667e0a5839e889221d8accf",
+            "bodyJson": "{\"version\":1,\"providers\":{},\"status\":\"Running\",\"states\":{\"state:Tally/\":{\"_tag\":\"Tally\"},\"state:Tally/Counting\":{\"_tag\":\"Counting\",\"n\":\"0\"}},\"history\":{},\"work\":{},\"ancestors\":[],\"depth\":0,\"delegations\":{}}",
+            "fieldsJson": null,
+            "updatedAt": 1798229266179,
+            "birthDigest": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+            "incidentId": null,
+            "resolving": null,
+            "through": 0,
+            "namespace": "stored"
+          }
+        ]
+      },
+      "manifests": {
+        "keyPath": ["namespace", "digest"],
+        "indexes": {},
+        "rows": [
+          {
+            "digest": "3980f8ed9b3f54f9ba3d5a98ca105c8ba028c300e667e0a5839e889221d8accf",
+            "manifestJson": "{\"accepts\":[\"Add\",\"Finish\"],\"emits\":[],\"formatVersion\":1,\"lineage\":null,\"mounts\":[],\"name\":\"Tally\",\"slots\":[],\"states\":[{\"fields\":[],\"id\":\"state:Tally/\",\"initial\":[],\"kind\":\"Compound\",\"parent\":null,\"path\":\"\"},{\"fields\":[\"n\"],\"id\":\"state:Tally/Counting\",\"initial\":[],\"kind\":\"Atomic\",\"parent\":\"state:Tally/\",\"path\":\"Counting\"},{\"fields\":[\"value\"],\"id\":\"state:Tally/Total\",\"initial\":[],\"kind\":\"Done\",\"parent\":\"state:Tally/\",\"path\":\"Total\"}]}",
+            "namespace": "stored"
+          },
+          {
+            "digest": "bc6fa767684fd7b705f3b0d8f29c629e511a7f331aa16591f72b01a6c8d833b1",
+            "manifestJson": "{\"accepts\":[\"Tell\"],\"emits\":[],\"formatVersion\":1,\"lineage\":null,\"mounts\":[{\"definition\":\"Caller\",\"id\":\"mount:state:Inbox%2f/Activity/Caller\",\"kind\":\"Child\",\"mode\":\"single\",\"name\":\"Caller\",\"owner\":\"state:Inbox/\",\"resources\":[],\"retry\":null,\"retryVersion\":null,\"subscriptions\":[\"Said\"]}],\"name\":\"Inbox\",\"slots\":[],\"states\":[{\"fields\":[\"heard\"],\"id\":\"state:Inbox/\",\"initial\":[],\"kind\":\"Atomic\",\"parent\":null,\"path\":\"\"}]}",
+            "namespace": "stored"
+          },
+          {
+            "digest": "c84fdc037973ee62b756108eb69883126df6fa9c7285a99fdb781dfbad3c9851",
+            "manifestJson": "{\"accepts\":[],\"emits\":[],\"formatVersion\":1,\"lineage\":{\"build\":\"guests-1\",\"providers\":{},\"readsMessagesFrom\":[],\"release\":\"1\"},\"mounts\":[{\"definition\":\"Guest\",\"id\":\"mount:state:Host%2f/Activity/Guest\",\"kind\":\"Child\",\"mode\":\"single\",\"name\":\"Guest\",\"owner\":\"state:Host/\",\"resources\":[],\"retry\":null,\"retryVersion\":null,\"subscriptions\":[\"Arrived\"]}],\"name\":\"Host\",\"slots\":[],\"states\":[{\"fields\":[\"met\"],\"id\":\"state:Host/\",\"initial\":[],\"kind\":\"Atomic\",\"parent\":null,\"path\":\"\"}]}",
+            "namespace": "stored"
+          },
+          {
+            "digest": "e4511f58a3e75e70f98273cadd413ef0f4c6213d4874b2975aa3194997183189",
+            "manifestJson": "{\"accepts\":[],\"emits\":[\"Said\"],\"formatVersion\":1,\"lineage\":null,\"mounts\":[],\"name\":\"Caller\",\"slots\":[],\"states\":[{\"fields\":[],\"id\":\"state:Caller/\",\"initial\":[],\"kind\":\"Atomic\",\"parent\":null,\"path\":\"\"}]}",
+            "namespace": "stored"
+          }
+        ]
+      },
+      "member_fields": {
+        "keyPath": ["namespace", "chartName", "instanceId", "mountId", "memberKey", "digest"],
+        "indexes": {},
+        "rows": []
+      },
+      "members": {
+        "keyPath": ["namespace", "chartName", "instanceId", "mountId", "memberKey"],
+        "indexes": {},
+        "rows": []
+      },
+      "meta": {
+        "keyPath": ["namespace"],
+        "indexes": {},
+        "rows": [
+          {
+            "storeId": "SutgOK5mqc+xnXTr0nAb",
+            "namespace": "stored"
+          }
+        ]
+      },
+      "migration_fences": {
+        "keyPath": ["namespace", "chartName", "instanceId"],
+        "indexes": {
+          "by_epoch": {
+            "keyPath": ["namespace", "epoch", "status", "chartName", "instanceId"],
+            "unique": false
+          },
+          "by_status": {
+            "keyPath": ["namespace", "status", "updatedAt", "chartName", "instanceId"],
+            "unique": false
+          }
+        },
+        "rows": []
+      },
+      "migration_receipts": {
+        "keyPath": ["namespace", "chartName", "instanceId", "migrationId", "sourceSeq"],
+        "indexes": {},
+        "rows": []
+      },
+      "ownership": {
+        "keyPath": ["namespace", "chartName", "instanceId"],
+        "indexes": {},
+        "rows": [
+          {
+            "chartName": "Caller",
+            "instanceId": "child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669",
+            "parentChartName": "Inbox",
+            "parentInstanceId": "stuck",
+            "open": true,
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Guest",
+            "instanceId": "child-a265df515aaf55f6ff9a57195153cb4bc568af52c9ad51596e661700960b168f",
+            "parentChartName": "Host",
+            "parentInstanceId": "expecting",
+            "open": true,
+            "namespace": "stored"
+          }
+        ]
+      },
+      "park_dispositions": {
+        "keyPath": ["namespace", "chartName", "instanceId", "requestId"],
+        "indexes": {},
+        "rows": []
+      },
+      "park_duties": {
+        "keyPath": ["namespace", "chartName", "instanceId", "incidentId", "dutyId"],
+        "indexes": {
+          "by_position": {
+            "keyPath": ["namespace", "chartName", "instanceId", "incidentId", "seq", "actionIndex"],
+            "unique": false
+          }
+        },
+        "rows": [
+          {
+            "chartName": "Inbox",
+            "instanceId": "stuck",
+            "incidentId": "incident-90c67a56-f5e0-4029-aaa9-b9fc5d3dbb9a",
+            "dutyId": "[\"Settlement/v1\",\"Caller\",\"child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669\",1,4,\"hx55A6jC7iEL+9iouYDP\"]",
+            "seq": 1,
+            "actionIndex": 4,
+            "dutyJson": "{\"id\":\"[\\\"Settlement/v1\\\",\\\"Caller\\\",\\\"child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669\\\",1,4,\\\"hx55A6jC7iEL+9iouYDP\\\"]\",\"kind\":\"ChildEmit\",\"source\":\"Boot\",\"owner\":{\"chartName\":\"Inbox\",\"instanceId\":\"stuck\"},\"seq\":1,\"actionIndex\":4,\"destination\":\"parent\",\"state\":\"Failed\",\"attempts\":1,\"failure\":[{\"kind\":\"Die\",\"index\":0}],\"delivery\":{\"chartName\":\"Caller\",\"instanceId\":\"child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669\",\"id\":\"[\\\"Settlement/v1\\\",\\\"Caller\\\",\\\"child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669\\\",1,4,\\\"hx55A6jC7iEL+9iouYDP\\\"]\",\"seq\":1,\"actionIndex\":4,\"kind\":\"ChildEmit\",\"source\":\"Boot\",\"destination\":\"parent\",\"lane\":\"parent\",\"payloadJson\":\"{\\\"kind\\\":\\\"Deliver\\\",\\\"target\\\":{\\\"chartName\\\":\\\"Inbox\\\",\\\"instanceId\\\":\\\"stuck\\\"},\\\"message\\\":{\\\"header\\\":{\\\"mountId\\\":\\\"mount:state:Inbox%2f/Activity/Caller\\\",\\\"packet\\\":{\\\"_tag\\\":\\\"ChildEmit\\\",\\\"ref\\\":\\\"[\\\\\\\"Ref/v1\\\\\\\",\\\\\\\"Inbox\\\\\\\",\\\\\\\"stuck\\\\\\\",\\\\\\\"mount:state:Inbox%2f/Activity/Caller\\\\\\\",null,1,1,0,\\\\\\\"uAAp8rvykk+gbXxhOsLH\\\\\\\"]\\\",\\\"attempt\\\":1,\\\"n\\\":1,\\\"address\\\":\\\"Said\\\"}},\\\"event\\\":{\\\"_tag\\\":\\\"Said\\\",\\\"word\\\":\\\"one\\\"}}}\",\"status\":\"delivering\",\"attempts\":1,\"claimEpoch\":1,\"nextDeliverAt\":0}}",
+            "namespace": "stored"
+          }
+        ]
+      },
+      "park_incidents": {
+        "keyPath": ["namespace", "chartName", "instanceId", "incidentId"],
+        "indexes": {
+          "by_time": {
+            "keyPath": ["namespace", "chartName", "instanceId", "occurredAt", "incidentId"],
+            "unique": false
+          }
+        },
+        "rows": [
+          {
+            "chartName": "Inbox",
+            "instanceId": "stuck",
+            "incidentId": "incident-90c67a56-f5e0-4029-aaa9-b9fc5d3dbb9a",
+            "seq": 1,
+            "occurredAt": 1798229266202,
+            "causeJson": "[{\"kind\":\"Die\",\"index\":0}]",
+            "namespace": "stored"
+          }
+        ]
+      },
+      "provider_entries": {
+        "keyPath": ["namespace", "chartName", "instanceId", "until", "providerId", "kind", "id"],
+        "indexes": {},
+        "rows": []
+      },
+      "provider_ledgers": {
+        "keyPath": ["namespace", "providerId"],
+        "indexes": {
+          "by_instance": {
+            "keyPath": ["namespace", "chartName", "instanceId"],
+            "unique": false
+          }
+        },
+        "rows": []
+      },
+      "provider_obligations": {
+        "keyPath": ["namespace", "providerId", "obligationId"],
+        "indexes": {
+          "by_deadline": {
+            "keyPath": ["namespace", "nextDeliverAt", "providerId", "obligationId"],
+            "unique": false
+          }
+        },
+        "rows": []
+      },
+      "publication_obligations": {
+        "keyPath": ["namespace", "providerId", "obligationId"],
+        "indexes": {
+          "by_instance": {
+            "keyPath": ["namespace", "chartName", "instanceId"],
+            "unique": false
+          }
+        },
+        "rows": []
+      },
+      "receipts": {
+        "keyPath": ["namespace", "chartName", "instanceId", "address", "key"],
+        "indexes": {},
+        "rows": []
+      },
+      "steps": {
+        "keyPath": ["namespace", "chartName", "instanceId", "seq"],
+        "indexes": {},
+        "rows": [
+          {
+            "chartName": "Caller",
+            "instanceId": "child-7aae8d5f0dc5fbf5214322073052a005351b670352ba9137cd6d2b2d57f90669",
+            "seq": 1,
+            "occurredAt": 1798229266192,
+            "eventJson": "{\"_tag\":\"Start\"}",
+            "provenanceJson": "{\"_tag\":\"CommittedIntent\",\"owner\":{\"chartName\":\"Inbox\",\"instanceId\":\"stuck\"},\"seq\":1,\"actionIndex\":0}",
+            "traceJson": "[{\"index\":1,\"trigger\":\"boot\",\"exits\":[],\"entries\":[0],\"winners\":[]}]",
+            "rules": "d41a2e0e5a33e170",
+            "undoJson": "{\"fields\":[],\"removed\":[],\"replaced\":[],\"changed\":[]}",
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Host",
+            "instanceId": "expecting",
+            "seq": 1,
+            "occurredAt": 1798229266175,
+            "eventJson": "{\"_tag\":\"Start\"}",
+            "provenanceJson": "{\"_tag\":\"ExternalAdmission\",\"admissionId\":\"4acbfea1-91cb-4565-b6df-2f821a285496\"}",
+            "traceJson": "[{\"index\":1,\"trigger\":\"boot\",\"exits\":[],\"entries\":[0],\"winners\":[]}]",
+            "rules": "c54a1492c81c7785",
+            "undoJson": "{\"fields\":[],\"removed\":[],\"replaced\":[],\"changed\":[]}",
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Inbox",
+            "instanceId": "stuck",
+            "seq": 1,
+            "occurredAt": 1798229266186,
+            "eventJson": "{\"_tag\":\"Start\"}",
+            "provenanceJson": "{\"_tag\":\"ExternalAdmission\",\"admissionId\":\"49bc24bf-1870-4759-ab3a-8979bcdb1678\"}",
+            "traceJson": "[{\"index\":1,\"trigger\":\"boot\",\"exits\":[],\"entries\":[0],\"winners\":[]}]",
+            "rules": "c5909e992da25987",
+            "undoJson": "{\"fields\":[],\"removed\":[],\"replaced\":[],\"changed\":[]}",
+            "namespace": "stored"
+          },
+          {
+            "chartName": "Tally",
+            "instanceId": "posted",
+            "seq": 1,
+            "occurredAt": 1798229266179,
+            "eventJson": "{\"_tag\":\"Start\"}",
+            "provenanceJson": "{\"_tag\":\"ExternalAdmission\",\"admissionId\":\"363a29be-a22d-4a50-8918-e3663ee75815\"}",
+            "traceJson": "[{\"index\":1,\"trigger\":\"boot\",\"exits\":[],\"entries\":[0,1],\"winners\":[]}]",
+            "rules": "2df360c5c45deaab",
+            "undoJson": "{\"fields\":[],\"removed\":[],\"replaced\":[],\"changed\":[]}",
+            "namespace": "stored"
+          }
+        ]
+      }
+    }
+  }
+}

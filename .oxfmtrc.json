@@ -1,0 +1,15 @@
+{
+  "semi": false,
+  "printWidth": 108,
+  "overrides": [
+    {
+      "files": ["packages/motive-site/src/lessons/charts/{checkout,approval}.ts"],
+      "options": { "printWidth": 76 }
+    },
+    {
+      "files": ["packages/motive-site/src/scenarios/charts/*.ts"],
+      "options": { "printWidth": 58 }
+    }
+  ],
+  "ignorePatterns": ["**/dist/**", "**/diagnostics/**", ".local/**", "pnpm-lock.yaml"]
+}

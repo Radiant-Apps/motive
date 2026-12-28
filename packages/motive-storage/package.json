@@ -1,0 +1,70 @@
+{
+  "name": "@radiantops/motive-storage",
+  "version": "0.1.0",
+  "description": "Durable SQL state machine storage and inspection",
+  "keywords": [
+    "effect",
+    "postgresql",
+    "sqlite",
+    "state-machine",
+    "typescript"
+  ],
+  "homepage": "https://motive.radiantops.com",
+  "bugs": {
+    "url": "https://github.com/Radiant-Apps/motive/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Radiant-Apps/motive.git",
+    "directory": "packages/motive-storage"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "internal": [
+        "./dist/internal.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -b --force"
+  },
+  "dependencies": {
+    "@effect/sql-pg": "4.2.1",
+    "@effect/sql-sqlite-node": "4.2.1"
+  },
+  "devDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "effect": "4.2.1"
+  },
+  "peerDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "effect": "~4.2.1"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}

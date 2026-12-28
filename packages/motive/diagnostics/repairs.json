@@ -1,0 +1,596 @@
+{
+  "ambiguous-outcome": [
+    "[Legal.Approved]",
+    "[[Legal, Legal.Approved]]"
+  ],
+  "assigned-from-unassigned": [
+    ".at(Unassigned)",
+    ".at(Assigned)"
+  ],
+  "atomic-done": [
+    "State.done(Assigned)",
+    "State.done(Ticket)"
+  ],
+  "bad-ack": [
+    "wrong: true",
+    "editId: \"A\", messageId: \"1\""
+  ],
+  "bad-init": [
+    "() => []",
+    "({ input }) => [new Ticket(input)]"
+  ],
+  "bad-outcome": [
+    "Legal, Editorial.Approved",
+    "Legal, Legal.Approved"
+  ],
+  "brand-read": [
+    "yield* Editorial.Waiting",
+    "yield* Legal.Waiting"
+  ],
+  "brand": [
+    "new EditorialWaiting",
+    "new LegalWaiting"
+  ],
+  "compound-error": [
+    "State.error(Working)",
+    "import { States } from \"@radiantops/motive\"\nclass Errors extends State.Compound<Errors>()(\"Errors\") {\n  static states = States.make(() => [Failure])\n}\nclass Failure extends State.Error<Failure>()(\"Failure\") {}\nState.error(Errors)"
+  ],
+  "contract-emits": [
+    "emits: [Verified]",
+    "emits: []"
+  ],
+  "contract-extra": [
+    "accepts: [Request]",
+    "accepts: [Request, Cancel]"
+  ],
+  "contract-private": [
+    "Request, Cancel, Verified]",
+    "Request, Cancel]"
+  ],
+  "crossed-case": [
+    "[\"Open\", Open, Close.make",
+    "[\"Close\", Close, Close.make"
+  ],
+  "default-marker": [
+    ".pipe(Schema.withConstructorDefault(Effect.succeed({ text: \"no claim\" })))",
+    ""
+  ],
+  "depth": [
+    "deep.select",
+    "deep.at(Chosen).select"
+  ],
+  "double-outcome": [
+    "[Legal, Legal.Approved], [Legal, Legal.Approved]",
+    "[Legal, Legal.Approved], [Editorial, Editorial.Approved]"
+  ],
+  "double-slot": [
+    ".bind(Audit.Inbox, Submission).attenuate",
+    ".attenuate"
+  ],
+  "duplicate-init": [
+    "new Ticket(input), new Ticket(input)",
+    "new Ticket(input)"
+  ],
+  "duplicate-producer": [
+    ", [Assigned, () => ({ assignee: \"B\" })]",
+    ""
+  ],
+  "duplicate-resource": [
+    "Submission.Input, Submission.Input",
+    "Submission.Input, Submission.Output"
+  ],
+  "duplicate-slot-marker": [
+    "Submission.Input, Submission.Input",
+    "Submission.Input, Submission.Output"
+  ],
+  "duplicate-trigger": [
+    "[Assign, Assign]",
+    "[Assign, Pause]"
+  ],
+  "event-in-selection": [
+    "Query.event(Assign)",
+    "Query.option(Assigned)"
+  ],
+  "event-state": [
+    "on(Assigned)",
+    "on(Assign)"
+  ],
+  "exclusive-handler": [
+    "State.Compound",
+    "State.Parallel"
+  ],
+  "extra-binding": [
+    ", Extra: write",
+    ""
+  ],
+  "extra-data": [
+    ", extra: 1",
+    ""
+  ],
+  "extra-init": [
+    ", new Assigned({ assignee: \"Sam\" })",
+    ""
+  ],
+  "extra-provider-slot": [
+    "slots: [{ slot: Inbox, resources: [Submission.Input] }]",
+    "slots: []"
+  ],
+  "foreign": [
+    "on(Resume, Foreign)",
+    "on(Resume, Unassigned)"
+  ],
+  "forgotten": [
+    "typeof forgotten",
+    "typeof byList"
+  ],
+  "guard-or": [
+    "select(owner)",
+    "select(Query.option(Assigned))"
+  ],
+  "guard-order": [
+    "Guard.and(isSam, Guard.active(Assigned))",
+    "Guard.and(Guard.active(Assigned), isSam)"
+  ],
+  "guard-update": [
+    ".update(Assigned, () => ({ assignee:",
+    ".update(Ticket, () => ({ ticketId:"
+  ],
+  "guarded-handler": [
+    ".when(() => true)",
+    ""
+  ],
+  "hidden-router": [
+    "Content.Unresolved",
+    "Content.Settings"
+  ],
+  "inactive-provider": [
+    "({ spawn }) => [",
+    "({ spawn, provide }) => [provide(Submission),"
+  ],
+  "incomplete-parallel": [
+    "import { Dashboard } from \"@radiantops/motive-proof-cases/Laws\"",
+    "import { Reviewing as Dashboard } from \"@radiantops/motive-proof-cases/Desk\""
+  ],
+  "init-without-input": [
+    "{ init:",
+    "{ input: TicketChart.input, init:"
+  ],
+  "internal-import": [
+    "/dist/State.js",
+    ""
+  ],
+  "internal": [
+    "client.send.Verified()",
+    "client.send.Cancel()"
+  ],
+  "key-as-claim": [
+    "text: \"key\"",
+    "text: Submission.acquire(\"key\")"
+  ],
+  "missing-handler": [
+    "retries: {",
+    "timers: { Deadline: () => 1000 }, retries: {"
+  ],
+  "missing-match": [
+    ".exhaustive()",
+    ".tag(\"Close\", then => then()).exhaustive()"
+  ],
+  "missing-outcome": [
+    "({ arm }) => [",
+    "({ arm, on }) => [on(Deadline.Done), "
+  ],
+  "missing-target-data": [
+    "on(Assign, Assigned)",
+    "on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee }))"
+  ],
+  "mixed-producer-target": [
+    "on(Assign, maybe, incomplete)",
+    "on(Assign, Assigned, incomplete)"
+  ],
+  "mixed-read": [
+    ".at(Assigned)",
+    ".at(Paused)"
+  ],
+  "mixed-target": [
+    "typeof Unassigned | typeof Foreign",
+    "typeof Unassigned | typeof Working"
+  ],
+  "nested-read": [
+    ".at(Unassigned)",
+    ".at(Assigned)"
+  ],
+  "optional-foreign": [
+    "Query.option(Elsewhere)",
+    "Query.option(Paused)"
+  ],
+  "overlap": [
+    "[Busy, Idle]",
+    "Busy"
+  ],
+  "partial-region": [
+    "[Right, () => ({ label: \"right\" })],",
+    "[Right, () => ({ label: \"right\" })], [Only, () => ({ ok: true })],"
+  ],
+  "paused-from-assigned": [
+    ".at(Assigned)",
+    ".at(Paused)"
+  ],
+  "port-handler": [
+    "{ commit: () => Effect.void }",
+    "{ commit: () => Effect.void, settled: () => Effect.void }"
+  ],
+  "private-view-selection": [
+    "desk.at(Legal.Waiting).select(), { schema: Schema.Unknown",
+    "privateReason, { schema: Schema.String"
+  ],
+  "private": [
+    "Legal.Recorded",
+    "Legal.Approve"
+  ],
+  "refactor": [
+    [
+      ".at(Unassigned).select(owner)",
+      ".at(Assigned).select(owner)"
+    ],
+    [
+      ".at(Assigned).select(reason)",
+      ".at(Paused).select(reason)"
+    ],
+    [
+      ".at(Paused).select(newTicket)",
+      ".at(Unassigned).select(newTicket)"
+    ],
+    [
+      ".at(Working).select(result)",
+      ".at(Resolved).select(result)"
+    ],
+    [
+      "TicketChart.select(assignment)",
+      "TicketChart.at(Assigned).select(assignment)"
+    ]
+  ],
+  "siblings": [
+    "[LegalWaiting, EditorialWaiting]",
+    "[LegalWaiting]"
+  ],
+  "strict-rule": [
+    "(yield* Assigned).assignee",
+    "(yield* Ticket).ticketId"
+  ],
+  "strict-update": [
+    "(yield* Paused).reason",
+    "(yield* Assigned).assignee"
+  ],
+  "terminal-table": [
+    "rules(Resolved,",
+    "rules(Assigned,"
+  ],
+  "twins": [
+    "State.Atomic<Copy>()(\"Waiting\")",
+    "State.Atomic<Copy, import(\"effect\").Brand.Brand<\"Editorial\">>()(\"Waiting\")"
+  ],
+  "unattenuated": [
+    ".bind(Audit.Inbox, Submission)",
+    ".bind(Audit.Inbox, Submission).attenuate(Audit.Inbox, { prefix: \"a/\" })"
+  ],
+  "unbound": [
+    ".attenuate(Audit.Inbox,",
+    ".bind(Audit.Inbox, Submission).attenuate(Audit.Inbox,"
+  ],
+  "undeclared-send": [
+    "({ invoke }) => [invoke(Notify)]",
+    "({ invoke, on }) => [invoke(Notify), on(Progress)]"
+  ],
+  "unentered-producer": [
+    ", [Paused, () => ({ reason: \"unrelated\" })]",
+    ""
+  ],
+  "unknown-producer": [
+    "(): unknown =>",
+    "() =>"
+  ],
+  "unknown-update": [
+    "(): unknown =>",
+    "() =>"
+  ],
+  "unscoped-resource": [
+    ".attenuate(Transcript, () => \"a\")",
+    ""
+  ],
+  "update-exiting": [
+    "on(Pause, Paused, () => ({ reason: \"stop\" }))",
+    "on(Pause)"
+  ],
+  "update-optional": [
+    "rules(Unassigned,",
+    "rules(Assigned,"
+  ],
+  "vacuous-guard": [
+    "rules(Assigned, ({ on }) => [on(Assign).when(Guard.active(Working))",
+    "rules(Working, ({ on }) => [on(Assign).when(Guard.active(Assigned))"
+  ],
+  "view-codec": [
+    "schema: Schema.Number",
+    "schema: Schema.String"
+  ],
+  "view-mixed-send": [
+    "typeof Assign | typeof Verified",
+    "typeof Assign"
+  ],
+  "view-no-send": [
+    "declare const handle: View.Handle<typeof reader>",
+    "import { operator } from \"@radiantops/motive-proof-cases\"\ndeclare const handle: View.Handle<typeof operator>"
+  ],
+  "view-no-snapshot": [
+    "handle.snapshot",
+    "handle.read(\"banner\")"
+  ],
+  "view-private-send": [
+    "reader.withSend(Verified)",
+    "import { Assign } from \"@radiantops/motive-proof-cases/Ticket\"\nreader.withSend(Assign)"
+  ],
+  "view-unknown": [
+    "handle.read(\"privateReason\")",
+    "handle.read(\"banner\")"
+  ],
+  "view-wrong-instance": [
+    "instance: \"43\"",
+    "instance: \"42\""
+  ],
+  "wrong-attenuation-source": [
+    ".attenuate(impostor, \"t/\")",
+    ".attenuate(Audit.Inbox, { prefix: \"t/\" })"
+  ],
+  "wrong-binding": [
+    ".bind(Audit.Inbox, Transcript)",
+    ".bind(Audit.Inbox, Submission)"
+  ],
+  "wrong-codec-input": [
+    "milliseconds: \"23\"",
+    "milliseconds: 23"
+  ],
+  "wrong-direction-contract": [
+    ", resources: []",
+    ""
+  ],
+  "wrong-error-marker": [
+    "bad: Submission.Input",
+    "bad: Transcript.Output"
+  ],
+  "wrong-marker": [
+    "bad: Transcript.Output",
+    "bad: Submission.Input"
+  ],
+  "wrong-result-marker": [
+    "bad: Submission.Input",
+    "bad: Transcript.Output"
+  ],
+  "wrong-scope": [
+    "prefix: 42",
+    "prefix: \"t/\""
+  ],
+  "wrong-send": [
+    "send(Appending.make",
+    "send(Progress.make"
+  ],
+  "wrong-tag": [
+    "assignee: 5",
+    "assignee: \"Sam\""
+  ],
+  "missing-state-done": [
+    "static states = States.make(() => [Review])",
+    "static states = States.make(() => [Review])\n  static rules = rules(this, ({ on }) => [on(State.done(Review))])"
+  ],
+  "root-done": [
+    "on(State.done(this))",
+    "on(Reset).raise(Reset)"
+  ],
+  "widened-seeds": [
+    "const seeds: Ticket[]",
+    "const seeds: [Ticket]"
+  ],
+  "declared-rules": [
+    "rules(Alien,",
+    "rules(Working,"
+  ],
+  "missing-portal": [
+    ", { initial: () => Body }",
+    ""
+  ],
+  "self-producer": [
+    "assignee: event.assignee }))",
+    "assignee: event.assignee })).reenter()"
+  ],
+  "reentry-missing": [
+    "Assign, Assigned)",
+    "Assign, Assigned, ({ event }) => ({ assignee: event.assignee }))"
+  ],
+  "reentry-patch": [
+    ".update(Assigned, () => ({ assignee:",
+    ".update(Ticket, () => ({ ticketId:"
+  ],
+  "method-twins": [
+    "State.Atomic<Second>",
+    "State.Atomic<Second, import(\"effect\").Brand.Brand<\"Employee\">>"
+  ],
+  "missing-self": [
+    "State.Atomic()",
+    "State.Atomic<Lost>()"
+  ],
+  "wrong-event-read": [
+    "Query.event(Pause)",
+    "Query.event(Assign)"
+  ],
+  "extra-patch": [
+    ", ticketId:\"wrong owner\"",
+    ""
+  ],
+  "mixed-perspective": [
+    "(yield* Assigned).assignee",
+    "(yield* Working)._tag"
+  ],
+  "mixed-guard": [
+    "(yield* Assigned).assignee",
+    "(yield* Ticket).ticketId"
+  ],
+  "mixed-supply": [
+    "(yield* Paused).reason",
+    "(yield* Ticket).ticketId"
+  ],
+  "wide-supply": [
+    "Rules.Producer<unknown>",
+    "() => { assignee: string }"
+  ],
+  "wide-patch": [
+    "Rules.Producer<unknown>",
+    "() => { assignee: string }"
+  ],
+  "mixed-pairs": [
+    "flag ? complete : partial",
+    "flag ? complete : [...partial, [Only, () => ({ ok: false })]] as const"
+  ],
+  "history-root": [
+    "make(LastWorking)",
+    "make(Unassigned, { accepts: [Assign] })"
+  ],
+  "duplicate-accepted": [
+    "[Request, Request, Cancel]",
+    "[Request, Cancel]"
+  ],
+  "duplicate-event-read": [
+    "[Pause, Pause]",
+    "[Pause, Resume]"
+  ],
+  "inert-region": [
+    "State.Done<Settled>",
+    "State.Atomic<Settled>"
+  ],
+  "pair-read": [
+    "(yield* Assigned).assignee",
+    "(yield* Ticket).ticketId"
+  ],
+  "projection-fields": [
+    ".fields",
+    ".ast"
+  ],
+  "projection-recursive": [
+    "{ text: \"private\" }",
+    "Submission.acquire(\"k\")"
+  ],
+  "escalation-encode": [
+    " = encode",
+    " = Effect.provideService(encode, EncodeRevision, String)"
+  ],
+  "escalation-decode": [
+    " = decode",
+    " = Effect.provideService(decode, DecodeRevision, Number)"
+  ],
+  "selection-frame": [
+    "banner(frame)",
+    "Selection.option(banner, frame)"
+  ],
+  "selection-wrong": [
+    ".at(Paused)",
+    ".at(Assigned)"
+  ],
+  "selection-array": [
+    "frame.states",
+    "frame"
+  ],
+  "query-read": [
+    "read<string>(\"strict\", Assigned)",
+    "option(Assigned)"
+  ],
+  "snapshot-error": [
+    "ReceiptExpired",
+    "CheckpointIncompatible"
+  ],
+  "driver-registration": [
+    "driver.register({})",
+    "driver.register(descriptor)"
+  ],
+  "migration-callback": [
+    "Effect.void",
+    "Effect.fail(\"rejected\")"
+  ],
+  "view-descriptor": [
+    "readView(fake",
+    "readView(reader"
+  ],
+  "view-inline": [
+    "Schema.Int",
+    "Schema.String"
+  ],
+  "author-factory": [
+    "State.declare",
+    "State.Atomic"
+  ],
+  "author-infer": [
+    "\"@radiantops/motive\"",
+    "\"@radiantops/motive/experimental\""
+  ],
+  "view-encode": [
+    " = read",
+    " = Effect.provideService(read, Format, (n) => \"v\" + n)"
+  ],
+  "view-refusal-encode": [
+    " = first",
+    " = Effect.provideService(first, EncodeRevision, String)"
+  ],
+  "author-driver": [
+    "\"@radiantops/motive\"",
+    "\"@radiantops/motive/driver\""
+  ],
+  "send-inactive-read": [
+    "(yield* Assigned).assignee",
+    "(yield* Ticket).ticketId"
+  ],
+  "send-extra-field": [
+    ", asignee: \"Sam\"",
+    ""
+  ],
+  "cancel-inactive-read": [
+    "(Reminders, owner)",
+    "(Reminders, ticketId)"
+  ],
+  "restart-inactive-read": [
+    "(Reminders, owner)",
+    "(Reminders, ticketId)"
+  ],
+  "capacity-inactive-read": [
+    "owner.pipe",
+    "ticketId.pipe"
+  ],
+  "escalate-target": [
+    ", Paused, ({ event }) => ({ reason: event.error })",
+    ""
+  ],
+  "escalate-entry": [
+    "entry()",
+    "on(Check.Error)"
+  ],
+  "send-erased-read": [
+    " unknown> = Query.map(owner, (assignee) => ({ assignee }))",
+    " never> = Query.of({ assignee: \"Sam\" })"
+  ],
+  "capacity-erased-read": [
+    "const seats: Query.Of<number, unknown> = Query.map(owner,",
+    "const seats = Query.map(ticketId,"
+  ],
+  "send-family-missing-input": [
+    "input: undefined",
+    "input: { assignee: \"Sam\" }"
+  ],
+  "send-guard-after": [
+    ".send(TicketChart.events.Assign, assignee).when(Guard.active(Assigned))",
+    ".when(Guard.active(Assigned)).send(TicketChart.events.Assign, assignee)"
+  ],
+  "send-object-read": [
+    " object> = Query.map(owner, (assignee) => ({ assignee }))",
+    " never> = Query.of({ assignee: \"Sam\" })"
+  ],
+  "send-erased-event": [
+    "Resume), () => ({ assignee: \"Sam\" }))\nconst payload: Query.Of<{ assignee: string }, never, never, unknown, Erased> = sam",
+    "Pause), () => ({ assignee: \"Sam\" }))\nconst payload = sam"
+  ]
+}

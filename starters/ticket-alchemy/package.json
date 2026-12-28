@@ -1,0 +1,35 @@
+{
+  "name": "ticket-alchemy",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.app.json",
+    "lint": "motive-lint src/*.ts alchemy.run.ts",
+    "start": "node --input-type=module -e \"import { run } from './src/server.ts'; run()\"",
+    "client": "node src/cli.ts",
+    "plan": "alchemy plan"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.2.1",
+    "@effect/sql-pg": "4.2.1",
+    "@effect/sql-sqlite-node": "4.2.1",
+    "@radiantops/motive": "0.1.0",
+    "@radiantops/motive-alchemy": "0.1.0",
+    "@radiantops/motive-rpc": "0.1.0",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@alchemy.run/aws": "2.0.0-beta.88",
+    "@alchemy.run/docker": "2.0.0-beta.88",
+    "@alchemy.run/fly": "2.0.0-beta.88",
+    "@alchemy.run/modal": "2.0.0-beta.88",
+    "@distilled.cloud/core": "1.0.0-rc.23",
+    "@radiantops/motive-lint": "0.1.0",
+    "@radiantops/motive-ui": "0.1.0",
+    "@types/node": "26.6.12",
+    "alchemy": "2.0.0-beta.88",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "pnpm@12.25.1"
+}

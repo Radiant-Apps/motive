@@ -1,0 +1,29 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "references": [
+    {
+      "path": "../motive"
+    },
+    {
+      "path": "../motive-storage"
+    },
+    {
+      "path": "../motive-cluster"
+    },
+    {
+      "path": "../motive-rpc"
+    },
+    {
+      "path": "../motive-ui"
+    }
+  ]
+}

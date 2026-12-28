@@ -1,0 +1,1253 @@
+// @vitest-environment happy-dom
+import { readFileSync, readdirSync } from "node:fs"
+import { join } from "node:path"
+import { issues } from "@radiantops/motive"
+import { analyzeChartStyleSource } from "@radiantops/motive-lint"
+import { ReadModel } from "@radiantops/motive-ui"
+import { anatomyFor } from "@radiantops/motive-workbench/Diagram"
+import { contrastRatio, visions } from "@radiantops/motive-workbench/Theme"
+import { Effect, Exit, Option, Schema, Scope } from "effect"
+import { Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
+import { expect, it, onTestFinished, vi } from "vitest"
+import {
+  SiteRoute,
+  type LessonBeat,
+  type LessonBeatSnapshot,
+  type LessonDefinition,
+} from "../src/contracts.js"
+import {
+  inventory,
+  proofs,
+  syllabus,
+  paths,
+  resourceSyllabus,
+  wave2dPaths,
+  wave2ePaths,
+  wave2fPaths,
+} from "./exercisePaths.js"
+import { wave2eExtraExamples } from "../src/lessons/wave2e/index.js"
+import { createBrowserCatalog } from "../src/data/browserCatalog.js"
+import { createSiteCatalog } from "../src/data/catalog.js"
+import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
+import { DocsSidebar } from "../src/components/DocsSidebar.js"
+import { lessonSignals } from "../src/components/LessonDiagram.js"
+import { buildSearchIndex } from "../src/search/index.js"
+import { DocsPage } from "../src/pages/DocsPage.js"
+import { SiteApp } from "../src/pages/SiteApp.js"
+import * as draft from "../src/lessons/charts/draft.js"
+import { siteTokens } from "../src/theme/index.js"
+
+const root = join(import.meta.dirname, "../src/lessons")
+const catalog = createSiteCatalog()
+
+function literal(value: string) {
+  const escaped = value.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
+  return "`" + escaped + "`"
+}
+
+it("derives every browser source exhibit directly from the compiled TypeScript modules", async () => {
+  const charts = join(root, "charts")
+  const entries = readdirSync(charts)
+    .filter((file) => file.endsWith(".ts"))
+    .sort()
+  const owners = new Set<string>()
+  for (const file of readdirSync(join(root, "sources"))) {
+    const author = readFileSync(join(root, file), "utf8")
+    const text =
+      "// Generated from lessons/charts. Refresh with lessons.test.ts --update.\n" +
+      "export const sources = {\n" +
+      entries
+        .filter((entry) => author.includes("sources." + entry.slice(0, -3)))
+        .map((entry) => {
+          owners.add(entry)
+          const code = readFileSync(join(charts, entry), "utf8").trimEnd()
+          return "  " + entry.slice(0, -3) + ": " + literal(code) + ",\n"
+        })
+        .join("") +
+      "}\n"
+    await expect(text).toMatchFileSnapshot("../src/lessons/sources/" + file)
+  }
+  expect([...owners].sort()).toEqual(entries)
+})
+
+it("prints the example store that the Cluster tests run", () => {
+  const blocks = catalog.lessons.flatMap((l) => l.proseSections.flatMap((s) => s.blocks))
+  const shown = blocks.find((b) => b._tag === "Code" && b.filename === "settle-code.ts")
+  const tested = readFileSync(
+    join(import.meta.dirname, "../../motive-cluster/test/settle-code.ts"),
+    "utf8",
+  ).trimEnd()
+  expect(shown).toMatchObject({ code: tested })
+})
+
+it("keeps the browser outline in sync without bundling programs or prose", async () => {
+  const outline = catalog.lessons.map(({ id, title, sectionId, slug, proseSections, beats }) => ({
+    id,
+    title,
+    sectionId,
+    slug,
+    sections: proseSections.map(({ id, heading }) => [id, heading]),
+    examples: beats.map((beat) => {
+      const example = catalog.getPlaygroundExample(beat.playgroundExampleId)!
+      return [example.id, beat.title, example.filename, example.mode]
+    }),
+  }))
+  const extras = wave2eExtraExamples.map(({ id, lessonId, title, filename, mode }) => ({
+    id,
+    lessonId,
+    title,
+    filename,
+    mode,
+  }))
+  const text =
+    "// Generated from the published lessons. Refresh with lessons.test.ts --update.\n// oxfmt-ignore\nexport const outline = [\n" +
+    outline.map((item) => "  " + JSON.stringify(item) + ",\n").join("") +
+    "] as const\n// oxfmt-ignore\nexport const extraPrograms = " +
+    JSON.stringify(extras) +
+    " as const\n"
+  await expect(text).toMatchFileSnapshot("../src/lessons/outline.ts")
+})
+
+it("keeps authored lessons browser safe and follows every Motive chart rule", () => {
+  const files = readdirSync(root, { withFileTypes: true, recursive: true }).filter((entry) =>
+    entry.isFile(),
+  )
+  expect(files.length).toBeGreaterThan(0)
+  for (const file of files) {
+    const text = readFileSync(join(file.parentPath, file.name), "utf8")
+    expect(text).not.toMatch(
+      /["'`]node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
+    )
+    expect(analyzeChartStyleSource(file.name, text)).toEqual([])
+  }
+})
+
+function lesson(id: string): LessonDefinition {
+  const value = catalog.getLesson(id)
+  if (!value) throw new Error("Missing lesson " + id)
+  return value
+}
+
+function beat(value: LessonDefinition, number: number): LessonBeat {
+  const item = value.beats[number - 1]
+  if (!item) throw new Error("Missing beat " + number)
+  return item
+}
+
+function runtime(value: LessonDefinition, number: number) {
+  const item = beat(value, number)
+  if (!item.createRuntime) throw new Error("No simulator for " + item.playgroundExampleId)
+  return item.createRuntime()
+}
+
+function read(snapshot: LessonBeatSnapshot, label: string) {
+  const field = snapshot.readouts.find((row) => row.label === label)
+  if (!field) throw new Error("No readout for " + label)
+  return field.value
+}
+
+const call = lesson("start/getting-started")
+const checkout = lesson("start/crash-course")
+const atomic = lesson("state-modeling/atomic-states")
+const guards = lesson("events-and-transitions/guards")
+const activities = lesson("side-effects/activities-and-invoke")
+const resources = lesson("resource-boundaries/scoped-acquisition-and-release")
+const persistence = lesson("run-and-observe/persistence-and-recovery")
+const migrations = lesson("versioning-and-migrations/migrations")
+const queries = lesson("data-and-queries/query-option")
+const deployment = lesson("deployment/overview")
+
+it("retains all original page references plus the comparison slot, four platform tracks and 116 published lessons in reading order", () => {
+  const { curriculum, lessons } = catalog
+  expect(curriculum.slice(0, 22).flatMap((section) => section.pages)).toHaveLength(112)
+  expect(new Set(curriculum.flatMap(({ pages }) => pages.map(({ id }) => id))).size).toBe(116)
+  expect(new Set(curriculum.map((section) => section.group))).toEqual(
+    new Set(["core", "composition", "runtime", "platform"]),
+  )
+  for (const section of curriculum) {
+    expect(section.landing).toBe(section.pages[0]!.id)
+    for (const page of section.pages) expect(page.id).toBe(section.id + "/" + page.slug)
+  }
+  expect(lessons).toHaveLength(116)
+  expect(lessons.map((item) => item.id)).toEqual(
+    curriculum.flatMap(({ pages }) => pages.map(({ id }) => id)),
+  )
+  const original = [
+    call,
+    checkout,
+    atomic,
+    queries,
+    guards,
+    activities,
+    resources,
+    persistence,
+    migrations,
+    deployment,
+  ]
+  expect(lessons.filter((item) => original.includes(item))).toEqual(original)
+})
+
+it("maps canonical routes to their published lesson IDs and rejects unknown names", () => {
+  for (const item of catalog.lessons) {
+    const url = "/docs/" + item.id
+    for (const path of [url, url + "/", url + "/?source=docs#beat-2"]) {
+      const route = Option.getOrThrow(SiteRoute.parse(path))
+      expect(route._tag).toBe("DocsLesson")
+      expect(SiteRoute.printPath(route)).toBe(url)
+    }
+    expect(catalog.getLesson(item.id)).toBe(item)
+  }
+  for (const path of ["/missing", "/docs/typo", "/docs/start/crash-course/extra"]) {
+    expect(Option.getOrThrow(SiteRoute.parse(path))._tag).toBe("NotFound")
+  }
+  expect(catalog.getLesson("not-a-lesson")).toBeUndefined()
+  expect(catalog.getPlaygroundExample("not-an-example")).toBeUndefined()
+})
+
+it("connects every beat to exactly one checked chart, Playground program and search result", () => {
+  const { lessons, playgroundExamples } = catalog
+  const searchRecords = buildSearchIndex(catalog).records
+  const beats = lessons.flatMap((item) => item.beats)
+  expect(playgroundExamples.filter((example) => example.beatId)).toHaveLength(beats.length)
+  expect(new Set(playgroundExamples.map((example) => example.id)).size).toBe(playgroundExamples.length)
+  expect(new Set(searchRecords.map((record) => record.id)).size).toBe(searchRecords.length)
+  expect(new Set(searchRecords.map((record) => record.kind))).toEqual(
+    new Set(["lesson", "beat", "heading", "playground", "workbench"]),
+  )
+  const hosts = [
+    "alchemy-host",
+    "call-12",
+    "deployment-01",
+    "deployment-02",
+    "deployment-03",
+    "engines-02",
+    "engines-03",
+    "committed-inspection-and-provenance-01",
+    "committed-inspection-and-provenance-02",
+    "incidents-and-parking-01",
+    "incidents-and-parking-02",
+    "incidents-and-parking-03",
+    "recovery-readiness-01",
+    "migration-commit-01",
+    "build-a-machine-02",
+    "views-and-rpc-02",
+  ]
+  expect(
+    playgroundExamples
+      .filter((e) => e.mode === "host")
+      .map((e) => e.id)
+      .sort(),
+  ).toEqual(hosts.sort())
+  for (const item of lessons) {
+    expect(item.exercises.length).toBeGreaterThan(0)
+    for (const exercise of item.exercises) {
+      expect(item.beats.map((entry) => entry.id)).toContain(exercise.beatId)
+      expect(exercise.check).toBeTypeOf("function")
+    }
+    for (const [index, frame] of item.beats.entries()) {
+      expect(frame.id).toBe("beat-" + (index + 1))
+      const example = catalog.getPlaygroundExample(frame.playgroundExampleId)
+      if (!frame.chart || !example) throw new Error("Missing live program for " + frame.title)
+      expect(issues(frame.chart)).toEqual([])
+      expect(example.chart).toBe(frame.chart)
+      expect(example.lessonId).toBe(item.id)
+      expect(example.beatId).toBe(frame.id)
+      expect(example.mode).toBe(hosts.includes(example.id) ? "host" : "browser")
+      expect(analyzeChartStyleSource(example.filename, example.sourceCode)).toEqual([])
+      expect(frame.highlightLines.length).toBeGreaterThan(0)
+      for (const n of [...frame.changedLines, ...frame.highlightLines.map((span) => span.startLine)]) {
+        expect(n).toBeGreaterThan(0)
+        expect(n).toBeLessThanOrEqual(frame.sourceCode.split("\n").length)
+      }
+      expect(
+        searchRecords.find(
+          (record) => record.kind === "beat" && record.href === "/docs/" + item.id + "#" + frame.id,
+        )?.title,
+      ).toBe(frame.title)
+      expect(
+        searchRecords.find(
+          (record) => record.kind === "playground" && record.href === "/playground?example=" + example.id,
+        )?.title,
+      ).toBe(example.title)
+      const run = runtime(item, index + 1)
+      const initial = run.snapshot()
+      expect(initial.trace.length).toBeGreaterThan(0)
+      expect(run.dispatch("undeclared")).toBe(initial)
+      for (const command of initial.actions.filter((item) => !item.enabled)) {
+        expect(run.dispatch(command.id)).toBe(initial)
+      }
+      for (const command of initial.actions.filter((item) => item.enabled)) {
+        expect(run.dispatch(command.id).activePaths).toContain("")
+        run.reset()
+      }
+    }
+  }
+  expect(searchRecords.filter((record) => record.kind === "workbench")).toHaveLength(4)
+  const symbols = new Set(searchRecords.flatMap((record) => [...record.symbols, ...record.diagnostics]))
+  for (const name of [
+    "Query.option",
+    "Rules.of",
+    "WorkOutcomeNeedsHandler",
+    "StrictReadMustBeProvablyActive",
+    "Migration.prepare",
+    "ProviderFence",
+  ]) {
+    expect(symbols.has(name)).toBe(true)
+  }
+})
+
+it("grows the voice call from six lines to twelve focused excerpts with a runnable host boundary", () => {
+  expect(call.terminology?.map((entry) => entry.term)).toEqual([
+    "State machine",
+    "Instance",
+    "State",
+    "Configuration",
+    "Event",
+    "Transition",
+  ])
+  expect(call.applications).toHaveLength(8)
+  expect(call.beats).toHaveLength(12)
+  expect(beat(call, 1).sourceCode.split("\n")).toHaveLength(6)
+  expect(call.beats.every((step) => step.sourceCode.split("\n").length <= 40)).toBe(true)
+  expect(runtime(call, 1).snapshot().activePaths).toEqual([""])
+  expect(runtime(call, 2).snapshot().activePaths).toEqual(["", "Idle"])
+  expect(beat(call, 4).sourceCode).toContain("Schema.TaggedUnion")
+  const cycle = runtime(call, 4)
+  expect(cycle.dispatch("Connect").activePaths).toEqual(["", "Live"])
+  expect(cycle.dispatch("HangUp").activePaths).toEqual(["", "Idle"])
+  const muted = runtime(call, 5)
+  muted.dispatch("Connect")
+  expect(muted.dispatch("Mute").activePaths).toEqual(["", "Muted"])
+  expect(muted.dispatch("HangUp").trace.at(-1)?.outcome).toBe("Refused")
+  expect(beat(call, 6).sourceCode.match(/on\(HangUp, Idle\)/gu)).toHaveLength(2)
+  expect(beat(call, 8).sourceCode.match(/on\(HangUp, Idle\)/gu)).toHaveLength(1)
+  for (const n of [7, 8, 9, 10, 11, 12]) {
+    const run = runtime(call, n)
+    expect(run.dispatch("Connect").activePaths).toEqual(["", "Connected", "Connected.Live"])
+    expect(run.dispatch("Mute").activePaths).toEqual(["", "Connected", "Connected.Muted"])
+    expect(run.dispatch("HangUp").activePaths).toEqual(["", "Idle"])
+    run.dispatch("Connect")
+    run.dispatch("Mute")
+    expect(run.dispatch("Unmute").activePaths).toEqual(["", "Connected", "Connected.Live"])
+    expect(run.dispatch("HangUp").activePaths).toEqual(["", "Idle"])
+  }
+  expect(beat(call, 9).sourceCode).toContain("CallChart.toLayer()")
+  expect(beat(call, 10).sourceCode).toContain('Statechart.id("standup-call")')
+  expect(beat(call, 11).sourceCode).toContain("yield* call.start()")
+  expect(beat(call, 12).sourceCode).toContain("Layer.provideMerge(StatechartEngine.layerMemory)")
+  expect(beat(call, 12).sourceCode).toContain("NodeRuntime.runMain")
+})
+
+it("lists the voice call dependencies once on the first line of the full program", () => {
+  const program = catalog.getPlaygroundExample("call-12")!.sourceCode
+  const install = "// pnpm add @radiantops/motive@0.1.0 effect@4.2.1 @effect/platform-node@4.2.1"
+  expect(program.split("\n")[0]).toBe(install)
+  expect(program.match(/\/\/ pnpm add /gu)).toHaveLength(1)
+})
+
+it("adapts Connect guidance from the real trace and never commits a refusal or shares an instance", () => {
+  const run = runtime(call, 3)
+  const other = runtime(call, 3)
+  const { note } = beat(call, 3)
+  if (typeof note !== "function") throw new Error("Expected adaptive guidance")
+  const before = run.snapshot()
+  expect(note(before)).toContain("Send `Connect`")
+  const live = run.dispatch("Connect")
+  expect(live.trace.at(-1)).toMatchObject({ trigger: "Connect", outcome: "Handled", seq: before.seq + 1 })
+  expect(read(live, "snapshot.at(Live)")).toBe("Some")
+  expect(note(live)).toContain("once more")
+  expect(call.exercises[0]?.check?.(live)).toBe(false)
+  const refused = run.dispatch("Connect")
+  expect(refused.trace.at(-1)).toMatchObject({ trigger: "Connect", outcome: "Refused", seq: live.seq })
+  expect(refused.seq).toBe(live.seq)
+  expect(refused.activePaths).toEqual(live.activePaths)
+  expect(note(refused)).toContain("refused")
+  expect(call.exercises[0]?.check?.(refused)).toBe(true)
+  expect(other.snapshot()).toEqual(before)
+  expect(run.reset()).toEqual(before)
+})
+
+function diagramFor(item: LessonBeat) {
+  const anatomy = anatomyFor(ReadModel.projectStatechart(item.chart!))
+  return (snapshot?: LessonBeatSnapshot) => {
+    const { entered, exited, executed } = lessonSignals(anatomy, snapshot)
+    return {
+      entered: entered.map((id) => id.value),
+      exited: exited.map((id) => id.value),
+      executed: executed.map(({ id }) => id.value),
+    }
+  }
+}
+
+it("lights the initial arrow only on descent into Connected", () => {
+  const run = runtime(call, 7)
+  const signals = diagramFor(beat(call, 7))
+  const resting = { entered: [], exited: [], executed: [] }
+  expect(signals()).toEqual(resting)
+  expect(signals(run.snapshot())).toEqual({
+    entered: ["state:", "state:Idle"],
+    exited: [],
+    executed: ["start:"],
+  })
+  expect(signals(run.dispatch("Connect"))).toEqual({
+    entered: ["state:Connected", "state:Connected.Live"],
+    exited: ["state:Idle"],
+    executed: ["transition:Idle#0", "start:Connected"],
+  })
+  expect(signals(run.dispatch("Connect"))).toEqual(resting)
+  run.dispatch("Mute")
+  expect(signals(run.dispatch("Unmute"))).toEqual({
+    entered: ["state:Connected.Live"],
+    exited: ["state:Connected.Muted"],
+    executed: ["transition:Connected.Muted#1"],
+  })
+})
+
+it("keeps both sides of a same-configuration reentry and transient microstep visits", () => {
+  const page = lesson("events-and-transitions/reenter")
+  const run = runtime(page, 2)
+  const first = run.dispatch("SelectProfile")
+  const again = run.dispatch("SelectProfile")
+  expect(again.activePaths).toEqual(first.activePaths)
+  expect(again.trace.at(-1)).toMatchObject({
+    enteredPaths: ["Workspace", "Workspace.Profile"],
+    exitedPaths: ["Workspace.Profile", "Workspace"],
+  })
+  const signals = diagramFor(beat(page, 2))(again)
+  expect(signals.entered).toEqual(["state:Workspace", "state:Workspace.Profile"])
+  expect(signals.exited).toEqual(signals.entered)
+  expect(signals.executed).not.toContain("start:Workspace")
+
+  const settled = runtime(checkout, 3).dispatch("42")
+  const result = diagramFor(beat(checkout, 3))(settled)
+  expect(result.entered).toContain("state:Checkout.Authorized")
+  expect(result.exited).toContain("state:Checkout.Authorized")
+})
+
+it("distinguishes shallow initial descent from deep restoration of the same editor tab", () => {
+  const page = lesson("completion-and-history/deep-history")
+  function resume(number: number) {
+    const run = runtime(page, number)
+    const signals = diagramFor(beat(page, number))
+    run.dispatch("Resume")
+    run.dispatch("BeginEditing")
+    run.dispatch("Pause")
+    return signals(run.dispatch("Resume"))
+  }
+  const shallow = resume(1)
+  const deep = resume(2)
+  expect(shallow.entered).toContain("state:Workspace.Editing.Title")
+  expect(deep.entered).toEqual(shallow.entered)
+  expect(shallow.executed).toContain("start:Workspace.Editing")
+  expect(deep.executed).not.toContain("start:Workspace.Editing")
+})
+
+it("diffs custom door frames without treating a lone retained frame as a start", () => {
+  const page = lesson("state-modeling/chart-and-instance")
+  const run = runtime(page, 1)
+  onTestFinished(() => run.dispose?.())
+  const signals = diagramFor(beat(page, 1))
+  expect(signals(run.snapshot()).executed).toEqual(["start:", "start:Closed"])
+  const unlocked = run.dispatch("UnlockDoor")
+  expect(signals(unlocked)).toEqual({
+    entered: ["state:Closed.Unlocked"],
+    exited: ["state:Closed.Locked"],
+    executed: [],
+  })
+  expect(signals({ ...unlocked, trace: unlocked.trace.slice(-1) }).entered).toEqual([])
+  expect(signals(run.dispatch("LockDoor")).executed).toEqual([])
+})
+
+it("uses the registered Checkout payment logic and compares retained data with root reentry", () => {
+  expect(checkout.beats).toHaveLength(5)
+  const run = runtime(checkout, 3)
+  const declinedAtGuard = run.dispatch("0")
+  expect(declinedAtGuard.activePaths).toEqual(["", "Draft"])
+  expect(declinedAtGuard.trace.at(-1)?.outcome).toBe("Refused")
+  expect(declinedAtGuard.seq).toBe(1)
+  for (const amount of ["42", "500"]) {
+    const fulfilled = run.dispatch(amount)
+    expect(fulfilled.activePaths).toContain("Fulfilled")
+    expect(read(fulfilled, "Receipt")).toBe("receipt-" + amount)
+    expect(read(fulfilled, "Order.total")).toBe(amount)
+  }
+  const failure = run.dispatch("501")
+  expect(failure.activePaths).toContain("Declined")
+  expect(failure.trace.at(-1)?.trigger).toBe("AuthorizePayment.Error")
+  expect(read(failure, "event.error")).toBe("manual review required")
+  expect(read(failure, "Receipt")).toBe("None")
+  const restarted = run.dispatch("reenter")
+  expect(read(restarted, "Order.total")).toBe("0")
+  expect(read(restarted, "Receipt")).toBe("receipt-42")
+  run.reset()
+  const pending = run.dispatch("submit")
+  expect(pending.activePaths).toContain("Checkout.Authorizing")
+  expect(read(pending, "AuthorizePayment.input")).toBe('{"total":42}')
+  expect(run.dispatch("settle").activePaths).toContain("Fulfilled")
+})
+
+it("shows the difference between an atomic leaf and a terminal outcome", () => {
+  expect(atomic.beats).toHaveLength(4)
+  expect(runtime(atomic, 1).snapshot().activePaths).toEqual([""])
+  expect(runtime(atomic, 2).snapshot().activePaths).toEqual(["", "Stop"])
+  expect(
+    runtime(atomic, 3)
+      .snapshot()
+      .actions.map((a) => a.id),
+  ).toEqual(["ClearSignal"])
+  const signal = runtime(atomic, 4)
+  expect(signal.dispatch("ClearSignal").activePaths).toEqual(["", "Proceed"])
+  const stopped = signal.dispatch("StopSignal")
+  expect(stopped.activePaths).toEqual(["", "Stop"])
+  expect(read(stopped, "Status")).toBe("Running")
+})
+
+it("distinguishes a well-formed EnterCode from permission, with both guard styles", () => {
+  expect(guards.beats).toHaveLength(3)
+  expect(runtime(guards, 1).dispatch("0000").activePaths).toContain("Unlocked")
+  expect(beat(guards, 2).sourceCode).toContain('.when(({ event }) => event.code === "1234")')
+  expect(beat(guards, 3).sourceCode).toContain("yield* Query.event(EnterCode)")
+  for (const n of [2, 3]) {
+    const run = runtime(guards, n)
+    const bad = run.dispatch("0000")
+    expect(bad.trace.at(-1)?.outcome).toBe("Refused")
+    expect(bad.activePaths).toContain("Locked")
+    const good = run.dispatch("1234")
+    expect(good.trace.at(-1)?.outcome).toBe("Handled")
+    expect(good.activePaths).toContain("Unlocked")
+    expect(good.seq).toBe(bad.seq + 1)
+  }
+})
+
+it("mounts, completes and retires the actual ReviewOrder occurrence", () => {
+  expect(read(runtime(activities, 1).snapshot(), "Mounted activities")).toBe("0")
+  const run = runtime(activities, 2)
+  expect(read(run.snapshot(), "Mounted activities")).toBe("1")
+  const resolved = run.dispatch("resolve")
+  expect(resolved.activePaths).toContain("Accepted")
+  expect(resolved.trace.at(-1)?.trigger).toBe("ReviewOrder.Done")
+  expect(read(resolved, "Mounted activities")).toBe("0")
+  run.reset()
+  const cancelled = run.dispatch("cancel")
+  expect(cancelled.activePaths).toContain("Cancelled")
+  expect(read(cancelled, "Mounted activities")).toBe("0")
+  expect(run.dispatch("resolve")).toBe(cancelled)
+})
+
+it("runs both release hooks, skips local release when acquire fails and publishes both output channels", () => {
+  expect(resources.boundaryCards?.[0]?.columns).toHaveLength(2)
+  const run = runtime(resources, 2)
+  expect(read(run.snapshot(), "DraftFile key")).toBe("draft-42")
+  expect(read(run.snapshot(), "chart.resourceRequirements")).toBe("0")
+  const initial = run.snapshot()
+  expect(run.dispatch("cancel")).toBe(initial)
+  expect(run.dispatch("resolve")).toBe(initial)
+  const acquired = run.dispatch("start")
+  expect(acquired.seq).toBe(initial.seq)
+  expect(acquired.activePaths).toContain("Reading")
+  expect(read(acquired, "Provider calls")).toBe("acquire")
+  expect(read(acquired, "Local handle")).toBe("Acquired")
+  expect(read(acquired, "Durable grant")).toBe("Open")
+  expect(read(acquired, "Local releases")).toBe("0")
+  expect(read(acquired, "Grant commit")).toBe("Pending")
+  expect(run.dispatch("missing")).toBe(acquired)
+  expect(run.dispatch("start")).toBe(acquired)
+  const success = run.dispatch("resolve")
+  expect(read(success, "Release exit")).toBe("Success")
+  expect(read(success, "Grant commit")).toBe("#2 · Succeeded")
+  expect(read(success, "Provider calls")).toBe(
+    "acquire → release (15 characters) → releaseGrant (Succeeded)",
+  )
+  expect(read(success, "snapshot.at(Counted)")).toBe("15")
+  run.reset()
+  expect(run.dispatch("start")).toEqual(acquired)
+  const interrupted = run.dispatch("cancel")
+  expect(interrupted.activePaths).toContain("Closed")
+  expect(read(interrupted, "Local handle")).toBe("Released")
+  expect(read(interrupted, "Release exit")).toBe("Interrupted")
+  expect(read(interrupted, "Durable grant")).toBe("Closed")
+  expect(read(interrupted, "Grant commit")).toBe("#2 · Cancelled")
+  expect(run.dispatch("resolve")).toBe(interrupted)
+  expect(read(interrupted, "Local releases")).toBe("1")
+  expect(read(interrupted, "releaseGrant disposition")).toBe("Cancelled")
+  expect(read(interrupted, "Provider calls")).toBe(
+    "acquire → release (15 characters) → releaseGrant (Cancelled)",
+  )
+  run.reset()
+  run.dispatch("start")
+  expect(run.reset()).toEqual(initial)
+  const missing = run.dispatch("missing")
+  expect(read(missing, "Release exit")).toBe("None")
+  expect(read(missing, "Grant commit")).toBe("#2 · Failed")
+  expect(read(missing, "Provider calls")).toBe("acquire → releaseGrant (Failed)")
+  expect(read(missing, "Local releases")).toBe("0")
+  for (const [outcome, key] of [
+    ["success", "revision-1"],
+    ["error", "refusal-1"],
+  ] as const) {
+    const published = runtime(resources, 3).dispatch(outcome)
+    expect(read(published, "Revision.key")).toBe(key)
+    expect(read(published, "Publication confirmations")).toBe("1")
+  }
+})
+
+it("forks the surviving approval checkpoint on each side of the commit", () => {
+  expect(persistence.boundaryCards?.[0]?.columns).toHaveLength(3)
+  const run = runtime(persistence, 1)
+  const before = run.dispatch("before")
+  const after = run.dispatch("after")
+  expect(read(before, "Proposed head")).toBe(read(after, "Recovered head"))
+  expect(before.activePaths).toContain("Pending")
+  expect(after.activePaths).toContain("Approved")
+  expect(after.seq).toBe(before.seq + 1)
+  expect(read(before, "Outbox")).toBe("Empty")
+  expect(read(after, "Outbox")).toBe("ReceiptRequested")
+  expect(Number(read(after, "Surviving diary rows"))).toBe(Number(read(before, "Surviving diary rows")) + 1)
+  expect(after.trace.at(-1)?.trigger).toBe("Approve")
+})
+
+it("prepares an Account v2 restoration with a retained timer and no entry replay", () => {
+  expect(migrations.boundaryCards?.[0]?.columns).toHaveLength(3)
+  const run = runtime(migrations, 3)
+  const before = run.snapshot()
+  expect(read(before, "Account.balance (v1)")).toBe("125")
+  expect(read(before, "Ledger.availableBalance")).toBe("None")
+  const result = run.dispatch("migrate")
+  expect(read(result, "Ledger.availableBalance")).toBe("125")
+  expect(read(result, "Ledger.currency")).toBe("USD")
+  expect(read(result, "Review deadline")).toBe(read(before, "Review deadline"))
+  expect(read(result, "Review deadline")).toMatch(/T10:30:00\.000Z$/u)
+  expect(read(result, "Retained obligations")).toBe("1")
+  expect(read(result, "Entry executions")).toBe("0")
+  expect(result.trace.at(-1)).toMatchObject({ trigger: "Migration.prepare", outcome: "Handled" })
+  expect(result.seq).toBe(before.seq + 1)
+  expect(run.dispatch("migrate")).toBe(result)
+})
+
+it("projects the outer and inner Options from the same PackingList configuration", () => {
+  const run = runtime(queries, 2)
+  const strict = "Selection.option(items, snapshot)"
+  const ancestor = "Selection.option(packingItems, snapshot)"
+  expect(read(run.snapshot(), strict)).toBe('Some(["mug","tea"])')
+  expect(read(run.snapshot(), ancestor)).toBe('Some(Some(["mug","tea"]))')
+  const ready = run.dispatch("Finish")
+  expect(read(ready, strict)).toBe("None")
+  expect(read(ready, ancestor)).toBe("Some(None)")
+  expect(read(run.dispatch("Ship"), ancestor)).toBe("None")
+  expect(queries.diagnostics).toContain("StrictReadMustBeProvablyActive")
+  expect(JSON.stringify(queries.proseSections)).toContain("PackingListChart.at(Ready)")
+})
+
+it("switches all seven typed deployment plans without restarting a paused Desk", () => {
+  expect(beat(deployment, 1).sourceCode).toContain("Motive.make")
+  expect(beat(deployment, 3).sourceCode).toContain("Sandbox.externalVault")
+  expect(deployment.proseSections.flatMap((section) => section.blocks)).toContainEqual(
+    expect.objectContaining({ _tag: "Code", filename: "alchemy-server.ts" }),
+  )
+  const run = runtime(deployment, 2)
+  const paused = run.dispatch("Pause")
+  for (const id of deployTargetIds) {
+    const plan = run.dispatch(id)
+    expect(plan.activePaths).toContain("Suspended")
+    expect(plan.seq).toBe(paused.seq)
+    expect(read(plan, "Plan")).toBe(deployTargets[id].label)
+    expect(read(plan, "SqlClient")).toBe(deployTargets[id].guarantees.SqlClient)
+  }
+  expect(run.dispatch("Resume").activePaths).toContain("Reviewing")
+})
+
+it("requires evidence for every exercise and clears it on reset", () => {
+  const solutions = new Map<LessonDefinition, readonly (readonly string[])[]>([
+    [
+      call,
+      [
+        ["Connect", "Connect"],
+        ["Connect", "Mute", "HangUp"],
+      ],
+    ],
+    [checkout, [["reenter"], ["501"]]],
+    [atomic, [["ClearSignal", "StopSignal"]]],
+    [queries, [["Finish"], ["Finish", "Ship"]]],
+    [guards, [["0000", "1234"]]],
+    [activities, [["cancel"]]],
+    [resources, [["start", "cancel"], ["error"]]],
+    [persistence, [["before"], ["after"]]],
+    [migrations, [["migrate"]]],
+    [deployment, [["Pause", "cloudflare"]]],
+    [
+      lesson("run-and-observe/model-checking"),
+      [["Check"], ["Replay", "Check"], ["Check"], ["Check", "Refund.Error"], ["Glance", "Check"]],
+    ],
+  ])
+  for (const [, id, , , steps] of inventory) solutions.set(lesson(id), steps)
+  for (const [id, base, count] of syllabus)
+    solutions.set(
+      lesson(id),
+      Array.from({ length: count }, (_, i) =>
+        paths[(base + String(i + 1).padStart(2, "0")) as keyof typeof paths].split(" "),
+      ),
+    )
+  for (const [id, base, count] of resourceSyllabus)
+    solutions.set(
+      lesson(id),
+      Array.from({ length: count }, (_, i) =>
+        wave2dPaths[(base + String(i + 1).padStart(2, "0")) as keyof typeof wave2dPaths].split(" "),
+      ),
+    )
+  for (const item of catalog.lessons) {
+    const track = wave2fPaths[item.slug === "overview" ? item.sectionId : item.slug]
+    if (track) solutions.set(item, track)
+    if (wave2ePaths[item.beats[0]!.playgroundExampleId])
+      solutions.set(
+        item,
+        item.beats.map((b) => wave2ePaths[b.playgroundExampleId]!),
+      )
+    const steps = proofs[item.slug]
+    if (steps)
+      solutions.set(
+        item,
+        item.exercises.map(() => steps),
+      )
+    for (const [index, exercise] of item.exercises.entries()) {
+      const owner = item.beats.find((frame) => frame.id === exercise.beatId)
+      const actions = solutions.get(item)?.[index]
+      if (!actions || !owner?.createRuntime || !exercise.check) throw new Error("Missing exercise proof")
+      const run = owner.createRuntime()
+      expect(exercise.check(run.snapshot())).toBe(false)
+      for (const id of actions) run.dispatch(id)
+      expect(exercise.check(run.snapshot())).toBe(true)
+      expect(exercise.check(run.reset())).toBe(false)
+    }
+  }
+})
+
+// Exercise the public page slot directly. The site host owns URL dispatch.
+const Page = Html.component({
+  name: "LessonPageFixture",
+  props: Schema.Struct({ id: Schema.String, custom: Schema.Boolean }),
+  model: Schema.Null,
+  message: Schema.Literal("Ignore"),
+  restore: false,
+}).make({
+  init: () => null,
+  update: () => null,
+  view(h) {
+    const { id, custom } = h.props
+    const item = lesson(id)
+    const nav = { catalog, activePath: "/docs/" + id }
+    return h.div.attr("data-motive-site", "").children(
+      DocsPage(h, {
+        catalog,
+        lesson: item,
+        section: catalog.curriculum.find(({ id }) => id === item.sectionId)!,
+        polarity: "light",
+        sidebar: custom
+          ? h.nav.attr("aria-label", "Injected navigation").children("Custom index")
+          : DocsSidebar(h, nav),
+        mobileSidebar: DocsSidebar(h, { ...nav, variant: "mobile" }),
+      }),
+    )
+  },
+})
+
+function element(host: ParentNode, selector: string) {
+  const value = host.querySelector<HTMLElement>(selector)
+  if (!value) throw new Error("Missing element " + selector)
+  return value
+}
+
+async function render(item: LessonDefinition, custom = false) {
+  const props = { id: item.id, custom }
+  const result = await Effect.runPromise(HtmlServer.renderToHtml(Page, props))
+  expect(result.failures).toEqual([])
+  const host = document.createElement("div")
+  host.innerHTML = result.html
+  return { host, props, result }
+}
+
+async function mount(item: LessonDefinition) {
+  const { host, props, result } = await render(item, true)
+  document.body.append(host)
+  const stage = element(host, ".ms-lesson-stage")
+  const scope = await Effect.runPromise(Scope.make())
+  const close = () => Effect.runPromise(Scope.close(scope, Exit.void))
+  onTestFinished(async () => {
+    await close()
+    host.remove()
+    vi.restoreAllMocks()
+    window.history.replaceState(null, "", "/")
+  })
+  const root = await Effect.runPromise(
+    HtmlHydrate.hydrateEffect(Page, props, host, result.state).pipe(Scope.provide(scope)),
+  )
+  await Effect.runPromise(root.adopted)
+  expect(element(host, ".ms-lesson-stage")).toBe(stage)
+  const get = (selector: string) => element(host, selector)
+  const click = (selector: string) => get(selector).click()
+  const key = (selector: string, key: string) =>
+    get(selector).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+  const selected = () => get(".ms-lesson").dataset.beat
+  const panel = () => get(".ms-lesson-panel").dataset.panel
+  const outcome = () => get(".ms-lesson-status [data-outcome]").dataset.outcome
+  const seq = () => get(".ms-lesson-seq").dataset.seq
+  return { host, get, click, key, selected, panel, outcome, seq, close }
+}
+
+it("closes an acquired draft once on reset or lesson unmount, never on beat navigation", async () => {
+  const { click, selected, get, close } = await mount(resources)
+  const calls: draft.DraftCall[] = []
+  const hooks = draft.draftHooks
+  vi.spyOn(draft, "draftHooks").mockImplementation((files, record) =>
+    hooks(files, (call) => {
+      calls.push(call)
+      record(call)
+    }),
+  )
+  const start = '[data-action="start"]'
+  const pending = () => get(".ms-lesson-readouts").textContent?.includes("Acquired")
+  for (const end of ["reset", "unmount"]) {
+    click(start)
+    await expect.poll(pending).toBe(true)
+    click("[data-next]")
+    await expect.poll(selected).toBe("beat-2")
+    click("[data-prev]")
+    await expect.poll(pending).toBe(true)
+    expect(calls).toEqual([{ _tag: "acquire" }])
+    if (end === "reset") click(".ms-lesson .ms-reset")
+    else await close()
+    await expect.poll(() => calls.length).toBe(3)
+    expect(calls).toMatchObject([
+      { _tag: "acquire" },
+      { _tag: "release", exit: "Interrupted" },
+      { _tag: "releaseGrant", disposition: "Cancelled", commit: { seq: 2 } },
+    ])
+    calls.length = 0
+  }
+})
+
+it.each([
+  ["lint/overview", "Presets", "application", "migration"],
+  ["effect-ui/overview", "Read state", "initial", "failure"],
+  ["run-and-observe/choose-an-engine", "Engine", "Memory", "Cluster"],
+  ["run-and-observe/choose-an-engine", "Failure mode", "Scope close", "Shard handoff"],
+])("keeps the selected %s %s enabled and updates its pressed state", async (id, group, first, next) => {
+  const { get, click } = await mount(lesson(id))
+  const selector = `.ms-lesson-action-group[aria-label="${group}"]`
+  const selected = () => get(selector + ' button[aria-pressed="true"]')
+  expect(selected().hasAttribute("disabled")).toBe(false)
+  expect(selected().dataset.action).toBe(first)
+  click(selector + ` [data-action="${next}"]`)
+  await expect.poll(() => selected().dataset.action).toBe(next)
+  expect(get(selector + ` [data-action="${first}"]`).getAttribute("aria-pressed")).toBe("false")
+})
+
+it("server-renders every lesson, canonical pagination and curriculum slots", async () => {
+  for (const [index, item] of catalog.lessons.entries()) {
+    const { host } = await render(item)
+    expect(element(host, "h1").textContent).toBe(item.title)
+    expect(host.querySelectorAll(".ms-lesson-sidebar .ms-doc-section")).toHaveLength(26)
+    expect(host.querySelectorAll(".ms-lesson-drawer .ms-sidebar-link")).toHaveLength(catalog.lessons.length)
+    expect(host.querySelectorAll(".ms-lesson-beats section")).toHaveLength(item.beats.length)
+    expect(host.querySelectorAll(".ms-lesson-progress")).toHaveLength(item.beats.length > 1 ? 1 : 0)
+    expect(host.querySelectorAll(".ms-exercises li")).toHaveLength(item.exercises.length)
+    expect(host.querySelectorAll(".ms-boundary-columns section")).toHaveLength(
+      item.boundaryCards?.[0]?.columns.length ?? 0,
+    )
+    const previous = catalog.lessons[index - 1]
+    const next = catalog.lessons[index + 1]
+    expect(host.querySelector('[rel="prev"]')?.getAttribute("href")).toBe(
+      previous && "/docs/" + previous.id,
+    )
+    expect(host.querySelector('[rel="next"]')?.getAttribute("href")).toBe(next && "/docs/" + next.id)
+    expect(Boolean(host.querySelector(".ms-doc-actions .ms-fork"))).toBe(Boolean(item.companionScenario))
+    expect(host.querySelectorAll("[data-iae-tab]")).toHaveLength(item === deployment ? 7 : 0)
+    expect(host.querySelectorAll(".ms-terminology details dt")).toHaveLength(item.terminology?.length ?? 0)
+    expect(host.querySelectorAll(".ms-applications h3")).toHaveLength(item.applications?.length ?? 0)
+  }
+  const { host } = await render(call, true)
+  expect(element(host, ".ms-lesson-sidebar").textContent).toBe("Custom index")
+})
+
+it("draws hierarchy, initial entry, parallel regions, actual terminal kinds and activity edges on the server", async () => {
+  const { host } = await render(checkout)
+  const diagram = element(host, "[data-document-tree]")
+  expect(element(diagram, '[data-state-path=""]').dataset.active).toBe("true")
+  expect(element(diagram, '[data-state-path="Draft"]').dataset.active).toBe("true")
+  expect(diagram.textContent).toContain("Fulfilled, Done")
+  expect(diagram.textContent).toContain("Declined, Error")
+  expect(diagram.textContent).toContain("SubmitOrder, to Checkout")
+  expect(diagram.textContent).toContain("AuthorizePayment.Error")
+  expect(diagram.textContent?.match(/Checkout.Done, /gu)).toHaveLength(2)
+  expect(element(host, ".ms-lesson-facts").textContent).toContain("invoke AuthorizePayment")
+  expect(element(host, ".ms-lesson-facts").textContent).toContain("SubmitOrder [hasPositiveTotal]")
+  expect(element(host, ".ms-lesson-facts").textContent).toContain("Checkout.Done [state.restart] ↻")
+  const desk = await render(deployment)
+  expect(desk.host.querySelectorAll("[data-region]")).toHaveLength(2)
+  expect(desk.host.querySelectorAll('[data-state-path$=".Waiting"][data-active="true"]')).toHaveLength(2)
+})
+
+it("separates lesson navigation from live dispatch, refusal, retained cursors and reset after adoption", async () => {
+  const { get, click, selected, outcome, seq, host } = await mount(call)
+  expect(selected()).toBe("beat-1")
+  expect(host.querySelector(".ms-lesson-controls")).toBeNull()
+  click('[data-select-beat="beat-3"]')
+  await expect.poll(selected).toBe("beat-3")
+  expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=call-03")
+  expect(get('[data-state-path="Idle"]').dataset.active).toBe("true")
+  expect(get("#beat-3 .ms-lesson-note").textContent).toContain("Send Connect")
+  expect(seq()).toBe("1")
+  click('[data-action="Connect"]')
+  await expect.poll(outcome).toBe("Handled")
+  expect(selected()).toBe("beat-3")
+  expect(seq()).toBe("2")
+  expect(get('[data-state-path="Live"]').dataset.active).toBe("true")
+  expect(get('[data-state-path="Idle"]').dataset.active).toBe("false")
+  expect(get('[data-semantic-id="transition:Idle#0"]').textContent).toContain("Executed")
+  expect(get(".ms-call").dataset.level).toBe("Live")
+  expect(get("#beat-3 .ms-lesson-note").textContent).toContain("once more")
+  expect(get('[data-exercise-beat="beat-3"]').dataset.passed).toBe("false")
+  click('[data-action="Connect"]')
+  await expect.poll(outcome).toBe("Refused")
+  expect(seq()).toBe("2")
+  expect(get("#beat-3 .ms-lesson-note").textContent).toContain("refused")
+  expect(get('[data-exercise-beat="beat-3"]').dataset.passed).toBe("true")
+  expect(host.querySelectorAll('[data-state-path][data-active="true"]')).toHaveLength(2)
+  click("[data-next]")
+  await expect.poll(selected).toBe("beat-4")
+  expect(get('[data-exercise-beat="beat-3"]').dataset.passed).toBe("true")
+  expect(seq()).toBe("1")
+  click("[data-prev]")
+  await expect.poll(selected).toBe("beat-3")
+  expect(outcome()).toBe("Refused")
+  click(".ms-lesson .ms-reset")
+  await expect.poll(seq).toBe("1")
+  expect(get('[data-exercise-beat="beat-3"]').dataset.passed).toBe("false")
+  click('[data-jump="beat-8"]')
+  await expect.poll(selected).toBe("beat-8")
+  expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=call-08")
+})
+
+it("uses separate arrow keys for steps and roving tabs, copies the displayed diff and preserves the trace", async () => {
+  const { click, key, host, get, selected, panel, outcome } = await mount(call)
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
+  key('[data-select-beat="beat-1"]', "ArrowRight")
+  await expect.poll(selected).toBe("beat-2")
+  key("[data-next]", "ArrowRight")
+  await expect.poll(selected).toBe("beat-3")
+  click('[data-action="Connect"]')
+  await expect.poll(outcome).toBe("Handled")
+  click('[data-action="Connect"]')
+  await expect.poll(outcome).toBe("Refused")
+  const currentTab = '.ms-lesson-tabs [aria-selected="true"]'
+  key(currentTab, "ArrowRight")
+  await expect.poll(panel).toBe("Source")
+  expect(selected()).toBe("beat-3")
+  expect(get(currentTab).textContent).toBe("Source")
+  expect(host.querySelectorAll('.ms-lesson-tabs [tabindex="0"]')).toHaveLength(1)
+  expect(get(currentTab).getAttribute("aria-controls")).toBe(get(".ms-lesson-panel").id)
+  const source = beat(call, 3)
+  expect(host.querySelectorAll(".ms-lesson-source [data-changed]")).toHaveLength(source.changedLines.length)
+  expect(get(".ms-lesson-source [data-changed] .ms-line-number").textContent).toContain("+")
+  expect(host.querySelectorAll(".ms-lesson-source [data-highlight]").length).toBeGreaterThan(0)
+  expect(get(".ms-lesson-source [data-token=keyword]").textContent).toBe("import")
+  const lines = [...host.querySelectorAll(".ms-lesson-source .ms-source")].map((span) => span.textContent)
+  expect(lines.join("\n")).toBe(source.sourceCode)
+  click(".ms-lesson .ms-copy")
+  await expect.poll(() => write.mock.calls.length).toBe(1)
+  expect(write).toHaveBeenCalledWith(source.sourceCode)
+  key(currentTab, "End")
+  await expect.poll(panel).toBe("Evidence")
+  expect(
+    [...host.querySelectorAll(".ms-lesson-trace li")].map((li) => li.getAttribute("data-outcome")),
+  ).toEqual(["Step", "Handled", "Refused"])
+  expect(get(".ms-lesson-readouts").textContent).toContain("snapshot.at(Live)")
+  expect(get(".ms-lesson-trace li:last-child").textContent).toContain("#2")
+  key(currentTab, "Home")
+  await expect.poll(panel).toBe("Topology")
+  expect(get('[data-state-path="Live"]').dataset.active).toBe("true")
+  key("[data-prev]", "ArrowLeft")
+  await expect.poll(selected).toBe("beat-2")
+})
+
+it.each(catalog.lessons)(
+  "shows and copies each complete $title program with its excerpt markings",
+  async (item) => {
+    const { click, host, selected, panel } = await mount(item)
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
+    click(".ms-lesson-preview button")
+    await expect.poll(panel).toBe("Source")
+    for (const [index, frame] of item.beats.entries()) {
+      if (index) click("[data-next]")
+      await expect.poll(selected).toBe(frame.id)
+      const program = catalog.getPlaygroundExample(frame.playgroundExampleId)!.sourceCode
+      const lines = [...host.querySelectorAll(".ms-lesson-source .ms-code-line")]
+      const source = (line: Element) => element(line, ".ms-source").textContent
+      expect(lines.map(source).join("\n")).toBe(program)
+      const excerpt = frame.sourceCode.split("\n")
+      for (const [attr, numbers] of [
+        ["data-highlight", frame.highlightLines.map((span) => span.startLine)],
+        ["data-changed", frame.changedLines],
+      ] as const) {
+        const expected = excerpt.filter((_, i) => numbers.includes(i + 1))
+        expect(lines.filter((line) => line.hasAttribute(attr)).map(source)).toEqual(expected)
+      }
+      click(".ms-lesson .ms-copy")
+      await expect.poll(() => write.mock.calls.length).toBe(index + 1)
+      expect(write).toHaveBeenLastCalledWith(program)
+    }
+  },
+)
+
+it("returns from a source-only beat to the next chart's topology", async () => {
+  const { chart, createRuntime, ...source } = beat(call, 1)
+  expect(chart && createRuntime).toBeDefined()
+  vi.spyOn(catalog, "getLesson").mockReturnValue({ ...call, beats: [source, beat(call, 2)] })
+  const { panel, click } = await mount(call)
+  expect(panel()).toBe("Source")
+  click("[data-next]")
+  await expect.poll(panel).toBe("Topology")
+})
+
+it("adopts explicit beat fragments without advancing the simulator on scroll", async () => {
+  window.history.replaceState(null, "", "/docs/start/getting-started#beat-3")
+  const { selected, seq, click } = await mount(call)
+  await expect.poll(selected).toBe("beat-3")
+  click('[data-action="Connect"]')
+  await expect.poll(seq).toBe("2")
+  window.dispatchEvent(new Event("scroll"))
+  expect(selected()).toBe("beat-3")
+  window.history.replaceState(null, "", "#beat-6")
+  window.dispatchEvent(new Event("hashchange"))
+  await expect.poll(selected).toBe("beat-6")
+  expect(seq()).toBe("1")
+})
+
+it("loads only the requested lesson for section, lesson and example links", async () => {
+  const browser = createBrowserCatalog()
+  expect(browser.catalog.lessons.every((item) => !item.beats[0]?.chart)).toBe(true)
+  const route = SiteRoute.DocsSection({ params: { section: "start" } })
+  await browser.loader(route)?.()
+  expect(browser.loader(route)).toBeUndefined()
+  expect(browser.catalog.lessons.filter((item) => item.beats[0]?.chart)).toEqual([call])
+  await browser.loader(SiteRoute.Playground({ search: { example: "packing-02" } }))?.()
+  expect(browser.catalog.getPlaygroundExample("packing-02")?.sourceCode).toContain("Query.option")
+  for (const item of catalog.lessons) {
+    await browser.loader(SiteRoute.DocsLesson({ params: { section: item.sectionId, slug: item.slug } }))?.()
+    expect(browser.catalog.getLesson(item.id)).toBe(item)
+  }
+  for (const example of ["recovery-readiness-01", "migration-commit-01"]) {
+    await browser.loader(SiteRoute.Playground({ search: { example } }))?.()
+    expect(browser.catalog.getPlaygroundExample(example)).toEqual(catalog.getPlaygroundExample(example))
+  }
+  expect(browser.catalog.playgroundExamples).toEqual(catalog.playgroundExamples)
+})
+
+it.each([
+  [queries, "Finish", "Ready"],
+  [checkout, "submit", "Authorizing"],
+  [migrations, "migrate", "Ledger"],
+] as const)(
+  "shares the running instance across readings of the same chart in $0.title",
+  async (item, action, state) => {
+    const { get, click, selected } = await mount(item)
+    click('[data-action="' + action + '"]')
+    const paths = () => get(".ms-lesson-configuration .ms-lesson-paths").textContent
+    await expect.poll(paths).toContain(state)
+    click('[data-select-beat="beat-' + item.beats.length + '"]')
+    await expect.poll(selected).toBe("beat-" + item.beats.length)
+    expect(paths()).toContain(state)
+    click(".ms-lesson .ms-reset")
+    await expect.poll(paths).not.toContain(state)
+  },
+)
+
+it.each([
+  [queries, "Finish", "Ship"],
+  [checkout, "reenter", "501"],
+] as const)(
+  "retains mutually exclusive exercise results until reset in $0.title",
+  async (item, first, second) => {
+    const { host, click, selected } = await mount(item)
+    const passes = () => host.querySelectorAll('.ms-exercises [data-passed="true"]').length
+    click('[data-action="' + first + '"]')
+    await expect.poll(passes).toBe(1)
+    click("[data-next]")
+    await expect.poll(selected).toBe("beat-2")
+    click('[data-action="' + second + '"]')
+    await expect.poll(passes).toBe(2)
+    click(".ms-lesson .ms-reset")
+    await expect.poll(passes).toBe(0)
+  },
+)
+
+it("changes only the prepared migration frame to Ledger and restores Account on reset", async () => {
+  const { get, click, host, panel, outcome } = await mount(migrations)
+  const title = () => get("[data-document-tree] strong").textContent?.split(",")[0]
+  expect(title()).toBe("Account")
+  click('[data-action="migrate"]')
+  await expect.poll(outcome).toBe("Handled")
+  expect(title()).toBe("Ledger")
+  expect(get(".ms-lesson-configuration .ms-lesson-paths").textContent).toBe("Ledger")
+  click(".ms-lesson-tabs button:last-child")
+  await expect.poll(panel).toBe("Evidence")
+  expect(
+    [...host.querySelectorAll(".ms-lesson-trace .ms-lesson-paths")].map((node) => node.textContent),
+  ).toEqual(["Account", "Ledger"])
+  click(".ms-lesson .ms-reset")
+  click(".ms-lesson-tabs button:first-child")
+  await expect.poll(panel).toBe("Topology")
+  expect(title()).toBe("Account")
+})
+
+it("keeps every syntax pigment legible on inserted source lines in both polarities", () => {
+  for (const colors of Object.values(siteTokens)) {
+    const syntax = Object.entries(colors).filter(([name]) => name.startsWith("syn-"))
+    expect(syntax.length).toBeGreaterThan(0)
+    for (const [, pigment] of syntax) {
+      for (const vision of visions)
+        expect(contrastRatio(pigment, colors["ok-soft"], vision)).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+})
+
+it("follows the machine with its data, its stuck order, its secrets, two decisions, four measurements and the starting points", async () => {
+  const page = await Effect.runPromise(
+    HtmlServer.renderToHtml(SiteApp, { catalog, initialRoute: SiteRoute.Home() }),
+  )
+  expect(page.failures).toEqual([])
+  const host = document.createElement("div")
+  host.innerHTML = page.html
+  expect(element(host, ".ms-hero h1").textContent).toBe("Your TypeScript is the spec.")
+  expect(element(host, '.ms-primary[href="/docs/start/getting-started"]').textContent).toBe(
+    "Start Tutorial →",
+  )
+  expect(element(host, ".ms-install code").textContent).toBe("pnpm add effect @radiantops/motive")
+  // Beside each install command, the same offer for a reader whose agent does the reading.
+  for (const place of [".ms-hero-actions", ".ms-start"])
+    expect([...host.querySelectorAll(place + " .ms-install")].map((button) => button.textContent)).toEqual([
+      "pnpm add effect @radiantops/motive",
+      "Copy instructions for your agent",
+    ])
+  expect(host.querySelectorAll("motive-machine .ms-floor")).toHaveLength(4)
+  expect([...host.querySelectorAll(".ms-floor h2")].map((title) => title.textContent)).toEqual([
+    "Composable state machines, checked by TypeScript.",
+    "Timers, activities, and fair resource scheduling.",
+    "Atomic commits and crash recovery.",
+  ])
+  expect([...host.querySelectorAll(".ms-beat h2")].map((title) => title.textContent)).toEqual([
+    "Data lives on the state that owns it.",
+    "Every outcome handled. Still stuck.",
+    "Save the key, not the secret.",
+    "Same machine. You choose what it survives.",
+    "Fast in memory. Delta writes in Postgres.",
+    "Swap one Layer. Your app stays put.",
+    "Start building.",
+  ])
+  expect([...host.querySelectorAll(".ms-metric-value")].map((value) => value.textContent)).toEqual([
+    "11.3 µs",
+    "708 B",
+    "10,000",
+    "4.5 KB",
+  ])
+  expect([...host.querySelectorAll(".ms-engine-list code")].map((name) => name.textContent)).toEqual([
+    "StatechartEngine.layerMemory",
+    "BrowserStatechartEngine.layer",
+    "ClusterStatechartEngine.layerSingle",
+  ])
+  const home = element(host, ".ms-home").textContent!
+  expect(home).toContain("78,000 transitions a second on one thread, measured on a two-state counter")
+  expect(home).toContain("runs the same checkpoint write count as a single activity")
+  expect(home).toContain("Average WAL per step for a machine holding a 100 KB unchanged field")
+  expect(element(host, '[data-floor="3"]').textContent).toContain(
+    "Saved Activity outcomes are not re-run; work still in flight, or outbound settlement after a crash, can retry under a stable idempotency key and monotonic settlement order",
+  )
+  expect(home).toContain("while durable storage stays intact")
+  expect(home).toContain("after shard lock expiry")
+  expect(home).toContain("any host supplying a memory timeline")
+  expect(home).toContain("plus livelocks when you add a liveness property")
+  expect(home).toContain("outcomes you supply, up to your search bound, to surface deadlocks")
+  expect(home).toContain("When you need Docker, Fly.io, or AWS ECS + RDS, swap one")
+  expect(home).not.toMatch(/[\u2013\u2014]|statecharts?\b/u)
+  // The press runs on without the visitor, and never asks them to leave.
+  expect(host.textContent).not.toMatch(/close this tab|come back/iu)
+  expect(
+    [...host.querySelectorAll('[data-floor="3"] .ms-readout dt')].map((name) => name.textContent),
+  ).toEqual(["Worker", "Stamp", "Effect count", "IndexedDB"])
+  // Every control the machine binds is in the server's HTML, so nothing shifts when it mounts.
+  expect(
+    [...host.querySelectorAll<HTMLElement>("motive-machine [data-do]")].map((node) => node.dataset.do),
+  ).toEqual(["source", "drop", "drop5", "flip", "snap", "recurse", "turn", "supply", "power"])
+  expect(
+    [...host.querySelectorAll("[data-policy]")].map((node) => node.getAttribute("aria-pressed")),
+  ).toEqual(["true", "false", "false", "false"])
+  expect([...host.querySelectorAll("[data-policy]")].map((node) => node.textContent)).toEqual([
+    "FIFO",
+    "Priority",
+    "Bounded",
+    "WFQ",
+  ])
+  // Each instruction stands in its floor's layer, which the page's scrolling never moves.
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-cues]")].map((layer) =>
+      [...layer.querySelectorAll<HTMLElement>("[data-cue]")].map((node) => node.dataset.cue),
+    ),
+  ).toEqual([["drop", "flip"], ["socket", "well"], ["dial", "supply"], ["power"]])
+  expect(host.querySelector(".ms-side :is([data-do], [data-policy])")).toBeNull()
+  const live = element(host, ".ms-hero-actions .ms-live")
+  expect(element(host, "#" + live.getAttribute("aria-labelledby")).textContent).toBe(
+    "Watch live TypeScript",
+  )
+  expect(element(host, "#" + live.getAttribute("aria-describedby")).textContent).toBe("Loading machine")
+  expect(live.getAttribute("aria-expanded")).toBe("false")
+  expect(element(host, ".ms-header .ms-wordmark").textContent).toBe("Motiveby RadiantOps")
+  // The page is static files. It asks for no cluster host and draws no chart.
+  expect(host.querySelector(".ms-instrument, [data-hero-runtime-bar], [data-iae]")).toBeNull()
+  expect([...host.querySelectorAll(".ms-start a")].map((a) => a.getAttribute("href"))).toEqual([
+    "/docs/start/getting-started",
+    "/docs/start/crash-course",
+    "/playground",
+    "/workbench",
+  ])
+  expect(element(host, '.ms-hero a[href="/playground"]').textContent).toBe("Playground")
+})
+
+it("keeps parallel-region wire data in Evidence and separates Reset from Reset demo", async () => {
+  const { get, click, selected, panel } = await mount(lesson("state-modeling/parallel-states"))
+  click('[data-select-beat="beat-3"]')
+  await expect.poll(selected).toBe("beat-3")
+  expect(get(".ms-lesson-readouts dd").textContent).toBe("{ Door, Payment }")
+  expect(get('[data-action="Reset"]').textContent).toBe("Reset")
+  expect(get(".ms-lesson-status .ms-reset").textContent).toBe("Reset demo")
+  click(".ms-lesson-tabs button:last-child")
+  await expect.poll(panel).toBe("Evidence")
+  expect(get(".ms-lesson-readouts dd").textContent).toBe(
+    '{"Door":{"_tag":"Door"},"Payment":{"_tag":"Payment"}}',
+  )
+})
+
+it("shows the timer generation in Topology and keeps the complete occurrence in Evidence", async () => {
+  const { get, click, selected, panel, seq } = await mount(lesson("completion-and-history/deep-history"))
+  click("[data-next]")
+  await expect.poll(selected).toBe("beat-2")
+  for (const action of ["Resume", "EditWorkspace", "BeginEditing"]) {
+    const last = seq()
+    click('[data-action="' + action + '"]')
+    await expect.poll(seq).not.toBe(last)
+  }
+  expect(get(".ms-lesson-readouts").textContent).toContain("Autosave · gen 4")
+  click(".ms-lesson-tabs button:last-child")
+  await expect.poll(panel).toBe("Evidence")
+  expect(get(".ms-lesson-readouts").textContent).toContain('["Ref/v1","Editor"')
+})
+
+it("labels complete checkout runs separately from individual sends and names timer occurrences", async () => {
+  const { host } = await render(checkout)
+  const labels = Array.from(host.querySelectorAll(".ms-lesson-actions button"), (b) => b.textContent)
+  expect(labels).toContain("Run $42")
+  expect(labels).toContain("Submit $42")
+  expect(labels).not.toContain("$42")
+  const timers = await render(lesson("time/restart-and-cancel"))
+  expect(element(timers.host, ".ms-prose").textContent).toContain(
+    ".restart(Reminder) or .cancel(Expiration)",
+  )
+})

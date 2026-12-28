@@ -1,0 +1,931 @@
+// @vitest-environment happy-dom
+import { spawnSync } from "node:child_process"
+import {
+  mkdirSync,
+  symlinkSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { join } from "node:path"
+import { Statechart, issues } from "@radiantops/motive"
+import { analyzeChartStyleSource } from "@radiantops/motive-lint"
+import { Effect, Exit, Option, Scope } from "effect"
+import { HtmlHydrate, HtmlServer } from "effect/ui/html"
+import { bundleBrowser } from "../scripts/build-site.mjs"
+import { SiteRoute } from "../src/contracts.js"
+import { createSiteCatalog } from "../src/data/catalog.js"
+import { SiteApp } from "../src/pages/SiteApp.js"
+import { buildSearchIndex } from "../src/search/index.js"
+import { querySearchIndex } from "../src/search/query.js"
+import { analyzeBrowserChartStyle } from "../src/playground/diagnostics.js"
+import { codes, inspectInvoice, specimen } from "../src/lessons/wave2f/lint.js"
+import { panel } from "../src/lessons/wave2f/effect-ui.js"
+import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
+import { hostSource } from "../src/lessons/wave2f/views-and-rpc.js"
+import { deployment, deploymentSections } from "../src/lessons/deployment.js"
+import ts from "typescript-ts6"
+import { expect, it, onTestFinished, vi } from "vitest"
+import { previewRange } from "../src/lessons/authoring.js"
+import { valueOf } from "../src/lessons/runtime.js"
+import { wave2fLessons } from "../src/lessons/wave2f/index.js"
+import { curriculum } from "../src/lessons/curriculum.js"
+import { sources } from "../src/lessons/wave2f/sources.js"
+import { rehearsal } from "../src/lessons/wave2f/charts/host.js"
+
+const root = join(import.meta.dirname, "../src/lessons/wave2f")
+const workspace = join(import.meta.dirname, "../../..")
+function runtime(exampleId: string) {
+  const beat = wave2fLessons
+    .flatMap(({ lesson }) => lesson.beats)
+    .find((b) => b.playgroundExampleId === exampleId)
+  if (!beat?.createRuntime) throw new Error("No live example " + exampleId)
+  const run = beat.createRuntime()
+  onTestFinished(() => run.dispose?.())
+  return run
+}
+
+it("derives the browser exhibits verbatim from all compiled modules", async () => {
+  const charts = join(root, "charts")
+  const lines = readdirSync(charts)
+    .filter((name) => name.endsWith(".ts"))
+    .sort()
+    .map((name) => {
+      const text = readFileSync(join(charts, name), "utf8").trimEnd()
+      const escaped = text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
+      return "  " + name.slice(0, -3) + ": `" + escaped + "`,\n"
+    })
+  const generated =
+    "// Generated from wave2f/charts. Refresh with wave2f.test.ts --update.\nexport const sources = {\n" +
+    lines.join("") +
+    "}\n"
+  await expect(generated).toMatchFileSnapshot("../src/lessons/wave2f/sources.ts")
+})
+
+function checkSource(name: string, source: string) {
+  expect(source).not.toMatch(
+    /["'`]node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
+  )
+  expect(analyzeChartStyleSource(name, source)).toEqual([])
+}
+
+it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
+  const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((file) => file.isFile())
+  expect(files.length).toBeGreaterThan(0)
+  for (const file of files) {
+    checkSource(file.name, readFileSync(join(file.parentPath, file.name), "utf8"))
+  }
+})
+
+import { wave2fPaths as paths } from "./exercisePaths.js"
+
+const pages = curriculum
+  .filter((s) =>
+    ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
+  )
+  .flatMap((s) => s.pages)
+const counts = [1, 6, 2, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2]
+it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
+  expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
+    pages.map(({ id, title }) => ({ id, title })),
+  )
+  const examples = wave2fLessons.flatMap((w) => w.examples)
+  expect(examples.map((e) => e.id)).toEqual(
+    pages.flatMap((page, i) =>
+      Array.from(
+        { length: counts[i]! },
+        (_, j) =>
+          (page.slug === "overview" ? page.id.split("/")[0]! : page.slug) +
+          "-" +
+          String(j + 1).padStart(2, "0"),
+      ),
+    ),
+  )
+  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([
+    "build-a-machine-02",
+    "views-and-rpc-02",
+  ])
+  expect(new Set(examples.map((e) => e.sourceCode))).toEqual(
+    new Set([...Object.values(sources), hostSource]),
+  )
+})
+
+for (const { lesson, examples } of wave2fLessons) {
+  it(lesson.id + " has live, clean, resettable programs and parseable previews", () => {
+    expect(lesson.beats.length).toBe(examples.length)
+    for (const [i, beat] of lesson.beats.entries()) {
+      const example = examples[i]!
+      expect(example.id).toBe(beat.playgroundExampleId)
+      expect(example.beatId).toBe(beat.id)
+      expect(example.lessonId).toBe(lesson.id)
+      expect(example.sourceCode).toBe(beat.sourceCode)
+      expect(example.chart).toBe(beat.chart)
+      expect(Statechart.isStatechart(beat.chart)).toBe(true)
+      for (const chart of [beat.chart!, ...(beat.relatedCharts ?? [])]) expect(issues(chart)).toEqual([])
+      const { start, end } = previewRange(beat)
+      const focus = beat.highlightLines[0]!.startLine
+      expect(start).toBeLessThan(focus)
+      expect(end).toBeGreaterThanOrEqual(focus)
+      const preview = beat.sourceCode.split("\n").slice(start, end).join("\n")
+      expect(ts.transpileModule(preview, { reportDiagnostics: true }).diagnostics).toEqual([])
+      const run = runtime(example.id)
+      const initial = run.snapshot()
+      expect(initial.trace.length).toBeGreaterThan(0)
+      expect(run.dispatch("undeclared")).toBe(initial)
+      expect(initial.actions.some((a) => a.enabled)).toBe(true)
+      for (const command of initial.actions) {
+        const current = run.snapshot()
+        const after = run.dispatch(command.id)
+        expect(after !== current).toBe(command.enabled)
+        expect(run.reset()).toEqual(initial)
+      }
+    }
+  })
+  it(lesson.id + " requires live exercise evidence and clears it on reset", () => {
+    const solutions = paths[lesson.slug === "overview" ? lesson.sectionId : lesson.slug]!
+    expect(solutions.length).toBeGreaterThan(0)
+    expect(lesson.exercises.length).toBe(solutions.length)
+    for (const [i, exercise] of lesson.exercises.entries()) {
+      const beat = lesson.beats.find((b) => b.id === exercise.beatId)!
+      const run = runtime(beat.playgroundExampleId)
+      expect(exercise.check!(run.snapshot())).toBe(false)
+      for (const id of solutions[i]!) {
+        const before = run.snapshot()
+        expect(run.dispatch(id)).not.toBe(before)
+      }
+      expect(exercise.check!(run.snapshot())).toBe(true)
+      expect(exercise.check!(run.reset())).toBe(false)
+    }
+  })
+}
+
+it("keeps memory scopes isolated and repeats a start without publishing", () => {
+  const a = runtime("concepts-01")
+  const b = runtime("concepts-01")
+  expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
+  expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
+  const pair = runtime("introduction-03")
+  expect(valueOf(pair.snapshot(), "StartAck")).toBe("Started")
+  expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
+  expect(pair.snapshot().seq).toBe(1)
+  expect(valueOf(runtime("introduction-05").dispatch("Paint"), "East now")).toBe("pine #2")
+  expect(Effect.runSync(rehearsal).outcome).toBe("Started")
+})
+
+it("distinguishes the explicit return path and deep history", () => {
+  for (const id of ["honest-comparison-01", "honest-comparison-02"]) {
+    const run = runtime(id)
+    run.dispatch("Assign")
+    expect(valueOf(run.dispatch("Pause"), "Assigned.assignee")).toBe("absent")
+    expect(valueOf(run.dispatch("Resume"), "Assigned.assignee")).toBe(id.endsWith("02") ? "Ada" : "absent")
+  }
+})
+it("retains the prior head and trace for both rejected folds", () => {
+  for (const [example, id] of [
+    ["macrostep-02", "Drain"],
+    ["macrosteps-and-atomic-publication-03", "Rush"],
+  ] as const) {
+    const run = runtime(example)
+    const saved = run.snapshot()
+    const next = run.dispatch(id)
+    expect(next.activePaths).toEqual(saved.activePaths)
+    expect(next.trace).toEqual(saved.trace)
+    expect(next.seq).toBe(saved.seq)
+  }
+  const strip = runtime("macrostep-01").dispatch("Drain")
+  expect(strip.trace).toHaveLength(2)
+  expect(strip.readouts.filter((r) => r.label.startsWith("Round")).map((r) => r.value)).toEqual([
+    "e:Drain → FirstHop",
+    "always → SecondHop",
+    "e:Finish → Settled",
+  ])
+})
+
+it("falls back only when the descendant declines", () => {
+  const run = runtime("events-selection-and-refusal-01")
+  expect(valueOf(run.dispatch("neither"), "Simulator")).toBe("Unhandled")
+  expect(valueOf(run.dispatch("parent"), "Winner")).toBe("Receiver")
+  expect(run.dispatch("Refuse").trace.at(-1)?.outcome).toBe("Handled")
+})
+it("restores the right depths and fresh Editor lifetimes", () => {
+  for (const [id, path] of [
+    ["Ordinary", "Workspace.Browsing"],
+    ["Shallow", "Workspace.Editing.Title"],
+    ["Deep", "Workspace.Editing.Body"],
+  ] as const) {
+    const run = runtime("state-topology-and-history-01")
+    const first = valueOf(run.dispatch("Edit"), "Current timer")
+    run.dispatch("Write")
+    run.dispatch("Pause")
+    const restored = run.dispatch(id)
+    expect(restored.activePaths).toContain(path)
+    expect(valueOf(restored, "Current timer")).not.toBe(first)
+    expect(valueOf(restored, "Current timer") === "—").toBe(id === "Ordinary")
+  }
+  for (const id of ["Deep", "Shallow"]) {
+    const run = runtime("state-topology-and-history-02")
+    const initial = run.snapshot()
+    const moved = run.dispatch("Forward")
+    run.dispatch("Pause")
+    expect(run.dispatch(id).activePaths).toEqual((id === "Deep" ? moved : initial).activePaths)
+  }
+})
+it("distinguishes all root outcomes and surviving host cleanup", () => {
+  for (const [id, status] of Object.entries({
+    Finish: "Done",
+    Fail: "Error",
+    Crash: "Escalated",
+    Interrupt: "Interrupted",
+    Cancel: "Cancelled",
+  })) {
+    const run = runtime("completion-and-terminal-lifecycle-01")
+    expect(valueOf(run.snapshot(), "Status")).toBe("Running")
+    const end = run.dispatch(id)
+    expect(valueOf(end, "Status")).toBe(status)
+    expect(valueOf(end, "Stop intents")).toBe("1")
+  }
+  const batch = runtime("completion-and-terminal-lifecycle-03")
+  expect(valueOf(batch.dispatch("editorial"), "Checks.Done")).toBe("pending")
+  expect(valueOf(batch.dispatch("legal"), "Checks.Done")).toBe("editorial Failure, legal Success")
+})
+it("releases a dirty notes page and remounts without losing ticket state", () => {
+  const run = runtime("nested-routing-01")
+  expect(valueOf(run.dispatch("type"), "Page")).toBe("Dirty")
+  expect(valueOf(run.dispatch("back"), "Page")).toBe("released")
+  run.dispatch("assign")
+  expect(valueOf(run.dispatch("open"), "Page")).toBe("Clean")
+  expect(valueOf(run.snapshot(), "Ticket")).toBe("Assigned #2")
+})
+
+it.each([
+  ["typescript-ts6", "6.0.3"],
+  ["typescript", "7.0.2"],
+] as const)(
+  "checks standalone programs and rejects two missing contracts under %s",
+  (compiler, version) => {
+    const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-"))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    const compilerRoot = join(workspace, "node_modules", compiler)
+    expect(JSON.parse(readFileSync(join(compilerRoot, "package.json"), "utf8")).version).toBe(version)
+    const write = (name: string, text: string) => writeFileSync(join(dir, name), text)
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        extends: "../../../tsconfig.base.json",
+        compilerOptions: { strict: true, skipLibCheck: false, noEmit: true, types: ["node"] },
+        include: ["*.ts"],
+      }),
+    )
+    const modules = join(dir, "node_modules/@radiantops")
+    mkdirSync(modules, { recursive: true })
+    symlinkSync(join(workspace, "packages/motive-rpc"), join(modules, "motive-rpc"), "dir")
+    const ui = new Map<string, string>()
+    const prose = new Set<string>()
+    for (const { lesson, examples } of wave2fLessons) {
+      for (const example of examples) {
+        if (
+          compiler === "typescript-ts6" &&
+          /from "(?:effect[/]ui|@radiantops[/]motive-ui-effect)/u.test(example.sourceCode)
+        ) {
+          ui.set(example.id, example.sourceCode)
+          continue
+        }
+        write(example.id + ".ts", example.sourceCode)
+      }
+      for (const { blocks } of lesson.proseSections)
+        for (const block of blocks) {
+          if (block._tag !== "Code" || block.language !== "ts") continue
+          const name = block.filename!
+          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+\.ts$/u)
+          expect(prose.has(name)).toBe(false)
+          checkSource(name, block.code)
+          prose.add(name)
+          write(name, block.code)
+        }
+    }
+    expect(prose.size).toBeGreaterThanOrEqual(4)
+    function compile() {
+      const result = spawnSync(
+        process.execPath,
+        [join(compilerRoot, "bin/tsc"), "-p", ".", "--pretty", "false", "--noErrorTruncation"],
+        { cwd: dir, encoding: "utf8", timeout: 180000 },
+      )
+      if (result.error) throw result.error
+      return { status: result.status, diagnostics: result.stdout + result.stderr }
+    }
+    expect(compile()).toEqual({ status: 0, diagnostics: "" })
+    function checkPeer() {
+      expect([...ui.keys()]).toEqual(["nested-routing-01", "effect-ui-01", "effect-ui-02"])
+      for (const [id, code] of ui) write(id + ".ts", code)
+      const peer = compile()
+      expect(peer.status).not.toBe(0)
+      expect(peer.diagnostics.trim()).toMatch(
+        /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
+      )
+      for (const id of ui.keys()) rmSync(join(dir, id + ".ts"))
+    }
+    if (compiler === "typescript-ts6") checkPeer()
+    write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))
+    const witnesses = [
+      [
+        "missing-outcome.ts",
+        sources.deadline.replace("on(Deadline.Done, Expired),", ""),
+        "WorkOutcomeNeedsHandler",
+      ],
+    ] as const
+    for (const [name, code] of witnesses) write(name, code)
+    const { status, diagnostics } = compile()
+    expect([1, 2]).toContain(status)
+    const errors = diagnostics.trim().split(/\n(?=\S.*\(\d+,\d+\): error TS)/u)
+    expect(errors).toHaveLength(witnesses.length)
+    for (const [name, code, law] of witnesses) {
+      const line = code.split("\n").findIndex((s) => s.includes("Statechart.make(")) + 1
+      expect(errors.find((message) => message.startsWith(name + "(" + line + ","))).toContain(law)
+    }
+  },
+  365000,
+)
+
+it("executes the comparison and diagnostic listings against installed Effect and Motive", () => {
+  const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-run-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  for (const { lesson } of wave2fLessons)
+    for (const { blocks } of lesson.proseSections)
+      for (const block of blocks) {
+        if (block._tag === "Code" && block.language === "ts")
+          writeFileSync(join(dir, block.filename!), block.code)
+      }
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+ import { Effect, PrimaryKey } from "effect"
+ import { WorkflowEngine } from "effect/workflow"
+ import { step } from "./effect-machine.ts"
+ import { AssignTicket, live } from "./workflow.ts"
+ import { findings } from "./preemption.ts"
+ import { original, changed } from "./keyed-approval.ts"
+ import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
+ import { runContention } from "./recipe-cross-root-pool.ts"
+ const assigned = step({ _tag: "Open" }, { _tag: "Assign", assignee: "Ada" })
+ const resumed = step(step(assigned, { _tag: "Pause" }), { _tag: "Resume" })
+ const result = await Effect.runPromise(
+   AssignTicket.execute({ticket:"42", assignee:"Ada", request:"assign-1"}).pipe(
+     Effect.provide(live((ticket, who) => Effect.succeed(ticket + "/" + who))),
+     Effect.provide(WorkflowEngine.layerMemory),
+     Effect.timeout("4 seconds")
+   )
+ )
+ const deploy = Effect.runSync(verifyDeploy)
+ const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
+ console.log(JSON.stringify({
+   resumed,
+   result,
+   issues: findings.map(i => i._tag),
+   keys: [original, changed].map(x => PrimaryKey.value(x)),
+   deploy: { status: deploy.status, reached: deploy.reachability.reached },
+   contention,
+ }))
+ `,
+    ],
+    { cwd: dir, encoding: "utf8", timeout: 12000 },
+  )
+  expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
+  const parsed = JSON.parse(result.stdout)
+  expect(parsed).toMatchObject({
+    resumed: { _tag: "Assigned", assignee: "Ada" },
+    result: "42/Ada",
+    issues: ["ListenerAlwaysPreempted"],
+    keys: ["signoff-7", "signoff-7"],
+    deploy: { status: "Passed" },
+    contention: {
+      events: ["acquire:job-1", "release:job-1", "acquire:job-2", "release:job-2"],
+      outcomes: ["Done", "Done"],
+    },
+  })
+  expect(parsed.deploy.reached).toEqual(expect.arrayContaining(["Waiting", "Deployed", "Exhausted"]))
+}, 15000)
+
+it("bundles the browser-paired server recipe without host or Node imports", async () => {
+  const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-browser-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const recipe = wave2fLessons
+    .flatMap(({ lesson }) => lesson.proseSections)
+    .flatMap(({ blocks }) => blocks)
+    .find((block) => block._tag === "Code" && block.filename === "recipe-browser-server-page.ts")
+  if (recipe?._tag !== "Code") throw new Error("Missing recipe-browser-server-page.ts snippet")
+  const entry = join(dir, "recipe-browser-server-page.ts")
+  writeFileSync(entry, recipe.code)
+  const files = await bundleBrowser({ page: entry })
+  expect(files.has("page.js")).toBe(true)
+  for (const source of files.values())
+    expect(source).not.toMatch(/from\s+["']node:|MOTIVE_GATEWAY_SECRET|@alchemy\.run\//iu)
+}, 30000)
+
+it("runs the browser recipe through a session gateway against the starter policy", () => {
+  const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-live-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const radiantModules = join(dir, "node_modules/@radiantops")
+  const effectModules = join(dir, "node_modules/@effect")
+  mkdirSync(radiantModules, { recursive: true })
+  mkdirSync(effectModules, { recursive: true })
+  symlinkSync(join(workspace, "packages/motive-rpc"), join(radiantModules, "motive-rpc"), "dir")
+  symlinkSync(
+    join(workspace, "packages/motive-alchemy/node_modules/@effect/platform-node"),
+    join(effectModules, "platform-node"),
+    "dir",
+  )
+  const recipe = wave2fLessons
+    .flatMap(({ lesson }) => lesson.proseSections)
+    .flatMap(({ blocks }) => blocks)
+    .find((block) => block._tag === "Code" && block.filename === "recipe-browser-server-page.ts")
+  if (recipe?._tag !== "Code") throw new Error("Missing recipe-browser-server-page.ts snippet")
+  writeFileSync(join(dir, "recipe-browser-server-page.ts"), recipe.code)
+  writeFileSync(
+    join(dir, "starter-ticket.ts"),
+    readFileSync(join(workspace, "starters/ticket-alchemy/src/ticket.ts"), "utf8"),
+  )
+  writeFileSync(
+    join(dir, "starter-policy.ts"),
+    readFileSync(join(workspace, "starters/ticket-alchemy/src/policy.ts"), "utf8"),
+  )
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--no-warnings=ExperimentalWarning",
+      "--input-type=module",
+      "-e",
+      `
+ import { WebSocket as NodeWebSocket } from "@effect/platform-node/NodeWS"
+ import { Statechart } from "@radiantops/motive"
+ import * as MotiveAlchemy from "@radiantops/motive-alchemy"
+ import { connect } from "@radiantops/motive-alchemy/client"
+ import * as Node from "@radiantops/motive-alchemy/node"
+ import { AccessDenied } from "@radiantops/motive-rpc"
+ import { Effect, Option, Redacted } from "effect"
+ import { authorize } from "./starter-policy.ts"
+ import { TicketChart, TicketSurface, ticketId } from "./starter-ticket.ts"
+ import { formatTicketStatus, mountTicketPage } from "./recipe-browser-server-page.ts"
+
+ const rawToken = "a".repeat(64)
+ const memberToken = Redacted.make(rawToken)
+ const sessionCookie = "motive_session=valid-member"
+
+ const app = MotiveAlchemy.make({
+   name: "ticket",
+   registrations: TicketChart.toLayer(),
+   rpc: [
+     MotiveAlchemy.expose(TicketSurface, {
+       authorize: ({ payload }, headers) =>
+         payload.instanceId === ticketId
+           ? authorize(headers, memberToken)
+           : Effect.fail(new AccessDenied()),
+     }),
+   ],
+   beforeServe: Effect.gen(function* () {
+     const ticket = (yield* TicketChart.client)(Statechart.id(ticketId))
+     yield* ticket.start({ ticketId })
+   }),
+ })
+
+ const waitFor = async (predicate, label) => {
+   const deadline = Date.now() + 5000
+   while (Date.now() < deadline) {
+     if (predicate()) return
+     await new Promise((resolve) => setTimeout(resolve, 15))
+   }
+   throw new Error("Timed out waiting for " + label)
+ }
+
+ const makeElements = () => {
+   const listeners = new Set()
+   const form = {
+     addEventListener(type, fn) {
+       if (type === "submit") listeners.add(fn)
+     },
+     removeEventListener(type, fn) {
+       if (type === "submit") listeners.delete(fn)
+     },
+     submit() {
+       for (const fn of listeners) fn({ preventDefault() {} })
+     },
+   }
+   return {
+     listeners,
+     elements: {
+       status: { textContent: "" },
+       error: { textContent: "" },
+       input: { value: "" },
+       form,
+     },
+   }
+ }
+
+ const reordered = {
+   pausedBeatsDelayedBanner: formatTicketStatus(
+     { seq: 2, value: Option.some({ id: "42", who: "Sam" }) },
+     { seq: 3, value: Option.some("Paused") },
+   ),
+   resumedBannerBeatsOldPause: formatTicketStatus(
+     { seq: 4, value: Option.some({ id: "42", who: "Sam" }) },
+     { seq: 3, value: Option.some("Paused") },
+   ),
+   resumedWorkingWaitsForBanner: formatTicketStatus(
+     { seq: 3, value: Option.none() },
+     { seq: 4, value: Option.some("Working") },
+   ),
+   mountedAssignedWaitsForBanner: formatTicketStatus(
+     { seq: -1, value: Option.none() },
+     { seq: 2, value: Option.some("Working") },
+   ),
+   bannerExitWaitsForNewStatus: formatTicketStatus(
+     { seq: 3, value: Option.none() },
+     { seq: 1, value: Option.some("Working") },
+   ),
+   initialUnassigned: formatTicketStatus(
+     { seq: 1, value: Option.none() },
+     { seq: 1, value: Option.some("Working") },
+   ),
+ }
+
+ const output = await Effect.runPromise(
+   Effect.scoped(
+     Effect.gen(function* () {
+       const server = yield* Node.serve(app, {
+         host: "127.0.0.1",
+         port: 0,
+         storage: { kind: "sqlite", sqlitePath: ":memory:" },
+       })
+       const gateway = yield* Node.serveGateway({
+         originUrl: server.url,
+         allowInsecureLoopback: true,
+         authenticateSession: ({ headers }) =>
+           headers.cookie === sessionCookie
+             ? Effect.succeed({ headers: { authorization: "Bearer " + rawToken } })
+             : Effect.fail(new Node.SessionDenied()),
+       })
+
+       // Direct unauthenticated connection without the gateway fails the starter policy.
+       const unauth = makeElements()
+       const unmountUnauth = mountTicketPage(unauth.elements, { target: server.rpcUrl })
+       yield* Effect.promise(() =>
+         waitFor(() => unauth.elements.error.textContent.includes("AccessDenied"), "unauth direct"),
+       )
+       const directRejected = unauth.elements.error.textContent.includes("AccessDenied")
+       yield* Effect.promise(() => unmountUnauth())
+
+       // Simulate the browser's automatic same-origin Cookie + Origin headers on gateway upgrades.
+       class BrowserSocket extends NodeWebSocket {
+         constructor(url, protocols) {
+           super(url, protocols, { headers: { Origin: gateway.url, Cookie: sessionCookie } })
+         }
+       }
+       globalThis.WebSocket = BrowserSocket
+
+       const main = makeElements()
+       const unmount = mountTicketPage(main.elements, { target: gateway.rpcUrl })
+       yield* Effect.promise(() =>
+         waitFor(
+           () => main.elements.status.textContent === "Unassigned" && main.listeners.size === 1,
+           "initial",
+         ),
+       )
+       const initial = main.elements.status.textContent
+
+       // Pause and resume while unassigned: banner stays None so the positioned read must confirm Unassigned.
+       const peer = (yield* connect([TicketSurface], gateway.rpcUrl)).Ticket(ticketId)
+       yield* peer.send.Pause({ reason: "triage" })
+       yield* Effect.promise(() =>
+         waitFor(() => main.elements.status.textContent === "Paused", "unassigned pause"),
+       )
+       yield* peer.send.Resume()
+       yield* Effect.promise(() =>
+         waitFor(() => main.elements.status.textContent === "Unassigned", "unassigned resume"),
+       )
+       const resumedUnassigned = main.elements.status.textContent
+
+       main.elements.input.value = "Sam"
+       main.elements.form.submit()
+       yield* Effect.promise(() =>
+         waitFor(() => main.elements.status.textContent === "Assigned to Sam", "assign"),
+       )
+       const assigned = main.elements.status.textContent
+       const assignError = main.elements.error.textContent
+
+       yield* peer.send.Pause({ reason: "waiting" })
+       yield* Effect.promise(() =>
+         waitFor(() => main.elements.status.textContent === "Paused", "pause"),
+       )
+       const paused = main.elements.status.textContent
+
+       yield* peer.send.Resume()
+       yield* Effect.promise(() =>
+         waitFor(() => main.elements.status.textContent === "Assigned to Sam", "assigned resume"),
+       )
+       const resumedAssigned = main.elements.status.textContent
+
+       const denied = makeElements()
+       const unmountDenied = mountTicketPage(denied.elements, { target: gateway.rpcUrl, id: "999" })
+       yield* Effect.promise(() =>
+         waitFor(() => denied.elements.error.textContent.includes("AccessDenied"), "denied error"),
+       )
+       const deniedErrorReported = denied.elements.error.textContent.includes("AccessDenied")
+       yield* Effect.promise(() => unmountDenied())
+
+       yield* Effect.promise(() => unmount())
+       return {
+         directRejected,
+         initial,
+         resumedUnassigned,
+         assigned,
+         assignError,
+         paused,
+         resumedAssigned,
+         deniedErrorReported,
+         listenersAfterUnmount: main.listeners.size,
+         deniedListenersAfterUnmount: denied.listeners.size,
+         reordered,
+       }
+     }),
+   ),
+ )
+ console.log(JSON.stringify(output))
+ `,
+    ],
+    { cwd: dir, encoding: "utf8", timeout: 25000 },
+  )
+  expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
+  expect(JSON.parse(result.stdout)).toEqual({
+    directRejected: true,
+    initial: "Unassigned",
+    resumedUnassigned: "Unassigned",
+    assigned: "Assigned to Sam",
+    assignError: "",
+    paused: "Paused",
+    resumedAssigned: "Assigned to Sam",
+    deniedErrorReported: true,
+    listenersAfterUnmount: 0,
+    deniedListenersAfterUnmount: 0,
+    reordered: {
+      pausedBeatsDelayedBanner: "Paused",
+      resumedBannerBeatsOldPause: "Assigned to Sam",
+      resumedWorkingWaitsForBanner: "Loading",
+      mountedAssignedWaitsForBanner: "Loading",
+      bannerExitWaitsForNewStatus: "Loading",
+      initialUnassigned: "Unassigned",
+    },
+  })
+}, 30000)
+
+it("regenerates the package tables from every built public entry", async () => {
+  const generatorPath = join(import.meta.dirname, "../scripts/generate-api-reference.mjs")
+  const generator: { generateApiReference(options: { repoRoot: string }): Promise<string> } = await import(
+    generatorPath
+  )
+  expect(await generator.generateApiReference({ repoRoot: workspace })).toBe(
+    readFileSync(join(root, "apiReferenceData.ts"), "utf8"),
+  )
+  expect(apiReferenceData.packageCount).toBe(11)
+  const names = new Set<string>()
+  let total = 0
+  for (const pkg of apiReferenceData.packages) {
+    expect(pkg.name).not.toBe("@radiantops/motive-site")
+    expect(pkg.version).toBe(apiReferenceData.packages[0].version)
+    for (const path of pkg.subpaths) {
+      expect(path.specifier).not.toMatch(/internal|package[.]json/u)
+      names.add(path.specifier)
+      const symbols = path.symbols.map((item) => item.name)
+      expect(symbols).toEqual([...new Set(symbols)].sort())
+      total += symbols.length
+    }
+  }
+  expect(names.size).toBe(apiReferenceData.subpathCount)
+  expect(total).toBe(apiReferenceData.symbolCount)
+}, 60000)
+
+it("keeps named and star type-only exports out of the core runtime", () => {
+  const core = apiReferenceData.packages[0].subpaths[0]
+  expect(core.specifier).toBe("@radiantops/motive")
+  const file = join(workspace, "packages/motive/dist/Errors.d.ts")
+  const program = ts.createProgram([file], { noLib: true, noResolve: true, types: [] })
+  const checker = program.getTypeChecker()
+  const errors = checker.getSymbolAtLocation(program.getSourceFile(file)!)!
+  const names = checker.getExportsOfModule(errors).map((symbol) => symbol.getName())
+  expect(names).toContain("ChartNotRegistered")
+  // The explicit runtime re-export from Engine takes precedence over the type star.
+  expect(core.symbols.find((item) => item.name === "Fault")?.kind).toBe("value")
+  const erased = new Set([
+    ...names,
+    "ChangesError",
+    "RootInstanceId",
+    "ChangesHistoryGap",
+    "ChartNotRegistered",
+    "Frame",
+  ])
+  erased.delete("Fault")
+  for (const name of erased)
+    expect(core.symbols.find((item) => item.name === name)).toMatchObject({
+      name,
+      kind: expect.stringMatching(/^(type|interface)$/u),
+    })
+})
+
+it("bundles the entire wave without host or editor dependencies", async () => {
+  const files = await bundleBrowser({ wave: join(root, "index.ts") })
+  expect(files.has("wave.js")).toBe(true)
+}, 30000)
+
+it("matches both full AST analyzers on all 64 invoice edits", () => {
+  for (let mask = 0; mask < 2 ** codes.length; mask++) {
+    const expected = codes.filter((_, i) => mask & (1 << i))
+    const source = specimen(expected)
+    const actual = inspectInvoice(source)
+    expect(actual.map((item) => item.code)).toEqual(expected)
+    const diagnostics = analyzeBrowserChartStyle(source)
+    expect(diagnostics.map((d) => d.code).sort()).toEqual(expected)
+    expect(
+      analyzeChartStyleSource("invoice.ts", source)
+        .map((d) => d.rule)
+        .sort(),
+    ).toEqual(expected)
+    for (const { code, line } of actual)
+      expect(diagnostics).toContainEqual(expect.objectContaining({ code, line }))
+  }
+  const lab = runtime("lint-01")
+  expect(valueOf(lab.dispatch("recommended"), "CS1 · off")).toBeDefined()
+  expect(valueOf(lab.dispatch("migration"), "CS1 · warn")).toBeDefined()
+  expect(valueOf(lab.dispatch("clean"), "Diagnostics")).toBe("0")
+})
+
+it("proves independent component lifetimes through Scene and Play", async () => {
+  const actual = await Effect.runPromise(panel.compare)
+  expect(actual.initial).toBe(actual.untouched)
+  expect(actual).toMatchObject({
+    model: null,
+    restore: false,
+    mounted: "Sam",
+    stopped: ["Interrupted"],
+    frame: { _tag: "Running", seq: 2 },
+  })
+  const ui = runtime("effect-ui-01")
+  expect(valueOf(ui.snapshot(), "Visible text")).toBe("Loading")
+  expect(valueOf(ui.dispatch("absent"), "Visible text")).toBe("Assign")
+  expect(valueOf(ui.dispatch("present"), "Visible text")).toBe("Sam")
+  expect(valueOf(ui.dispatch("failure"), "Visible text")).toBe("Unavailable")
+  expect(valueOf(runtime("views-and-rpc-01").dispatch("wrong"), "Positioned read")).toBe("PositionMismatch")
+})
+
+it("publishes starter and host comparisons alongside the original deployment programs", () => {
+  expect(deploymentSections.map((section) => section.id)).toEqual([
+    "standalone-starters",
+    "target-operations-matrix",
+  ])
+  const blocks = deployment.lesson.proseSections.flatMap((section) => section.blocks)
+  expect(blocks.filter((block) => block._tag === "Code")).toHaveLength(19)
+  for (const section of deploymentSections) {
+    expect(deployment.lesson.proseSections).toContainEqual(section)
+    for (const block of section.blocks.slice(1)) expect(blocks).toContainEqual(block)
+  }
+})
+
+it("shows exact identifiers and authoritative destinations in the full palette", async () => {
+  const catalog = createSiteCatalog()
+  const index = buildSearchIndex(catalog)
+  const expected = [
+    ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
+    ["Port.make", "/docs/child-charts/ports#beat-1"],
+    ["View.make", "/docs/views-and-rpc/overview#beat-1"],
+    ["Statechart.make", "/docs/state-modeling/chart-and-instance#beat-1"],
+    ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
+  ] as const
+  expect(querySearchIndex(index, "WorkOutcomeNe")[0]?.matchedIdentifier?.name).toBe(
+    "WorkOutcomeNeedsHandler",
+  )
+  const props = { catalog, initialRoute: Option.getOrThrow(SiteRoute.parse("/docs")) }
+  const page = await Effect.runPromise(HtmlServer.renderToHtml(SiteApp, props))
+  const host = document.createElement("div")
+  const scope = Scope.makeUnsafe()
+  onTestFinished(async () => {
+    await Effect.runPromise(Scope.close(scope, Exit.void))
+    vi.unstubAllGlobals()
+    host.remove()
+  })
+  host.append(document.createRange().createContextualFragment(page.html))
+  document.body.append(host)
+  vi.stubGlobal("fetch", async () => Response.json(index))
+  const app = await Effect.runPromise(
+    HtmlHydrate.hydrateEffect(SiteApp, props, host, page.state).pipe(Scope.provide(scope)),
+  )
+  await Effect.runPromise(app.adopted)
+  await expect.poll(() => app.model()?.mounted).toBe(true)
+  host.querySelector<HTMLButtonElement>(".ms-search-trigger")!.click()
+  await expect.poll(() => host.querySelector<HTMLDialogElement>("dialog.ms-palette")?.open).toBe(true)
+  const input = host.querySelector<HTMLInputElement>('[role="combobox"]')!
+  const selected = () => host.querySelector<HTMLElement>('.ms-palette [aria-selected="true"]')
+  const details = new Map<string, string | undefined>()
+  for (const [name, href] of expected) {
+    const kind = name === "WorkOutcomeNeedsHandler" ? "diagnostic" : "symbol"
+    expect(querySearchIndex(index, name.toLowerCase())[0]).toMatchObject({
+      href,
+      matchedIdentifier: { name, kind },
+    })
+    input.value = name
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    await expect.poll(() => selected()?.dataset.href).toBe(href)
+    const badge = selected()?.querySelector(".ms-palette-copy strong code.ms-palette-symbol")
+    expect(badge?.textContent).toBe(name)
+    expect(badge?.getAttribute("data-symbol-kind")).toBe(kind)
+    expect(selected()?.querySelector("strong small")?.textContent).toBe(
+      kind === "diagnostic" ? "Diagnostic" : "API",
+    )
+    details.set(name, selected()?.querySelector(".ms-palette-detail")?.textContent ?? undefined)
+  }
+  expect(details.get("Query.option")).toBe("Typestate Queries · Docs")
+}, 30000)
+
+it("executes the new browser chart listings in the Playground sandbox adapter", () => {
+  const listings = wave2fLessons
+    .slice(15)
+    .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
+  expect(listings).toHaveLength(7)
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { readFileSync } from "node:fs"
+    import { executeTranspiledModule } from "./dist/playground/sandboxWorker.js"
+    import { issues } from "@radiantops/motive"
+    import ts from "typescript-ts6"
+    for (const {id,sourceCode} of JSON.parse(readFileSync(0, "utf8"))) {
+      const { outputText } = ts.transpileModule(sourceCode, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
+      const chart = executeTranspiledModule(outputText)
+      if (issues(chart).length) throw Error(id)
+      console.log(id)
+    }
+  `,
+    ],
+    {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+      timeout: 15000,
+      input: JSON.stringify(listings.map(({ id, sourceCode }) => ({ id, sourceCode }))),
+    },
+  )
+  expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" })
+  expect(result.stdout.trim().split("\n")).toEqual(listings.map(({ id }) => id))
+}, 20000)
+
+it("renders all four new guides and their section links with the expanded catalog", async () => {
+  const catalog = createSiteCatalog()
+  for (const { lesson } of wave2fLessons.slice(15)) {
+    const initialRoute = Option.getOrThrow(SiteRoute.parse("/docs/" + lesson.id))
+    const page = await Effect.runPromise(HtmlServer.renderToHtml(SiteApp, { catalog, initialRoute }))
+    expect(page.failures).toEqual([])
+    const dom = new DOMParser().parseFromString(page.html, "text/html")
+    for (const section of lesson.proseSections) expect(dom.getElementById(section.id)).not.toBeNull()
+    for (const card of lesson.applications ?? [])
+      expect(dom.querySelector('a[href="' + card.href + '"]')).not.toBeNull()
+  }
+})
+
+it("distinguishes diagnostic names, ambiguous prefixes and plain prose", () => {
+  const catalog = createSiteCatalog()
+  const lesson = catalog.lessons[0]!
+  const diagnostics = [
+    "StepBudgetExceeded",
+    "ReceiptExpired",
+    "ChangesHistoryGap",
+    "EventRefused",
+    "AccessDenied",
+    "InstanceParked",
+    "StepDefect",
+    "Conflict",
+    "InputMalformed",
+    "ListenerAlwaysPreempted",
+    "InstanceEnded",
+    "AlreadyStarted",
+    ...codes,
+  ]
+  const example = {
+    ...lesson.beats[0]!,
+    sourceCode: diagnostics.join(" ") + " Port.activity Port.make",
+    body: "A quiescent board",
+  }
+  const index = buildSearchIndex({ ...catalog, lessons: [{ ...lesson, beats: [example] }] })
+  const record = index.records.find((r) => r.id === lesson.id + "#" + example.id)!
+  const isolated = { version: 1, records: [record] } as const
+  for (const name of diagnostics)
+    expect(querySearchIndex(isolated, name)[0]?.matchedIdentifier).toEqual({ name, kind: "diagnostic" })
+  expect(querySearchIndex(isolated, "port")[0]?.matchedIdentifier).toBeUndefined()
+  expect(querySearchIndex(isolated, "port.m")[0]?.matchedIdentifier).toEqual({
+    name: "Port.make",
+    kind: "symbol",
+  })
+  expect(querySearchIndex(isolated, "quiescent")[0]?.matchedIdentifier).toBeUndefined()
+})

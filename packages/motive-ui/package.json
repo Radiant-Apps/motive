@@ -1,0 +1,123 @@
+{
+  "name": "@radiantops/motive-ui",
+  "version": "0.1.0",
+  "description": "Renderer-neutral UI, diagram read-model, layout, and workbench contracts for Motive",
+  "keywords": [
+    "diagram",
+    "effect",
+    "state-machine",
+    "typescript",
+    "visualization"
+  ],
+  "homepage": "https://motive.radiantops.com",
+  "bugs": {
+    "url": "https://github.com/Radiant-Apps/motive/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Radiant-Apps/motive.git",
+    "directory": "packages/motive-ui"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "Command": [
+        "./dist/Command.d.ts"
+      ],
+      "DiagramModel": [
+        "./dist/DiagramModel.d.ts"
+      ],
+      "DiagramIdentity": [
+        "./dist/DiagramIdentity.d.ts"
+      ],
+      "Layout": [
+        "./dist/Layout.d.ts"
+      ],
+      "ReadModel": [
+        "./dist/ReadModel.d.ts"
+      ],
+      "ReadModelTraversal": [
+        "./dist/ReadModelTraversal.d.ts"
+      ],
+      "TransitionLabel": [
+        "./dist/TransitionLabel.d.ts"
+      ],
+      "WorkbenchChart": [
+        "./dist/WorkbenchChart.d.ts"
+      ],
+      "WorkbenchFact": [
+        "./dist/WorkbenchFact.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./Command": {
+      "types": "./dist/Command.d.ts",
+      "default": "./dist/Command.js"
+    },
+    "./DiagramModel": {
+      "types": "./dist/DiagramModel.d.ts",
+      "default": "./dist/DiagramModel.js"
+    },
+    "./DiagramIdentity": {
+      "types": "./dist/DiagramIdentity.d.ts",
+      "default": "./dist/DiagramIdentity.js"
+    },
+    "./Layout": {
+      "types": "./dist/Layout.d.ts",
+      "default": "./dist/Layout.js"
+    },
+    "./ReadModel": {
+      "types": "./dist/ReadModel.d.ts",
+      "default": "./dist/ReadModel.js"
+    },
+    "./ReadModelTraversal": {
+      "types": "./dist/ReadModelTraversal.d.ts",
+      "default": "./dist/ReadModelTraversal.js"
+    },
+    "./TransitionLabel": {
+      "types": "./dist/TransitionLabel.d.ts",
+      "default": "./dist/TransitionLabel.js"
+    },
+    "./WorkbenchChart": {
+      "types": "./dist/WorkbenchChart.d.ts",
+      "default": "./dist/WorkbenchChart.js"
+    },
+    "./WorkbenchFact": {
+      "types": "./dist/WorkbenchFact.d.ts",
+      "default": "./dist/WorkbenchFact.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -b --force"
+  },
+  "devDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "@radiantops/motive-storage": "workspace:*",
+    "effect": "4.2.1"
+  },
+  "peerDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "effect": "^4.2.1"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}

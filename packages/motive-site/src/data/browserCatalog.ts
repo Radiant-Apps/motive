@@ -1,0 +1,236 @@
+import type { LessonDefinition, PlaygroundExample, SiteCatalog, SiteRoute } from "../contracts.js"
+import type { PublishedLesson } from "../lessons/authoring.js"
+import { curriculum } from "../lessons/curriculum.js"
+import { outline, extraPrograms } from "../lessons/outline.js"
+import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
+
+type LessonId = (typeof outline)[number]["id"]
+function group(load: () => Promise<readonly PublishedLesson[]>) {
+  return async (id: LessonId) => {
+    const publication = (await load()).find(({ lesson }) => lesson.id === id)
+    if (!publication) throw new Error("Missing lesson " + id)
+    return publication
+  }
+}
+const composition = group(async () => (await import("../lessons/wave2c/index.js")).wave2cLessons)
+const resources = group(async () => (await import("../lessons/wave2d/index.js")).wave2dLessons)
+const runtime = group(async () => (await import("../lessons/wave2e/index.js")).wave2eLessons)
+const platform = group(async () => (await import("../lessons/wave2f/index.js")).wave2fLessons)
+
+const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
+  "start/getting-started": async () => (await import("../lessons/call.js")).call,
+  "start/crash-course": async () => (await import("../lessons/checkout.js")).checkout,
+  "state-modeling/chart-and-instance": async () =>
+    (await import("../lessons/wave2a/chart-and-instance.js")).chartAndInstance,
+  "state-modeling/atomic-states": async () => (await import("../lessons/atomic.js")).atomic,
+  "state-modeling/compound-states": async () =>
+    (await import("../lessons/wave2a/compound-states.js")).compoundStates,
+  "state-modeling/parallel-states": async () =>
+    (await import("../lessons/wave2a/parallel-states.js")).parallelStates,
+  "data-and-queries/data-and-facets": async () =>
+    (await import("../lessons/wave2a/data-and-facets.js")).dataAndFacets,
+  "data-and-queries/queries": async () => (await import("../lessons/wave2a/queries.js")).queries,
+  "data-and-queries/query-gen": async () => (await import("../lessons/wave2a/query-gen.js")).queryGen,
+  "data-and-queries/query-option": async () => (await import("../lessons/queries.js")).queries,
+  "data-and-queries/query-fn": async () => (await import("../lessons/wave2a/query-fn.js")).queryFn,
+  "data-and-queries/composing-queries": async () =>
+    (await import("../lessons/wave2a/composing-queries.js")).composingQueries,
+  "completion-and-history/done": async () => (await import("../lessons/wave2a/done.js")).doneLesson,
+  "completion-and-history/error": async () => (await import("../lessons/wave2a/error.js")).errorLesson,
+  "completion-and-history/shallow-history": async () =>
+    (await import("../lessons/wave2a/shallow-history.js")).shallowHistory,
+  "completion-and-history/deep-history": async () =>
+    (await import("../lessons/wave2a/deep-history.js")).deepHistory,
+  "events-and-transitions/event-schemas": async () =>
+    (await import("../lessons/wave2b/eventSchemas.js")).eventSchemas,
+  "events-and-transitions/on": async () => (await import("../lessons/wave2b/on.js")).on,
+  "events-and-transitions/guards": async () => (await import("../lessons/guards.js")).guards,
+  "events-and-transitions/match": async () => (await import("../lessons/wave2b/match.js")).match,
+  "events-and-transitions/targetless-on": async () =>
+    (await import("../lessons/wave2b/targetlessOn.js")).targetlessOn,
+  "events-and-transitions/always": async () => (await import("../lessons/wave2b/always.js")).always,
+  "events-and-transitions/internal-descendant-transitions": async () =>
+    (await import("../lessons/wave2b/workspace.js")).internalDescendantTransitions,
+  "events-and-transitions/reenter": async () => (await import("../lessons/wave2b/workspace.js")).reenter,
+  "actions/entry": async () => (await import("../lessons/wave2b/museum.js")).entry,
+  "actions/exit": async () => (await import("../lessons/wave2b/museum.js")).exit,
+  "actions/update": async () => (await import("../lessons/wave2b/update.js")).update,
+  "actions/raise": async () => (await import("../lessons/wave2b/raise.js")).raise,
+  "side-effects/emit": async () => (await import("../lessons/wave2b/emit.js")).emit,
+  "side-effects/activities-and-invoke": async () => (await import("../lessons/activities.js")).activities,
+  "side-effects/activity-done": async () => (await import("../lessons/wave2b/review.js")).activityDone,
+  "side-effects/activity-error": async () => (await import("../lessons/wave2b/review.js")).activityError,
+  "time/timers-and-arm": async () => (await import("../lessons/wave2b/timersAndArm.js")).timersAndArm,
+  "time/timer-inputs": async () => (await import("../lessons/wave2b/timerInputs.js")).timerInputs,
+  "time/timer-done": async () => (await import("../lessons/wave2b/timerDone.js")).timerDone,
+  "time/named-timer-occurrences": async () =>
+    (await import("../lessons/wave2b/namedTimerOccurrences.js")).namedTimerOccurrences,
+  "time/restart-and-cancel": async () =>
+    (await import("../lessons/wave2b/restartAndCancel.js")).restartAndCancel,
+  "child-charts/child-charts-and-spawn": composition,
+  "child-charts/child-inputs-and-lifecycle": composition,
+  "child-charts/child-done": composition,
+  "child-charts/child-error": composition,
+  "child-charts/child-mail-and-send": composition,
+  "child-charts/child-emissions": composition,
+  "child-charts/ports": composition,
+  "supervision/modeled-error-and-defect": composition,
+  "supervision/activity-defect": composition,
+  "supervision/child-defect": composition,
+  "supervision/causes-and-defect-channels": composition,
+  "supervision/retry-policies-and-exhaustion": composition,
+  "supervision/required-and-optional-defect-dispositions": composition,
+  "multiplicity/named-occurrences": composition,
+  "multiplicity/fixed-families": composition,
+  "multiplicity/dynamic-families": composition,
+  "multiplicity/keys-and-incarnation-identity": composition,
+  "multiplicity/membership-epochs": composition,
+  "multiplicity/member-outcomes-and-aggregate-barriers": composition,
+  "multiplicity/dynamic-family-views": composition,
+  "resource-boundaries/scoped-acquisition-and-release": async () =>
+    (await import("../lessons/resources.js")).resources,
+  "run-and-observe/persistence-and-recovery": async () =>
+    (await import("../lessons/persistence.js")).persistence,
+  "versioning-and-migrations/migrations": async () => (await import("../lessons/migrations.js")).migrations,
+  "resource-boundaries/overview": resources,
+  "resource-boundaries/confidential-and-external-data": resources,
+  "resource-boundaries/durable-keys-and-resource-input": resources,
+  "resource-boundaries/durable-publication-with-resource-output": resources,
+  "resource-boundaries/providers-and-requirement-closure": resources,
+  "resource-boundaries/delegating-resource-authority-with-attenuation": resources,
+  "capacity-and-settlement/contention-and-weighted-capacity": resources,
+  "capacity-and-settlement/resource-settlement-and-retention": resources,
+  "capacity-and-settlement/expiration-and-acknowledgement": resources,
+  "recursive-systems/overview": resources,
+  "recursive-systems/statechart-contract": resources,
+  "recursive-systems/depth-and-recursion-queries": resources,
+  "recursive-systems/child-lifecycle-and-restart": resources,
+  "recursive-systems/mutually-recursive-groups": resources,
+  "recursive-systems/recursive-resource-propagation": resources,
+  "components/component-definitions-and-placements": resources,
+  "components/repeated-placements-and-occurrence-identity": resources,
+  "components/parameterized-component-factories": resources,
+  "components/parameterization-safety-and-identity": resources,
+  "run-and-observe/overview": runtime,
+  "run-and-observe/engines": runtime,
+  "run-and-observe/choose-an-engine": runtime,
+  "run-and-observe/client-reads-and-timeline": runtime,
+  "run-and-observe/selections-and-perspectives": runtime,
+  "run-and-observe/simulation-and-trace": runtime,
+  "run-and-observe/virtual-time": runtime,
+  "run-and-observe/activity-and-child-outcomes": runtime,
+  "run-and-observe/model-checking": async () => (await import("../lessons/modelChecking.js")).modelChecking,
+  "observability/overview": runtime,
+  "observability/committed-inspection-and-provenance": runtime,
+  "observability/inspect-an-instance": runtime,
+  "observability/provenance-causation-and-tracing": runtime,
+  "observability/explorer": runtime,
+  "operations/overview": runtime,
+  "operations/incidents-and-parking": runtime,
+  "versioning-and-migrations/overview": runtime,
+  "understand/concepts": platform,
+  "understand/introduction": platform,
+  "understand/honest-comparison": platform,
+  "understand/macrostep": platform,
+  "understand/macrosteps-and-atomic-publication": platform,
+  "understand/events-selection-and-refusal": platform,
+  "understand/state-topology-and-history": platform,
+  "understand/completion-and-terminal-lifecycle": platform,
+  "understand/determinism-canonical-ir-and-identity": platform,
+  "understand/testing-simulation-and-conformance": platform,
+  "understand/laws": platform,
+  "understand/scxml-conformance": platform,
+  "recipes/overview": platform,
+  "recipes/build-a-machine": platform,
+  "recipes/nested-routing": platform,
+  "reference/overview": platform,
+  "views-and-rpc/overview": platform,
+  "effect-ui/overview": platform,
+  "lint/overview": platform,
+  "deployment/overview": async () => (await import("../lessons/deployment.js")).deployment,
+}
+
+// Navigation and the Playground picker need titles, never executable programs.
+// Replace just the selected publication before mounting its page. The static
+// renderer, full search index and llms.txt use the complete catalog instead.
+export function createBrowserCatalog() {
+  const examples = new Map<string, PlaygroundExample>(
+    builtInPlaygroundExamples.map((item) => [item.id, item]),
+  )
+  for (const item of extraPrograms) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
+  const lessons = new Map<string, LessonDefinition>()
+  const pending = new Map<string, () => Promise<void>>()
+  for (const { id, title, sectionId, slug, sections, examples: menu } of outline) {
+    lessons.set(id, {
+      id,
+      title,
+      sectionId,
+      slug,
+      deck: "",
+      summary: "",
+      keywords: [],
+      symbols: [],
+      diagnostics: [],
+      exercises: [],
+      proseSections: sections.map(([id, heading]) => ({ id, heading, blocks: [] })),
+      beats: menu.map(([exampleId, name, filename, mode], i) => {
+        const beatId = "beat-" + (i + 1)
+        examples.set(exampleId, {
+          id: exampleId,
+          title: title + " · " + name,
+          filename,
+          mode,
+          lessonId: id,
+          beatId,
+          summary: "",
+          sourceCode: "",
+        })
+        return {
+          id: beatId,
+          title: name,
+          playgroundExampleId: exampleId,
+          eyebrow: "",
+          body: "",
+          sourceCode: "",
+          highlightLines: [],
+          changedLines: [],
+        }
+      }),
+    })
+    pending.set(id, async () => {
+      const publication = await loaders[id](id)
+      if (publication.lesson.id !== id) throw new Error("Lesson manifest mismatch for " + id)
+      lessons.set(id, publication.lesson)
+      for (const example of publication.examples) examples.set(example.id, example)
+      if (extraPrograms.some((item) => item.lessonId === id)) {
+        const { wave2eExtraExamples } = await import("../lessons/wave2e/index.js")
+        for (const example of wave2eExtraExamples) examples.set(example.id, example)
+      }
+      pending.delete(id)
+    })
+  }
+  const catalog: SiteCatalog = {
+    curriculum,
+    get lessons() {
+      return Array.from(lessons.values())
+    },
+    getLesson: (id) => lessons.get(id),
+    get playgroundExamples() {
+      return Array.from(examples.values())
+    },
+    getPlaygroundExample: (id) => examples.get(id),
+  }
+  function loader(route: SiteRoute) {
+    switch (route._tag) {
+      case "DocsLesson":
+        return pending.get(route.params.section + "/" + route.params.slug)
+      case "DocsSection":
+        return pending.get(curriculum.find((section) => section.id === route.params.section)?.landing ?? "")
+      case "Playground":
+        return pending.get(examples.get(route.search.example ?? "")?.lessonId ?? "")
+      default:
+        return undefined
+    }
+  }
+  return { catalog, loader }
+}

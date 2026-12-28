@@ -1,0 +1,12 @@
+Third-party software included in this distribution
+
+elkjs 0.12.2
+Copyright (c) 2017 Kiel University and others.
+License: Eclipse Public License 2.0 (EPL-2.0)
+License text: licenses/EPL-2.0.txt
+Source code: https://github.com/kieler/elkjs/tree/0.12.2
+
+The elkjs component is distributed without modification. The rest of this
+package is not licensed under the EPL merely because it links to elkjs.
+The EPL warranty disclaimer and limitation of liability apply to elkjs. See
+the included license text for the complete terms.

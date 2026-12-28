@@ -1,0 +1,116 @@
+{
+  "name": "@radiantops/motive-workbench",
+  "version": "0.1.0",
+  "description": "Interactive state machine diagrams, timeline and inspector for Motive and Effect UI",
+  "keywords": [
+    "debugger",
+    "effect",
+    "state-machine",
+    "typescript",
+    "visualization"
+  ],
+  "homepage": "https://motive.radiantops.com",
+  "bugs": {
+    "url": "https://github.com/Radiant-Apps/motive/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Radiant-Apps/motive.git",
+    "directory": "packages/motive-workbench"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "Contracts": [
+        "./dist/Contracts.d.ts"
+      ],
+      "Theme": [
+        "./dist/Theme.d.ts"
+      ],
+      "Diagram": [
+        "./dist/Diagram.d.ts"
+      ],
+      "Workbench": [
+        "./dist/Workbench.d.ts"
+      ],
+      "Scrubber": [
+        "./dist/Scrubber.d.ts"
+      ],
+      "Inspector": [
+        "./dist/Inspector.d.ts"
+      ],
+      "Controls": [
+        "./dist/Controls.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./Contracts": {
+      "types": "./dist/Contracts.d.ts",
+      "default": "./dist/Contracts.js"
+    },
+    "./Theme": {
+      "types": "./dist/Theme.d.ts",
+      "default": "./dist/Theme.js"
+    },
+    "./Diagram": {
+      "types": "./dist/Diagram.d.ts",
+      "default": "./dist/Diagram.js"
+    },
+    "./Workbench": {
+      "types": "./dist/Workbench.d.ts",
+      "default": "./dist/Workbench.js"
+    },
+    "./Scrubber": {
+      "types": "./dist/Scrubber.d.ts",
+      "default": "./dist/Scrubber.js"
+    },
+    "./Inspector": {
+      "types": "./dist/Inspector.d.ts",
+      "default": "./dist/Inspector.js"
+    },
+    "./Controls": {
+      "types": "./dist/Controls.d.ts",
+      "default": "./dist/Controls.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -b --force"
+  },
+  "devDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "@radiantops/motive-browser": "workspace:*",
+    "@radiantops/motive-layout-elkjs": "workspace:*",
+    "@radiantops/motive-lint": "workspace:*",
+    "@radiantops/motive-storage": "workspace:*",
+    "@radiantops/motive-ui": "workspace:*",
+    "@radiantops/motive-ui-effect": "workspace:*",
+    "effect": "4.2.1",
+    "happy-dom": "21.0.4"
+  },
+  "peerDependencies": {
+    "@radiantops/motive": "workspace:*",
+    "@radiantops/motive-ui": "workspace:*",
+    "effect": "4.2.1"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}

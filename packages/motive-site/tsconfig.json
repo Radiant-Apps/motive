@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../motive" },
+    { "path": "../motive-browser" },
+    { "path": "../motive-layout-elkjs" },
+    { "path": "../motive-lint" },
+    { "path": "../motive-storage" },
+    { "path": "../motive-ui" },
+    { "path": "../motive-ui-effect" },
+    { "path": "../motive-workbench" }
+  ]
+}

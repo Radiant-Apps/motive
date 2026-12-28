@@ -1,0 +1,5372 @@
+{
+  "keys": {
+    "Alert": "672dbb094ad8bd64d7c2f67222d11472819fdb615963cdf2e014ff22f77f3da2",
+    "Charge": "4bd346ae5bf6e89dfeefd1e9b7adc5de1ece8d2afc6bba92b51a616f740db194"
+  },
+  "timelines": {
+    "Desk/lending": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265991,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "55684806-34e1-4e85-abbe-fe7547b10e62"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "55bc5b002b233dbc",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Desk"
+            },
+            "Lending": {
+              "_tag": "Lending"
+            }
+          },
+          "configuration": ["", "Lending"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Use",
+              "statePath": "Lending",
+              "ref": "[\"Ref/v1\",\"Desk\",\"lending\",\"mount:state:Desk%2fLending/Activity/Use\",null,1,1,3,\"7fF6Mtd5oVGTKnz/51XN\"]",
+              "attempt": 1,
+              "status": "Waiting",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 3
+              }
+            },
+            {
+              "occurrence": "Holders",
+              "statePath": "Lending",
+              "ref": "[\"Ref/v1\",\"Desk\",\"lending\",\"mount:state:Desk%2fLending/Activity/Holders\",\"first\",1,1,1,\"7fF6Mtd5oVGTKnz/51XN\"]",
+              "key": "first",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            },
+            {
+              "occurrence": "Holders",
+              "statePath": "Lending",
+              "ref": "[\"Ref/v1\",\"Desk\",\"lending\",\"mount:state:Desk%2fLending/Activity/Holders\",\"second\",1,1,2,\"7fF6Mtd5oVGTKnz/51XN\"]",
+              "key": "second",
+              "attempt": 1,
+              "status": "Waiting",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Note/edited": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265795,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "14e98851-ae97-4027-bda3-65051a2a6c4b"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "68caacf0296452e5",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Note",
+              "text": "",
+              "blanks": "0"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265798,
+        "event": {
+          "_tag": "Write",
+          "text": "writtenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwritten"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "6e41ff42-9c2e-4789-b87b-ea75a50479a5"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Write",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 0,
+                "position": 0,
+                "branch": 0
+              }
+            ]
+          }
+        ],
+        "rules": "68caacf0296452e5",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Note",
+              "text": "writtenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwritten",
+              "blanks": "0"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265801,
+        "event": {
+          "_tag": "Write",
+          "text": ""
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "bb8a585d-7b5d-40db-a6ae-ecb9582a1ac3"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Write",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 0,
+                "position": 0,
+                "branch": 1
+              }
+            ]
+          }
+        ],
+        "rules": "68caacf0296452e5",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Note",
+              "text": "writtenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwrittenwritten",
+              "blanks": "1"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Order/held": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265702,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "b008999e-7596-4b17-8ed0-b6a8294c8c3b"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1, 2, 3, 5, 6],
+            "winners": []
+          }
+        ],
+        "rules": "16b0f0193818c358",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Order",
+              "customer": "paid",
+              "reminded": false
+            },
+            "Open": {
+              "_tag": "Open"
+            },
+            "Open.Payment": {
+              "_tag": "Payment"
+            },
+            "Open.Payment.Charging": {
+              "_tag": "Charging"
+            },
+            "Open.Delivery": {
+              "_tag": "Delivery"
+            },
+            "Open.Delivery.Preparing": {
+              "_tag": "Preparing"
+            }
+          },
+          "configuration": [
+            "",
+            "Open",
+            "Open.Payment",
+            "Open.Payment.Charging",
+            "Open.Delivery",
+            "Open.Delivery.Preparing"
+          ],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Parcel",
+              "statePath": "Open.Delivery.Preparing",
+              "ref": "[\"Ref/v1\",\"Order\",\"held\",\"mount:state:Order%2fOpen.Delivery.Preparing/Activity/Parcel\",null,1,1,1,\"MFhD8jvETCz22EYErpTG\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Charge",
+              "statePath": "Open.Payment.Charging",
+              "ref": "[\"Ref/v1\",\"Order\",\"held\",\"mount:state:Order%2fOpen.Payment.Charging/Activity/Charge\",null,1,1,0,\"MFhD8jvETCz22EYErpTG\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": [
+            {
+              "occurrence": "Remind",
+              "statePath": "Open.Delivery.Preparing",
+              "ref": "[\"Ref/v1\",\"Order\",\"held\",\"mount:state:Order%2fOpen.Delivery.Preparing/Timer/Remind\",null,1,1,2,\"MFhD8jvETCz22EYErpTG\"]",
+              "attempt": 1,
+              "status": "Running",
+              "deadline": 1798121270702,
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            }
+          ]
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265720,
+        "event": {
+          "_tag": "Outcome",
+          "mountId": "mount:state:Order%2fOpen.Payment.Charging/Activity/Charge",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Order\",\"held\",\"mount:state:Order%2fOpen.Payment.Charging/Activity/Charge\",null,1,1,0,\"MFhD8jvETCz22EYErpTG\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "6382d894-e827-47d2-81b2-d0ff98f5ff05"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:0:Done:",
+            "exits": [3],
+            "entries": [4],
+            "winners": [
+              {
+                "source": 3,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "16b0f0193818c358",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Order",
+              "customer": "paid",
+              "reminded": false
+            },
+            "Open": {
+              "_tag": "Open"
+            },
+            "Open.Payment": {
+              "_tag": "Payment"
+            },
+            "Open.Payment.Paid": {
+              "_tag": "Paid",
+              "amount": "12.5",
+              "receipt": "paymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpaymentpayment"
+            },
+            "Open.Delivery": {
+              "_tag": "Delivery"
+            },
+            "Open.Delivery.Preparing": {
+              "_tag": "Preparing"
+            }
+          },
+          "configuration": [
+            "",
+            "Open",
+            "Open.Payment",
+            "Open.Payment.Paid",
+            "Open.Delivery",
+            "Open.Delivery.Preparing"
+          ],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Parcel",
+              "statePath": "Open.Delivery.Preparing",
+              "ref": "[\"Ref/v1\",\"Order\",\"held\",\"mount:state:Order%2fOpen.Delivery.Preparing/Activity/Parcel\",null,1,1,1,\"MFhD8jvETCz22EYErpTG\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [],
+          "timers": [
+            {
+              "occurrence": "Remind",
+              "statePath": "Open.Delivery.Preparing",
+              "ref": "[\"Ref/v1\",\"Order\",\"held\",\"mount:state:Order%2fOpen.Delivery.Preparing/Timer/Remind\",null,1,1,2,\"MFhD8jvETCz22EYErpTG\"]",
+              "attempt": 1,
+              "status": "Running",
+              "deadline": 1798121270702,
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            }
+          ]
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265737,
+        "event": {
+          "_tag": "Hold"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "eb0783de-a2e9-4499-b7bc-f4b1a5f7c49c"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Hold",
+            "exits": [6, 5, 4, 2, 1],
+            "entries": [9],
+            "winners": [
+              {
+                "source": 1,
+                "position": 0
+              }
+            ]
+          }
+        ],
+        "rules": "16b0f0193818c358",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Order",
+              "customer": "paid",
+              "reminded": false
+            },
+            "Held": {
+              "_tag": "Held"
+            }
+          },
+          "configuration": ["", "Held"],
+          "history": ["state:Order/Open.Before"],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Order/open": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265998,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "4ed85a75-f050-464d-938b-095b3478d32a"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1, 2, 3, 5, 6],
+            "winners": []
+          }
+        ],
+        "rules": "16b0f0193818c358",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Order",
+              "customer": "waiting",
+              "reminded": false
+            },
+            "Open": {
+              "_tag": "Open"
+            },
+            "Open.Payment": {
+              "_tag": "Payment"
+            },
+            "Open.Payment.Charging": {
+              "_tag": "Charging"
+            },
+            "Open.Delivery": {
+              "_tag": "Delivery"
+            },
+            "Open.Delivery.Preparing": {
+              "_tag": "Preparing"
+            }
+          },
+          "configuration": [
+            "",
+            "Open",
+            "Open.Payment",
+            "Open.Payment.Charging",
+            "Open.Delivery",
+            "Open.Delivery.Preparing"
+          ],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Parcel",
+              "statePath": "Open.Delivery.Preparing",
+              "ref": "[\"Ref/v1\",\"Order\",\"open\",\"mount:state:Order%2fOpen.Delivery.Preparing/Activity/Parcel\",null,1,1,1,\"HpWTcIiM/tK0kOLQI21r\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Charge",
+              "statePath": "Open.Payment.Charging",
+              "ref": "[\"Ref/v1\",\"Order\",\"open\",\"mount:state:Order%2fOpen.Payment.Charging/Activity/Charge\",null,1,1,0,\"HpWTcIiM/tK0kOLQI21r\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": [
+            {
+              "occurrence": "Remind",
+              "statePath": "Open.Delivery.Preparing",
+              "ref": "[\"Ref/v1\",\"Order\",\"open\",\"mount:state:Order%2fOpen.Delivery.Preparing/Timer/Remind\",null,1,1,2,\"HpWTcIiM/tK0kOLQI21r\"]",
+              "attempt": 1,
+              "status": "Running",
+              "deadline": 1798121270998,
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "Parcel/child-025d13091fd78e0c99788506955c821650d2a9197df18b688b1bf011e60f4e5a": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121266007,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Order",
+            "instanceId": "open"
+          },
+          "seq": 1,
+          "actionIndex": 2
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "3b779dc405dfb76b",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Parcel"
+            },
+            "Packing": {
+              "_tag": "Packing"
+            }
+          },
+          "configuration": ["", "Packing"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Pack",
+              "statePath": "Packing",
+              "ref": "[\"Ref/v1\",\"Parcel\",\"child-025d13091fd78e0c99788506955c821650d2a9197df18b688b1bf011e60f4e5a\",\"mount:state:Parcel%2fPacking/Activity/Pack\",null,1,1,0,\"90Q/aT7NH3G2IhBSNGkS\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Parcel/child-861869e66f72fa718f998aa54467608dcb9aaf34afc4e0cd4722dec85a9cdbc7": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265723,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Order",
+            "instanceId": "held"
+          },
+          "seq": 1,
+          "actionIndex": 2
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "3b779dc405dfb76b",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Parcel"
+            },
+            "Packing": {
+              "_tag": "Packing"
+            }
+          },
+          "configuration": ["", "Packing"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Pack",
+              "statePath": "Packing",
+              "ref": "[\"Ref/v1\",\"Parcel\",\"child-861869e66f72fa718f998aa54467608dcb9aaf34afc4e0cd4722dec85a9cdbc7\",\"mount:state:Parcel%2fPacking/Activity/Pack\",null,1,1,0,\"8/ZQHVy0lAgcqTHYHFyF\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265777,
+        "event": {
+          "_tag": "Cancel"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Order",
+            "instanceId": "held"
+          },
+          "seq": 3,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 0,
+            "trigger": "terminal",
+            "exits": [1, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "3b779dc405dfb76b",
+        "snapshot": {
+          "_tag": "Cancelled",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Parcel"
+            },
+            "Packing": {
+              "_tag": "Packing"
+            }
+          },
+          "configuration": ["", "Packing"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Press/printed": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265804,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "3a1db0f3-9b95-495c-ae54-03c6081e6c49"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "fc1b77446eea1ddb",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Press"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Print",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Press\",\"printed\",\"mount:state:Press%2f/Activity/Print\",null,1,1,0,\"cGLqmI6/1FFewmuBYd5L\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265811,
+        "event": {
+          "_tag": "Publish",
+          "mountId": "mount:state:Press%2f/Activity/Print",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Press\",\"printed\",\"mount:state:Press%2f/Activity/Print\",null,1,1,0,\"cGLqmI6/1FFewmuBYd5L\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "1c453ee3-6e3d-4586-aea2-604b4da52acf"
+        },
+        "trace": [],
+        "rules": "fc1b77446eea1ddb",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Press"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Print",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Press\",\"printed\",\"mount:state:Press%2f/Activity/Print\",null,1,1,0,\"cGLqmI6/1FFewmuBYd5L\"]",
+              "attempt": 1,
+              "status": "Publishing",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265829,
+        "event": {
+          "_tag": "Read"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "80d1143c-3852-4cca-848e-9b9c056e29e3"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Read",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 0,
+                "position": 4
+              }
+            ]
+          }
+        ],
+        "rules": "fc1b77446eea1ddb",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Press"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Print",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Press\",\"printed\",\"mount:state:Press%2f/Activity/Print\",null,1,1,0,\"cGLqmI6/1FFewmuBYd5L\"]",
+              "attempt": 1,
+              "status": "Publishing",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Studio/shared": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265855,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "fa5e4670-035a-4261-98ba-3ca501ff8378"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "02e6c8a0e8698c8b",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Studio"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Takes",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Studio\",\"shared\",\"mount:state:Studio%2f/Activity/Takes\",\"first\",1,1,1,\"h/DOV7IX0XR+ZQgwcw8y\"]",
+              "key": "first",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            },
+            {
+              "occurrence": "Takes",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Studio\",\"shared\",\"mount:state:Studio%2f/Activity/Takes\",\"second\",1,1,2,\"h/DOV7IX0XR+ZQgwcw8y\"]",
+              "key": "second",
+              "attempt": 1,
+              "status": "Waiting",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            },
+            {
+              "occurrence": "Takes",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Studio\",\"shared\",\"mount:state:Studio%2f/Activity/Takes\",\"third\",1,1,3,\"h/DOV7IX0XR+ZQgwcw8y\"]",
+              "key": "third",
+              "attempt": 1,
+              "status": "Waiting",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 3
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Tally/counting": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265743,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "57071400-f149-4ca7-92ad-deb1834a5068"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "0"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265749,
+        "event": {
+          "_tag": "Add",
+          "n": "2.5"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "368f7154-ca42-45a9-80e4-a7b8635ca138"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Add",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 1,
+                "position": 0
+              }
+            ]
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "2.5"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tally/finished": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265754,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "b61348fa-dce0-49ec-82a8-d681b4f489e6"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "0"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265757,
+        "event": {
+          "_tag": "Add",
+          "n": "4"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "e6842028-7e1b-49a0-946e-cfcaf992be7b"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Add",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 1,
+                "position": 0
+              }
+            ]
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "4"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265759,
+        "event": {
+          "_tag": "Finish"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "3604fe9c-1495-4a42-82af-6f269588032f"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Finish",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 1
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "trigger": "terminal",
+            "exits": [2, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Done",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Total": {
+              "_tag": "Total",
+              "value": "4"
+            }
+          },
+          "configuration": ["", "Total"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": [],
+          "value": "4"
+        }
+      }
+    ],
+    "Tally/stopped": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265763,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "f65ab778-6259-4f19-9e0f-815a2ac70974"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "0"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265766,
+        "event": {
+          "_tag": "Interrupt"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "8d8863fb-27fa-4c03-92ef-fde534d62d25"
+        },
+        "trace": [
+          {
+            "index": 0,
+            "trigger": "terminal",
+            "exits": [1, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Interrupted",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "0"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tally/waiting": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265683,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "a4de8165-e85b-4447-a4de-55e2ef72de4f"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "2df360c5c45deaab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tally"
+            },
+            "Counting": {
+              "_tag": "Counting",
+              "n": "0"
+            }
+          },
+          "configuration": ["", "Counting"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Upload/retrying": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121266005,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "c1a53c2e-a9b4-430b-8127-3647d21ca625"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "637743403a4b0181",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Upload"
+            },
+            "Sending": {
+              "_tag": "Sending"
+            }
+          },
+          "configuration": ["", "Sending"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Send",
+              "statePath": "Sending",
+              "ref": "[\"Ref/v1\",\"Upload\",\"retrying\",\"mount:state:Upload%2fSending/Activity/Send\",null,1,1,0,\"xHU1GhcQY8NdjgOk1UO4\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121266015,
+        "event": {
+          "_tag": "WaitRetry",
+          "mountId": "mount:state:Upload%2fSending/Activity/Send",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Upload\",\"retrying\",\"mount:state:Upload%2fSending/Activity/Send\",null,1,1,0,\"xHU1GhcQY8NdjgOk1UO4\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "1fbee612-6c4d-4831-9df9-518a4b976fdc"
+        },
+        "trace": [],
+        "rules": "637743403a4b0181",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Upload"
+            },
+            "Sending": {
+              "_tag": "Sending"
+            }
+          },
+          "configuration": ["", "Sending"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Send",
+              "statePath": "Sending",
+              "ref": "[\"Ref/v1\",\"Upload\",\"retrying\",\"mount:state:Upload%2fSending/Activity/Send\",null,1,1,0,\"xHU1GhcQY8NdjgOk1UO4\"]",
+              "attempt": 1,
+              "status": "Retrying",
+              "deadline": 1798121271014,
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ]
+  },
+  "handover": {
+    "Caller/child-688162f6fa6affcc80425bf014acb7980193d28d7c7621202060192294c699ae": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265380,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Inbox",
+            "instanceId": "draining"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "d41a2e0e5a33e170",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Caller"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Caller/child-f2461cc9973e1bee9ab740cf189ec94d1340b429a907ff9a59418f6cd4473ab7": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265330,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Inbox",
+            "instanceId": "stuck"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "d41a2e0e5a33e170",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Caller"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Crew/calling": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265624,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "7789a1ba-57c8-4222-933c-78e6dd17e490"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"calling\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"a\",1,1,1,\"mIHJkZ0goQhC62jLUB0d\"]",
+              "key": "a",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Crew/leaving": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265050,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "651dbb44-5280-4d30-9866-b5309fd470ba"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"leaving\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"a\",1,1,1,\"GfcFG1z0FyMZS3OGP2Ui\"]",
+              "key": "a",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265619,
+        "event": {
+          "_tag": "Leave"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "776256c0-8cd3-4d02-b5fe-427b13a15c6c"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Leave",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 4
+              }
+            ]
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a"],
+              "said": [],
+              "hours": []
+            },
+            "Dismissed": {
+              "_tag": "Dismissed"
+            }
+          },
+          "configuration": ["", "Dismissed"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Crew/reporting": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265057,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "c78256a4-3f12-4466-b562-e53724b33e22"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["finisher"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"reporting\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"finisher\",1,1,1,\"Jj/VA9eZSZgjaPJd0bD3\"]",
+              "key": "finisher",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Crew/telling": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265044,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "f086082f-036d-4752-a491-6529788749b7"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"telling\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"a\",1,1,1,\"06ZjF2WVUmRk/CnZOteb\"]",
+              "key": "a",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265607,
+        "event": {
+          "_tag": "Tell",
+          "word": "hello"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "58ebbc96-f79a-4925-aca2-ed8ac473f775"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Tell",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 1,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"telling\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"a\",1,1,1,\"06ZjF2WVUmRk/CnZOteb\"]",
+              "key": "a",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Crew/whole": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265024,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "84f9ad6e-5300-4f1d-ae53-800e64b11b86"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a", "b"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"whole\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"a\",1,1,1,\"/VfnCGoQsgkb9wXYpbYo\"]",
+              "key": "a",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            },
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"whole\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"b\",1,1,2,\"/VfnCGoQsgkb9wXYpbYo\"]",
+              "key": "b",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265172,
+        "event": {
+          "_tag": "Migrate",
+          "migrationId": "crew-2",
+          "sourceSeq": 1,
+          "epoch": "c9596b300331d297c70fb8111c7c70b6e26612824a995ef33c55e00930c9a9bb"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "[\"Migrate\",\"crew-2\",1]"
+        },
+        "trace": [],
+        "rules": "f4fa26dbcd1554e8",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Crew",
+              "names": ["a", "b"],
+              "said": [],
+              "hours": []
+            },
+            "Gathered": {
+              "_tag": "Gathered"
+            }
+          },
+          "configuration": ["", "Gathered"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"whole\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"a\",1,1,1,\"/VfnCGoQsgkb9wXYpbYo\"]",
+              "key": "a",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            },
+            {
+              "occurrence": "Workers",
+              "statePath": "Gathered",
+              "ref": "[\"Ref/v1\",\"Crew\",\"whole\",\"mount:state:Crew%2fGathered/Activity/Workers\",\"b\",1,1,2,\"/VfnCGoQsgkb9wXYpbYo\"]",
+              "key": "b",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Depot/north": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265178,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "02fa70db-98ff-41cb-83fd-8166c43b03cf"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "fad011009578152f",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Depot"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Driver/first": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265183,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "30a12a4a-c4ff-48bb-9f0a-5f1709ca657a"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "649d12c385455ba7",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Driver",
+              "urgent": false
+            },
+            "Driving": {
+              "_tag": "Driving"
+            }
+          },
+          "configuration": ["", "Driving"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Trip",
+              "statePath": "Driving",
+              "ref": "[\"Ref/v1\",\"Driver\",\"first\",\"mount:state:Driver%2fDriving/Activity/Trip\",null,1,1,0,\"MxDGacZQese6ie0Q/pc3\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265634,
+        "event": {
+          "_tag": "Outcome",
+          "mountId": "mount:state:Driver%2fDriving/Activity/Trip",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Driver\",\"first\",\"mount:state:Driver%2fDriving/Activity/Trip\",null,1,1,0,\"MxDGacZQese6ie0Q/pc3\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "8b3c3662-ba3d-4da3-a787-11145dc8f1a6"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:0:Done:",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 1
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "trigger": "terminal",
+            "exits": [2, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "649d12c385455ba7",
+        "snapshot": {
+          "_tag": "Done",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Driver",
+              "urgent": false
+            },
+            "Home": {
+              "_tag": "Home",
+              "value": null
+            }
+          },
+          "configuration": ["", "Home"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": [],
+          "value": null
+        }
+      }
+    ],
+    "Driver/second": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265193,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "9b703c98-7c2d-4b42-9c72-f0c5e75b4ca0"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "649d12c385455ba7",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Driver",
+              "urgent": false
+            },
+            "Driving": {
+              "_tag": "Driving"
+            }
+          },
+          "configuration": ["", "Driving"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Trip",
+              "statePath": "Driving",
+              "ref": "[\"Ref/v1\",\"Driver\",\"second\",\"mount:state:Driver%2fDriving/Activity/Trip\",null,1,1,0,\"VI2LhTyor6ByDyxwmzDs\"]",
+              "attempt": 1,
+              "status": "Waiting",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Driver/third": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265199,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "c43d8d98-eece-4797-baea-b79d51b17bae"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "649d12c385455ba7",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Driver",
+              "urgent": true
+            },
+            "Driving": {
+              "_tag": "Driving"
+            }
+          },
+          "configuration": ["", "Driving"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Trip",
+              "statePath": "Driving",
+              "ref": "[\"Ref/v1\",\"Driver\",\"third\",\"mount:state:Driver%2fDriving/Activity/Trip\",null,1,1,0,\"YMQ2YtL1ECxb+g20LDFj\"]",
+              "attempt": 1,
+              "status": "Waiting",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Fuse/blown": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265480,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "2321a21a-83e8-470d-9161-1c5fc25715ca"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "74ed9645184a4418",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Fuse"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Burn",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Fuse\",\"blown\",\"mount:state:Fuse%2f/Activity/Burn\",null,1,1,0,\"d+Loe0T+o5MLnuXx0+Pi\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265490,
+        "event": {
+          "_tag": "Outcome",
+          "mountId": "mount:state:Fuse%2f/Activity/Burn",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Fuse\",\"blown\",\"mount:state:Fuse%2f/Activity/Burn\",null,1,1,0,\"d+Loe0T+o5MLnuXx0+Pi\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "3b6e97ac-e77b-4872-a77d-d6320b845abe"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:0:Error:",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 0,
+                "position": 2
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "trigger": "terminal",
+            "exits": [0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "74ed9645184a4418",
+        "snapshot": {
+          "_tag": "Escalated",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Fuse"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": [],
+          "cause": [
+            {
+              "_tag": "Fail",
+              "error": "2.5"
+            }
+          ]
+        }
+      }
+    ],
+    "Inbox/draining": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265373,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "10291514-7eea-4a45-8c6c-99d1bad050ce"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "c5909e992da25987",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Inbox",
+              "heard": []
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Caller",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Inbox\",\"draining\",\"mount:state:Inbox%2f/Activity/Caller\",null,1,1,0,\"LwVtjGLtbdZPPQA6vtPP\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265424,
+        "event": {
+          "_tag": "ChildEmit"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Caller",
+            "instanceId": "child-688162f6fa6affcc80425bf014acb7980193d28d7c7621202060192294c699ae"
+          },
+          "seq": 1,
+          "actionIndex": 4
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:0:Emit:Said",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 0,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "c5909e992da25987",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Inbox",
+              "heard": ["one"]
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Caller",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Inbox\",\"draining\",\"mount:state:Inbox%2f/Activity/Caller\",null,1,1,0,\"LwVtjGLtbdZPPQA6vtPP\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Race/child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265499,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Season",
+            "instanceId": "half"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "3ca5fcdad9000103",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Race"
+            },
+            "Lined": {
+              "_tag": "Lined"
+            }
+          },
+          "configuration": ["", "Lined"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265518,
+        "event": {
+          "_tag": "Gun"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "ec2eed23-19b4-426b-8516-88cdcd37c975"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Gun",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 0
+              }
+            ]
+          }
+        ],
+        "rules": "3ca5fcdad9000103",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Race"
+            },
+            "Started": {
+              "_tag": "Started"
+            }
+          },
+          "configuration": ["", "Started"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Runner",
+              "statePath": "Started",
+              "ref": "[\"Ref/v1\",\"Race\",\"child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5\",\"mount:state:Race%2fStarted/Activity/Runner\",null,2,1,0,\"pRr5xi2r1grbfP2do9/O\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 2,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265546,
+        "event": {
+          "_tag": "Migrate",
+          "migrationId": "race-2",
+          "sourceSeq": 2,
+          "epoch": "bd3d2ba6a6399b41e027551e0bd16ac24a1ad025b92e8ef2459ea94f21873a60"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "[\"Migrate\",\"race-2\",2]"
+        },
+        "trace": [],
+        "rules": "3ca5fcdad9000103",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Race"
+            },
+            "Started": {
+              "_tag": "Started"
+            }
+          },
+          "configuration": ["", "Started"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Runner",
+              "statePath": "Started",
+              "ref": "[\"Ref/v1\",\"Race\",\"child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5\",\"mount:state:Race%2fStarted/Activity/Runner\",null,2,1,0,\"pRr5xi2r1grbfP2do9/O\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 2,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 4,
+        "occurredAt": 1798121265568,
+        "event": {
+          "_tag": "ChildRetry"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Runner",
+            "instanceId": "child-9ba98c0d021e171255d53a3ea57874952991f9f20063c748b81a110aa2516706"
+          },
+          "seq": 3,
+          "actionIndex": 1
+        },
+        "trace": [],
+        "rules": "3ca5fcdad9000103",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 4,
+          "facets": {
+            "": {
+              "_tag": "Race"
+            },
+            "Started": {
+              "_tag": "Started"
+            }
+          },
+          "configuration": ["", "Started"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Runner",
+              "statePath": "Started",
+              "ref": "[\"Ref/v1\",\"Race\",\"child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5\",\"mount:state:Race%2fStarted/Activity/Runner\",null,2,1,0,\"pRr5xi2r1grbfP2do9/O\"]",
+              "attempt": 1,
+              "status": "Retrying",
+              "deadline": 1798121265590,
+              "position": {
+                "revision": 2,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 5,
+        "occurredAt": 1798121265592,
+        "event": {
+          "_tag": "Retry"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Race",
+            "instanceId": "child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5"
+          },
+          "seq": 4,
+          "actionIndex": 1
+        },
+        "trace": [],
+        "rules": "3ca5fcdad9000103",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 5,
+          "facets": {
+            "": {
+              "_tag": "Race"
+            },
+            "Started": {
+              "_tag": "Started"
+            }
+          },
+          "configuration": ["", "Started"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Runner",
+              "statePath": "Started",
+              "ref": "[\"Ref/v1\",\"Race\",\"child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5\",\"mount:state:Race%2fStarted/Activity/Runner\",null,2,1,0,\"pRr5xi2r1grbfP2do9/O\"]",
+              "attempt": 2,
+              "status": "Running",
+              "position": {
+                "revision": 2,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Runner/child-9ba98c0d021e171255d53a3ea57874952991f9f20063c748b81a110aa2516706": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265524,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Race",
+            "instanceId": "child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5"
+          },
+          "seq": 2,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "93f0fef45f0b69a4",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Runner"
+            },
+            "Running": {
+              "_tag": "Running",
+              "laps": 0
+            }
+          },
+          "configuration": ["", "Running"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265543,
+        "event": {
+          "_tag": "Migrate",
+          "migrationId": "runner-2",
+          "sourceSeq": 1,
+          "epoch": "bd3d2ba6a6399b41e027551e0bd16ac24a1ad025b92e8ef2459ea94f21873a60"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "[\"Migrate\",\"runner-2\",1]"
+        },
+        "trace": [],
+        "rules": "93f0fef45f0b69a4",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Runner"
+            },
+            "Running": {
+              "_tag": "Running",
+              "laps": 100
+            }
+          },
+          "configuration": ["", "Running"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265562,
+        "event": {
+          "_tag": "Fall"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "3f1a4901-43f7-4f99-bcda-40665fc49cae"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Fall",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 0
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "trigger": "terminal",
+            "exits": [2, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "93f0fef45f0b69a4",
+        "snapshot": {
+          "_tag": "Error",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Runner"
+            },
+            "Fallen": {
+              "_tag": "Fallen",
+              "error": "fallen"
+            }
+          },
+          "configuration": ["", "Fallen"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": [],
+          "cause": [
+            {
+              "_tag": "Fail",
+              "error": "fallen"
+            }
+          ]
+        }
+      }
+    ],
+    "Runner/child-9c109afd90e17a184194647b44ae3e02a3b52c9f42ea2e1723db0db8c999b5f9": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265599,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Race",
+            "instanceId": "child-f7847e1272b2684a6724b4cac9b19fb1604791d419affa6c9af6e08c08f58da5"
+          },
+          "seq": 5,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "93f0fef45f0b69a4",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Runner"
+            },
+            "Running": {
+              "_tag": "Running",
+              "laps": 0
+            }
+          },
+          "configuration": ["", "Running"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Season/half": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265494,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "386ee6f8-1305-448e-b657-c4c2b72d7532"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "3b2fc40c518bb6e3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Season"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Race",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Season\",\"half\",\"mount:state:Season%2f/Activity/Race\",null,1,1,0,\"s2VXl12lF4t1N1OUdS9W\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Shelf/abandoning": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265225,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "ba6698e2-a658-424c-8703-9b4c0f9ff21c"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": false
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"abandoning\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"z2n3UvgrI+1x4vBcdQYd\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265319,
+        "event": {
+          "_tag": "Drop"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "b9bb5c2f-cb27-45e0-b591-635180efa3c0"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Drop",
+            "exits": [1],
+            "entries": [3],
+            "winners": [
+              {
+                "source": 1,
+                "position": 4
+              }
+            ]
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Kept": {
+              "_tag": "Kept"
+            }
+          },
+          "configuration": ["", "Kept"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Shelf/consuming": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265203,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "c4921712-1568-4b81-91ab-76d076f133e2"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": true
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"consuming\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"qv+DExyM6tURhCIFj/00\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265239,
+        "event": {
+          "_tag": "Publish",
+          "mountId": "mount:state:Shelf%2fMaking/Activity/Make",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Shelf\",\"consuming\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"qv+DExyM6tURhCIFj/00\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "c7e8abf6-1c7c-4b5d-8a63-35ce30696cab"
+        },
+        "trace": [],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": true
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"consuming\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"qv+DExyM6tURhCIFj/00\"]",
+              "attempt": 1,
+              "status": "Publishing",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265259,
+        "event": {
+          "_tag": "Published"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Shelf",
+            "instanceId": "consuming"
+          },
+          "seq": 2,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:1:Done:",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Looking": {
+              "_tag": "Looking"
+            }
+          },
+          "configuration": ["", "Looking"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Look",
+              "statePath": "Looking",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"consuming\",\"mount:state:Shelf%2fLooking/Activity/Look\",null,3,1,0,\"qv+DExyM6tURhCIFj/00\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 3,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 4,
+        "occurredAt": 1798121265271,
+        "event": {
+          "_tag": "Outcome",
+          "mountId": "mount:state:Shelf%2fLooking/Activity/Look",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Shelf\",\"consuming\",\"mount:state:Shelf%2fLooking/Activity/Look\",null,3,1,0,\"qv+DExyM6tURhCIFj/00\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "689adfd7-915e-447b-89a5-82be8a3a8888"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:2:Done:",
+            "exits": [2],
+            "entries": [3],
+            "winners": [
+              {
+                "source": 2,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 4,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Kept": {
+              "_tag": "Kept"
+            }
+          },
+          "configuration": ["", "Kept"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Shelf/expiring": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265214,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "519108be-7baa-41e3-9751-c64e38cebd24"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": false
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"expiring\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"Lqvqnriz8zAkD3jQtWgu\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265248,
+        "event": {
+          "_tag": "Publish",
+          "mountId": "mount:state:Shelf%2fMaking/Activity/Make",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Shelf\",\"expiring\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"Lqvqnriz8zAkD3jQtWgu\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "7e2f06f6-c763-453c-bc3a-eba750239b7d"
+        },
+        "trace": [],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": false
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"expiring\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"Lqvqnriz8zAkD3jQtWgu\"]",
+              "attempt": 1,
+              "status": "Publishing",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265265,
+        "event": {
+          "_tag": "Published"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Shelf",
+            "instanceId": "expiring"
+          },
+          "seq": 2,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:1:Done:",
+            "exits": [1],
+            "entries": [3],
+            "winners": [
+              {
+                "source": 1,
+                "position": 2
+              }
+            ]
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Kept": {
+              "_tag": "Kept"
+            }
+          },
+          "configuration": ["", "Kept"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 4,
+        "occurredAt": 1798121265305,
+        "event": {
+          "_tag": "Expire"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Shelf",
+            "instanceId": "expiring"
+          },
+          "seq": 2,
+          "actionIndex": 0
+        },
+        "trace": [],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 4,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Kept": {
+              "_tag": "Kept"
+            }
+          },
+          "configuration": ["", "Kept"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Shelf/keeping": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265209,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "67207343-f9a7-48f0-adf9-077479ffcc59"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": false
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"keeping\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"7vQrYka/BXQN4dtGpeEI\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265244,
+        "event": {
+          "_tag": "Publish",
+          "mountId": "mount:state:Shelf%2fMaking/Activity/Make",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Shelf\",\"keeping\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"7vQrYka/BXQN4dtGpeEI\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "31cc7d1c-f371-4b6f-ad95-e74a8032af08"
+        },
+        "trace": [],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": false
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"keeping\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"7vQrYka/BXQN4dtGpeEI\"]",
+              "attempt": 1,
+              "status": "Publishing",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265263,
+        "event": {
+          "_tag": "Published"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Shelf",
+            "instanceId": "keeping"
+          },
+          "seq": 2,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:1:Done:",
+            "exits": [1],
+            "entries": [3],
+            "winners": [
+              {
+                "source": 1,
+                "position": 2
+              }
+            ]
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Kept": {
+              "_tag": "Kept"
+            }
+          },
+          "configuration": ["", "Kept"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Shelf/preparing": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265220,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "3433f5d3-634d-4c32-bc05-d62273c757b8"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "495aab5a1e49e7a3",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Shelf"
+            },
+            "Making": {
+              "_tag": "Making",
+              "look": false
+            }
+          },
+          "configuration": ["", "Making"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Make",
+              "statePath": "Making",
+              "ref": "[\"Ref/v1\",\"Shelf\",\"preparing\",\"mount:state:Shelf%2fMaking/Activity/Make\",null,1,1,0,\"liCINlcNCEFSqbu73s2w\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Tool/child-79286bf7b04f7c7fe8e3b1f309d4cd14d3c2bf58a7c2c21ca64cdd4ec05455c2": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265132,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Worker",
+            "instanceId": "child-24dffd3fe74d439f2cf84dd40d84f34bee5a4d28c0973b32dcaef0b4c0f8b58d"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "3e24461914bbf773",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tool"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tool/child-7fbfc91f80b4ddf85a2c037557a8441df7fc053e8dea9eda5c881294bd6ad225": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265128,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Worker",
+            "instanceId": "child-7afb7bc2ae787bf39ebfdc7177d9e183575e7c9a4aa333aa2ee3039ef0a60f35"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "3e24461914bbf773",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tool"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tool/child-b9bf7a054bc799d6dc0abd1115fc9fbd1f3fbba68d6370e6b81a97ee59fe0140": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265135,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Worker",
+            "instanceId": "child-3ca70d77bd4b6189c57b4897c57c6d35e0442c5621dedd2bae6558f9f9a1686f"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "3e24461914bbf773",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tool"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265641,
+        "event": {
+          "_tag": "Cancel"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Worker",
+            "instanceId": "child-3ca70d77bd4b6189c57b4897c57c6d35e0442c5621dedd2bae6558f9f9a1686f"
+          },
+          "seq": 2,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 0,
+            "trigger": "terminal",
+            "exits": [0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "3e24461914bbf773",
+        "snapshot": {
+          "_tag": "Cancelled",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Tool"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tool/child-c689bf9f77f34ca5687d5c51a0aaaf2aa3011d19cc0d677a232486fd94275890": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265121,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Worker",
+            "instanceId": "child-ead603c8b58b8afaef34affe2c9adfd572b628c864126744d3a13714c58d8d70"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "3e24461914bbf773",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tool"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Tool/child-f7d3b67802fc04e06b8b4a6e7d0bec51f262e6bf5b4581f3a22f79709c77cc3e": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265125,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Worker",
+            "instanceId": "child-dc92f9c4b4a3b89e2afceff80880057dd453ee78a1ec41c964dedef7ddfed3cc"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0],
+            "winners": []
+          }
+        ],
+        "rules": "3e24461914bbf773",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Tool"
+            }
+          },
+          "configuration": [""],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Vase/dropped": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265465,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "9d77a8df-2bb6-40ff-b939-562bcb3a824c"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "ab1df2bd4bb01610",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Vase"
+            },
+            "Whole": {
+              "_tag": "Whole"
+            }
+          },
+          "configuration": ["", "Whole"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265468,
+        "event": {
+          "_tag": "Break"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "3f1d85e5-e797-4ce8-a714-b078f668ddd0"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Break",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 0
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "trigger": "terminal",
+            "exits": [2, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "ab1df2bd4bb01610",
+        "snapshot": {
+          "_tag": "Error",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Vase"
+            },
+            "Broken": {
+              "_tag": "Broken",
+              "error": "4.5"
+            }
+          },
+          "configuration": ["", "Broken"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": [],
+          "cause": [
+            {
+              "_tag": "Fail",
+              "error": "4.5"
+            }
+          ]
+        }
+      }
+    ],
+    "Worker/child-24dffd3fe74d439f2cf84dd40d84f34bee5a4d28c0973b32dcaef0b4c0f8b58d": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265088,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Crew",
+            "instanceId": "leaving"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "a",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-24dffd3fe74d439f2cf84dd40d84f34bee5a4d28c0973b32dcaef0b4c0f8b58d\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"Bg3Wy0IFmplX3OMXisrt\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-24dffd3fe74d439f2cf84dd40d84f34bee5a4d28c0973b32dcaef0b4c0f8b58d\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"Bg3Wy0IFmplX3OMXisrt\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Worker/child-3ca70d77bd4b6189c57b4897c57c6d35e0442c5621dedd2bae6558f9f9a1686f": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265093,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Crew",
+            "instanceId": "reporting"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "finisher",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-3ca70d77bd4b6189c57b4897c57c6d35e0442c5621dedd2bae6558f9f9a1686f\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"umUCBNPvCMC1aENq0c9j\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-3ca70d77bd4b6189c57b4897c57c6d35e0442c5621dedd2bae6558f9f9a1686f\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"umUCBNPvCMC1aENq0c9j\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265630,
+        "event": {
+          "_tag": "Outcome",
+          "mountId": "mount:state:Worker%2fWorking/Activity/Labour",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"Worker\",\"child-3ca70d77bd4b6189c57b4897c57c6d35e0442c5621dedd2bae6558f9f9a1686f\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"umUCBNPvCMC1aENq0c9j\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "386a00d6-7318-4313-8937-4af3e05c4461"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:1:Done:",
+            "exits": [1],
+            "entries": [2],
+            "winners": [
+              {
+                "source": 1,
+                "position": 1
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "trigger": "terminal",
+            "exits": [2, 0],
+            "entries": [],
+            "winners": []
+          }
+        ],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Done",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "finisher",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Rested": {
+              "_tag": "Rested",
+              "value": "7.5"
+            }
+          },
+          "configuration": ["", "Rested"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": [],
+          "value": "7.5"
+        }
+      }
+    ],
+    "Worker/child-7afb7bc2ae787bf39ebfdc7177d9e183575e7c9a4aa333aa2ee3039ef0a60f35": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265083,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Crew",
+            "instanceId": "telling"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "a",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-7afb7bc2ae787bf39ebfdc7177d9e183575e7c9a4aa333aa2ee3039ef0a60f35\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"3xmd421u8eyhos2UpCG/\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-7afb7bc2ae787bf39ebfdc7177d9e183575e7c9a4aa333aa2ee3039ef0a60f35\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"3xmd421u8eyhos2UpCG/\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Worker/child-dc92f9c4b4a3b89e2afceff80880057dd453ee78a1ec41c964dedef7ddfed3cc": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265078,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Crew",
+            "instanceId": "whole"
+          },
+          "seq": 1,
+          "actionIndex": 1
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "b",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-dc92f9c4b4a3b89e2afceff80880057dd453ee78a1ec41c964dedef7ddfed3cc\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"KVGSMxKE7NhyS0SGctQE\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-dc92f9c4b4a3b89e2afceff80880057dd453ee78a1ec41c964dedef7ddfed3cc\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"KVGSMxKE7NhyS0SGctQE\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265162,
+        "event": {
+          "_tag": "Migrate",
+          "migrationId": "worker-2",
+          "sourceSeq": 1,
+          "epoch": "c9596b300331d297c70fb8111c7c70b6e26612824a995ef33c55e00930c9a9bb"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "[\"Migrate\",\"worker-2\",1]"
+        },
+        "trace": [],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "b",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-dc92f9c4b4a3b89e2afceff80880057dd453ee78a1ec41c964dedef7ddfed3cc\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"KVGSMxKE7NhyS0SGctQE\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-dc92f9c4b4a3b89e2afceff80880057dd453ee78a1ec41c964dedef7ddfed3cc\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"KVGSMxKE7NhyS0SGctQE\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "Worker/child-ead603c8b58b8afaef34affe2c9adfd572b628c864126744d3a13714c58d8d70": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265070,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Crew",
+            "instanceId": "whole"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "a",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-ead603c8b58b8afaef34affe2c9adfd572b628c864126744d3a13714c58d8d70\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"2sXdn9j40HtvhFjM96tt\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-ead603c8b58b8afaef34affe2c9adfd572b628c864126744d3a13714c58d8d70\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"2sXdn9j40HtvhFjM96tt\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265158,
+        "event": {
+          "_tag": "Migrate",
+          "migrationId": "worker-2",
+          "sourceSeq": 1,
+          "epoch": "c9596b300331d297c70fb8111c7c70b6e26612824a995ef33c55e00930c9a9bb"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "[\"Migrate\",\"worker-2\",1]"
+        },
+        "trace": [],
+        "rules": "faeacf195ce2486a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Worker",
+              "name": "a",
+              "plan": "planplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplanplan",
+              "heard": ""
+            },
+            "Working": {
+              "_tag": "Working"
+            }
+          },
+          "configuration": ["", "Working"],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Tool",
+              "statePath": "",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-ead603c8b58b8afaef34affe2c9adfd572b628c864126744d3a13714c58d8d70\",\"mount:state:Worker%2f/Activity/Tool\",null,1,1,0,\"2sXdn9j40HtvhFjM96tt\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Labour",
+              "statePath": "Working",
+              "ref": "[\"Ref/v1\",\"Worker\",\"child-ead603c8b58b8afaef34affe2c9adfd572b628c864126744d3a13714c58d8d70\",\"mount:state:Worker%2fWorking/Activity/Labour\",null,1,1,1,\"2sXdn9j40HtvhFjM96tt\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ]
+  },
+  "rules": {
+    "Harbour/busy": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265874,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "b97d67a6-546b-4f31-bcbc-6ee29c487183"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1, 2, 4, 5, 7],
+            "winners": []
+          }
+        ],
+        "rules": "fd79dac29dfe6b72",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Harbour"
+            },
+            "Quays": {
+              "_tag": "Quays"
+            },
+            "Quays.SeaSide": {
+              "_tag": "SeaSide"
+            },
+            "Quays.SeaSide.SeaOpen": {
+              "_tag": "SeaOpen"
+            },
+            "Quays.RiverSide": {
+              "_tag": "RiverSide"
+            },
+            "Quays.RiverSide.RiverOpen": {
+              "_tag": "RiverOpen"
+            }
+          },
+          "configuration": [
+            "",
+            "Quays",
+            "Quays.SeaSide",
+            "Quays.SeaSide.SeaOpen",
+            "Quays.RiverSide",
+            "Quays.RiverSide.RiverOpen"
+          ],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Ship",
+              "statePath": "Quays",
+              "ref": "[\"Ref/v1\",\"Harbour\",\"busy\",\"mount:state:Harbour%2fQuays/Activity/Ship\",null,1,1,1,\"0qmT9LaSecEtvhsuIBIv\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Lamps",
+              "statePath": "Quays",
+              "ref": "[\"Ref/v1\",\"Harbour\",\"busy\",\"mount:state:Harbour%2fQuays/Activity/Lamps\",\"green\",1,1,2,\"0qmT9LaSecEtvhsuIBIv\"]",
+              "key": "green",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            },
+            {
+              "occurrence": "Lamps",
+              "statePath": "Quays",
+              "ref": "[\"Ref/v1\",\"Harbour\",\"busy\",\"mount:state:Harbour%2fQuays/Activity/Lamps\",\"red\",1,1,3,\"0qmT9LaSecEtvhsuIBIv\"]",
+              "key": "red",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 3
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265880,
+        "event": {
+          "_tag": "Dim"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "7c2f9c40-5214-4d27-95d5-31ef8203a02a"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Dim",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 1,
+                "position": 4
+              }
+            ]
+          }
+        ],
+        "rules": "fd79dac29dfe6b72",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Harbour"
+            },
+            "Quays": {
+              "_tag": "Quays"
+            },
+            "Quays.SeaSide": {
+              "_tag": "SeaSide"
+            },
+            "Quays.SeaSide.SeaOpen": {
+              "_tag": "SeaOpen"
+            },
+            "Quays.RiverSide": {
+              "_tag": "RiverSide"
+            },
+            "Quays.RiverSide.RiverOpen": {
+              "_tag": "RiverOpen"
+            }
+          },
+          "configuration": [
+            "",
+            "Quays",
+            "Quays.SeaSide",
+            "Quays.SeaSide.SeaOpen",
+            "Quays.RiverSide",
+            "Quays.RiverSide.RiverOpen"
+          ],
+          "history": [],
+          "children": [
+            {
+              "occurrence": "Ship",
+              "statePath": "Quays",
+              "ref": "[\"Ref/v1\",\"Harbour\",\"busy\",\"mount:state:Harbour%2fQuays/Activity/Ship\",null,1,1,1,\"0qmT9LaSecEtvhsuIBIv\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 1
+              }
+            }
+          ],
+          "activities": [
+            {
+              "occurrence": "Lamps",
+              "statePath": "Quays",
+              "ref": "[\"Ref/v1\",\"Harbour\",\"busy\",\"mount:state:Harbour%2fQuays/Activity/Lamps\",\"green\",1,1,2,\"0qmT9LaSecEtvhsuIBIv\"]",
+              "key": "green",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 2
+              }
+            },
+            {
+              "occurrence": "Lamps",
+              "statePath": "Quays",
+              "ref": "[\"Ref/v1\",\"Harbour\",\"busy\",\"mount:state:Harbour%2fQuays/Activity/Lamps\",\"red\",1,1,3,\"0qmT9LaSecEtvhsuIBIv\"]",
+              "key": "red",
+              "attempt": 1,
+              "status": "Settled",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 3
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "House/sending": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265915,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "64532e89-81e2-458b-8091-1e856f45ac7c"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1, 2],
+            "winners": []
+          }
+        ],
+        "rules": "ce74e45d4fdddb0a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "House"
+            },
+            "Upstairs": {
+              "_tag": "Upstairs"
+            },
+            "Upstairs.Front": {
+              "_tag": "Front",
+              "rings": 0
+            }
+          },
+          "configuration": ["", "Upstairs", "Upstairs.Front"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Press",
+              "statePath": "Upstairs.Front",
+              "ref": "[\"Ref/v1\",\"House\",\"sending\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"gZV+U4oII1hfVk8wZzdo\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "House/telling": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265922,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "2ac0eba8-837a-4fb8-afe1-ebf946760a29"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1, 2],
+            "winners": []
+          }
+        ],
+        "rules": "ce74e45d4fdddb0a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "House"
+            },
+            "Upstairs": {
+              "_tag": "Upstairs"
+            },
+            "Upstairs.Front": {
+              "_tag": "Front",
+              "rings": 0
+            }
+          },
+          "configuration": ["", "Upstairs", "Upstairs.Front"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Press",
+              "statePath": "Upstairs.Front",
+              "ref": "[\"Ref/v1\",\"House\",\"telling\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"AgtlNn7EvdpOXa9vIX+1\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ],
+    "House/told": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265926,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "4b98d412-bea5-4998-bdeb-fc36ac400e9f"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1, 2],
+            "winners": []
+          }
+        ],
+        "rules": "ce74e45d4fdddb0a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "House"
+            },
+            "Upstairs": {
+              "_tag": "Upstairs"
+            },
+            "Upstairs.Front": {
+              "_tag": "Front",
+              "rings": 0
+            }
+          },
+          "configuration": ["", "Upstairs", "Upstairs.Front"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Press",
+              "statePath": "Upstairs.Front",
+              "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"tD/3p7AK7KVYkISb1GVo\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265934,
+        "event": {
+          "_tag": "ActivityEmit",
+          "mountId": "mount:state:House%2fUpstairs.Front/Activity/Press",
+          "packet": {
+            "_tag": "Emit",
+            "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"tD/3p7AK7KVYkISb1GVo\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 0,
+            "n": 1
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "ccfcd5b6-64b9-4c97-b8cf-0285551addf7"
+        },
+        "trace": [],
+        "rules": "ce74e45d4fdddb0a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "House"
+            },
+            "Upstairs": {
+              "_tag": "Upstairs"
+            },
+            "Upstairs.Front": {
+              "_tag": "Front",
+              "rings": 0
+            }
+          },
+          "configuration": ["", "Upstairs", "Upstairs.Front"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Press",
+              "statePath": "Upstairs.Front",
+              "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"tD/3p7AK7KVYkISb1GVo\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265946,
+        "event": {
+          "_tag": "Outcome",
+          "mountId": "mount:state:House%2fUpstairs.Front/Activity/Press",
+          "packet": {
+            "_tag": "Finish",
+            "ref": "[\"Ref/v1\",\"House\",\"told\",\"mount:state:House%2fUpstairs.Front/Activity/Press\",null,1,1,0,\"tD/3p7AK7KVYkISb1GVo\"]",
+            "epoch": 1,
+            "attempt": 1,
+            "delivery": 1,
+            "through": 1
+          }
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "ed6dd8f6-5e32-4f7a-a117-1996b90b3c53"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "w:0:Done:",
+            "exits": [],
+            "entries": [],
+            "winners": [
+              {
+                "source": 2,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "ce74e45d4fdddb0a",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "House"
+            },
+            "Upstairs": {
+              "_tag": "Upstairs"
+            },
+            "Upstairs.Front": {
+              "_tag": "Front",
+              "rings": 0
+            }
+          },
+          "configuration": ["", "Upstairs", "Upstairs.Front"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Kiosk/stocked": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265905,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "493599ca-42b6-4328-b823-8f0f5d2303fc"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "4fd40f161de36a0e",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Papers"
+            },
+            "Stock": {
+              "_tag": "Stock",
+              "papers": 0
+            }
+          },
+          "configuration": ["", "Stock"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 2,
+        "occurredAt": 1798121265909,
+        "event": {
+          "_tag": "Fill"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "b08aef5f-0106-4257-bd09-d46b2490c378"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Fill",
+            "exits": [1],
+            "entries": [1],
+            "winners": [
+              {
+                "source": 0,
+                "position": 0
+              }
+            ]
+          }
+        ],
+        "rules": "4fd40f161de36a0e",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 2,
+          "facets": {
+            "": {
+              "_tag": "Papers"
+            },
+            "Stock": {
+              "_tag": "Stock",
+              "papers": 12
+            }
+          },
+          "configuration": ["", "Stock"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      },
+      {
+        "seq": 3,
+        "occurredAt": 1798121265911,
+        "event": {
+          "_tag": "Clear"
+        },
+        "provenance": {
+          "_tag": "ExternalAdmission",
+          "admissionId": "32a7b98c-d7f1-417e-8e2b-2dcd79dfcc16"
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "e:Clear",
+            "exits": [1],
+            "entries": [1],
+            "winners": [
+              {
+                "source": 0,
+                "position": 1
+              }
+            ]
+          }
+        ],
+        "rules": "4fd40f161de36a0e",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 3,
+          "facets": {
+            "": {
+              "_tag": "Papers"
+            },
+            "Stock": {
+              "_tag": "Stock",
+              "papers": 0
+            }
+          },
+          "configuration": ["", "Stock"],
+          "history": [],
+          "children": [],
+          "activities": [],
+          "timers": []
+        }
+      }
+    ],
+    "Ship/child-e026df4dcfeecb4f77e68c25650ce5a50bb3b4238171c3afb2462bb71ad09b7b": [
+      {
+        "seq": 1,
+        "occurredAt": 1798121265887,
+        "event": {
+          "_tag": "Start"
+        },
+        "provenance": {
+          "_tag": "CommittedIntent",
+          "owner": {
+            "chartName": "Harbour",
+            "instanceId": "busy"
+          },
+          "seq": 1,
+          "actionIndex": 0
+        },
+        "trace": [
+          {
+            "index": 1,
+            "trigger": "boot",
+            "exits": [],
+            "entries": [0, 1],
+            "winners": []
+          }
+        ],
+        "rules": "69f924d50c7285ab",
+        "snapshot": {
+          "_tag": "Running",
+          "seq": 1,
+          "facets": {
+            "": {
+              "_tag": "Ship"
+            },
+            "Full": {
+              "_tag": "Full"
+            }
+          },
+          "configuration": ["", "Full"],
+          "history": [],
+          "children": [],
+          "activities": [
+            {
+              "occurrence": "Unload",
+              "statePath": "Full",
+              "ref": "[\"Ref/v1\",\"Ship\",\"child-e026df4dcfeecb4f77e68c25650ce5a50bb3b4238171c3afb2462bb71ad09b7b\",\"mount:state:Ship%2fFull/Activity/Unload\",null,1,1,0,\"NEHu7Q92rHObxqXlgfrV\"]",
+              "attempt": 1,
+              "status": "Running",
+              "position": {
+                "revision": 1,
+                "microstep": 1,
+                "ordinal": 0
+              }
+            }
+          ],
+          "timers": []
+        }
+      }
+    ]
+  },
+  "document": {
+    "formatVersion": 1,
+    "chartName": "Kiosk",
+    "root": {
+      "identity": {
+        "path": "",
+        "id": "Papers",
+        "stableId": "state:Kiosk/"
+      },
+      "documentOrder": 0,
+      "kind": "Compound",
+      "containmentRole": "State",
+      "anatomy": {
+        "initialPaths": ["Stock"],
+        "contracts": {
+          "facet": {
+            "dialect": "draft-2020-12",
+            "schema": {
+              "$ref": "#/$defs/PapersEncoded"
+            },
+            "definitions": {
+              "PapersEncoded": {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": ["Papers"]
+                  }
+                },
+                "required": ["_tag"],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "entry": [],
+        "exit": [],
+        "transitions": [
+          {
+            "identity": {
+              "sourcePath": "",
+              "family": "Ordinary",
+              "documentPosition": 0,
+              "traceId": "#0"
+            },
+            "trigger": "Fill",
+            "selectors": [
+              {
+                "key": "e:Fill",
+                "trigger": "Fill",
+                "family": "Ordinary"
+              }
+            ],
+            "kind": "Internal",
+            "targets": [
+              {
+                "path": "Stock",
+                "documentOrder": 0,
+                "propsRef": "#0/arm/0/supply/0"
+              }
+            ],
+            "actions": [],
+            "escalates": false,
+            "reentry": false,
+            "supplies": [
+              {
+                "state": "Stock",
+                "ref": "#0/arm/0/supply/0"
+              }
+            ],
+            "entries": ["Stock"]
+          },
+          {
+            "identity": {
+              "sourcePath": "",
+              "family": "Ordinary",
+              "documentPosition": 1,
+              "traceId": "#1"
+            },
+            "trigger": "Clear",
+            "selectors": [
+              {
+                "key": "e:Clear",
+                "trigger": "Clear",
+                "family": "Ordinary"
+              }
+            ],
+            "kind": "Internal",
+            "targets": [
+              {
+                "path": "Stock",
+                "documentOrder": 0
+              }
+            ],
+            "actions": [],
+            "escalates": false,
+            "reentry": false,
+            "supplies": [],
+            "entries": ["Stock"]
+          }
+        ],
+        "timerMounts": [],
+        "activitySites": [],
+        "childSites": [],
+        "mounts": []
+      },
+      "children": [
+        {
+          "identity": {
+            "path": "Stock",
+            "id": "Stock",
+            "stableId": "state:Kiosk/Stock"
+          },
+          "parentPath": "",
+          "documentOrder": 1,
+          "kind": "Atomic",
+          "containmentRole": "State",
+          "anatomy": {
+            "initialPaths": [],
+            "contracts": {
+              "facet": {
+                "dialect": "draft-2020-12",
+                "schema": {
+                  "$ref": "#/$defs/StockEncoded"
+                },
+                "definitions": {
+                  "StockEncoded": {
+                    "type": "object",
+                    "properties": {
+                      "_tag": {
+                        "type": "string",
+                        "enum": ["Stock"]
+                      },
+                      "papers": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["_tag", "papers"],
+                    "additionalProperties": true
+                  }
+                }
+              }
+            },
+            "entry": [],
+            "exit": [],
+            "transitions": [],
+            "timerMounts": [],
+            "activitySites": [],
+            "childSites": [],
+            "mounts": []
+          },
+          "children": []
+        }
+      ]
+    },
+    "semanticOrder": ["", "Stock"],
+    "accepts": ["Fill", "Clear"],
+    "rules": "4fd40f161de36a0e"
+  }
+}

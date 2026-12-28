@@ -1,0 +1,6 @@
+import { Query, Rules, State, Statechart } from "@radiantops/motive"
+import { TicketChart, Ticket, Working, Assigned, Unassigned, Paused, Resolved, Pause, Resume, Assign, Resolve } from "@radiantops/motive-proof-cases/Ticket"
+const rules = Rules.of<typeof Ticket>()
+rules(Assigned, ({ on }) => [
+  on(Pause, Paused, () => ({ reason: "stop" })).update(Assigned, () => ({ assignee: "Ada" })),
+])

@@ -1,0 +1,344 @@
+import { expect, it } from "@effect/vitest"
+import { Deferred, Effect, Layer, Schema } from "effect"
+import { Statement } from "effect/sql"
+import { TestClock } from "effect/testing"
+import { Activity, Rules, State, Statechart, Timer } from "@radiantops/motive"
+import { Engine } from "@radiantops/motive/driver"
+import { layerSingle } from "@radiantops/motive-cluster"
+import { StatechartInspect, StatechartStorage, driverStorage } from "@radiantops/motive-storage/internal"
+import { AccessDenied, InspectRpc, OpsRpc } from "@radiantops/motive-rpc"
+import { Decide, LoanChart } from "../../motive/fixtures/Branches.js"
+import { open } from "./fixtures.js"
+import { backends, connect, engine, protocols, sqlite } from "./transport.js"
+
+const Notify = Schema.TaggedStruct("Notify", {})
+const Work = Activity.make("Work", { success: Schema.Void })
+let repaired = false
+const rules = Rules.of<typeof Box>()
+class Box extends State.Atomic<Box>()("Box") {
+  static rules = rules(this, ({ entry, invoke, on }) => [
+    entry().emit(Notify),
+    invoke(Work),
+    on(Work.Done),
+    on(Work.Defect).when(() => repaired),
+  ])
+}
+const box = Statechart.make(Box)
+const bell = Timer.relative("Bell").each("Alarms")
+const alarmRules = Rules.of<typeof Alarm>()
+class Alarm extends State.Atomic<Alarm>()("Alarm") {
+  static rules = alarmRules(this, ({ arm }) => [arm(bell, () => ["reminder"])])
+}
+const alarm = Statechart.make(Alarm)
+const target = { chartName: box.name, instanceId: "mine" }
+const deny = () => Effect.fail(new AccessDenied())
+
+function waitFor<A, E>(read: Effect.Effect<A, E>, done: (value: A) => boolean) {
+  return Effect.gen(function* () {
+    while (true) {
+      const value = yield* read
+      if (done(value)) return value
+      yield* Effect.yieldNow
+    }
+  })
+}
+
+it.effect("does not disclose an unrelated machine in an outbox redrive failure", () =>
+  Effect.gen(function* () {
+    const ops = yield* Engine.StatechartOps
+    const failure = new Engine.InstanceParked({ ...target, instanceId: "other", incidentId: "private" })
+    const handlers = OpsRpc.handlers(
+      { ...ops, redriveOutbox: () => Effect.fail(failure) },
+      { authorize: () => Effect.void, authorizeRow: () => Effect.void },
+      "engine",
+    )
+    const invoke = handlers["StatechartOps/redriveOutbox"]
+    expect(yield* Effect.flip(invoke({ target }, { headers: {} }))).toBeInstanceOf(AccessDenied)
+  }).pipe(Effect.provide(engine("memory"))),
+)
+
+for (const protocol of protocols) {
+  for (const backend of backends) {
+    it.effect(
+      backend + " / " + protocol + " / guards park recovery and compares the expected incident",
+      () => {
+        const rows: string[] = []
+        const handlers = OpsRpc.toLayer({
+          authorize: (request) =>
+            (
+              request.operation === "listParked"
+                ? request.chartName === box.name
+                : request.target.chartName === box.name && request.target.instanceId !== "forbidden"
+            )
+              ? Effect.void
+              : deny(),
+          authorizeRow: ({ rowId }) =>
+            Effect.sync(() => {
+              rows.push(rowId)
+            }),
+        })
+        return Effect.gen(function* () {
+          const ops = yield* Engine.StatechartOps
+          const driver = yield* Engine.StatechartEngine
+          const { rpc } = yield* connect(protocol, OpsRpc.group)
+          const list = rpc["StatechartOps/listParked"]
+          const redrive = rpc["StatechartOps/redriveParked"]
+          const interrupt = rpc["StatechartOps/interruptParked"]
+          expect(yield* Effect.flip(list({ chartName: "foreign" }))).toBeInstanceOf(AccessDenied)
+          expect(yield* Effect.flip(rpc["StatechartOps/redriveOutbox"]({ target }))).toBeInstanceOf(
+            AccessDenied,
+          )
+          expect(
+            yield* Effect.flip(
+              redrive({ target: { ...target, instanceId: "forbidden" }, expectedIncidentId: "x" }),
+            ),
+          ).toBeInstanceOf(AccessDenied)
+          yield* box.register({
+            activities: {
+              Work: () =>
+                Effect.suspend(() => (repaired ? Effect.void : Effect.die(new Error("private failure")))),
+            },
+          })
+          for (const verb of ["redrive", "interrupt"]) {
+            const who = { ...target, instanceId: verb }
+            repaired = false
+            yield* driver.start(box.name, who.instanceId)
+            yield* waitFor(ops.listParked(box.name), (items) => items.length === 1)
+            const [incident] = yield* list({ chartName: box.name })
+            expect(incident?.target).toEqual(who)
+            expect(JSON.stringify(incident)).not.toContain("private failure")
+            const dutyId = incident!.duties[0]!.id
+            const request = { target: who, expectedIncidentId: incident!.incidentId, requestId: verb }
+            expect(yield* Effect.flip(redrive({ ...request, expectedIncidentId: "stale" }))).toBeInstanceOf(
+              Engine.ParkIncidentConflict,
+            )
+            repaired = true
+            if (verb === "redrive") {
+              const answer = yield* redrive({ ...request, dutyId })
+              expect(answer.outcome).toBe(backend === "memory" ? "ReplayCommitted" : "Queued")
+              expect(rows).toEqual([dutyId])
+              yield* waitFor(ops.disposition(who, verb), (result) => result?.outcome === "ReplayCommitted")
+              expect((yield* redrive({ ...request, dutyId })).outcome).toBe("ReplayCommitted")
+              expect(incident).toMatchObject({ origin: "Activity", ancestry: [who], seq: 1 })
+            } else {
+              expect((yield* interrupt(request)).outcome).toBe("Interrupted")
+            }
+            expect(yield* list({ chartName: box.name })).toEqual([])
+            expect(
+              yield* Effect.flip(interrupt({ ...request, requestId: verb + "-stale" })),
+            ).toBeInstanceOf(Engine.ParkIncidentConflict)
+          }
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(handlers.pipe(Layer.provideMerge(engine(backend)))),
+          TestClock.withLive,
+        )
+      },
+    )
+  }
+
+  it.effect(
+    protocol + " / only wakes the authorized target after every named outbox row is checked",
+    () => {
+      const deliveries: string[] = []
+      const keys: string[] = []
+      const checked: string[] = []
+      let blocked = ""
+      const handlers = OpsRpc.toLayer(
+        {
+          authorize: (request) =>
+            request.operation === "redriveOutbox" && request.target.instanceId !== "forbidden"
+              ? Effect.void
+              : deny(),
+          authorizeRow: ({ rowId }) => {
+            checked.push(rowId)
+            return rowId === blocked ? deny() : Effect.void
+          },
+        },
+        "engine",
+      )
+      return Effect.gen(function* () {
+        const driver = yield* Engine.StatechartEngine
+        const inspect = yield* StatechartInspect
+        const { rpc } = yield* connect(protocol, OpsRpc.group.merge(InspectRpc.group))
+        const redrive = rpc["StatechartOps/redriveOutbox"]
+        const running = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        let attempts = 0
+        yield* box.register(
+          {
+            activities: { Work: () => Effect.void },
+            emits: {
+              Notify: ({ redelivery, idempotencyKey }) =>
+                Effect.gen(function* () {
+                  deliveries.push(redelivery)
+                  keys.push(idempotencyKey)
+                  attempts++
+                  yield* Deferred.succeed(running, undefined)
+                  yield* Deferred.await(release)
+                  if (attempts < 3) return yield* Effect.die("private delivery failure")
+                }),
+            },
+          },
+          { redelivery: { maxAttempts: 2, schedule: () => 10 } },
+        )
+        yield* driver.start(box.name, target.instanceId)
+        yield* Deferred.await(running)
+        const [row] = (yield* inspect.outboxPending(target)).filter((row) => row.kind === "Emit")
+        const id = row!.id
+        expect(row?.status).toBe("delivering")
+        expect(
+          (yield* rpc["StatechartInspect/outboxPending"](target)).filter((r) => r.id === id),
+        ).toMatchObject([{ id, ...target, status: "delivering" }])
+        expect(
+          yield* Effect.flip(redrive({ target: { ...target, instanceId: "forbidden" }, rowIds: [id] })),
+        ).toBeInstanceOf(AccessDenied)
+        expect(checked).toEqual([])
+        blocked = "denied"
+        expect(yield* Effect.flip(redrive({ target, rowIds: [id, blocked] }))).toBeInstanceOf(AccessDenied)
+        expect(checked, "a named outbox row bypassed authorization").toEqual([id, blocked])
+        expect(
+          yield* Effect.flip(redrive({ target: { ...target, instanceId: "other" }, rowIds: [id] })),
+        ).toBeInstanceOf(AccessDenied)
+        expect(yield* Effect.flip(redrive({ target, rowIds: [id, "unknown"] }))).toBeInstanceOf(
+          AccessDenied,
+        )
+        expect(yield* Effect.flip(redrive({ target, rowIds: [id] }))).toBeInstanceOf(AccessDenied)
+        yield* Deferred.succeed(release, undefined)
+        yield* waitFor(inspect.outboxPending(target), (rows) =>
+          rows.some((r) => r.id === id && r.status === "exhausted"),
+        )
+        const exhausted = yield* rpc["StatechartInspect/outboxPending"](target)
+        expect(exhausted).toMatchObject([{ id, status: "exhausted", failures: 2 }])
+        expect(JSON.stringify(exhausted)).not.toContain("private delivery failure")
+        expect(yield* (yield* Engine.StatechartOps).listParked(box.name)).toEqual([])
+        yield* redrive({ target })
+        expect(yield* Effect.flip(redrive({ target, rowIds: [id, "unknown"] }))).toBeInstanceOf(
+          AccessDenied,
+        )
+        expect(
+          yield* Effect.flip(redrive({ target: { ...target, instanceId: "other" }, rowIds: [id] })),
+        ).toBeInstanceOf(AccessDenied)
+        expect((yield* inspect.outboxPending(target))[0]?.status).toBe("exhausted")
+        yield* redrive({ target, rowIds: [id] })
+        yield* waitFor(inspect.outboxPending(target), (rows) => !rows.length)
+        expect(yield* Effect.flip(redrive({ target, rowIds: [id] }))).toBeInstanceOf(AccessDenied)
+        expect(deliveries).toEqual(["fresh", "reclaimed", "redriven"])
+        expect(new Set(keys).size).toBe(1)
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            InspectRpc.toLayer(StatechartInspect, () => Effect.void),
+          ).pipe(Layer.provideMerge(sqlite())),
+        ),
+        TestClock.withLive,
+      )
+    },
+  )
+
+  it.effect(
+    protocol + " / inspects live and unborn instances with SQL writes disabled and the engine closed",
+    () =>
+      Effect.gen(function* () {
+        const {
+          db: { sql },
+        } = yield* driverStorage
+        yield* Effect.gen(function* () {
+          const ticket = yield* open
+          yield* ticket.send.Assign({ assignee: "Ada" })
+          const engine = yield* Engine.StatechartEngine
+          yield* alarm.register({ timers: { Bell: () => 60_000 } })
+          yield* engine.start(alarm.name, "active")
+          repaired = false
+          yield* box.register({ activities: { Work: () => Effect.die(new Error("defect")) } })
+          yield* engine.start(box.name, "parked")
+          yield* waitFor((yield* Engine.StatechartOps).listParked(box.name), (items) => items.length === 1)
+        }).pipe(Effect.scoped, Effect.provide(layerSingle()))
+        yield* sql`PRAGMA query_only=ON`
+        const queries: string[] = []
+        const capture = Statement.CurrentTransformer.of((stmt) =>
+          Effect.sync(() => {
+            queries.push(stmt.compile()[0])
+            return stmt
+          }),
+        )
+        const handlers = InspectRpc.toLayer(StatechartInspect, (request) =>
+          ["Ticket", "Alarm", "Box"].includes(request.payload.chartName) ? Effect.void : deny(),
+        )
+        yield* Effect.gen(function* () {
+          const { rpc } = yield* connect(protocol, InspectRpc.group)
+          const key = { chartName: "Ticket", instanceId: "42" }
+          const absent = { ...key, instanceId: "unborn" }
+          expect(
+            yield* Effect.flip(rpc["StatechartInspect/headCheckpoint"]({ ...key, chartName: "private" })),
+          ).toBeInstanceOf(AccessDenied)
+          expect(yield* rpc["StatechartInspect/headCheckpoint"](absent)).toBeUndefined()
+          expect(yield* rpc["StatechartInspect/members"](absent)).toEqual([])
+          expect(yield* rpc["StatechartInspect/steps"](absent)).toEqual([])
+          expect(yield* rpc["StatechartInspect/outboxPending"](absent)).toEqual([])
+          expect(yield* rpc["StatechartInspect/parkJournal"](absent)).toEqual([])
+          expect(yield* rpc["StatechartInspect/headCheckpoint"](key)).toMatchObject({
+            seq: 2,
+            status: "running",
+          })
+          expect(yield* rpc["StatechartInspect/members"](key)).toEqual([])
+          const [timer] = yield* rpc["StatechartInspect/members"]({
+            chartName: alarm.name,
+            instanceId: "active",
+          })
+          expect(timer?.memberKey).toBe("reminder")
+          expect(timer?.member).toMatchObject({ key: "reminder" })
+          expect(
+            yield* rpc["StatechartInspect/steps"]({ ...key, fromSeq: 2, toSeq: 2, limit: 1 }),
+          ).toMatchObject([{ seq: 2 }])
+          expect(yield* rpc["StatechartInspect/outboxPending"](key)).toEqual([])
+          expect(yield* rpc["StatechartInspect/parkJournal"](key)).toEqual([])
+          const [park] = yield* rpc["StatechartInspect/parkJournal"]({
+            chartName: box.name,
+            instanceId: "parked",
+          })
+          expect(park?.seq).toBe(1)
+          expect(park?.incidentId).toBeTruthy()
+          expect(
+            yield* rpc["StatechartInspect/instancesByStatus"]({ chartName: "Ticket", status: "running" }),
+          ).toMatchObject([{ instanceId: "42", seq: 2 }])
+          expect(yield* rpc["StatechartInspect/headCheckpoint"](absent)).toBeUndefined()
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(handlers.pipe(Layer.provide(StatechartInspect.layer))),
+          Effect.provideService(Statement.CurrentTransformer, capture),
+        )
+        // The description of the chart is a query of its own, but only once.
+        expect(queries).toHaveLength(18)
+        expect(queries[1]).toContain("pragma_table_info")
+        expect(queries[2]).toContain("statechart_version")
+        for (const query of queries) expect(query).toMatch(/^SELECT /)
+        expect(yield* sql`SELECT instance_id FROM statechart_heads ORDER BY instance_id`).toEqual([
+          { instance_id: "42" },
+          { instance_id: "active" },
+          { instance_id: "parked" },
+        ])
+      }).pipe(Effect.provide(StatechartStorage.layerMemory()), TestClock.withLive),
+  )
+
+  it.effect(protocol + " / reads the branch that ran from a saved step", () =>
+    Effect.gen(function* () {
+      const { rpc } = yield* connect(protocol, InspectRpc.group)
+      const loan = { chartName: LoanChart.name, instanceId: "loan" }
+      const driver = yield* Engine.StatechartEngine
+      yield* LoanChart.register()
+      yield* driver.start(loan.chartName, loan.instanceId)
+      yield* driver.send(loan.chartName, loan.instanceId, Decide.make({ amount: 500 }))
+      const [, step] = yield* rpc["StatechartInspect/steps"](loan)
+      expect(step!.trace).toMatchObject([{ winners: [{ branch: 1 }, { branch: 0 }] }])
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        InspectRpc.toLayer(StatechartInspect, () => Effect.void).pipe(Layer.provideMerge(sqlite())),
+      ),
+      TestClock.withLive,
+    ),
+  )
+}

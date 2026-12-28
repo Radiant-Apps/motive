@@ -1,0 +1,48 @@
+[tools]
+jj = "0.47.1"
+node = "26.15.1"
+pnpm = "12.25.1"
+
+[tasks.install]
+description = "Install the locked workspace dependencies"
+run = "pnpm install --frozen-lockfile"
+
+[tasks.build]
+description = "Build all workspace packages"
+depends = ["install"]
+run = "pnpm run build"
+
+[tasks.typecheck]
+description = "Check TypeScript with Effect diagnostics"
+depends = ["build"]
+run = "pnpm run typecheck"
+
+[tasks.lint]
+description = "Run type-aware Oxlint"
+depends = ["build"]
+run = "pnpm run lint"
+
+[tasks.format]
+description = "Format the workspace"
+depends = ["install"]
+run = "pnpm exec oxfmt --write ."
+
+[tasks."format:check"]
+description = "Check formatting without writing files"
+depends = ["install"]
+run = "pnpm run format:check"
+
+[tasks.test]
+description = "Run the workspace test suite"
+depends = ["build"]
+run = "pnpm run test"
+
+[tasks.check]
+description = "Build, typecheck, lint, format-check, and test the workspace"
+depends = ["install"]
+run = "pnpm run check"
+
+[tasks."verify:release"]
+description = "Verify release packaging, browser safety, chart style, starters, and hygiene"
+depends = ["build"]
+run = "pnpm run verify:release"

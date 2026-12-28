@@ -1,0 +1,320 @@
+name: Motive
+
+on:
+  push:
+    branches: [main, v2/main]
+  pull_request:
+  workflow_dispatch:
+  # The release workflow runs these jobs before it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &install
+        run: pnpm install --frozen-lockfile
+      - run: pnpm run format:check
+      - run: pnpm run build
+      - run: pnpm run typecheck
+      - run: pnpm run effect:falsify
+      - run: pnpm run lint
+      - name: Check chart style in package sources and starters
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          node packages/motive-lint/dist/cli.js packages/*/src/**/*.{ts,tsx,mts,cts}
+          node packages/motive-lint/dist/cli.js starters/ticket-alchemy/alchemy.run.ts starters/ticket-alchemy/src/*.ts starters/browser-workbench/src/*.ts
+
+  test-sqlite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported Node and the workspace pin.
+        node: ["24.12.0", "26.15.1"]
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - *pnpm
+      - *install
+      - run: pnpm run build
+      - run: pnpm exec vitest run --maxWorkers=2
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.4
+        env:
+          POSTGRES_PASSWORD: motive-ci-disposable
+        ports:
+          - "127.0.0.1:15432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm run build
+      - run: >-
+          pnpm exec vitest run --maxWorkers=2
+          packages/motive-storage packages/motive-cluster packages/motive-alchemy packages/motive-ui-effect
+        env:
+          MOTIVE_DISPOSABLE: "1"
+          PGHOST: "127.0.0.1"
+          PGPORT: "15432"
+          PGDATABASE: "postgres"
+          PGPASSWORD: "motive-ci-disposable"
+
+  release-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: packages
+            free_space: "false"
+            verify_release: "true"
+            scripts: "browser:pack rpc:pack ui:pack elk:pack lint:pack ui-effect:pack cluster:pack"
+          - name: alchemy-and-core
+            free_space: "true"
+            verify_release: "false"
+            scripts: "alchemy:pack proof"
+    steps:
+      - name: Make room for the twelve Alchemy exporter and consumer installs
+        if: matrix.free_space == 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h "$RUNNER_TEMP"
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm run build
+      - if: matrix.verify_release == 'true'
+        run: pnpm run verify:release
+      # cluster:pack also compiles and runs the examples in the storage and Cluster READMEs.
+      - name: Check packed exporters and consumers
+        shell: bash
+        run: |
+          for script in ${{ matrix.scripts }}; do
+            echo "::group::pnpm run $script"
+            proof=$(mktemp -d "$RUNNER_TEMP/motive-proof.XXXXXXXX")
+            PROOF_DIR="$proof" pnpm run "$script"
+            rm -rf -- "$proof"
+            echo "::endgroup::"
+          done
+
+  alchemy-falsify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm run build
+      - name: Check that the Alchemy and release hygiene tests catch planted regressions
+        run: pnpm run alchemy:falsify
+
+  core-falsify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      cluster: ${{ steps.changes.outputs.cluster }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Decide whether to run the Cluster proof
+        id: changes
+        shell: bash
+        run: |
+          # The first parent of the PR merge is its base. If Git cannot compare them, run the proof.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            echo "cluster=false" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            packages/motive packages/motive-storage packages/motive-cluster \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
+            .github/workflows/ci.yml .github/workflows/cluster-falsify.yml; then
+            echo "cluster=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "cluster=true" >> "$GITHUB_OUTPUT"
+          fi
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm run lint:falsify
+      - run: pnpm run rpc:falsify
+      - run: pnpm run core:migration-falsify
+      - run: pnpm run cluster:migration-falsify
+      - run: pnpm run falsify
+
+  ui-falsify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm run elk:falsify
+      - run: pnpm run ui:falsify
+      - run: pnpm run ui-effect:falsify
+      - run: pnpm run browser:falsify
+
+  cluster-falsify:
+    needs: core-falsify
+    if: needs.core-falsify.outputs.cluster == 'true'
+    uses: ./.github/workflows/cluster-falsify.yml
+
+  docker-replacement:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm run build
+      - name: Exercise generated startup and replace live SQLite and PostgreSQL containers
+        env:
+          MOTIVE_DOCKER_E2E: "1"
+        run: |
+          docker pull postgres:18.4
+          docker pull node:26.15.1-trixie-slim
+          pnpm exec vitest run packages/motive-alchemy/test/docker-e2e.test.ts
+
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: core
+            extra: "true"
+            parts: "visits docs exercises workbench"
+          - name: pages-a
+            extra: "false"
+            parts: "pages-1 pages-2"
+          - name: pages-b
+            extra: "false"
+            parts: "pages-3 pages-4"
+          - name: interactive
+            extra: "false"
+            parts: "home lessons playground"
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: npx playwright install --with-deps chromium
+      - run: pnpm run build
+      - if: matrix.extra == 'true'
+        run: pnpm run browser:chromium
+      - if: matrix.extra == 'true'
+        run: pnpm run elk:chromium
+      - if: matrix.extra == 'true'
+        run: pnpm run diagram:chromium
+      - if: matrix.extra == 'true'
+        run: pnpm run workbench:chromium
+      - run: pnpm --filter @radiantops/motive-site run build:site
+      - if: matrix.extra == 'true'
+        run: node scripts/deploy-site-prod.mjs --dry-run
+      - run: pnpm run site:chromium ${{ matrix.parts }}
+
+  chromium-machine:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: npx playwright install chromium
+      - run: pnpm run build
+      - run: pnpm --filter @radiantops/motive-site run build:site
+      - run: pnpm run site:chromium machine
+
+  complete:
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs:
+      - quality
+      - test-sqlite
+      - test-postgres
+      - release-verify
+      - alchemy-falsify
+      - core-falsify
+      - ui-falsify
+      - cluster-falsify
+      - docker-replacement
+      - chromium
+      - chromium-machine
+    steps:
+      - name: Verify required checks
+        shell: bash
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          TEST_SQLITE: ${{ needs.test-sqlite.result }}
+          TEST_POSTGRES: ${{ needs.test-postgres.result }}
+          RELEASE_VERIFY: ${{ needs.release-verify.result }}
+          ALCHEMY_FALSIFY: ${{ needs.alchemy-falsify.result }}
+          CORE_FALSIFY: ${{ needs.core-falsify.result }}
+          UI_FALSIFY: ${{ needs.ui-falsify.result }}
+          CLUSTER_REQUIRED: ${{ needs.core-falsify.outputs.cluster }}
+          CLUSTER_FALSIFY: ${{ needs.cluster-falsify.result }}
+          DOCKER_REPLACEMENT: ${{ needs.docker-replacement.result }}
+          CHROMIUM: ${{ needs.chromium.result }}
+          CHROMIUM_MACHINE: ${{ needs.chromium-machine.result }}
+        run: |
+          set -euo pipefail
+          for check in QUALITY TEST_SQLITE TEST_POSTGRES RELEASE_VERIFY ALCHEMY_FALSIFY CORE_FALSIFY UI_FALSIFY CHROMIUM CHROMIUM_MACHINE; do
+            if [ "${!check}" != "success" ]; then
+              echo "$check failed with result: ${!check}" >&2
+              exit 1
+            fi
+          done
+          case "$CLUSTER_REQUIRED:$CLUSTER_FALSIFY" in
+            *:success|false:skipped) ;;
+            *)
+              echo "CLUSTER_FALSIFY failed with result: $CLUSTER_FALSIFY" >&2
+              exit 1
+              ;;
+          esac
+          if [ "$DOCKER_REPLACEMENT" != "success" ] && [ "$DOCKER_REPLACEMENT" != "skipped" ]; then
+            echo "DOCKER_REPLACEMENT failed with result: $DOCKER_REPLACEMENT" >&2
+            exit 1
+          fi

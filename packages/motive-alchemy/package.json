@@ -1,0 +1,267 @@
+{
+  "name": "@radiantops/motive-alchemy",
+  "version": "0.1.0",
+  "description": "Infrastructure-as-Effects deployment adapter and turnkey durable Node host for Motive state machines on Alchemy v2",
+  "keywords": [
+    "alchemy",
+    "deployment",
+    "effect",
+    "state-machine",
+    "typescript"
+  ],
+  "homepage": "https://motive.radiantops.com",
+  "bugs": {
+    "url": "https://github.com/Radiant-Apps/motive/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Radiant-Apps/motive.git",
+    "directory": "packages/motive-alchemy"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/platform.js",
+    "./dist/internal/connect.js"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "contracts": [
+        "./dist/contracts.d.ts"
+      ],
+      "client": [
+        "./dist/client.d.ts"
+      ],
+      "platform": [
+        "./dist/platform.d.ts"
+      ],
+      "database": [
+        "./dist/database.d.ts"
+      ],
+      "node": [
+        "./dist/node.d.ts"
+      ],
+      "workbench": [
+        "./dist/workbench.d.ts"
+      ],
+      "local": [
+        "./dist/local.d.ts"
+      ],
+      "docker": [
+        "./dist/docker.d.ts"
+      ],
+      "aws": [
+        "./dist/aws.d.ts"
+      ],
+      "fly": [
+        "./dist/fly.d.ts"
+      ],
+      "neon": [
+        "./dist/neon.d.ts"
+      ],
+      "sandbox": [
+        "./dist/sandbox.d.ts"
+      ],
+      "cloudflare": [
+        "./dist/cloudflare.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./dist/index.js"
+    },
+    "./contracts": {
+      "import": {
+        "types": "./dist/contracts.d.ts",
+        "default": "./dist/contracts.js"
+      },
+      "default": "./dist/contracts.js"
+    },
+    "./client": {
+      "import": {
+        "types": "./dist/client.d.ts",
+        "default": "./dist/client.js"
+      },
+      "default": "./dist/client.js"
+    },
+    "./platform": {
+      "import": {
+        "types": "./dist/platform.d.ts",
+        "default": "./dist/platform.js"
+      },
+      "default": "./dist/platform.js"
+    },
+    "./database": {
+      "import": {
+        "types": "./dist/database.d.ts",
+        "default": "./dist/database.js"
+      },
+      "default": "./dist/database.js"
+    },
+    "./node": {
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "default": "./dist/node.js"
+    },
+    "./workbench": {
+      "import": {
+        "types": "./dist/workbench.d.ts",
+        "default": "./dist/workbench.js"
+      },
+      "default": "./dist/workbench.js"
+    },
+    "./local": {
+      "import": {
+        "types": "./dist/local.d.ts",
+        "default": "./dist/local.js"
+      },
+      "default": "./dist/local.js"
+    },
+    "./docker": {
+      "import": {
+        "types": "./dist/docker.d.ts",
+        "default": "./dist/docker.js"
+      },
+      "default": "./dist/docker.js"
+    },
+    "./aws": {
+      "import": {
+        "types": "./dist/aws.d.ts",
+        "default": "./dist/aws.js"
+      },
+      "default": "./dist/aws.js"
+    },
+    "./fly": {
+      "import": {
+        "types": "./dist/fly.d.ts",
+        "default": "./dist/fly.js"
+      },
+      "default": "./dist/fly.js"
+    },
+    "./neon": {
+      "import": {
+        "types": "./dist/neon.d.ts",
+        "default": "./dist/neon.js"
+      },
+      "default": "./dist/neon.js"
+    },
+    "./sandbox": {
+      "import": {
+        "types": "./dist/sandbox.d.ts",
+        "default": "./dist/sandbox.js"
+      },
+      "default": "./dist/sandbox.js"
+    },
+    "./cloudflare": {
+      "import": {
+        "types": "./dist/cloudflare.d.ts",
+        "default": "./dist/cloudflare.js"
+      },
+      "default": "./dist/cloudflare.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -b --force"
+  },
+  "dependencies": {
+    "@radiantops/motive-cluster": "workspace:*",
+    "@radiantops/motive-rpc": "workspace:*",
+    "@radiantops/motive-storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@alchemy.run/aws": "2.0.0-beta.88",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/daytona": "2.0.0-beta.88",
+    "@alchemy.run/docker": "2.0.0-beta.88",
+    "@alchemy.run/e2b": "2.0.0-beta.88",
+    "@alchemy.run/fly": "2.0.0-beta.88",
+    "@alchemy.run/modal": "2.0.0-beta.88",
+    "@alchemy.run/neon": "2.0.0-beta.88",
+    "@effect/platform-node": "4.2.1",
+    "@effect/sql-pg": "4.2.1",
+    "@effect/sql-sqlite-node": "4.2.1",
+    "@radiantops/motive": "workspace:*",
+    "@radiantops/motive-ui": "workspace:*",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1"
+  },
+  "peerDependencies": {
+    "@alchemy.run/aws": "2.0.0-beta.88",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/daytona": "2.0.0-beta.88",
+    "@alchemy.run/docker": "2.0.0-beta.88",
+    "@alchemy.run/e2b": "2.0.0-beta.88",
+    "@alchemy.run/fly": "2.0.0-beta.88",
+    "@alchemy.run/modal": "2.0.0-beta.88",
+    "@alchemy.run/neon": "2.0.0-beta.88",
+    "@effect/platform-node": "~4.2.1",
+    "@effect/sql-pg": "~4.2.1",
+    "@effect/sql-sqlite-node": "~4.2.1",
+    "@radiantops/motive": "workspace:*",
+    "@radiantops/motive-ui": "workspace:*",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "~4.2.1"
+  },
+  "peerDependenciesMeta": {
+    "@alchemy.run/aws": {
+      "optional": true
+    },
+    "@alchemy.run/cloudflare": {
+      "optional": true
+    },
+    "@alchemy.run/daytona": {
+      "optional": true
+    },
+    "@alchemy.run/docker": {
+      "optional": true
+    },
+    "@alchemy.run/e2b": {
+      "optional": true
+    },
+    "@alchemy.run/fly": {
+      "optional": true
+    },
+    "@alchemy.run/modal": {
+      "optional": true
+    },
+    "@alchemy.run/neon": {
+      "optional": true
+    },
+    "@effect/platform-node": {
+      "optional": true
+    },
+    "@effect/sql-pg": {
+      "optional": true
+    },
+    "@effect/sql-sqlite-node": {
+      "optional": true
+    },
+    "@radiantops/motive-ui": {
+      "optional": true
+    },
+    "alchemy": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}
