@@ -1,6 +1,6 @@
 # @radiantops/motive-lint
 
-Checks that Motive state machines are written in one consistent style, as an Oxlint plugin and as the `motive-lint` command. The rules cover order and naming only. TypeScript checks reads, targets and payloads, and `check(chart)` from `@radiantops/motive` finds mistakes in the graph.
+Checks that Motive state machines are written in one consistent style, as an Oxlint plugin and as the `motive-lint` command. The rules cover order and naming only; TypeScript checks reads, targets, and payloads, and `Statechart.make` validates the whole graph at closure.
 
 ## With Oxlint
 

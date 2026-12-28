@@ -3,7 +3,7 @@
 Effect UI components for looking at a Motive state machine: an interactive diagram, a timeline, a state inspector and forms for sending events. The Workbench combines them, and lets you try events on a simulated copy without changing the real instance.
 
 ```sh
-pnpm add @radiantops/motive-workbench @radiantops/motive-ui @radiantops/motive effect@4.2.1
+pnpm add @radiantops/motive-workbench @radiantops/motive-layout-elkjs @radiantops/motive-ui @radiantops/motive effect@4.2.1
 ```
 
 This package uses the experimental `effect/ui` modules, which can change in any Effect release. It accepts exactly Effect 4.2.1.
@@ -30,7 +30,7 @@ const draw = (chart: Statechart.AnyStatechart, host: HTMLElement) =>
   }).pipe(Effect.provide(LayoutElkjs.layer), Effect.scoped)
 ```
 
-Install [`@radiantops/motive-layout-elkjs`](https://www.npmjs.com/package/@radiantops/motive-layout-elkjs) for this example, and give `host` a height. The diagram stays live until the Effect is interrupted. On a server, `renderToHtml` alone returns the states and transitions as a readable document.
+Give `host` a non-zero height. The diagram stays live until the Effect scope closes. On a server, `renderToHtml` alone renders the states and transitions as a readable document.
 
 ## Use the whole Workbench
 
