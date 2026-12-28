@@ -73,7 +73,7 @@ const handlers = Layer.mergeAll(
   endpoint.toLayer(ViewRpc.allowAll),
   InspectRpc.toLayer(Effect.succeed(reader), allow),
   OpsRpc.toLayer(
-    { authorize: allow, authorizeRow: allow },
+    { authorize: allow, authorizeRow: allow, redactIncident: Effect.succeed },
     { inspect: Effect.succeed(reader), mailbox: Effect.succeed({ wake: () => dies("wake") }) },
   ),
 )
@@ -116,6 +116,18 @@ for (const protocol of protocols)
         ["observe", "Read", "observe", failure(Stream.runDrain(observe({ ...view, instanceId: "early" })))],
         ["steps", "Read", "reader", failure(rpc["StatechartInspect/steps"](target))],
         ["listParked", "Read", "list", failure(rpc["StatechartOps/listParked"]({ chartName: desk.name }))],
+        [
+          "incident",
+          "Read",
+          "incident",
+          failure(rpc["StatechartOps/incident"]({ target, incidentId: "x" })),
+        ],
+        [
+          "disposition",
+          "Read",
+          "disposition",
+          failure(rpc["StatechartOps/disposition"]({ target, requestId: "x" })),
+        ],
         ["redriveParked", "Unknown", "redrive", failure(rpc["StatechartOps/redriveParked"](park))],
         ["interruptParked", "Unknown", "interrupt", failure(rpc["StatechartOps/interruptParked"](park))],
         ["redriveOutbox", "Unknown", "wake", failure(rpc["StatechartOps/redriveOutbox"]({ target }))],

@@ -40,6 +40,7 @@ import {
   deskBuild,
   DeskLive,
   group,
+  IncidentAccess,
   Inspector,
   live,
   Member,
@@ -53,7 +54,9 @@ import {
 
 type Matches<A, B> = [A, B] extends [B, A] ? (0 extends 1 & A ? false : true) : false
 type Prove<A extends true> = A
-type Needs = Register | Member | Inspector | Operator | RowAccess | BrowserRole | Seed
+type OpsServices = Operator | RowAccess | IncidentAccess
+type OpsPolicy = NonNullable<typeof app.ops>["policy"]
+type Needs = Register | Member | Inspector | OpsServices | BrowserRole | Seed
 type Provided = Engine.StatechartEngine | StatechartInspect | StatechartStorage
 type Runtime = Provided | Layer.Success<typeof ClusterStatechartEngine.layer> | SqlClient.SqlClient
 type StartupFailure = { readonly _tag: "RegistrationFailed" } | { readonly _tag: "SeedFailed" }
@@ -70,10 +73,9 @@ export type Proof = [
   Prove<Matches<Effect.Services<NonNullable<typeof app.beforeServe>>, Seed | Provided>>,
   Prove<Matches<PolicyServices<(typeof app.rpc)[number]["policy"]["authorize"]>, Member>>,
   Prove<Matches<PolicyServices<NonNullable<typeof app.inspect>["authorize"]>, Inspector>>,
-  Prove<Matches<PolicyServices<NonNullable<typeof app.ops>["policy"]["authorize"]>, Operator | RowAccess>>,
-  Prove<
-    Matches<PolicyServices<NonNullable<typeof app.ops>["policy"]["authorizeRow"]>, Operator | RowAccess>
-  >,
+  Prove<Matches<PolicyServices<OpsPolicy["authorize"]>, OpsServices>>,
+  Prove<Matches<PolicyServices<OpsPolicy["authorizeRow"]>, OpsServices>>,
+  Prove<Matches<PolicyServices<NonNullable<OpsPolicy["redactIncident"]>>, OpsServices>>,
   Prove<Matches<PolicyServices<NonNullable<typeof app.workbench>["authorize"]>, BrowserRole>>,
   Prove<Matches<Effect.Services<typeof boot>, Needs | Scope.Scope>>,
   Prove<Matches<Effect.Success<typeof boot>, Node.RunningNodeHost>>,
@@ -216,6 +218,7 @@ const services = Layer.mergeAll(
   Layer.succeed(Inspector, "inspect"),
   Layer.succeed(Operator, "operate"),
   Layer.succeed(RowAccess, "operate"),
+  Layer.succeed(IncidentAccess, "operate"),
   Layer.succeed(BrowserRole, "browse"),
 )
 

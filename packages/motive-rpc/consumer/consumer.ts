@@ -12,6 +12,8 @@ import {
   handlers,
   http,
   merged,
+  operator,
+  operatorHttp,
   publicGroup,
   remote,
   reviews,
@@ -26,6 +28,10 @@ export const unary = HttpApiClient.make(http.api)
 const routes = HttpApiBuilder.layer(http.api).pipe(Layer.provide(http.toLayer(ViewRpc.allowAll)))
 const registered = chart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
 export const server = HttpRouter.serve(routes).pipe(Layer.provideMerge(registered))
+export const unaryOps = HttpApiClient.make(operatorHttp.api)
+type Operator = ReturnType<typeof operator>
+type Disposition = ReturnType<Operator["disposition"]>
+type Incident = ReturnType<Operator["incident"]>
 export const client = Effect.gen(function* () {
   const rpc = yield* RpcClient.make(merged)
   const ticket = bind(rpc)
@@ -43,6 +49,10 @@ type Calls = ReturnType<typeof use>
 type Reader = Engine.ViewClientError | AccessDenied | Transport
 type Writer = View.Refusal | ViewRpc.SendError | Transport
 export type Proof = [
+  Prove<Matches<Effect.Success<Disposition>, Engine.Disposition | undefined>>,
+  Prove<Matches<Effect.Success<Incident>, Engine.Incident | undefined>>,
+  Prove<Matches<Effect.Error<Disposition>, Engine.InspectError | AccessDenied | Transport>>,
+  Prove<Matches<Effect.Error<Incident>, Engine.InspectError | AccessDenied | Transport>>,
   Prove<Matches<Effect.Error<Calls["read"]>, Reader>>,
   Prove<Matches<Stream.Error<Calls["observe"]>, Reader>>,
   Prove<Matches<Stream.Success<Calls["observe"]>, Option.Option<string>>>,

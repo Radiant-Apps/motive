@@ -7,7 +7,17 @@ import { expect, it } from "@effect/vitest"
 import * as App from "@radiantops/motive-alchemy"
 import * as Node from "@radiantops/motive-alchemy/node"
 import { handleWorkbenchRequest } from "@radiantops/motive-alchemy/workbench"
-import { Migration, Query, Rules, State, Statechart, States, Timer, View } from "@radiantops/motive"
+import {
+  Activity,
+  Migration,
+  Query,
+  Rules,
+  State,
+  Statechart,
+  States,
+  Timer,
+  View,
+} from "@radiantops/motive"
 import { Engine, Inspection } from "@radiantops/motive/driver"
 import { AccessDenied, InspectRpc, OpsRpc, ViewRpc } from "@radiantops/motive-rpc"
 import {
@@ -30,6 +40,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Schedule,
   Schema,
   Scope,
   Stream,
@@ -118,6 +129,9 @@ it.effect("refuses absent policies at the call site and rechecks forged exposure
     expect(() => App.ops(policy)).toThrow(App.MissingAuthorizationPolicyError)
     // @ts-expect-error A row-level decision alone cannot authorize an operation.
     expect(() => App.ops({ authorizeRow: allow })).toThrow(App.MissingAuthorizationPolicyError)
+    const invalidRedactor = { ...policy, authorizeRow: allow, redactIncident: false }
+    // @ts-expect-error A malformed redactor must not silently disable redaction.
+    expect(() => App.ops(invalidRedactor)).toThrow(App.MissingAuthorizationPolicyError)
     // @ts-expect-error Workbench access is independent, even for public views.
     expect(() => App.workbench({ charts: [desk] })).toThrow(App.MissingAuthorizationPolicyError)
     const app = App.make(example)
@@ -137,12 +151,17 @@ it.effect("refuses absent policies at the call site and rechecks forged exposure
       // @ts-expect-error Validate row authorization again at the deployment boundary.
       ops: { [App.OpsConfigTypeId]: true, policy },
     })
+    const forgedRedactor = App.validate({
+      ...app,
+      // @ts-expect-error Recheck the optional redactor before serving.
+      ops: { [App.OpsConfigTypeId]: true, policy: invalidRedactor },
+    })
     const forgedWorkbench = App.validate({
       ...app,
       // @ts-expect-error Even a valid chart list does not authorize a Workbench.
       workbench: { [App.WorkbenchConfigTypeId]: true, charts: [desk], title: "Desk", path: "/desk" },
     })
-    for (const attempt of [forgedView, forgedInspect, forgedOps, forgedWorkbench])
+    for (const attempt of [forgedView, forgedInspect, forgedOps, forgedRedactor, forgedWorkbench])
       expect(yield* Effect.flip(attempt)).toBeInstanceOf(bad)
     const duplicate = { ...app, rpc: [deskView, deskView] }
     expect(() => App.make(duplicate), "make accepted a duplicate chart exposure").toThrow(
@@ -608,6 +627,60 @@ it.effect(
     }).pipe(Effect.scoped, TestClock.withLive),
 )
 
+it.effect(backend + " / redacts parked and archived incidents and serves their disposition", () =>
+  Effect.gen(function* () {
+    const { config } = yield* storage
+    const Work = Activity.make("Work", { success: Schema.Void })
+    const rules = Rules.of<typeof Job>()
+    class Job extends State.Atomic<Job>()("Job") {
+      static rules = rules(this, ({ invoke, on }) => [invoke(Work), on(Work.Done)])
+    }
+    const job = Statechart.make(Job)
+    const who = { chartName: job.name, instanceId: "failed" }
+    const causes: number[] = []
+    const app = App.make({
+      name: "jobs",
+      registrations: job.toLayer({ activities: { Work: () => Effect.die(new Error("private")) } }),
+      rpc: [],
+      beforeServe: Effect.gen(function* () {
+        yield* (yield* Engine.StatechartEngine).start(job.name, who.instanceId)
+      }),
+      ops: App.ops({
+        authorize: allow,
+        authorizeRow: allow,
+        redactIncident: (record, headers) =>
+          Effect.gen(function* () {
+            yield* requireRole("operator")(record, headers)
+            causes.push(record.cause.length)
+            return { ...record, cause: [], duties: [] }
+          }),
+      }),
+    })
+    const server = yield* Node.serve(app, { host, port: 0, storage: config }).pipe(
+      Effect.provideService(Permissions, roles),
+    )
+    const rpc = yield* connect(server.rpcUrl, OpsRpc.group)
+    const remote = OpsRpc.client(rpc)
+    const operate = RpcClient.withHeaders({ "x-role": roles.operator })
+    const [incident] = yield* operate(rpc["StatechartOps/listParked"]({ chartName: job.name })).pipe(
+      Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced("10 millis") }),
+      Effect.timeout("5 seconds"),
+    )
+    expect(incident).toMatchObject({ target: who, cause: [], duties: [] })
+    const expectedIncidentId = incident!.incidentId
+    const requestId = "stop"
+    const answer = yield* operate(
+      rpc["StatechartOps/interruptParked"]({ target: who, expectedIncidentId, requestId }),
+    )
+    expect(answer.outcome).toBe("Interrupted")
+    expect(yield* operate(remote.disposition(who, requestId))).toEqual(answer)
+    expect(yield* Effect.flip(remote.incident(who, expectedIncidentId))).toBeInstanceOf(AccessDenied)
+    expect(yield* operate(remote.incident(who, expectedIncidentId))).toEqual(incident)
+    expect(causes).toHaveLength(2)
+    for (const length of causes) expect(length).toBeGreaterThan(0)
+  }).pipe(Effect.scoped, TestClock.withLive),
+)
+
 it.effect(backend + " / keeps inspection, operator actions and Workbench authority independent", () =>
   Effect.gen(function* () {
     const { config } = yield* storage
@@ -656,6 +729,7 @@ it.effect(backend + " / keeps inspection, operator actions and Workbench authori
       anonymous.failure,
       yield* Effect.flip(operate(read(target))),
       yield* Effect.flip(inspect(list({ chartName: desk.name }))),
+      yield* Effect.flip(operate(OpsRpc.client(rpc).incident(target, "missing"))),
       yield* Effect.flip(wake({ target })),
       yield* Effect.flip(operate(wake({ target, rowIds: ["private-row"] }))),
     ]) {

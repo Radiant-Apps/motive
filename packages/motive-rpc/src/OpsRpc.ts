@@ -1,28 +1,69 @@
 import { Effect, type Layer, Schema } from "effect"
-import { type Rpc, RpcGroup } from "effect/rpc"
+import { type Rpc, type RpcClient, RpcGroup } from "effect/rpc"
 import { Engine } from "@radiantops/motive/driver"
-import { AccessDenied, ChartName, Target, admit, answered, concerns, makeRpc } from "./Protocol.js"
+import {
+  AccessDenied,
+  ChartName,
+  Target,
+  admit,
+  answered,
+  concerns,
+  contained,
+  makeRpc,
+} from "./Protocol.js"
 import type { Reader } from "./InspectRpc.js"
 
 const chart = Schema.Struct({ chartName: ChartName })
+const disposition = Schema.Struct({ target: Target, requestId: Engine.Disposition.fields.requestId })
+const incident = Schema.Struct({ target: Target, incidentId: Engine.Incident.fields.incidentId })
 export const park = Schema.Struct({ ...Engine.ParkRequest.fields, target: Target })
 export const outbox = Schema.Struct({
   target: Target,
   rowIds: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString).check(Schema.isUnique())),
 })
 const resolve = Schema.Union([Engine.ResolveError, AccessDenied])
+const inspect = Schema.Union([Engine.InspectError, AccessDenied])
 
 export const group = RpcGroup.make(
   makeRpc("StatechartOps/listParked", {
     payload: chart,
     success: Schema.Array(Engine.Incident),
-    error: Schema.Union([Engine.InspectError, AccessDenied]),
+    error: inspect,
+  }),
+  makeRpc("StatechartOps/disposition", {
+    payload: disposition,
+    success: Schema.UndefinedOr(Engine.Disposition),
+    error: inspect,
+  }),
+  makeRpc("StatechartOps/incident", {
+    payload: incident,
+    success: Schema.UndefinedOr(Engine.Incident),
+    error: inspect,
   }),
   makeRpc("StatechartOps/redriveParked", { payload: park, success: Engine.Disposition, error: resolve }),
   makeRpc("StatechartOps/interruptParked", { payload: park, success: Engine.Disposition, error: resolve }),
   makeRpc("StatechartOps/redriveOutbox", { payload: outbox, error: resolve }),
 )
 export type Rpcs = RpcGroup.Rpcs<typeof group>
+export interface Client<E = never> {
+  readonly disposition: (
+    target: Target,
+    requestId: string,
+  ) => Effect.Effect<Engine.Disposition | undefined, Engine.InspectError | AccessDenied | E>
+  readonly incident: (
+    target: Target,
+    incidentId: string,
+  ) => Effect.Effect<Engine.Incident | undefined, Engine.InspectError | AccessDenied | E>
+}
+
+/** Read with the same arguments as StatechartOps, including on a merged RPC connection. */
+export function client<E>(rpc: RpcClient.FromGroup<typeof group, E>): Client<E> {
+  return {
+    disposition: (target, requestId) => rpc["StatechartOps/disposition"]({ target, requestId }),
+    incident: (target, incidentId) => rpc["StatechartOps/incident"]({ target, incidentId }),
+  }
+}
+
 export interface Handlers<R = never> extends Layer.Layer<
   Rpc.ToHandler<Rpcs>,
   never,
@@ -30,6 +71,8 @@ export interface Handlers<R = never> extends Layer.Layer<
 > {}
 export type Request =
   | { readonly operation: "listParked"; readonly chartName: string }
+  | ({ readonly operation: "disposition" } & typeof disposition.Type)
+  | ({ readonly operation: "incident" } & typeof incident.Type)
   | ({ readonly operation: "redriveParked" | "interruptParked" } & Engine.ParkRequest)
   | { readonly operation: "redriveOutbox"; readonly target: Target; readonly rowIds?: readonly string[] }
 export interface Row {
@@ -52,6 +95,12 @@ export interface Policy<R> {
     request: Row,
     headers: Readonly<Record<string, string>>,
   ) => Engine.AccessCheck<AccessDenied, R>
+  /** Required for incident lookups. Also applied to each listParked result when supplied.
+   * Return the engine's payload-free record or remove further evidence for this caller. */
+  readonly redactIncident?: (
+    record: Engine.Incident,
+    headers: Readonly<Record<string, string>>,
+  ) => Effect.Effect<Engine.Incident, AccessDenied, R>
 }
 
 export interface Outbox<I, M> {
@@ -122,6 +171,43 @@ export function handlers<R, I = never, M = never>(
         duty: request.rowId,
       }),
   } satisfies Policy<R>
+  function redact(record: Engine.Incident, headers: Info["headers"], operation: "incident" | "listParked") {
+    const { target, incidentId } = record
+    const project = host.redactIncident
+    if (!project) return Effect.fail(new AccessDenied())
+    return Effect.suspend(() => project(record, headers)).pipe(
+      // In-memory RPC skips serialization. Strip undeclared fields there too.
+      Effect.flatMap(Schema.decodeUnknownEffect(Engine.Incident)),
+      Effect.filterOrFail(
+        (row) => sameTarget(row.target, target) && row.incidentId === incidentId,
+        () => new AccessDenied(),
+      ),
+      contained(() => new AccessDenied(), { ...target, operation }, "Incident redaction failed."),
+    )
+  }
+  function sameTarget(actual: Target, expected: Target) {
+    return actual.chartName === expected.chartName && actual.instanceId === expected.instanceId
+  }
+  function lookup<A extends { readonly target: Target }>(
+    request: Extract<Request, { operation: "incident" | "disposition" }>,
+    headers: Info["headers"],
+    read: () => Effect.Effect<A | undefined, Engine.InspectError>,
+    matches: (row: A) => boolean,
+  ) {
+    const { operation, target } = request
+    return Effect.gen(function* () {
+      yield* policy.authorize(request, headers)
+      if (operation === "incident" && !host.redactIncident) return yield* new AccessDenied()
+      const row = yield* read()
+      if (row && (!sameTarget(row.target, target) || !matches(row))) return yield* new AccessDenied()
+      return row
+    }).pipe(
+      answered({ ...target, operation }, "Read"),
+      Effect.mapError((error) =>
+        error instanceof AccessDenied || concerns(error, target) ? error : new AccessDenied(),
+      ),
+    )
+  }
   /** An error can name another machine, such as the one to resolve first. Pass
    * it on only to a caller who may do the same to that machine. */
   function attempt(
@@ -148,9 +234,27 @@ export function handlers<R, I = never, M = never>(
   }
   return {
     "StatechartOps/listParked": ({ chartName }: typeof chart.Type, { headers }: Info) =>
-      Effect.andThen(policy.authorize({ operation: "listParked", chartName }, headers), () =>
-        ops.listParked(chartName),
-      ).pipe(answered({ chartName, instanceId: "", operation: "listParked" }, "Read")),
+      Effect.gen(function* () {
+        yield* policy.authorize({ operation: "listParked", chartName }, headers)
+        const rows = yield* ops.listParked(chartName)
+        return host.redactIncident
+          ? yield* Effect.forEach(rows, (row) => redact(row, headers, "listParked"))
+          : rows
+      }).pipe(answered({ chartName, instanceId: "", operation: "listParked" }, "Read")),
+    "StatechartOps/disposition": ({ target, requestId }: typeof disposition.Type, { headers }: Info) =>
+      lookup(
+        { operation: "disposition", target, requestId },
+        headers,
+        () => ops.disposition(target, requestId),
+        (row) => row.requestId === requestId,
+      ),
+    "StatechartOps/incident": ({ target, incidentId }: typeof incident.Type, { headers }: Info) =>
+      lookup(
+        { operation: "incident", target, incidentId },
+        headers,
+        () => ops.incident(target, incidentId),
+        (row) => row.incidentId === incidentId,
+      ).pipe(Effect.flatMap((row) => (row ? redact(row, headers, "incident") : Effect.undefined))),
     "StatechartOps/redriveParked": (request: typeof park.Type, { headers }: Info) =>
       Effect.gen(function* () {
         const { target, dutyId } = request

@@ -57,6 +57,44 @@ it.effect("does not disclose an unrelated machine in an outbox redrive failure",
   }).pipe(Effect.provide(engine("memory"))),
 )
 
+it.effect("authorizes each lookup before reading and requires an incident redactor", () =>
+  Effect.gen(function* () {
+    const seen: OpsRpc.Request[] = []
+    let reads = 0
+    const read = () => {
+      reads++
+      return Effect.undefined
+    }
+    const ops = { ...(yield* Engine.StatechartOps), incident: read, disposition: read }
+    const info = { headers: { role: "observer" } }
+    const policy: OpsRpc.Policy<never> = {
+      authorize: (request, headers) => {
+        expect(headers).toEqual(info.headers)
+        seen.push(request)
+        return Effect.succeed(false)
+      },
+      authorizeRow: deny,
+      redactIncident: Effect.succeed,
+    }
+    const denied = OpsRpc.handlers(ops, policy)
+    const incident = { target, incidentId: "private" }
+    const disposition = { target, requestId: "retry" }
+    expect(yield* Effect.flip(denied["StatechartOps/incident"](incident, info))).toEqual(new AccessDenied())
+    expect(yield* Effect.flip(denied["StatechartOps/disposition"](disposition, info))).toEqual(
+      new AccessDenied(),
+    )
+    expect(seen).toEqual([
+      { operation: "incident", ...incident },
+      { operation: "disposition", ...disposition },
+    ])
+    const unconfigured = OpsRpc.handlers(ops, { authorize: () => Effect.void, authorizeRow: deny })
+    expect(yield* Effect.flip(unconfigured["StatechartOps/incident"](incident, info))).toEqual(
+      new AccessDenied(),
+    )
+    expect(reads).toBe(0)
+  }).pipe(Effect.provide(engine("memory"))),
+)
+
 for (const protocol of protocols) {
   for (const backend of backends) {
     it.effect(
@@ -76,15 +114,20 @@ for (const protocol of protocols) {
             Effect.sync(() => {
               rows.push(rowId)
             }),
+          redactIncident: (record) => Effect.succeed({ ...record, cause: [], privateField: "hidden" }),
         })
         return Effect.gen(function* () {
           const ops = yield* Engine.StatechartOps
           const driver = yield* Engine.StatechartEngine
           const { rpc } = yield* connect(protocol, OpsRpc.group)
+          const remote = OpsRpc.client(rpc)
           const list = rpc["StatechartOps/listParked"]
           const redrive = rpc["StatechartOps/redriveParked"]
           const interrupt = rpc["StatechartOps/interruptParked"]
           expect(yield* Effect.flip(list({ chartName: "foreign" }))).toBeInstanceOf(AccessDenied)
+          const forbidden = { ...target, instanceId: "forbidden" }
+          expect(yield* Effect.flip(remote.incident(forbidden, "x"))).toBeInstanceOf(AccessDenied)
+          expect(yield* Effect.flip(remote.disposition(forbidden, "x"))).toBeInstanceOf(AccessDenied)
           expect(yield* Effect.flip(rpc["StatechartOps/redriveOutbox"]({ target }))).toBeInstanceOf(
             AccessDenied,
           )
@@ -106,6 +149,13 @@ for (const protocol of protocols) {
             yield* waitFor(ops.listParked(box.name), (items) => items.length === 1)
             const [incident] = yield* list({ chartName: box.name })
             expect(incident?.target).toEqual(who)
+            expect(incident?.cause).toEqual([])
+            expect(incident).not.toHaveProperty("privateField")
+            expect(yield* remote.incident(who, "missing")).toBeUndefined()
+            expect(yield* remote.disposition(who, verb)).toBeUndefined()
+            const record = yield* remote.incident(who, incident!.incidentId)
+            expect(record).toEqual(incident)
+            expect((yield* ops.incident(who, incident!.incidentId))?.cause.length).toBeGreaterThan(0)
             expect(JSON.stringify(incident)).not.toContain("private failure")
             const dutyId = incident!.duties[0]!.id
             const request = { target: who, expectedIncidentId: incident!.incidentId, requestId: verb }
@@ -117,13 +167,27 @@ for (const protocol of protocols) {
               const answer = yield* redrive({ ...request, dutyId })
               expect(answer.outcome).toBe(backend === "memory" ? "ReplayCommitted" : "Queued")
               expect(rows).toEqual([dutyId])
-              yield* waitFor(ops.disposition(who, verb), (result) => result?.outcome === "ReplayCommitted")
+              const settled = yield* waitFor(
+                remote.disposition(who, verb),
+                (result) => result?.outcome === "ReplayCommitted",
+              )
+              expect(settled).toMatchObject({
+                target: who,
+                requestId: verb,
+                incidentId: incident!.incidentId,
+              })
               expect((yield* redrive({ ...request, dutyId })).outcome).toBe("ReplayCommitted")
               expect(incident).toMatchObject({ origin: "Activity", ancestry: [who], seq: 1 })
             } else {
-              expect((yield* interrupt(request)).outcome).toBe("Interrupted")
+              const answer = yield* interrupt(request)
+              expect(answer.outcome).toBe("Interrupted")
+              expect(yield* remote.disposition(who, verb)).toEqual(answer)
             }
             expect(yield* list({ chartName: box.name })).toEqual([])
+            expect(yield* remote.incident(who, incident!.incidentId)).toMatchObject({
+              incidentId: incident!.incidentId,
+              cause: [],
+            })
             expect(
               yield* Effect.flip(interrupt({ ...request, requestId: verb + "-stale" })),
             ).toBeInstanceOf(Engine.ParkIncidentConflict)
