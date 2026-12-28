@@ -590,7 +590,7 @@ const liveRow = '.mw-row[data-live="true"]'
 const note = "Error rate back to baseline"
 
 async function position(ui, seq, head, pinned) {
-  const label = pinned ? `-${head - seq} ${head - seq === 1 ? "step" : "steps"}` : "LIVE"
+  const label = pinned ? `${head - seq} ${head - seq === 1 ? "step" : "steps"} back` : "LIVE"
   await ui.wait(
     `${get(badge)}.textContent === "${label}" && ${get(selected)}?.dataset.seq === "${seq}" && ${get(liveRow)}?.dataset.seq === "${head}"`,
   )
@@ -2126,7 +2126,9 @@ function readMachine(points) {
     node.checkVisibility(),
   )
   const others = [
-    ...host.querySelectorAll(".ms-pin")[floor].querySelectorAll(".ms-side > *, .ms-verdict, .ms-live"),
+    ...host
+      .querySelectorAll(".ms-pin")
+      [floor].querySelectorAll(".ms-side > *, .ms-verdict, .ms-live-panel"),
   ]
   const meets = (a, b) =>
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom && b.width > 0
@@ -2187,6 +2189,24 @@ function readPress() {
       lit: host.querySelector('[data-excerpt="survive"] [data-lit]')?.dataset.on,
     },
   }
+}
+
+/** Tab through the drawer and on to the next floor, skipping the covered controls. */
+async function checkDrawerTabs(ui) {
+  const layer = get('[data-cues="0"]')
+  assert.equal(await ui.evaluate(layer + ".inert"), true)
+  await ui.evaluate(get(".ms-live") + ".focus()")
+  for (const selector of [
+    '[data-drawer-action="pause"]',
+    '[data-drawer-action="close"]',
+    ".ms-drawer pre",
+    '[data-show="compose"]',
+  ]) {
+    await ui.key("Tab")
+    assert.equal(await ui.evaluate("document.activeElement === " + get(selector)), true, selector)
+  }
+  await ui.evaluate('scrollTo({top:0,behavior:"instant"})')
+  await ui.frames()
 }
 
 /** Each instruction and the part it points at do the same thing, on a desktop and a phone. */
@@ -2370,6 +2390,8 @@ async function checkMachine(ui, chrome) {
     )
     await ui.click(".ms-live")
     await labelled("source", "Hide live code")
+    if (width <= 760) await checkDrawerTabs(ui)
+    else assert.equal(await ui.evaluate(get('[data-cues="0"]') + ".inert"), false)
     if (width > 760)
       await ui.soon(async () => {
         const pushed = await ui.evaluate(`(() => {
@@ -2393,6 +2415,7 @@ async function checkMachine(ui, chrome) {
     await paused("Pause", "false")
     await ui.click(".ms-live")
     await labelled("source", "Watch live TypeScript")
+    await ui.wait(get('[data-cues="0"]') + ".inert === false")
 
     await visit(1)
     await ui.click('[data-do="snap"]')
@@ -2511,6 +2534,11 @@ async function checkMachine(ui, chrome) {
     await ui.wait(get("motive-machine") + '?.dataset.renderer === "svg"')
     await ui.wait(`document.documentElement.dataset.motiveTheme === "${theme}"`)
     await activeAudit(ui, "svg[data-tape]", false)
+    await ui.viewport(390, 844, theme, 2)
+    await ui.click(".ms-live")
+    await checkDrawerTabs(ui)
+    await ui.key("Escape")
+    await ui.wait(get('[data-cues="0"]') + ".inert === false")
   }
   return results
 }
@@ -3302,10 +3330,12 @@ async function checkHome(ui, chrome) {
           assert.equal(await ui.evaluate("document.activeElement.dataset.tab"), id, detail + " " + key)
         })
       }
-      await ui.key("Tab")
-      await ui.soon(async () => {
-        assert(await ui.evaluate('document.activeElement.matches(".ms-host .ms-beat-foot a")'), detail)
-      })
+      for (const selector of [".ms-host .ms-excerpt pre", ".ms-host .ms-beat-foot a"]) {
+        await ui.key("Tab")
+        await ui.soon(async () => {
+          assert.equal(await ui.evaluate("document.activeElement === " + get(selector)), true, detail)
+        })
+      }
     }
   }
   // A visitor who asked for less motion gets the same answers with nothing sliding.
@@ -5707,6 +5737,19 @@ const parts = {
     const playground = await playgroundControls(ui, chrome)
     const stuckOrder = await checkStuckOrder(ui, chrome)
     const visits = await trackB(ui, chrome)
+    // Monaco enables its extra keyboard shortcut only on touch devices with an Apple user agent.
+    await ui.viewport(390, 844, "light")
+    await ui.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 })
+    await ui.send("Emulation.setUserAgentOverride", {
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+    })
+    await chrome.navigate("/playground")
+    await press(ui, '[data-pg-action="code"]')
+    const keyboard = get("textarea.iPadShowKeyboard")
+    await ui.wait(get(".monaco-editor .view-line") + "?.checkVisibility()")
+    await ui.wait(keyboard + " !== null")
+    assert.equal(await ui.evaluate(keyboard + ".checkVisibility()"), false)
     return {
       playground,
       stuckOrder,

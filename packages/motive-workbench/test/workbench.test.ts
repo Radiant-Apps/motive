@@ -199,7 +199,7 @@ it.effect(
         expect(host.querySelector(".motive-wb")?.getAttribute("data-motive-polarity")).toBe(polarity)
         const status = host.querySelector(".mw-status")?.textContent
         for (const value of [
-          "-5000 steps",
+          "5000 steps back",
           "#5000",
           "Storage",
           "Ready",

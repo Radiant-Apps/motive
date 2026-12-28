@@ -88,7 +88,7 @@ export function TactileCall<Msg>(
         .attrs({
           type: "button",
           "data-call-action": action,
-          "aria-label": (action ?? "No call action available") + " · " + readout,
+          "aria-label": (action ?? "No action available") + " · " + readout,
         })
         .disabled(!action)
         .on("click", () => (action ? dispatch(action) : undefined))

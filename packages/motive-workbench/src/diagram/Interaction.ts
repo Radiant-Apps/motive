@@ -608,7 +608,7 @@ function connect(host: HTMLElement, first: Binding) {
         svg = stage.querySelector<SVGSVGElement>("svg[data-motive-diagram]")
         anchors = host.querySelector("[data-anchors]")
         layer = host.querySelector("[data-camera]")
-        zoomText = host.querySelector("[data-zoom]")
+        zoomText = host.querySelector("[data-zoom-value]")
         live = host.querySelector("[data-zoom-live]")
       }
       if (changed) {

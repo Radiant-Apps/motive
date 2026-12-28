@@ -350,6 +350,7 @@ function workbench(
                 .children(workbenchLabels[id]),
             ),
           ),
+      render && h.h2.class("ms-sr-only").children(workbenchLabels[scenario]),
       h.div.class("ms-workbench-frame").children(
         render
           ? render({ scenario, polarity, onScenarioChange })

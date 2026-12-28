@@ -56,7 +56,7 @@ export function timelineFraction(timeline: Timeline, seq: number) {
 
 export function lagBadge({ liveHeadSeq, selectedSeq, pinned, availability }: Timeline) {
   const lag = Math.max(0, liveHeadSeq - selectedSeq)
-  if (pinned) return `-${lag} ${lag === 1 ? "step" : "steps"}`
+  if (pinned) return `${lag} ${lag === 1 ? "step" : "steps"} back`
   // Following the head is only live while its owner is connected.
   return availability === "Ready" ? "LIVE" : "NOT LIVE"
 }

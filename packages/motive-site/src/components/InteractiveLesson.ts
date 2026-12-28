@@ -461,7 +461,7 @@ function progress(h: SiteView<Message>, index: number, count: number) {
         .attrs({ type: "button", "aria-label": "Previous step", "data-prev": "" })
         .disabled(index === 0)
         .on("click", select(index - 1, index === 1))
-        .children("←", h.span("Prev")),
+        .children("←", h.span("Previous")),
       h.span.attr("aria-live", "polite").children(`${index + 1} of ${count}`),
       h.button
         .attrs({ type: "button", "aria-label": "Next step", "data-next": "" })

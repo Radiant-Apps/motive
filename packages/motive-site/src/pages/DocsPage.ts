@@ -333,8 +333,8 @@ function curriculumIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog) {
         tracks.map(({ id, title, total }) =>
           h.a
             .key(id)
-            .attrs({ href: "#track-" + id, "aria-label": title + ", " + count(total, "lesson") })
-            .children(h.span(title), h.span.class("ms-guide-count").children(String(total))),
+            .attrs({ href: "#track-" + id, "aria-label": title + " " + count(total, "lesson") })
+            .children(h.span(title), " ", h.span.class("ms-guide-count").children(String(total))),
         ),
       ),
     h.nav.attr("aria-label", "Guides").children(

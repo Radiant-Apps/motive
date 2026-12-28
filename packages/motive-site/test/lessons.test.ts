@@ -1203,12 +1203,13 @@ it("follows the machine with its data, its stuck order, its secrets, two decisio
   ).toEqual([["drop", "flip"], ["socket", "well"], ["dial", "supply"], ["power"]])
   expect(host.querySelector(".ms-side :is([data-do], [data-policy])")).toBeNull()
   const live = element(host, ".ms-hero-actions .ms-live")
-  expect(element(host, "#" + live.getAttribute("aria-labelledby")).textContent).toBe(
-    "Watch live TypeScript",
-  )
+  expect(element(live, ".ms-invite").textContent).toBe("Watch live TypeScript")
+  expect(live.querySelector(".ms-latest")).toBeNull()
+  for (const excerpt of host.querySelectorAll(".ms-excerpt pre"))
+    expect(excerpt.getAttribute("tabindex")).toBe("0")
   expect(element(host, "#" + live.getAttribute("aria-describedby")).textContent).toBe("Loading machine")
   expect(live.getAttribute("aria-expanded")).toBe("false")
-  expect(element(host, ".ms-header .ms-wordmark").textContent).toBe("Motiveby RadiantOps")
+  expect(element(host, ".ms-header .ms-wordmark").textContent).toBe("Motive by RadiantOps")
   // The page is static files. It asks for no cluster host and draws no chart.
   expect(host.querySelector(".ms-instrument, [data-hero-runtime-bar], [data-iae]")).toBeNull()
   expect([...host.querySelectorAll(".ms-start a")].map((a) => a.getAttribute("href"))).toEqual([

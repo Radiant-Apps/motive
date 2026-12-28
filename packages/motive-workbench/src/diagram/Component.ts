@@ -158,11 +158,13 @@ function toolbar(h: H, frame: Frame) {
         .attrs({
           type: "button",
           "data-camera-action": "actual",
-          "aria-label": "Actual size",
           title: "Actual size",
           "data-zoom": "",
         })
-        .children("100%"),
+        .children(
+          h.span.attr("data-zoom-value", "").children("100%"),
+          h.span.attr("data-hidden", "").children("Reset to actual size"),
+        ),
       tool("in", "Zoom in", "+"),
       tool("fit", "Fit diagram", icon("M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4")),
       h.span.attr("data-divider", ""),

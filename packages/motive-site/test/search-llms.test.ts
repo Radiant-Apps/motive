@@ -372,7 +372,7 @@ function render(url: string, overrides: Partial<SiteAppProps> = {}) {
 
 describe("documentation and shell", () => {
   it.each([
-    ["/", "Motive"],
+    ["/", "Motive by RadiantOps"],
     ["/docs", "Docs"],
     ["/docs/start", "Docs"],
     [path, "Docs"],

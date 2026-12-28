@@ -257,7 +257,9 @@ export const HostBeat = Html.component({
               .class("ms-excerpt")
               .children(
                 h.figcaption("alchemy.run.ts"),
-                h.pre.children(h.code.children(code(h, host, true), code(h, live, false))),
+                h.pre
+                  .attr("tabindex", "0")
+                  .children(h.code.children(code(h, host, true), code(h, live, false))),
               ),
             h.dl
               .class("ms-outcomes")
