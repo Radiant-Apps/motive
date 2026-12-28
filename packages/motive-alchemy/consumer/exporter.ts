@@ -27,7 +27,7 @@ const assignee = chart.at(Assigned).select(
 )
 // Give both Desk and the standalone client one public declaration to refer
 // to. Expanding two copies of the recursive chart trips TS2589 downstream.
-const ticketSurface = () =>
+export const ticketSurface = () =>
   View.make(chart)
     .withView("assignee", assignee, { schema: Schema.String, error: Schema.Never })
     .withSend(Assign)

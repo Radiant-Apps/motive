@@ -34,7 +34,7 @@ import {
 import { Mailbox, Readiness, make, type Options } from "./Transport.js"
 import * as TimelySqlMessageStorage from "./public/Timely.js"
 
-export { Readiness as RecoveryReadiness, TimelySqlMessageStorage, type Options }
+export { Readiness as RecoveryReadiness, TimelySqlMessageStorage, type Options, type Mailbox }
 
 function wire(value: unknown): unknown {
   if (

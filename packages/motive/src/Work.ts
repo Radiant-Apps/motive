@@ -751,13 +751,15 @@ type Encapsulated<A> =
       : A extends { readonly schedule?: infer S; readonly until?: infer U; readonly while?: infer W }
         ? Encapsulated<S> | Services<U> | Services<W>
         : never
+// Defer recursion per key. Recursing over the whole union eagerly expands
+// generic handlers when Layer.provideMerge compares chart bindings.
 type Services<H> =
   H extends Effect.Effect<infer A, unknown, infer Env>
     ? Env | Services<A>
     : H extends (...args: never[]) => infer Success
       ? Encapsulated<Success>
       : H extends object
-        ? Services<H[keyof H]>
+        ? { [K in keyof H]-?: Services<H[K]> }[keyof H]
         : never
 export type ActivationRequirements =
   | import("./Engine.js").CurrentInstance

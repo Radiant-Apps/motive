@@ -1,6 +1,7 @@
 import { Effect, Layer, Option, type Stream } from "effect"
+import { HttpRouter } from "effect/http"
 import { RpcClient, type RpcClientError, RpcTest } from "effect/rpc"
-import { HttpApiClient } from "effect/http-api"
+import { HttpApiBuilder, HttpApiClient } from "effect/http-api"
 import { StatechartEngine, Statechart, type View } from "@radiantops/motive"
 import type { Engine } from "@radiantops/motive/driver"
 import { type AccessDenied, ViewRpc } from "@radiantops/motive-rpc"
@@ -22,6 +23,9 @@ type Matches<A, B> = [A, B] extends [B, A] ? (0 extends 1 & A ? false : true) : 
 type Prove<A extends true> = A
 type Transport = RpcClientError.RpcClientError
 export const unary = HttpApiClient.make(http.api)
+const routes = HttpApiBuilder.layer(http.api).pipe(Layer.provide(http.toLayer(ViewRpc.allowAll)))
+const registered = chart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+export const server = HttpRouter.serve(routes).pipe(Layer.provideMerge(registered))
 export const client = Effect.gen(function* () {
   const rpc = yield* RpcClient.make(merged)
   const ticket = bind(rpc)

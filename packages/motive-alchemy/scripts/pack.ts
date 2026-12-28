@@ -290,6 +290,7 @@ for (const lane of selected.length ? selected : lanes) {
     function build(cwd: string, label: string, negative?: false): Record<string, number>
     function build(cwd: string, label: string, negative = false) {
       const inputs = negative ? ["invalid.ts", "literals.ts"] : ["index.ts"]
+      if (label === "consumer") inputs.push("inferred.ts")
       const project = config(
         cwd,
         mode,
@@ -354,6 +355,19 @@ for (const lane of selected.length ? selected : lanes) {
     for (const file of ["dist/index.js", "dist/index.d.ts"])
       assert.equal(hash(join(installedApp, file)), hash(join(exporter, file)), file)
     write(join(consumer, "index.ts"), app)
+    write(
+      join(consumer, "inferred.ts"),
+      `import * as Alchemy from "@radiantops/motive-alchemy"
+import { chart, ticketSurface } from "@proof/alchemy-app"
+import { Effect } from "effect"
+
+export const app = Alchemy.make({
+  name: "inferred",
+  registrations: chart.toLayer(),
+  rpc: [Alchemy.expose(ticketSurface(), { authorize: () => Effect.void })],
+})
+`,
+    )
     write(join(consumer, "alchemy-beta.d.ts"), awsDeclarations)
     const consumed = build(consumer, "consumer")
     const runtime = execute(consumer, ["node", "dist/index.js"], log("runtime.log"))
