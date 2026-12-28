@@ -99,7 +99,7 @@ export function rawSteps(db: Database, key: Target & Page, standalone = false) {
      WHERE chart_name=${key.chartName} AND instance_id=${key.instanceId} AND seq>=${key.fromSeq ?? 1}
        AND seq<=${key.toSeq ?? Number.MAX_SAFE_INTEGER} ORDER BY seq LIMIT ${pageSize(key.limit)}`.pipe(
     (statement) => (standalone ? statement.unprepared : statement),
-    Effect.flatMap(Effect.forEach((row) => Steps.whole(db, key, row, standalone))),
+    Effect.flatMap((rows) => Steps.page(db, key, rows, standalone)),
     // One that was pruned since the query is a gap for the reader.
     Effect.map((rows) => rows.filter((row) => row !== undefined)),
   )

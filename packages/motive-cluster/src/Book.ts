@@ -149,7 +149,13 @@ export function lock(db: Database, providerIds: readonly string[]) {
 }
 /** One lock order for local, delegated and foreign providers. The queue
  * belongs to the granting site. Descendants never update ancestor heads. */
-export function read(db: Database, registry: Reader, providerIds: readonly string[], write: boolean) {
+export function read(
+  db: Database,
+  registry: Reader,
+  providerIds: readonly string[],
+  write: boolean,
+  reading?: (id: string) => void,
+) {
   const { sql } = db
   return Effect.gen(function* () {
     const book: Record<string, Provider> = Object.create(null)
@@ -183,8 +189,14 @@ export function read(db: Database, registry: Reader, providerIds: readonly strin
           retained: new Map(retained.get(id)?.map((e) => [e.obligation_id, e])),
         }
         images.set(id, image)
-        book[id] = yield* decode(registry, id, image)
         revision += rev
+      }
+      // A migration validates in declaration order, independently of lock order.
+      for (const id of reading ? providerIds : images.keys()) {
+        const image = images.get(id)
+        if (!image) continue
+        reading?.(id)
+        book[id] = yield* decode(registry, id, image)
       }
     }
     return { book: Object.freeze(book), revision, images }

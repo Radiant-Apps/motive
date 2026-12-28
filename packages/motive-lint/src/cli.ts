@@ -26,12 +26,28 @@ class ChartStyleFailure extends Schema.TaggedError<ChartStyleFailure, { readonly
   override readonly [Runtime.errorReported] = false
 }
 
-class ChartStyleUsageFailure extends Schema.TaggedError<
-  ChartStyleUsageFailure,
+class ChartStyleFixRequired extends Schema.TaggedError<
+  ChartStyleFixRequired,
   { readonly brand: unique symbol }
->()("ChartStyleUsageFailure", { message: Schema.String }) {
+>()("ChartStyleFixRequired", {
+  flag: Schema.Literals(["--allow-api-changes", "--allow-identity-changes"]),
+}) {
   override readonly [Runtime.errorExitCode] = 2
   override readonly [Runtime.errorReported] = false
+  override get message() {
+    return this.flag + " requires --fix"
+  }
+}
+
+class ChartStyleSourcesNotFound extends Schema.TaggedError<
+  ChartStyleSourcesNotFound,
+  { readonly brand: unique symbol }
+>()("ChartStyleSourcesNotFound", { cwd: Schema.String }) {
+  override readonly [Runtime.errorExitCode] = 2
+  override readonly [Runtime.errorReported] = false
+  override get message() {
+    return "No TypeScript sources found under src, test, tests, examples, scripts, packages or apps. Pass the files to check."
+  }
 }
 
 const PackageManifest = Schema.Struct({
@@ -125,9 +141,11 @@ const command = Command.make(
       const cwd = path.resolve(".")
 
       if (!fix && (allowApiChanges || allowIdentityChanges)) {
-        const message = `${allowApiChanges ? "--allow-api-changes" : "--allow-identity-changes"} requires --fix`
-        yield* Console.error(message)
-        return yield* new ChartStyleUsageFailure({ message })
+        const error = new ChartStyleFixRequired({
+          flag: allowApiChanges ? "--allow-api-changes" : "--allow-identity-changes",
+        })
+        yield* Console.error(error.message)
+        return yield* error
       }
 
       const discovered = files.length === 0 || allowApiChanges ? yield* discoverSourceFiles(cwd) : []
@@ -136,10 +154,9 @@ const command = Command.make(
           ? discovered
           : files.map((file) => (path.isAbsolute(file) ? file : path.join(cwd, file)))
       if (targets.length === 0) {
-        const message =
-          "No TypeScript sources found under src, test, tests, examples, scripts, packages or apps. Pass the files to check."
-        yield* Console.error(message)
-        return yield* new ChartStyleUsageFailure({ message })
+        const error = new ChartStyleSourcesNotFound({ cwd })
+        yield* Console.error(error.message)
+        return yield* error
       }
 
       if (fix) {

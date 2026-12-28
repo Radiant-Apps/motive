@@ -166,9 +166,10 @@ function walk<A>(
         AND seq BETWEEN ${from} AND ${at} ORDER BY seq DESC LIMIT 128`
       if (!rows.length) return yield* gap(who, at, state.row.seq)
       const page: { step: Step; image: WireFrame; roster: MemberRow[] }[] = []
-      for (const saved of rows) {
+      const complete = yield* Steps.page(db, who, rows)
+      for (const [index, saved] of rows.entries()) {
         if (saved.seq !== at) return yield* gap(who, at, saved.seq)
-        const row = yield* Steps.whole(db, who, saved)
+        const row = complete[index]
         if (!row) return yield* gap(who, at, state.row.seq)
         // Rewind mutates the working copy. Neither a returned encoded facet nor
         // a decoder holding an input object may observe a subsequent rewind.

@@ -2,7 +2,7 @@ import { Cause, Effect, Schema } from "effect"
 import type { SqlError } from "effect/sql"
 import { Engine, evidence, FieldCodec } from "@radiantops/motive/driver"
 import { incidentBytes } from "@radiantops/motive/internal"
-import { failure, type Database, type Target } from "./Database.js"
+import { coordinateColumns, failure, type Database, type Target } from "./Database.js"
 import type { Head, Commit } from "./Heads.js"
 import * as Manifests from "./Manifests.js"
 import { columnsOf } from "./Migrations.js"
@@ -158,6 +158,56 @@ export function read(
       if (payload !== null) parts = payload
     }
     if (!row) return
+    return yield* restore(db, target, row, lock, standalone, lock === "none" ? (parts ?? []) : undefined)
+  })
+  return lock === "none" ? load : db.transaction(load)
+}
+
+/** The heads have already been locked in order. A separate statement now sees
+ * the fields committed by any writer we waited for. Use the ordinal alone beside
+ * a field so that even the largest readable field still fits in its row. */
+export function locked(db: Database, rows: readonly Physical[]) {
+  return Effect.gen(function* () {
+    const manifests = yield* Manifests.batch(db, rows)
+    const wanted = rows.flatMap(({ chart_name, instance_id, fields_json }, position) =>
+      fields_json === null ? [] : [{ chart_name, instance_id, position }],
+    )
+    const parts = new Map<number, Field[]>()
+    if (wanted.length) {
+      const fields = yield* db.sql<Field & { position: number }>`SELECT i.position,f.digest,f.value_json
+        FROM ${db.table("head_fields")} AS f JOIN (${db.rows(wanted, { ...coordinateColumns, position: "integer" })}) AS i
+          ON (f.chart_name,f.instance_id)=(i.chart_name,i.instance_id)`
+      for (const field of fields) {
+        const list = parts.get(field.position)
+        if (list) list.push(field)
+        else parts.set(field.position, [field])
+      }
+    }
+    return yield* Effect.forEach(rows, (row, i) =>
+      restore(
+        db,
+        { chartName: row.chart_name, instanceId: row.instance_id },
+        row,
+        "write",
+        false,
+        parts.get(i) ?? [],
+        manifests,
+      ),
+    )
+  })
+}
+
+function restore(
+  db: Database,
+  target: Target,
+  row: Physical,
+  lock: "write" | "read" | "none",
+  standalone: boolean,
+  parts?: readonly Field[] | string,
+  manifests?: ReadonlyMap<string, string>,
+) {
+  const { sql } = db
+  return Effect.gen(function* () {
     const { fields_json, manifest_digest, ...rest } = row
     const phase = lock === "write" ? "BeforeCommit" : "Read"
     const lineage_json = yield* Manifests.read(
@@ -166,6 +216,7 @@ export function read(
       { seq: row.seq, manifest_digest },
       phase,
       standalone,
+      manifests,
     )
     const incompatible = (reason: string) =>
       new Engine.CheckpointIncompatible({
@@ -196,10 +247,9 @@ export function read(
     )
       return { ...head, head_json: prior.encoded }
     const fields =
-      lock === "none"
-        ? (parts ?? [])
-        : yield* sql<Field>`SELECT digest,value_json FROM ${db.table("head_fields")}
-      WHERE chart_name=${target.chartName} AND instance_id=${target.instanceId}`
+      parts ??
+      (yield* sql<Field>`SELECT digest,value_json FROM ${db.table("head_fields")}
+      WHERE chart_name=${target.chartName} AND instance_id=${target.instanceId}`)
     return yield* Effect.try({
       try: () => {
         const saved: readonly Field[] = typeof fields === "string" ? JSON.parse(fields) : fields
@@ -216,7 +266,6 @@ export function read(
       catch: () => incompatible("InvalidCheckpointFields"),
     })
   })
-  return lock === "none" ? load : db.transaction(load)
 }
 
 export function save(

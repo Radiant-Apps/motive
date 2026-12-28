@@ -2,7 +2,8 @@ import { Unowned } from "alchemy/AdoptPolicy"
 import * as Output from "alchemy/Output"
 import { tryFindProviderByType } from "alchemy/Provider"
 import type { ResourceLike } from "alchemy/Resource"
-import { Cause, Effect, Option, Redacted } from "effect"
+import { Data, Effect, Option, Redacted } from "effect"
+import { providerFailure } from "./providerFailure.js"
 import { manage, type Managed } from "./managed.js"
 
 export const databaseTypes = ["Neon.Project", "Neon.Branch", "Fly.Postgres"] as const
@@ -91,6 +92,24 @@ export function scrubDatabase(type: DatabaseType, attrs: object, owner: Managed)
   return Unowned.is(attrs) ? Unowned(clean) : clean
 }
 
+class DirectConnectionError extends Data.TaggedError("DirectConnectionError")<{
+  readonly resource: string
+  readonly reason:
+    | "MissingIdentity"
+    | "Unowned"
+    | "LookupUnavailable"
+    | "LookupFailed"
+    | "NotFound"
+    | "Replaced"
+    | "InvalidUri"
+}> {
+  override get message() {
+    return (
+      "Unable to resolve direct PostgreSQL connection URI for " + this.resource + " (" + this.reason + ")"
+    )
+  }
+}
+
 /** A cold noop has only public attributes. A same-name replacement must
  * never supply its credentials to a previous generation. */
 export function directConnection<R extends ResourceLike>(
@@ -103,33 +122,29 @@ export function directConnection<R extends ResourceLike>(
     const provider = Option.getOrUndefined(yield* tryFindProviderByType<R>(resource.Type))
     const context = yield* Effect.context<never>()
     return output.pipe(
+      // Output.mapEffect requires an infallible Effect. Keep the tagged error as its defect.
       Output.mapEffect((attrs) =>
         Effect.gen(function* () {
+          const invalid = (reason: DirectConnectionError["reason"]) =>
+            new DirectConnectionError({ resource: resource.FQN, reason })
           const id = physicalId(resource.Type, attrs)
-          if (id && !Unowned.is(attrs)) {
-            const cached = owner.credentials.get(id)
-            if (cached) return cached
-            const lookup = provider?.lookup?.(lookupInput(attrs))
-            if (lookup) {
-              const live = yield* lookup.pipe(
-                Effect.provideContext(context),
-                Effect.catchCause((cause) =>
-                  Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.undefined,
-                ),
-              )
-              if (live && !Unowned.is(live) && physicalId(resource.Type, live) === id) {
-                const value = direct(live)
-                if (value) {
-                  owner.credentials.set(id, value)
-                  return value
-                }
-              }
-            }
-          }
-          return yield* Effect.die(
-            new Error("Unable to resolve direct PostgreSQL connection URI for " + resource.FQN),
+          if (!id) return yield* invalid("MissingIdentity")
+          if (Unowned.is(attrs)) return yield* invalid("Unowned")
+          const cached = owner.credentials.get(id)
+          if (cached) return cached
+          if (!provider?.lookup) return yield* invalid("LookupUnavailable")
+          const live = yield* Effect.suspend(() => provider.lookup!(lookupInput(attrs))).pipe(
+            Effect.provideContext(context),
+            Effect.catchCause((cause) => providerFailure(invalid("LookupFailed"), cause)),
           )
-        }),
+          if (!live) return yield* invalid("NotFound")
+          if (Unowned.is(live)) return yield* invalid("Unowned")
+          if (physicalId(resource.Type, live) !== id) return yield* invalid("Replaced")
+          const value = direct(live)
+          if (!value) return yield* invalid("InvalidUri")
+          owner.credentials.set(id, value)
+          return value
+        }).pipe(Effect.orDie),
       ),
     )
   })

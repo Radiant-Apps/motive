@@ -3,8 +3,8 @@ import { Statement } from "effect/sql"
 import { expect, it } from "vitest"
 import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
-import { driverStorage, rawSteps } from "@radiantops/motive-storage/internal"
-import { database } from "../../motive-storage/test/backend.js"
+import { driverStorage, rawSteps, StatechartStorage } from "@radiantops/motive-storage/internal"
+import { database, pgConfig, postgres } from "../../motive-storage/test/backend.js"
 import { layerSingle } from "../src/index.js"
 import { makeReads } from "../src/Reads.js"
 import { Registry } from "../src/Runtime.js"
@@ -352,3 +352,34 @@ for (const [size, words] of [
     },
     15000,
   )
+
+it("rewinds a page of oversized steps with at most one extra history query", async () => {
+  const prefix = "history_pieces"
+  const storage = postgres
+    ? StatechartStorage.layerPostgres({ ...pgConfig(), maxMessageSize: 65536 }, { prefix })
+    : database({ prefix })
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { engine, store } = yield* start(8)
+      const page = engine.timeline(chartName, instanceId, { fromSeq: 1, limit: 8 })
+      const original = yield* page
+      yield* store.db
+        .sql`UPDATE history_pieces_steps SET undo_json=undo_json || ${" ".repeat(70000)} WHERE seq>1`
+      const queries: string[] = []
+      const capture: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          const [text] = statement.compile()
+          if (
+            text.includes("history_pieces_steps") &&
+            (text.includes("ORDER BY seq DESC") || text.includes("generate_series"))
+          )
+            queries.push(text)
+          return statement
+        })
+      expect(yield* Effect.provideService(page, Statement.CurrentTransformer, capture)).toEqual(original)
+      expect(queries).toHaveLength(postgres ? 2 : 1)
+    }).pipe(
+      Effect.provide(layerSingle({ clusterPrefix: prefix + "_c" }).pipe(Layer.provideMerge(storage))),
+    ),
+  )
+})

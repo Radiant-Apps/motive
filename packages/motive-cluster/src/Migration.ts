@@ -1,4 +1,4 @@
-import { Cause, Effect, Equal, Exit, Schema, Scope } from "effect"
+import { Array as Arr, Cause, Effect, Equal, Exit, Schema, Scope } from "effect"
 import { Migration } from "@radiantops/motive"
 import {
   activation,
@@ -427,13 +427,21 @@ function checkProviders(read: SM.Read, registry: Registry, from: Program, to: Pr
       evidence: [],
     })
   return Effect.gen(function* () {
-    for (const m of before.values()) {
-      if (sourceOf(m) === sourceOf(after.get(m.id))) continue
-      const id = Protocol.providerId(target, m)
-      const owed = yield* sql<{ payload_json: string }>`SELECT payload_json
-          FROM ${db.table("provider_obligations")} WHERE provider_id=${id} AND kind<>'Retention'
-        UNION ALL SELECT payload_json FROM ${db.table("publication_obligations")} WHERE provider_id=${id}`
-      for (const { payload_json } of owed)
+    const changed = [...before.values()]
+      .filter((m) => sourceOf(m) !== sourceOf(after.get(m.id)))
+      .map((m) => ({ id: Protocol.providerId(target, m), m }))
+    const ids = db.rows(
+      changed.map(({ id }) => ({ id })),
+      { id: "text" },
+    )
+    const owed = changed.length
+      ? yield* sql<{ provider_id: string; payload_json: string }>`SELECT provider_id,payload_json
+          FROM ${db.table("provider_obligations")} WHERE provider_id IN (${ids}) AND kind<>'Retention'
+        UNION ALL SELECT provider_id,payload_json FROM ${db.table("publication_obligations")} WHERE provider_id IN (${ids})`
+      : []
+    const byProvider = Arr.groupBy(owed, (row) => row.provider_id)
+    for (const { id, m } of changed)
+      for (const { payload_json } of byProvider[id] ?? [])
         yield* Effect.gen(function* () {
           const { reg, source } = registry.provider(id)
           const task = parse<StoredTask>(payload_json)
@@ -454,23 +462,26 @@ function checkProviders(read: SM.Read, registry: Registry, from: Program, to: Pr
                 ),
           ),
         )
-    }
     // An earlier chart may have removed a provider and left its row. Every later
-    // read would include it.
-    for (const m of after.values())
-      if (!before.has(m.id))
-        yield* Book.read(db, registry, [Protocol.providerId(target, m)], false).pipe(
-          Effect.catchTag("SchemaError", (error) =>
-            Effect.fail(
-              Original.withOriginal(
-                refuse(
-                  `The new chart cannot read what is saved for its provider ${JSON.stringify(m.tag)}.`,
-                ),
-                error,
-              ),
-            ),
+    // read would include it. Attribute the first bad row to its own declaration.
+    const added = new Map(
+      [...after.values()]
+        .filter((m) => !before.has(m.id))
+        .map((m) => [Protocol.providerId(target, m), m.tag]),
+    )
+    let reading: string
+    yield* Book.read(db, registry, [...added.keys()], false, (id) => {
+      reading = added.get(id)!
+    }).pipe(
+      Effect.catchTag("SchemaError", (error) =>
+        Effect.fail(
+          Original.withOriginal(
+            refuse(`The new chart cannot read what is saved for its provider ${JSON.stringify(reading)}.`),
+            error,
           ),
-        )
+        ),
+      ),
+    )
   })
 }
 

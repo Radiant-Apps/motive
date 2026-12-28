@@ -1233,7 +1233,7 @@ it.runIf(postgres)("books a provider's last place once, where serializable is th
   )
 })
 
-it.runIf(postgres)("reads a step that is larger than one row, in pieces that belong together", async () => {
+it("reads a page of large steps in at most two statements, keeping their pieces together", async () => {
   const maxMessageSize = 65536
   // What fits into one row, and what one piece holds.
   const room = maxMessageSize - 8192
@@ -1258,15 +1258,27 @@ it.runIf(postgres)("reads a step that is larger than one row, in pieces that bel
       )
       const saved = texts.map((text, i) => ({ seq: i + 1, event_json: text, undo_json: i % 2 ? text : "" }))
       for (const row of saved) yield* save(row.seq, row.event_json, row.undo_json)
-      expect(yield* read).toEqual(saved)
+      const statements: string[] = []
+      const count: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          statements.push(statement.compile()[0])
+          return statement
+        })
+      expect(yield* Effect.provideService(read, Statement.CurrentTransformer, count)).toEqual(saved)
+      expect(statements).toHaveLength(postgres ? 2 : 1)
+      statements.length = 0
       const columns = sql.literal(
         ["seq", "occurred_at", "undo_json"].map((name) => Steps.column(store.db, name, true)).join(","),
       )
       // A reader that only goes back in time gets no event, not even in pieces.
-      const undos = yield* sql<Steps.Row>`SELECT ${columns} FROM ${steps} ORDER BY seq`
-      const back = yield* Effect.forEach(undos, (row) => Steps.whole(store.db, target, row))
-      expect(back.map((row) => row?.undo_json)).toEqual(saved.map((row) => row.undo_json))
+      const rewind = sql<Steps.Row>`SELECT ${columns} FROM ${steps} ORDER BY seq DESC`.pipe(
+        Effect.flatMap((rows) => Steps.page(store.db, target, rows)),
+      )
+      const back = yield* Effect.provideService(rewind, Statement.CurrentTransformer, count)
+      expect(back.map((row) => row?.undo_json)).toEqual(saved.map((row) => row.undo_json).reverse())
       expect(back.filter((row) => row?.event_json)).toEqual([])
+      expect(statements).toHaveLength(postgres ? 2 : 1)
+      if (!postgres) return
 
       // Take the second and third row away, and replace the fourth, between the query and
       // its pieces. The query has already read the first.
@@ -1286,7 +1298,9 @@ it.runIf(postgres)("reads a step that is larger than one row, in pieces that bel
       ])
     }).pipe(
       Effect.provide(
-        StatechartStorage.layerPostgres({ ...pgConfig(), maxMessageSize }, { prefix: "pieces" }),
+        postgres
+          ? StatechartStorage.layerPostgres({ ...pgConfig(), maxMessageSize }, { prefix: "pieces" })
+          : database({ prefix: "pieces" }),
       ),
     ),
   )

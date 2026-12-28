@@ -24,6 +24,7 @@ import {
 } from "./Database.js"
 import * as Births from "./Births.js"
 import { expectResults } from "./ChildResults.js"
+import * as Fields from "./Fields.js"
 import * as Manifests from "./Manifests.js"
 import { columnsOf } from "./Migrations.js"
 import {
@@ -225,6 +226,60 @@ function checkHead(
   if (!row?.seq) return new MigrationSourceNotFound(target)
   if (row.incident_id !== null || row.status === "parked") return new MigrationParkedInstance(target)
   if (expected !== undefined && row.seq !== expected) return new MigrationSourceChanged(target)
+}
+/** A child step locks its own head before it waits on its ancestors. Take
+ * every head before any lifecycle lock, descendants first. PostgreSQL sorts by
+ * the immutable input ordinal before locking h. SQLite already owns the writer. */
+function orderedHeads(db: Database, topDown: readonly Target[]) {
+  const { sql } = db
+  const upwards = coordinates(topDown)
+    .reverse()
+    .map((row, position) => ({ ...row, position }))
+  return sql`FROM ${db.table("heads")} AS h
+    JOIN (${db.rows(upwards, { ...coordinateColumns, position: "integer" })}) AS input
+      ON (h.chart_name,h.instance_id)=(input.chart_name,input.instance_id)
+    ORDER BY input.position${db.pg ? sql` FOR UPDATE OF h` : sql.literal("")}`
+}
+
+/** Reserve only the path to one child, without upgrading the ancestors. */
+function openPath(db: Database, request: Fence, now: number, owner: Head, birth: Births.Origin) {
+  const { target, epoch, migrationId } = request
+  const path = [...ancestry(birth), target]
+  const root = path[0]!
+  return Effect.gen(function* () {
+    const rows = yield* db.sql<Fields.Physical>`SELECT ${columnsOf(db, "heads", (name) => "h." + name)}
+      ${orderedHeads(db, path)}`
+    const locked = yield* Fields.locked(db, rows)
+    if (locked.length !== path.length) {
+      const present = new Set(
+        locked.map((r) => targetKey({ chartName: r.chart_name, instanceId: r.instance_id })),
+      )
+      return yield* new MigrationSourceNotFound(
+        [...path].reverse().find((t) => !present.has(targetKey(t)))!,
+      )
+    }
+    const leaf = locked[0]!
+    if (leaf.epoch !== owner.epoch || leaf.start_id !== owner.start_id)
+      return yield* new MigrationSourceChanged(target)
+    const heads = locked.reverse()
+    // The owner check verifies every immutable birth and ownership edge. Only
+    // the selected child may be a closed attempt still held for retry.
+    yield* Births.lockPath(db, path, "exclusive")
+    for (const [i, who] of path.entries()) {
+      const invalid = checkHead(who, heads[i], i === path.length - 1 ? request.sourceSeq : undefined)
+      if (invalid) return yield* invalid
+    }
+    yield* requireMigrationOwner(db, target, birth).pipe(
+      Effect.catchTag("InstanceParked", () => Effect.fail(new MigrationParkedInstance(target))),
+    )
+    if (!epoch || !migrationId) return yield* new MigrationDeclarationMismatch(root)
+    const opened = yield* insertFences(
+      db,
+      path.map((target, i) => ({ target, root, epoch, migrationId, sourceSeq: heads[i]!.seq })),
+      now,
+    )
+    return { opened, anchor: heads[0]! }
+  })
 }
 function open(store: Storage, request: Fence, now: number, supplied = false, owner?: Head) {
   const { db } = store
@@ -813,50 +868,19 @@ export function migrate<
     const openedAt = yield* Clock.currentTimeMillis
     const acquire = store.db.transaction(
       Effect.gen(function* () {
-        const opened: Opened[] = []
-        let anchor: Head = head
+        const fence = { target, epoch, migrationId, sourceSeq }
         if (request.reserveAncestors) {
           const birth = yield* Births.lookup(store.db, target)
-          if (birth) {
-            const path = ancestry(birth)
-            // As for migrateTree, take head locks from leaf to root before
-            // opening any lifecycle fence. All reservations commit together.
-            yield* store.head(target, "write")
-            const chain = []
-            for (const ancestor of [...path].reverse()) {
-              const saved = yield* store.head(ancestor, "write")
-              if (!saved) return yield* new MigrationSourceNotFound(ancestor)
-              chain.push({ target: ancestor, saved })
-            }
-            for (const entry of chain.reverse()) {
-              if (!opened.length) anchor = entry.saved
-              opened.push(
-                ...(yield* open(
-                  store,
-                  {
-                    target: entry.target,
-                    epoch,
-                    migrationId,
-                    sourceSeq: entry.saved.seq,
-                  },
-                  openedAt,
-                  false,
-                  entry.saved,
-                )),
-              )
-            }
-          }
+          if (birth) return yield* openPath(store.db, fence, openedAt, head, birth)
         }
-        opened.push(
-          ...(yield* open(
-            store,
-            { target, epoch, migrationId, sourceSeq },
-            openedAt,
-            migrationEpoch !== undefined && !request.reserveAncestors,
-            head,
-          )),
+        const opened = yield* open(
+          store,
+          fence,
+          openedAt,
+          migrationEpoch !== undefined && !request.reserveAncestors,
+          head,
         )
-        return { opened, anchor }
+        return { opened, anchor: head }
       }),
     )
     return yield* Effect.acquireUseRelease(
@@ -1238,16 +1262,7 @@ function reserveTree<E, R, E2, R2>(
   let epoch = found.epoch
   const body = db.transaction(
     Effect.gen(function* () {
-      // A step below holds its own machine while it waits for the root's advisory
-      // lock. So lock the machines first, and let `open` take that one last. A
-      // visit comes after its parent's, so this goes upwards.
-      const upwards = coordinates(found.plan.visited.map(who).reverse())
-      yield* sql`SELECT h.seq FROM ${db.table("heads")} AS h
-      JOIN (${db.rows(
-        upwards.map((row, position) => ({ ...row, position })),
-        { ...coordinateColumns, position: "integer" },
-      )}) AS input ON (h.chart_name,h.instance_id)=(input.chart_name,input.instance_id)
-      ORDER BY input.position${db.pg ? sql` FOR UPDATE OF h` : sql.literal("")}`
+      yield* sql`SELECT h.seq ${orderedHeads(db, found.plan.visited.map(who))}`
       // The first read had no limit on its time. A machine that has started very
       // many children needs more than the usual five seconds here as well.
       if (db.pg) yield* sql`SET LOCAL statement_timeout = '60s'`

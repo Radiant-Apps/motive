@@ -17,7 +17,7 @@ import type { Stimulus } from "./Decision.js"
 import { MalformedEvent, StepDefect } from "./Errors.js"
 import { malformedEvent } from "./Malformed.js"
 import { evidence, executionContext } from "./Evidence.js"
-import { outcomes, read, report, reportMessages, withOriginal, workPlace } from "./Original.js"
+import { outcomes, read, report, reportMessages, settled, withOriginal, workPlace } from "./Original.js"
 import { stopped } from "./Registry.js"
 import * as Runtime from "./Runtime.js"
 import type { Host, Activation } from "./Runtime.js"
@@ -202,21 +202,20 @@ function progress(host: Host, scope: Scope.Scope) {
     return Effect.gen(function* () {
       yield* ready
       const { reference, input, address, options } = message(events, args)
-      const encoded = yield* Effect.exit(
+      const payload = yield* settled(
         Effect.gen(function* () {
           const event = eventValue(reference, input)
           const wire = host.encode ? yield* host.encode(eventAddress(reference).schema, event) : undefined
           return { event, address, ...(wire !== undefined && { wire }) }
         }),
+        placeOf(host),
+        (cause) => {
+          const error = withOriginal(malformedEvent(owner, address, cause), cause)
+          mistakes.add(error)
+          return Effect.andThen(tell(Cause.fail(error)), Effect.fail(error))
+        },
       )
-      if (Exit.isFailure(encoded)) {
-        if (Cause.hasInterrupts(encoded.cause)) return yield* Effect.interrupt
-        const error = withOriginal(malformedEvent(owner, address, encoded.cause), encoded.cause)
-        mistakes.add(error)
-        yield* tell(Cause.fail(error))
-        return yield* error
-      }
-      return { payload: encoded.value, discard: isRecord(options) && options.discard === true }
+      return { payload, discard: isRecord(options) && options.discard === true }
     })
   }
   function submit(stimulus: Stimulus, needsAnswer: () => boolean) {

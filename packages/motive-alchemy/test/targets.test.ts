@@ -1265,6 +1265,7 @@ it("uses the E2B provider's real replacement rules, then connects from the vault
   const apiKey = Redacted.make("VAULT_CANARY_API_KEY")
   const writes: Sandbox.SandboxSecret[] = []
   const started: string[] = []
+  let failure: "InvalidPid" | "LaunchFailed" | undefined
   const vault = Sandbox.externalVault({
     read: (address) =>
       Effect.sync(() => {
@@ -1302,6 +1303,8 @@ it("uses the E2B provider's real replacement rules, then connects from the vault
               expect(command[0]).toBe("node")
               expect(files).toContain(command[1])
               expect(command[1]).toMatch(/\/server\.mjs$/)
+              if (failure === "LaunchFailed") throw new Error("VAULT_CANARY_LAUNCH")
+              if (failure === "InvalidPid") return { pid: -1 }
               events.push("start " + sandboxId)
               started.push(sandboxId)
               return { pid: started.length }
@@ -1450,6 +1453,22 @@ it("uses the E2B provider's real replacement rules, then connects from the vault
   expect(started).toEqual(["sb-1", "sb-2", "sb-3", "sb-4"])
   expect(events.indexOf("delete sb-1")).toBeGreaterThan(events.indexOf("mounted sb-2"))
   expect(events.indexOf("delete sb-3")).toBeGreaterThan(events.indexOf("mounted sb-4"))
+
+  await withStack(
+    providers,
+    Effect.gen(function* () {
+      for (const reason of ["LaunchFailed", "InvalidPid"] as const) {
+        failure = reason
+        const exit = yield* Effect.exit(apply("E2B_SENTINEL_" + reason))
+        if (Exit.isSuccess(exit)) throw new Error("Sandbox startup should have failed")
+        const error = Cause.squash(exit.cause)
+        expect(error).toMatchObject({ _tag: "SandboxStartError", reason })
+        checkRedaction([Cause.pretty(exit.cause), error])
+      }
+    }),
+    () => Effect.void,
+    state,
+  )
 }, 90000)
 
 it("blocks E2B.ApiKey creation before the vendor can mint an unrecoverable secret", async () => {
@@ -1592,6 +1611,7 @@ function managedProviders() {
   let generation = 1
   let mismatch = false
   let unowned = false
+  let unavailable = false
   const lookups: string[] = []
   const uri = (kind: string, stage: string) =>
     "postgresql://motive:NEON_CANARY_" +
@@ -1624,6 +1644,7 @@ function managedProviders() {
     Effect.gen(function* () {
       const stage = yield* Alchemy.Stage
       lookups.push(stage + "/" + kind)
+      if (unavailable) return yield* Effect.die(new Error("NEON_CANARY_LOOKUP"))
       const values = attrs(stage)
       if (unowned)
         return {
@@ -1669,6 +1690,9 @@ function managedProviders() {
     rotate: () => generation++,
     replace: () => {
       mismatch = true
+    },
+    outage: () => {
+      unavailable = true
     },
     disown: () => {
       unowned = true
@@ -1816,7 +1840,11 @@ it("isolates direct Neon and Fly credentials by stack, stage, FQN and physical i
           expect(db.lookups).toContain(stage + "/" + name)
         }
       }
-      for (const change of [db.replace, db.disown]) {
+      for (const [change, reason] of [
+        [db.replace, "Replaced"],
+        [db.disown, "Unowned"],
+        [db.outage, "LookupFailed"],
+      ] as const) {
         change()
         for (const [name, , database] of cases) {
           const host = FlyTarget.service().pipe(Layer.provide(database))
@@ -1824,7 +1852,9 @@ it("isolates direct Neon and Fly credentials by stack, stage, FQN and physical i
           if (Exit.isSuccess(exit))
             throw new Error("A replacement database supplied credentials to the old generation")
           expect(Cause.pretty(exit.cause)).toContain("Unable to resolve direct PostgreSQL connection URI")
+          expect(Cause.pretty(exit.cause)).toContain(reason)
           checkRedaction(Cause.pretty(exit.cause))
+          checkRedaction(exit.cause)
         }
       }
     }),

@@ -7,8 +7,9 @@ import * as Output from "alchemy/Output"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
 import type { State } from "alchemy/State/State"
-import { Cause, Context, Effect, Layer, Option, Redacted } from "effect"
+import { Context, Data, Effect, Layer, Option, Redacted } from "effect"
 import { currentDeployment, registration, Registrations, type Managed } from "./managed.js"
+import { providerFailure } from "./providerFailure.js"
 import { databaseTypes, scrubDatabase } from "./sanitizeProvider.js"
 import { secretAddress, type SandboxSecret } from "./vault.js"
 
@@ -234,7 +235,19 @@ function pick(attrs: object, keys: readonly string[]) {
   return Unowned.is(attrs) ? Unowned(clean) : clean
 }
 
-function vaultCredentials(type: "E2B.Sandbox" | "Daytona.Sandbox", attrs: object, owner: Managed) {
+class SandboxCredentialError extends Data.TaggedError("SandboxCredentialError")<{
+  readonly provider: SandboxSecret["provider"]
+  readonly kind: SandboxSecret["kind"]
+  readonly reason: "MissingVault" | "MissingIdentity" | "InvalidCredential" | "WriteFailed"
+}> {
+  override get message() {
+    return this.reason === "WriteFailed"
+      ? "Sandbox external vault write failed"
+      : "Invalid sandbox credential binding (" + this.reason + ")"
+  }
+}
+
+export function vaultCredentials(type: "E2B.Sandbox" | "Daytona.Sandbox", attrs: object, owner: Managed) {
   return Effect.gen(function* () {
     if (Unowned.is(attrs)) return
     const vendor = type === "E2B.Sandbox" ? "e2b" : "daytona"
@@ -243,18 +256,15 @@ function vaultCredentials(type: "E2B.Sandbox" | "Daytona.Sandbox", attrs: object
       Effect.gen(function* () {
         const raw = Redacted.isRedacted(value) ? Redacted.value(value) : value
         if (raw == null || raw === "") return
-        if (!owner.vault || typeof id !== "string" || !id || typeof raw !== "string")
-          return yield* Effect.die(new Error("Missing sandbox vault or physical sandbox identity"))
+        const invalid = (reason: SandboxCredentialError["reason"]) =>
+          new SandboxCredentialError({ provider: vendor, kind, reason })
+        if (!owner.vault) return yield* invalid("MissingVault")
+        if (typeof id !== "string" || !id) return yield* invalid("MissingIdentity")
+        if (typeof raw !== "string") return yield* invalid("InvalidCredential")
         const vault = owner.vault
         yield* Effect.suspend(() =>
           vault.write(secretAddress(owner, vendor, id, kind), Redacted.make(raw)),
-        ).pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterrupts(cause)
-              ? Effect.interrupt
-              : Effect.die(new Error("Sandbox external vault write failed")),
-          ),
-        )
+        ).pipe(Effect.catchCause((cause) => providerFailure(invalid("WriteFailed"), cause)))
       })
     if (vendor === "e2b") {
       if ("trafficAccessToken" in attrs) yield* write("trafficAccessToken", attrs.trafficAccessToken)

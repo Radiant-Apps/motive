@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Clock, Effect, Exit, Fiber, Option, Schema, Scope } from "effect"
+import { Cause, Clock, Effect, Exit, Fiber, Option, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { Activity, Rules, State, Statechart, StatechartEngine as Engine } from "@radiantops/motive"
 import { activation, ActivityHost, Kernel, type Host } from "@radiantops/motive/driver"
@@ -200,6 +200,31 @@ for (const end of ["interrupted", "replaced", "closed"])
       expect(calls).toBe(2)
     }),
   )
+
+it.effect(
+  "a defect during interrupted encoding reaches the host log and preserves interruption IDs",
+  () => {
+    const log = journal()
+    return Effect.gen(function* () {
+      const { host, frame } = yield* machine(({ emit }) =>
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(emit(one))
+          if (Exit.isSuccess(exit)) throw new Error("Expected interruption")
+          expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+          expect(Cause.interruptors(exit.cause)).toEqual(new Set([71, 72]))
+          expect(Cause.pretty(exit.cause)).not.toContain("encoding-secret")
+        }),
+      )
+      const cause = Cause.combine(Cause.die(new Error("encoding-secret")), Cause.interrupt(71))
+      yield* ActivityHost.run({
+        ...host,
+        encode: () => Effect.failCause(Cause.combine(cause, Cause.interrupt(72))),
+      })
+      expect(log.about("encoding-secret")).toHaveLength(1)
+      expect(frame().states[0]).toMatchObject({ log: "!" })
+    }).pipe(Effect.provide(log.logger))
+  },
+)
 
 it.effect("a malformed event in memory can be corrected before its first delivery", () =>
   Effect.gen(function* () {

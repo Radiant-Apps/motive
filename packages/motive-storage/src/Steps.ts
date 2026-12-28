@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import type { SqlError } from "effect/sql"
 import type { Database, Target } from "./Database.js"
 import type { Step } from "./Heads.js"
 import { room } from "./MessageSize.js"
@@ -18,25 +19,45 @@ export function column(db: Database, name: string, undoOnly = false) {
   return `CASE WHEN ${bytes.join("+")}<=${max} THEN ${name} END AS ${name}`
 }
 
-/** @internal This step with its event and its undo, or undefined if it is gone by
- * now. Every piece is a row of its own in one result, so they belong together.
- * PostgreSQL cuts a text by characters, and one can take four bytes. */
-export function whole(db: Database, { chartName, instanceId }: Target, row: Row, standalone = false) {
-  if (row.undo_json !== null) return Effect.succeed(row)
+/** @internal Fetch the pieces of every oversized step in one statement. Keep a
+ * hole in the original position if a step was pruned, or replaced after a purge.
+ * PostgreSQL cuts text by characters, each of which can take four bytes. */
+export function page(
+  db: Database,
+  { chartName, instanceId }: Target,
+  rows: readonly Row[],
+  standalone = false,
+): Effect.Effect<readonly (Step | undefined)[], SqlError.SqlError> {
+  if (rows.every((row) => row.undo_json !== null)) return Effect.succeed(rows)
+  const large = rows.filter((row) => row.undo_json === null)
   const { sql } = db
   const size = sql.literal(String(Math.floor(room(db)! / 4)))
-  const event = sql.literal(row.event_json === null ? "('event',event_json)," : "")
-  // After a purge, another machine can have the same step at another time.
+  // A rewind that projected only undo_json never needs an event.
+  const event = sql.literal(large[0]!.event_json === null ? "('event',event_json)," : "")
+  const wanted = db.rows(
+    large.map(({ seq, occurred_at }) => ({ seq, occurred_at })),
+    { seq: "double precision", occurred_at: "double precision" },
+  )
   const pieces = sql<{
-    name: string
+    seq: number
+    name: "event" | "undo"
     piece: string
-  }>`SELECT name,substr(text,(n-1)*${size}+1,${size}) AS piece
+  }>`SELECT seq,name,substr(text,(n-1)*${size}+1,${size}) AS piece
     FROM ${db.table("steps")} CROSS JOIN LATERAL (VALUES${event}('undo',undo_json)) AS t(name,text)
       CROSS JOIN LATERAL generate_series(1,octet_length(text)/${size}+1) AS n
-    WHERE chart_name=${chartName} AND instance_id=${instanceId} AND seq=${row.seq}
-      AND occurred_at=${row.occurred_at} ORDER BY name,n`
-  return Effect.map(standalone ? pieces.unprepared : pieces, (rows): Step | undefined => {
-    const text = (name: string) => rows.flatMap((r) => (r.name === name ? r.piece : [])).join("")
-    return rows.length ? { ...row, event_json: text("event"), undo_json: text("undo") } : undefined
+    WHERE chart_name=${chartName} AND instance_id=${instanceId} AND (seq,occurred_at) IN (${wanted})
+    ORDER BY seq,name,n`
+  return Effect.map(standalone ? pieces.unprepared : pieces, (parts) => {
+    const grouped = new Map<number, { event: string[]; undo: string[] }>()
+    for (const { seq, name, piece } of parts) {
+      let texts = grouped.get(seq)
+      if (!texts) grouped.set(seq, (texts = { event: [], undo: [] }))
+      texts[name].push(piece)
+    }
+    return rows.map((row): Step | undefined => {
+      if (row.undo_json !== null) return row
+      const texts = grouped.get(row.seq)
+      return texts && { ...row, event_json: texts.event.join(""), undo_json: texts.undo.join("") }
+    })
   })
 }

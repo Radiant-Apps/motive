@@ -16,6 +16,7 @@ export function read(
   head: { readonly seq: number; readonly manifest_digest: string | null },
   phase: Engine.CheckpointIncompatible["phase"],
   standalone = false,
+  batch?: ReadonlyMap<string, string>,
 ): Effect.Effect<string, SqlError.SqlError | Engine.CheckpointIncompatible> {
   const { seq, manifest_digest: id } = head
   if (id === null) return Effect.succeed("{}")
@@ -26,10 +27,15 @@ export function read(
   const query = db.sql<{
     manifest_json: string
   }>`SELECT manifest_json FROM ${db.table("manifests")} WHERE digest=${id}`
-  return Effect.flatMap(standalone ? query.unprepared : query, ([row]) => {
-    if (row && digest(row.manifest_json) === id) {
-      texts.set(id, row.manifest_json)
-      return Effect.succeed(row.manifest_json)
+  const found = batch
+    ? Effect.succeed(batch.get(id))
+    : Effect.map(standalone ? query.unprepared : query, ([row]) =>
+        row && digest(row.manifest_json) === id ? row.manifest_json : undefined,
+      )
+  return Effect.flatMap(found, (text) => {
+    if (text !== undefined) {
+      texts.set(id, text)
+      return Effect.succeed(text)
     }
     const { chartName, instanceId } = target
     return Effect.fail(
@@ -42,6 +48,28 @@ export function read(
         evidence: evidence(Cause.fail("InvalidCheckpointManifest")),
       }),
     )
+  })
+}
+
+/** A description can fill a PostgreSQL row. Read only its text, in request
+ * order, keeping a slot for every missing row so we verify each digest against
+ * the text stored under that key. */
+export function batch(db: Database, heads: readonly { readonly manifest_digest: string | null }[]) {
+  const cached = known.get(db)
+  const ids = new Set<string>()
+  for (const { manifest_digest: id } of heads) if (id !== null && !cached?.has(id)) ids.add(id)
+  return Effect.gen(function* () {
+    const result = new Map<string, string>()
+    if (!ids.size) return result
+    const wanted = [...ids].map((id, position) => ({ id, position }))
+    const rows = yield* db.sql<{ manifest_json: string | null }>`SELECT m.manifest_json
+      FROM (${db.rows(wanted, { id: "text", position: "integer" })}) AS i
+      LEFT JOIN ${db.table("manifests")} AS m ON m.digest=i.id ORDER BY i.position`
+    for (const [i, { manifest_json: text }] of rows.entries()) {
+      const { id } = wanted[i]!
+      if (text !== null && digest(text) === id) result.set(id, text)
+    }
+    return result
   })
 }
 

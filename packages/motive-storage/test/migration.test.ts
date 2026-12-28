@@ -19,6 +19,7 @@ import {
   driverStorage,
   service as storageService,
 } from "@radiantops/motive-storage/internal"
+import { digest } from "../src/Manifests.js"
 import { database, postgres } from "./backend.js"
 
 class Decision extends State.Atomic<Decision>()("Decision") {}
@@ -1557,3 +1558,119 @@ it("refuses a reservation whose migration ID or epoch is too long to index", asy
       expect(yield* openFences(store.db, [root])).toHaveLength(1)
     }),
   ))
+
+const reserveLeaf = SM.migrate({
+  declaration: decisionChange,
+  instanceId: leaf.target.instanceId,
+  reserveAncestors: true,
+})
+it("refuses swapped ancestor descriptions and broken fields before committing a path reservation", async () =>
+  run(
+    "mig_path_check",
+    Effect.gen(function* () {
+      const store = yield* seed
+      const { sql } = store.db
+      const graphText = '{"chart":"Graph"}'
+      const nodeText = '{"chart":"Node"}'
+      yield* sql`INSERT INTO mig_path_check_manifests VALUES
+      (${digest(graphText)},${nodeText}),(${digest(nodeText)},${graphText})`
+      yield* sql`UPDATE mig_path_check_heads SET manifest_digest=CASE WHEN chart_name='Graph'
+      THEN ${digest(graphText)} ELSE ${digest(nodeText)} END WHERE chart_name<>'Decision'`
+      expect(yield* Effect.flip(reserveLeaf)).toMatchObject({
+        _tag: "CheckpointIncompatible",
+        ...branch.target,
+      })
+      expect(yield* openFences(store.db, path)).toEqual([])
+      yield* sql`UPDATE mig_path_check_manifests SET manifest_json=CASE WHEN digest=${digest(graphText)}
+      THEN ${graphText} ELSE ${nodeText} END`
+      yield* sql`UPDATE mig_path_check_heads SET fields_json='invalid' WHERE chart_name='Graph'`
+      expect(yield* Effect.flip(reserveLeaf)).toMatchObject({ _tag: "CheckpointIncompatible", ...root })
+      expect(yield* openFences(store.db, path)).toEqual([])
+      yield* sql`UPDATE mig_path_check_heads SET fields_json=NULL WHERE chart_name='Graph'`
+      yield* SM.beginMigrationFence(fence)
+      expect(yield* Effect.flip(reserveLeaf)).toMatchObject({ _tag: "MigrationFenceActive", ...root })
+      expect(yield* openFences(store.db, path)).toMatchObject([{ migration_epoch: fence.epoch }])
+      yield* SM.closeMigrationFence(fence)
+      expect(yield* reserveLeaf).toMatchObject({ _tag: "Migrated" })
+    }),
+  ))
+
+it("locks a grandchild path leaf first in one statement and reserves it against a concurrent tree", async () =>
+  run(
+    "mig_path",
+    Effect.gen(function* () {
+      const store = yield* seed
+      const locked = yield* Deferred.make<void>()
+      const proceed = yield* Deferred.make<void>()
+      const locks: unknown[] = []
+      const inserts: string[] = []
+      const capture: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          const [text, params] = statement.compile()
+          if (text.includes("ORDER BY input.position") && text.includes("mig_path_heads"))
+            locks.push(JSON.parse(String(params[0])))
+          if (text.includes("INSERT INTO") && text.includes("mig_path_migration_fences")) inserts.push(text)
+          return statement
+        })
+      const active = yield* reserveLeaf.pipe(
+        Effect.provideService(SM.MigrationParticipant, {
+          decode: (read) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(locked, undefined)
+              yield* Deferred.await(proceed)
+              return yield* participant.decode(read)
+            }),
+        }),
+        Effect.provideService(Statement.CurrentTransformer, capture),
+        Effect.forkChild,
+      )
+      yield* Deferred.await(locked)
+      expect(locks).toEqual([
+        [...path].reverse().map(({ chartName, instanceId }, position) => ({
+          chart_name: chartName,
+          instance_id: instanceId,
+          position,
+        })),
+      ])
+      expect(inserts).toHaveLength(1)
+      const held = yield* openFences(store.db, path)
+      expect(held).toHaveLength(3)
+      expect(yield* Effect.flip(SM.migrateTree(tree))).toMatchObject({ _tag: "MigrationFenceActive" })
+      expect(yield* openFences(store.db, path)).toEqual(held)
+      yield* Deferred.succeed(proceed, undefined)
+      expect(yield* Fiber.join(active)).toMatchObject({ _tag: "Migrated" })
+      expect(yield* openFences(store.db, path)).toEqual([])
+    }).pipe(Effect.timeout("5 seconds")),
+  ))
+
+it.skipIf(!postgres)(
+  "holds the leaf but leaves the root free while waiting for the middle head",
+  async () =>
+    run(
+      "mig_path_wait",
+      Effect.gen(function* () {
+        const store = yield* seed
+        const { sql } = store.db
+        const start = yield* Deferred.make<void>()
+        // Fork outside the holder's transaction so the migration uses a different connection.
+        const migration = yield* Effect.forkChild(Effect.andThen(Deferred.await(start), reserveLeaf))
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`SELECT seq FROM mig_path_wait_heads WHERE chart_name='Node' FOR UPDATE`
+            yield* Deferred.succeed(start, undefined)
+            while (true) {
+              const waiting = yield* sql`SELECT pid FROM pg_locks
+          WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`
+              if (waiting.length) break
+              yield* Effect.yieldNow
+            }
+            const available =
+              yield* sql`SELECT chart_name FROM mig_path_wait_heads WHERE chart_name<>'Node' FOR UPDATE SKIP LOCKED`
+            expect(available).toEqual([{ chart_name: "Graph" }])
+          }).pipe(Effect.timeout("3 seconds")),
+        )
+        expect(yield* Fiber.join(migration)).toMatchObject({ _tag: "Migrated" })
+        expect(yield* openFences(store.db, path)).toEqual([])
+      }),
+    ),
+)

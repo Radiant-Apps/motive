@@ -216,12 +216,18 @@ const gate = (db: Database, who: Target) => "motive/" + db.prefix + "/" + keyOf(
  * locks, where a new shared one passes a writer that waits. Every step goes from
  * the root down, after it has locked its own head. */
 export function lockAbove(db: Database, above: readonly Target[]) {
+  return lockPath(db, above, "shared")
+}
+/** @internal A migration reserving the entire path needs the exclusive locks
+ * root first, in exactly the same order as a step below it. */
+export function lockPath(db: Database, above: readonly Target[], mode: "shared" | "exclusive") {
+  const lock = db.sql.literal(mode === "shared" ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock")
   const gates = db.rows(
     above.map((who, position) => ({ gate: gate(db, who), position })),
     { gate: "text", position: "integer" },
   )
   return db.pg
-    ? Effect.asVoid(db.sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(gate,0))
+    ? Effect.asVoid(db.sql`SELECT ${lock}(hashtextextended(gate,0))
         FROM (${gates}) AS g ORDER BY position`)
     : Effect.void
 }
