@@ -235,9 +235,5 @@ export const playgroundStyles: string = `@layer motive-workbench, site-tokens, s
     .pg-title a { font-size: 12px; }
   }
 }
-/* Monaco's own sheet is in no layer, so what restyles it cannot be in one either. */
-.pg-page .monaco-editor.monaco-editor .iPadShowKeyboard {
-  width: 44px; height: 32px; border: 1px solid var(--ms-border); border-radius: var(--ms-inner);
-  background-color: var(--ms-surface-raised); background-position: center; background-repeat: no-repeat;
-  background-size: 30px 20px; box-shadow: var(--ms-shadow);
-}`
+/* Hide Monaco's unlabeled iOS floating keyboard widget; tapping the editor opens the keyboard directly. */
+.pg-page .monaco-editor.monaco-editor .iPadShowKeyboard { display: none !important; }`

@@ -126,7 +126,7 @@ export const effectUi = defineLesson({
             ["`initial`", "Loading state while awaiting the first snapshot."],
             [
               "`failure`",
-              "Hides the previous value. When `fromView` notices a lost connection, it starts a 30 second timer and shows this case if no new value arrives. Do not use the timer to revoke access.",
+              "Hides any previous value immediately. After a lost connection, `fromView` enters `failure` if no new frame arrives within 30 seconds (a staleness timeout, not access revocation).",
             ],
             ["`absent`", "Fallback UI when the state is inactive. Show the `waiting` flag here too."],
             [

@@ -129,7 +129,7 @@ export const reference = defineLesson({
     },
     {
       eyebrow: "@radiantops/motive-alchemy",
-      title: "Motive.make",
+      title: "Alchemy.make",
       body: "Wire storage, HTTP/WebSocket serving, and deployment targets.",
       href: "/docs/deployment/overview",
     },

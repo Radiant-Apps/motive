@@ -178,6 +178,7 @@ export const homeStyles = `
     .ms-engine-list h3 { font-size: 21px; letter-spacing: -.03em; color: var(--ms-ink); }
     .ms-engine-list .ms-engine-survives { margin-block: 5px 8px; font-weight: 600; color: var(--ms-ink); }
     .ms-engine-list p { max-inline-size: 40ch; text-wrap: pretty; }
+    .ms-engine-list p a, .ms-metric-detail a { display: inline-block; min-block-size: 24px; padding-block: 3px; }
     .ms-engine-list code {
       margin-block-start: auto; padding-block-start: 16px; font-size: 12.5px; overflow-wrap: anywhere;
     }
@@ -208,7 +209,6 @@ export const homeStyles = `
     }
     .ms-gauge-dots { stroke-width: 4; stroke-linecap: round; }
     .ms-gauge-bars { stroke-width: 34; stroke: color-mix(in oklab, var(--ms-ink-muted) 34%, transparent); }
-    .ms-gauge-cells { stroke: color-mix(in oklab, var(--ms-ink-muted) 60%, transparent); }
     .ms-gauge path.ms-gauge-mark { stroke: var(--ms-accent); stroke-width: 2.5; }
     .ms-gauge rect.ms-gauge-mark { stroke: none; fill: var(--ms-accent); }
 

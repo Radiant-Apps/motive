@@ -3,6 +3,9 @@ dist/
 dist-site/
 *.tsbuildinfo
 .local/
+.alchemy/
+.env
+.env.*
 *.tgz
 *.db
 *.db-wal

@@ -9,7 +9,7 @@ import {
 
 const introduction = `# Motive 0.1.0
 
-> TypeScript statecharts for Effect 4.2.1. A state owns its data, rules and work. Run the same chart in memory, in a browser worker or on Effect Cluster.
+> TypeScript state machines for Effect 4.2.1. A state owns its data, rules and work. Run the same chart in memory, in a browser worker or on Effect Cluster.
 
 - [Documentation](/docs)
 - [Playground](/playground)
@@ -177,8 +177,9 @@ function lessonText(lesson: LessonDefinition, program: Program) {
   return parts
 }
 
-// A type argument such as State.Atomic<Assigned> is part of the program.
-// Escape markup even when its opening or closing tag touches a word.
+// Match the fences emitted by code() before inline spans. A stray backtick
+// in prose must not pair with a template literal in the next program.
+const literal = /^(`{3,})[^`\n]*\n[\s\S]*?^\1$|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu
 const html = /<!--[\s\S]*?-->|<!doctype\b[^>]*>|<\/?[A-Za-z][\w:-]*(?:\s+[^<>]*?)?\s*\/?>/giu
 const voidElement = /^<(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b/iu
 function markdown(parts: readonly string[]) {
@@ -186,6 +187,17 @@ function markdown(parts: readonly string[]) {
   const paired = new Set(
     Array.from(content.matchAll(/<\/([\w:-]+)\s*>/gu), (match) => match[1]!.toLowerCase()),
   )
+  const chunks = []
+  let start = 0
+  for (const match of content.matchAll(literal)) {
+    chunks.push(escapeProse(content.slice(start, match.index), paired), match[0])
+    start = match.index + match[0].length
+  }
+  return chunks.join("") + escapeProse(content.slice(start), paired)
+}
+
+// Keep unquoted type arguments such as State.Atomic<Assigned> in prose.
+function escapeProse(content: string, paired: ReadonlySet<string>) {
   return content.replace(html, (tag, offset: number) => {
     const name = /^<([\w:-]+)/u.exec(tag)?.[1]?.toLowerCase()
     if (

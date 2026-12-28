@@ -298,7 +298,7 @@ export const modelChecking = defineLesson({
             ],
             [
               "`Violated`",
-              'A check failed. `violations` holds the replayable trace that gets there (BFS guarantees a shortest counterexample for a single invariant check; mixed checks or `strategy: "dfs"` can report another witness first, and unreachable-state violations carry an empty trace). A violation takes precedence over `Partial` even if bounds or `untried` events were also encountered.',
+              "A check failed. `violations` holds a replayable counterexample trace (empty for unreachable-state violations) and takes precedence over `Partial`.",
             ],
             [
               "`Partial`",
@@ -370,26 +370,33 @@ export const report = Effect.runSync(
       heading: "What it covers",
       blocks: [
         paragraph(
-          "The checker tries the events and outcomes you list, in every order. No handler runs, so a payment provider can still surprise you in a way you did not list. `forbidUnreachable` helps you spot an outcome you forgot.",
+          "The checker explores every reachable interleaving of the events, timers, and outcomes you provide, without running real handlers. `exhaustive` applies to the inputs in the model.",
         ),
-        paragraph(
-          "The checker cannot send an event for running work. That means the events that an Activity `sends` and the events that a child emits. When the checker tries the steps from a state with a running sender and an active listener, it lists any missing event in `untried`. If no check failed, the result is `Partial`. That state is never reported as stuck, because the event could be the way on. The rest of the search still counts.",
-        ),
-        paragraph(
-          "A rule that listens is enough, even if its guard would always refuse the event. The checker cannot know what the event would carry.",
-        ),
-        paragraph(
-          "If callers may send an Activity's event too, list it in `events`, and the checker tries it. It tries only the values you list. A child's events cannot be listed in 0.1.0. Test what follows them by running both machines.",
-        ),
-        paragraph(
-          'By default, the checker fires running timers in any order, however long each one is, and the clock stands still. It lets each `Resource` key expire in the same way. Every key that is waiting to expire can double the number of states, so list only a few keys. Use `timers: "advance"` to follow the virtual clock instead, where only the next thing due can happen. The checker only considers expiries while the chart is running. A `Resource` can still expire after the chart finishes. If your data keeps growing, such as a counter, every value is a new state. Give `stateKey` only the parts that matter, or the search will end as `Partial` and `verify` will fail.',
-        ),
-        paragraph(
-          'Suppose two keys start together and last one and two seconds. The default search can expire the second key while the first is still usable. With `timers: "advance"`, the first key expires first. A running engine can also refuse a read after a deadline while the key still awaits cleanup. Neither mode explores arbitrary delays before cleanup. `exhaustive` applies to the choices in the model.',
-        ),
-        paragraph(
-          "On the virtual clock, timers that are due together fire in one fixed order, the same one the Simulator uses. The other orders are not tried. The default tries every order. Events are sent only at the start and when something is due, so a rule that reads the time is not tried at the moments between.",
-        ),
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "Inputs and outcomes",
+              detail:
+                "Only listed events and outcomes are tried (up to the search bounds, defaulting to 10,000 states and depth 64); after an exhaustive run, `forbidUnreachable` flags states your model never reached.",
+            },
+            {
+              lead: "Running work and `untried`",
+              detail:
+                "The checker cannot synthesize events that a running Activity `sends` or a child `emits` (child emissions are always recorded as `untried`, even if the tag is listed in `events`). Active listeners for those events mark an otherwise clean search `Partial` instead of reporting a false deadlock.",
+            },
+            {
+              lead: "Timers and Resource expiry",
+              detail:
+                'By default, running timers and Resource expiries fire in any order while the clock stands still. Pass `timers: "advance"` to follow the virtual clock so only the next due deadline fires (matching Simulator tie order).',
+            },
+            {
+              lead: "Keeping the state space finite",
+              detail:
+                "Every distinct state value or expiring Resource key multiplies the graph. Supply a focused `stateKey` when counters or timestamps grow without bound so the search finishes instead of stopping as `Partial`.",
+            },
+          ],
+        },
       ],
     },
     {
@@ -466,7 +473,7 @@ export const report = Effect.runSync(
           "A chart that calls `invoke(...).using(slot)` cannot start directly in `Simulator.make` or `ModelCheck.explore` (`ResourceRequirementsNotClosed`), even when a matching local provider exists; an explicit slot always requires an explicit binding.",
         ),
         paragraph(
-          "Wrap the open chart in a small test harness parent that calls `provide(...)` and binds the slot with `spawn(CacheReaderChart).bind(CacheReaderChart.Pool, LocalPool)`. That closes the requirement structurally so `ModelCheck` can check the parent's response to modeled child outcomes; because `ModelCheck` injects child outcomes without executing child Activities, test actual Resource admission, contention, and authorization on a real engine with both charts registered. See the Recipes guide for a `ModelCheck` example with declared `input` and virtual timers.",
+          "Wrap the open chart in a small test harness parent that calls `provide(...)` and binds the slot with `spawn(CacheReaderChart).bind(CacheReaderChart.Pool, LocalPool)`. Because `ModelCheck` injects child outcomes without running child Activities, verify live Resource admission, contention, and authorization on a real engine with both charts registered.",
         ),
         {
           _tag: "Code",

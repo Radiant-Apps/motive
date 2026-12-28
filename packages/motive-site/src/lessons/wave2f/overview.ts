@@ -86,25 +86,25 @@ export const recipes = defineLesson({
               "`pnpm run typecheck`, then `pnpm start` and `pnpm run client Sam` in `starters/ticket-alchemy`",
             ],
             [
-              "Nested route drafts (`Nested Routing`)",
+              "Nested route drafts",
               "Route scope owns local notes while server owns `Ticket`",
-              "Click `Back` with a dirty draft; `Ticket` stays `Assigned`",
-              "Interactive step in `Nested Routing` or Playground",
+              "Click `Type note`, `Assign ticket`, then `Back`. `Ticket` stays `Assigned`.",
+              "[Nested Routing](/docs/recipes/nested-routing#beat-1)",
             ],
             [
-              "`ModelCheck` with input and timers (`#modelcheck-input-and-timers`)",
+              "`ModelCheck` with input and timers",
               '`ModelCheck.verify` with `simulator.input`, `simulator.timers`, and `timers: "advance"`',
               "Check bounded retries always settle without deadlocks or infinite loops",
               "Copy `recipe-modelcheck-timers.ts` below",
             ],
             [
-              "Cross-root shared pool contention (`#cross-root-shared-pool`)",
+              "Cross-root shared pool contention",
               "Two independent `Job` roots compete for one `capacity: 1` `PoolChart`",
               "Second root queues until the first releases its permit (durably on SQL/Browser engines)",
               "Copy `recipe-cross-root-pool.ts` below",
             ],
             [
-              "Browser page paired with a server (`#browser-page-with-server`)",
+              "Browser page paired with a server",
               "Browser client connects through a same-origin session gateway (`Node.serveGateway`) over `/rpc` WebSocket, observes `banner` and `status`, and sends `Assign`",
               "Direct unauthenticated connections are rejected (`AccessDenied`); interrupting the root fiber closes the socket and detaches listeners; cross-view position reconciliation prevents stale overwrites",
               "Copy `recipe-browser-server-page.ts` behind a session gateway in front of `starters/ticket-alchemy`",
@@ -339,14 +339,18 @@ export const runContention = Effect.gen(function* () {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Share the `View` surface module between your Node server and browser bundle (matching `starters/ticket-alchemy/src/ticket.ts`), and import only `@radiantops/motive-alchemy/client` in browser code. Because `starters/ticket-alchemy/src/server.ts` requires a server-side `TICKET_TOKEN` bearer credential (`policy.ts`), never embed that token in browser JavaScript: place a same-origin session gateway (`Node.serveGateway` from `@radiantops/motive-alchemy/node` or a Cloudflare gateway) in front of the starter server to verify the browser's session cookie and origin and attach `Authorization: Bearer <token>` upstream. Open one scoped WebSocket connection per page, reconcile positioned `banner` and `status` updates by sequence so delayed cross-view frames never overwrite newer state, surface send or stream errors in the UI, and interrupt the root fiber on unmount. For reactive Effect UI components, wrap the remote handle with `ChartUI.fromView` and render it with `ChartUI.view` (see the Effect UI & ChartUI guide).",
+          text: "Share the `View` surface module between your Node server and browser bundle (matching `starters/ticket-alchemy/src/ticket.ts`), and import only `@radiantops/motive-alchemy/client` in browser code. Because `starters/ticket-alchemy/src/server.ts` requires a server-side `TICKET_TOKEN` bearer credential (`policy.ts`), place a same-origin session gateway (`Node.serveGateway` from `@radiantops/motive-alchemy/node` or a Cloudflare gateway) in front of the server to verify the browser cookie and attach `Authorization: Bearer <token>` upstream.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Open one scoped WebSocket connection per page, reconcile positioned `banner` and `status` frames by sequence so delayed cross-view updates never overwrite newer state, surface send or stream errors in the UI, and interrupt the root fiber on unmount. For reactive Effect UI components, wrap the handle with `ChartUI.fromView` and render it with `ChartUI.view`.",
         },
         {
           _tag: "Code",
           filename: "recipe-browser-server-page.ts",
           language: "ts",
           caption:
-            'Browser-safe page module matching `starters/ticket-alchemy` (`banner`, `status`, and `Assign` on ticket `"42"`), connecting through a same-origin authenticated session gateway (`/rpc`) that supplies the starter bearer token server-side. In your app, import `TicketSurface` and `ticketId` from your shared `ticket.ts` module.',
+            "Browser-safe page module matching `starters/ticket-alchemy`, connecting through a same-origin `/rpc` gateway that attaches the bearer token server-side.",
           code: `import { HistoryDefault, Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
 import { connect } from "@radiantops/motive-alchemy/client"
 import { Effect, Fiber, Option, Queue, Schema, Stream } from "effect"

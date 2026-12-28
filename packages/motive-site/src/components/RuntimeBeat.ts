@@ -39,9 +39,9 @@ const engines = [
   {
     id: "cluster",
     name: "Durable cluster",
-    survives: "Survives crashes, deploys, and lost runners (while durable storage stays intact).",
-    use: "For orders, payments, approvals, and anything a customer is waiting on. Another runner takes over automatically after shard lock expiry.",
-    layer: "ClusterStatechartEngine.layerSingle",
+    survives: "Survives crashes and deploys.",
+    use: "With shared PostgreSQL, another runner takes over automatically when the shard lease expires.",
+    layer: 'ClusterStatechartEngine.layerSingle({ runnerStorage: "sql", shardingConfig })',
     before: "on runner 1",
     after: ["Assigned", "runner 2 takes over"],
   },
@@ -163,7 +163,19 @@ export const RuntimeBeat = Component.provide(
                       .children(h.strong(state), how && h.span(how)),
                     h.h3(name),
                     h.p.class("ms-engine-survives").children(survives),
-                    h.p(use),
+                    h.p(
+                      use,
+                      id === "cluster" && " ",
+                      id === "cluster" &&
+                        h.a
+                          .attr(
+                            "href",
+                            SiteRoute.DocsLesson.href({
+                              params: { section: "deployment", slug: "overview" },
+                            }) + "#single-sqlclient-architecture",
+                          )
+                          .children("Set up the cluster →"),
+                    ),
                     h.code(layer),
                   )
               }),
@@ -196,7 +208,7 @@ export const RuntimeBeat = Component.provide(
           h.p
             .class("ms-beat-foot")
             .children(
-              "Durable engines share the same inspection contract, so the same Workbench attaches to a browser worker, a SQLite file, or a live Postgres cluster (or any host supplying a memory timeline). ",
+              "Durable engines share the same inspection contract, so the same Workbench attaches to a browser worker, a SQLite file, or a live Postgres cluster. ",
               h.a
                 .attr("href", SiteRoute.Workbench.href({ search: { scenario: "ticket" } }))
                 .children("Try the Workbench →"),

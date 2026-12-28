@@ -158,7 +158,11 @@ export const wave2cLessons: readonly PublishedLesson[] = [
           },
           {
             _tag: "Paragraph",
-            text: "Neither invalid attempt commits. A schema failure on an incoming command differs from a valid command whose child input fails validation during mount. Inside the child, `init` receives the decoded `input` and `instanceId` and seeds a fixed tuple of initial states without duplicates. After startup, call `parent.child(ExportWorker)` (or `childOption` if the mounting state may have exited) to read, observe, or send events to the child without root-only `start` or `interrupt` methods.",
+            text: "Neither invalid attempt commits: a schema error on an incoming command fails at admission, while invalid child input fails during mount. Inside the child, `init` receives the decoded `input` and `instanceId` and seeds a fixed tuple of initial states without duplicates.",
+          },
+          {
+            _tag: "Paragraph",
+            text: "Once mounted, call `parent.child(ExportWorker)` (or `childOption` if the mounting state may have exited) to read, observe, or send events to the child without root-only `start` or `interrupt` methods.",
           },
         ],
       },
@@ -501,8 +505,10 @@ export const wave2cLessons: readonly PublishedLesson[] = [
             text: "Channel selection depends solely on the Effect `Cause` (`Fail` vs. `Die`), never on string-matching error messages.",
           },
           {
-            _tag: "Paragraph",
-            text: "The Simulator can keep an `Error` in memory. A durable engine must save the state as JSON. A field declared with `Schema.Unknown` cannot save that `Error`, so the machine parks. Use `Schema.Defect()` to save a JSON description. After a restart you get an `Error` with its name, message and cause. The original subclass and stack are lost.",
+            _tag: "Callout",
+            tone: "note",
+            title: "Persisting defects in durable state",
+            text: "Durable engines serialize state as JSON, so storing an `Error` in a `Schema.Unknown` field will fail checkpointing and park the machine. Declare defect fields with `Schema.Defect()` to persist an error's name, message, and cause across restarts.",
           },
         ],
       },
@@ -658,8 +664,10 @@ export const wave2cLessons: readonly PublishedLesson[] = [
             text: "An interrupt-only `Cause` from still-mounted work becomes `ActivityInterruptedWithoutCancellation` (a `Die` incident). Exiting the mounting state cancels the Activity cleanly without firing a defect.",
           },
           {
-            _tag: "Paragraph",
-            text: "`Halted` uses `Schema.Cause(Schema.Defect(), Schema.Defect())` to save both reasons in a mixed cause. After a restart, you can still tell `Fail` from `Die`. A JSON object with a string `message` decodes as an `Error`, so the modeled failure here loses its `_tag`.",
+            _tag: "Callout",
+            tone: "note",
+            title: "Saving mixed Causes across restarts",
+            text: "`Halted` uses `Schema.Cause(Schema.Defect(), Schema.Defect())` so both `Fail` and `Die` reasons survive JSON round-tripping. Note that `Schema.Defect()` decodes error-shaped objects as `Error` instances, dropping custom `_tag` fields.",
           },
           {
             _tag: "Code",

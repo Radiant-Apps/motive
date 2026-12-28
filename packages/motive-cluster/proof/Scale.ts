@@ -152,7 +152,7 @@ function testSize(store: Storage, size: number) {
           // However large the family, one statement each. The one on "member_fields" removes values no longer used.
           if (kind === "birth") assert(delta.statements <= 5)
           else {
-            assert.deepEqual(delta.tables, ["heads", "member_fields", "members", "steps", "steps"])
+            assert.deepEqual(delta.tables, ["heads", "member_fields", "members", "steps"])
             assert(delta.bindBytes < 4096)
           }
           return { kind, elapsedMs, rosterReads, changed: deltas.length, delta, work: work.summary() }
@@ -171,8 +171,8 @@ function testSize(store: Storage, size: number) {
     const steps = yield* store.inspect.steps(owner)
     assert.deepEqual(
       steps.map((step) => step.seq),
-      [4],
-      "retention should prune even during this measurement",
+      [1, 2, 3, 4],
+      "the redelivery window keeps every step during this measurement",
     )
     assert(!head.head_json.includes(key(0)))
     const after = yield* load(store, registry, reg, owner, head, false)
@@ -195,7 +195,8 @@ const scale = Effect.gen(function* () {
   }
   record("scaling", {
     sizes,
-    stepRetention: 1,
+    stepRetention: store.db.retention,
+    redeliveryWindowMs: store.db.redeliveryWindowMs,
     counts: "SQL data writes and UTF-8 text bind bytes inside the checkpoint and planner",
   })
   if (postgres) yield* plans(store)

@@ -29,7 +29,7 @@ const outcomes: Readonly<
     rows: [
       ["Compute", "Two containers on one machine"],
       ["Storage", "Postgres 18.4 on a named volume"],
-      ["If one stops", "The other container takes over once the lease expires (35 s default)"],
+      ["If one stops", "The other container takes over automatically"],
     ],
   },
   fly: {
@@ -37,7 +37,7 @@ const outcomes: Readonly<
     rows: [
       ["Compute", "Two Fly machines in one region"],
       ["Storage", "Fly Postgres 18 with its own volume"],
-      ["If one stops", "The other machine takes over once the lease expires (35 s default)"],
+      ["If one stops", "The other machine takes over automatically"],
     ],
   },
   aws: {
@@ -45,7 +45,7 @@ const outcomes: Readonly<
     rows: [
       ["Compute", "Two Fargate tasks behind HTTPS"],
       ["Storage", "Managed Postgres 18.4 on RDS"],
-      ["If one stops", "The other task takes over once the lease expires (35 s default)"],
+      ["If one stops", "The other task takes over automatically"],
     ],
   },
 }

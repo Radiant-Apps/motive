@@ -307,10 +307,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       }
     }
     expect(files.get("worker.ts")).toContain("locks: navigator.locks")
-    expect(files.get("alchemy-server.ts")).toBe(serverCode)
-    // The guide's filename is unique in the compilation. Model what a
-    // reader copies next to alchemy.run.ts without rewriting the examples.
-    write("server.ts", serverCode)
+    expect(files.get("server.ts")).toBe(serverCode)
     expect(deployTargetIds).toHaveLength(7)
     for (const id of deployTargetIds) {
       const { code } = deployTargets[id]

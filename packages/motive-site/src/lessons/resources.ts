@@ -201,12 +201,12 @@ export const resources = defineLesson({
         "A crash can skip local cleanup, but recovery still delivers `releaseGrant` to the provider.",
     },
   ],
-  applicationsHeading: "Before you write a store",
+  applicationsHeading: "Settlement ordering",
   applications: [
     {
-      eyebrow: "Late calls",
-      title: "Ignore a settlement that arrives late",
-      body: "A late `settle` call can erase a key you published again or overwrite a newer receipt. When a call replaces a value or deletes one that can come back, save its `order` with that value, and let only a higher one change it.",
+      eyebrow: "Late deliveries",
+      title: "Ordering out-of-order settlements",
+      body: "A delayed `settle` call can erase a republished key or overwrite a newer receipt. Store `order` alongside mutable rows and apply updates only when the incoming `order` is higher.",
       href: "/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order",
     },
   ],

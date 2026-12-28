@@ -39,6 +39,7 @@ export interface DocumentOptions<P, M, Msg, Events> {
   readonly description?: string
   readonly extraCss?: string
   readonly machinePreloads?: readonly string[]
+  readonly canonicalPath?: string
 }
 
 const defaultOrigin = "https://motive.radiantops.com"
@@ -84,6 +85,23 @@ function escapeHtml(text: string) {
     .replaceAll('"', "&quot;")
 }
 
+export function renderCrawlFiles(routes: readonly string[], origin = defaultOrigin) {
+  const base = origin.replace(/\/$/u, "")
+  const urls = routes
+    .filter((path) => path !== "/404")
+    .map((path) => "  <url><loc>" + escapeHtml(base + path) + "</loc></url>")
+  return {
+    robots: "User-agent: *\nAllow: /\n\nSitemap: " + base + "/sitemap.xml\n",
+    sitemap: [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls,
+      "</urlset>",
+      "",
+    ].join("\n"),
+  }
+}
+
 export function renderSiteDocument<P, M, Msg, Events>({
   app,
   props,
@@ -96,6 +114,7 @@ export function renderSiteDocument<P, M, Msg, Events>({
   description,
   extraCss = "",
   machinePreloads = [],
+  canonicalPath,
 }: DocumentOptions<P, M, Msg, Events>) {
   const url = typeof route === "string" ? route : SiteRoute.print(route)
   const path = url.split("?", 1)[0] ?? "/"
@@ -134,7 +153,7 @@ export function renderSiteDocument<P, M, Msg, Events>({
             ? renderedTitle.replaceAll('"', "&quot;")
             : escapeHtml(title ?? "Motive")
         const metaDescription = renderedDescription ?? (description ? escapeHtml(description) : "")
-        const canonical = escapeHtml(siteOrigin + path)
+        const canonical = escapeHtml(siteOrigin + (canonicalPath ?? path))
         const image = escapeHtml(siteOrigin + assetBase.replace(/\/$/, "") + "/og-card.png")
         const imageAlt = escapeHtml(ogImageAlt)
         const social = [

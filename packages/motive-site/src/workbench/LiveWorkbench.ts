@@ -191,8 +191,10 @@ const Host = Html.component({
         live &&
           h.footer
             .class("site-instance")
-            .attrs({ "data-instance": live.instanceId, role: "status" })
-            .children("SharedWorker · IndexedDB · " + live.instanceId),
+            .attr("data-instance", live.instanceId)
+            .children(
+              h.span.attr("role", "status").children("SharedWorker · IndexedDB · " + live.instanceId),
+            ),
       )
   },
 })

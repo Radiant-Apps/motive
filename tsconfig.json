@@ -107,6 +107,7 @@
           "effect/http/FetchHttpClient#layer",
           "effect/http/HttpClient#HttpClient",
           "effect/http/HttpClient#filterStatusOk",
+          "effect/http/HttpClient#make",
           "effect/http/HttpClientError#HttpClientErrorSchema",
           "effect/http/HttpRouter#serve",
           "effect/http/HttpServerRequest#MaxBodySize",
@@ -293,5 +294,5 @@
     "packages/*/consumer/*.ts",
     "scripts/test"
   ],
-  "exclude": ["packages/motive-alchemy/**"]
+  "exclude": ["packages/motive-alchemy/**", "packages/motive-site/test/deployment.test.ts"]
 }

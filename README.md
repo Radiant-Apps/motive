@@ -1,12 +1,23 @@
-# Motive 0.1.0
+![Motive: Composable, durable state machines in TypeScript and Effect](packages/motive-site/assets/og-card.png)
 
-Motive is a typed, durable-first state machine library for Effect. Each state owns the data its transitions read, the background work it runs, and the views clients subscribe to. Run the same machine in memory, in a browser SharedWorker backed by IndexedDB, or on Effect Cluster with SQLite or PostgreSQL. Use `ModelCheck` to check invariants up to your search bound.
+# Motive
 
-Documentation, interactive Playground, and live Workbench: **[motive.radiantops.com](https://motive.radiantops.com)**
+**Composable, durable state machines in TypeScript and Effect.**
 
-[Comparing Motive, Effect & XState](https://motive.radiantops.com/docs/understand/honest-comparison/)
+In Motive, each state owns its typed data, its background work, and the views clients subscribe to. Invalid state reads, missing transition data, and unhandled outcomes fail at compile time. Run the exact same machine in memory, in a browser SharedWorker backed by IndexedDB, or across Effect Cluster runners backed by SQLite or PostgreSQL.
 
-The browser engine in 0.1.0 uses IndexedDB. Custom `BrowserStore` implementations and browser SQLite/OPFS are deferred until after 0.1.0.
+**[Documentation](https://motive.radiantops.com)** · **[Interactive Playground](https://motive.radiantops.com/playground)** · **[Live Workbench](https://motive.radiantops.com/workbench)** · **[Motive vs. Effect & XState](https://motive.radiantops.com/docs/understand/honest-comparison/)**
+
+```sh
+pnpm add @radiantops/motive effect
+```
+
+## Why Motive
+
+- **States own their data.** Put `assignee` on `Assigned`, not as `assignee?: string` on a shared bag. Queries prove which states are active at compile time; reading `Assigned` from `Unassigned` or `Paused` is a TypeScript error.
+- **States own their work.** Timers, async Activities, child machines, and fair-queued Resource leases start on entry, cancel automatically on exit, and recover with their original deadlines and idempotency keys after a crash.
+- **One machine, three runtimes.** Swap one Effect `Layer` to run in memory (tests & UI), in a resident browser SharedWorker (offline multi-tab apps), or on Effect Cluster (atomic SQL checkpoints, outbox delivery, and shard takeover).
+- **Inspect and verify before shipping.** Explore reachable interleavings with `ModelCheck`, step through virtual time in `Simulator`, and inspect or fork live timelines in the embedded Workbench.
 
 ## Assign a ticket
 
@@ -52,18 +63,22 @@ const assign = Effect.gen(function* () {
 console.log(await Effect.runPromise(assign.pipe(Effect.provide(live))))
 ```
 
-This prints `Sam`. `Ticket` lists its children in order, so `Unassigned` is active at birth. `Rules.of` gives each state's rules the topology to check their reads and targets at compile time. Only `Assigned` owns `assignee`, so the `owner` view is absent until that state is active.
+This prints `Sam`. `Ticket` declares its children in order, so `Unassigned` is active at birth. `Rules.of` gives every state the machine's topology so TypeScript checks state reads and transition targets locally.
 
-`accepts` declares which commands may enter the machine. Omit it and there are no public commands. `View.make` selects what a particular client can read and send. The receipt identifies the commit, and an `after` read waits for that position or a newer one on the same ticket.
+Try changing `chart.at(Assigned)` to `chart.at(Unassigned)` while keeping `(yield* Assigned).assignee`: TypeScript rejects the read at `select` because `Assigned` is not active there. Use `Query.option(Assigned)` whenever a state might be absent.
+
+`accepts` chooses which commands are public (omit it for internal-only events). `View.make` defines the narrow read/write surface exposed to clients, and `after: receipt.position` guarantees causal reads across handles and transports.
 
 ## Starters
 
-- [Ticket over WebSocket](starters/ticket-alchemy/README.md) adds pause, history, and resolution. Start a standalone SQLite server, connect a typed client, then use a Platform App and interchangeable Host and Database Layers to plan local, Docker, AWS, or Fly deployments.
-- [Browser Workbench](starters/browser-workbench/README.md) shares one durable ticket across two tabs. Inspect a retained step, fork a simulation, and compare it with the live assignment.
+Both starters are standalone templates pinned to Motive `0.1.0`:
 
-Copy either starter out of the workspace for a standalone project. Both pin Motive 0.1.0. The release check installs them against freshly packed archives before publication.
+- **[Ticket over WebSocket](starters/ticket-alchemy/README.md):** Adds pause, deep history, and resolution on a durable SQLite server with authenticated WebSocket RPC clients and interchangeable Alchemy deployment layers for local, Docker, AWS, and Fly.
+- **[Browser Workbench](starters/browser-workbench/README.md):** Shares one durable ticket across two browser tabs in a SharedWorker backed by IndexedDB, with an embedded diagram, timeline inspector, and simulation forks.
 
 ## Packages
+
+Eleven published packages under `@radiantops/`:
 
 | Package                                                                     | Responsibility                                                                                                    |
 | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -76,29 +91,31 @@ Copy either starter out of the workspace for a standalone project. Both pin Moti
 | [`@radiantops/motive-ui`](packages/motive-ui/README.md)                     | Renderer-neutral inspection, diagram, layout, and Workbench contracts                                             |
 | [`@radiantops/motive-layout-elkjs`](packages/motive-layout-elkjs/README.md) | ELK layout in a module worker                                                                                     |
 | [`@radiantops/motive-workbench`](packages/motive-workbench/README.md)       | Interactive diagram, timeline, inspector, and simulation forks                                                    |
-| [`@radiantops/motive-lint`](packages/motive-lint/README.md)                 | Chart analysis, Oxlint presets, and the `motive-lint` CLI                                                         |
-| [`@radiantops/motive-alchemy`](packages/motive-alchemy/README.md)           | Deployment Layers, scoped Node host, and browser-safe `/client`                                                   |
-| [`@radiantops/motive-site`](packages/motive-site/)                          | Documentation website, interactive Playground, and embedded Workbench                                             |
+| [`@radiantops/motive-lint`](packages/motive-lint/README.md)                 | Chart style analyzer, Oxlint presets, and the `motive-lint` CLI                                                   |
+| [`@radiantops/motive-alchemy`](packages/motive-alchemy/README.md)           | Infrastructure as Effects deployment Layers, scoped Node host, and browser-safe `/client`                         |
 
-### Effect versions
+This repository also contains the private documentation website in [`packages/motive-site`](packages/motive-site/) (not published to npm).
 
-`effect` is a peer dependency of every package. Install one version for the whole application, inside the range of every Motive package you use. The range each one accepts follows [Effect's stability rules](https://github.com/Effect-TS/effect/blob/main/MIGRATION.md#unstable-module-system). Unstable modules can break in a minor release, and experimental ones in any release.
+### Effect peer dependency ranges
 
-| Packages                                                                              | Effect          | Reason                                                                                |
-| ------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------- |
-| `motive`, `motive-browser`, `motive-ui`, `motive-layout-elkjs`                        | `^4.2.1`        | They use only stable APIs.                                                            |
-| `motive-storage`, `motive-cluster`, `motive-rpc`, `motive-lint`, and `motive-alchemy` | `~4.2.1`        | They use the unstable SQL, Cluster, RPC, HTTP and CLI modules.                        |
-| `motive-ui-effect` and `motive-workbench`                                             | exactly `4.2.1` | They use the experimental `effect/ui`, which renamed exports between 4.2.0 and 4.2.1. |
+All published packages declare `effect` as a peer dependency following [Effect's stability tiers](https://github.com/Effect-TS/effect/blob/main/MIGRATION.md#unstable-module-system). Install one `effect` version matching every Motive package you use:
 
-With a version outside a range, npm normally stops with `ERESOLVE`, and pnpm installs it and prints a warning. Run `npm ls effect` or `pnpm peers check` to find the package that disagrees. `motive-storage` and `motive-lint` bring exact versions of the Effect database and platform packages. If you also install one of those yourself, use the same version so that your application does not load two.
+| Packages                                                                              | `effect` range  | Reason                                                 |
+| ------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------ |
+| `motive`, `motive-browser`, `motive-ui`, `motive-layout-elkjs`                        | `^4.2.1`        | Uses only stable Effect APIs.                          |
+| `motive-storage`, `motive-cluster`, `motive-rpc`, `motive-lint`, and `motive-alchemy` | `~4.2.1`        | Uses unstable SQL, Cluster, RPC, HTTP, or CLI modules. |
+| `motive-ui-effect` and `motive-workbench`                                             | exactly `4.2.1` | Uses experimental `effect/ui`.                         |
 
-`motive-cluster` also reads Effect Cluster's lock table and adds an index to its message table. Those tables are not a public API, so test a new Effect patch release before you deploy it to a cluster.
+`motive-storage` and `motive-lint` depend on exact versions of Effect's database and platform packages; match those versions if you install them directly. `motive-cluster` also reads Effect Cluster's lock table and adds a deadline index to its message table, so validate new Effect patch releases against your test cluster before rolling them out.
 
-See [Architecture](ARCHITECTURE.md) for the driver protocol, compatibility, authority, persistence, and roadmap. Explore [branded states](packages/motive/fixtures/TwoWaitings.ts), [component placement](packages/motive/fixtures/Desk.ts), [durable Send](packages/motive/fixtures/Send.ts), and [recursive contracts](packages/motive/fixtures/PlannerExecutor.ts).
+## Deeper reading
+
+- [Architecture](ARCHITECTURE.md): driver protocol, compatibility, authority, persistence, and roadmap.
+- Fixtures: [branded states](packages/motive/fixtures/TwoWaitings.ts), [component placement](packages/motive/fixtures/Desk.ts), [durable Send](packages/motive/fixtures/Send.ts), and [recursive contracts](packages/motive/fixtures/PlannerExecutor.ts).
 
 ## Verify the workspace
 
-Run from this directory with Node 24.12 or later and pnpm 12.25.1.
+Run from the repository root with Node 24.12+ and pnpm 12.25.1:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -108,18 +125,18 @@ pnpm run alchemy:pack
 pnpm run alchemy:falsify
 ```
 
-`check` builds declarations, typechecks with Effect diagnostics, runs type-aware Oxlint, checks formatting, and runs Vitest. After a build, `verify:release` checks the public tarballs with publint and Are the Types Wrong, audits browser imports, runs chart lint on packages and starters, exercises both packed starters, and scans release files for hygiene issues. The Alchemy checks exercise exporter and consumer projects and verify that planted regressions are caught. Set `ARTIFACTS` and `PROOF_DIR` to fresh output directories outside the workspace to retain evidence. Use separate destinations for runs that write reports with the same names.
+`check` builds declarations, typechecks with Effect diagnostics, runs type-aware Oxlint, checks formatting, and runs Vitest. `verify:release` validates packed tarballs with publint and Are the Types Wrong, audits browser imports, runs `motive-lint`, exercises both packed starters, and scans tracked files for release hygiene. Set `ARTIFACTS` and `PROOF_DIR` outside the workspace to retain proof outputs.
 
-| Purpose                  | Commands                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core and diagnostics     | `pnpm run proof`, `pnpm run falsify`, `pnpm run core:migration-falsify`                                                                                                                                                                                                                                                                               |
-| Deterministic simulation | `pnpm run dst`. Set `MOTIVE_SEED`, `MOTIVE_SEEDS`, and `MOTIVE_STEPS` to replay a range.                                                                                                                                                                                                                                                              |
-| Package checks           | Use `pnpm run <name>:pack` or `pnpm run <name>:falsify` with `cluster`, `rpc`, `browser`, `ui`, `ui-effect`, `elk`, `lint`, or `alchemy`. `ui` checks the renderer-neutral package.                                                                                                                                                                   |
-| Cluster proofs           | Run `pnpm run cluster:compile` before `cluster:scale`, `cluster:crash`, `cluster:timely`, or `cluster:handoff`. Use `pnpm run cluster:migration-falsify` for migration controls.                                                                                                                                                                      |
-| Browser checks           | Install Chromium with `npx playwright install chromium` or set `MOTIVE_CHROME_BIN`. Run `pnpm run browser:chromium`, `elk:chromium`, `diagram:chromium`, `workbench:chromium`, and `site:chromium` with the same `pnpm run` prefix. `site:chromium` runs its parts side by side. Name one, as in `pnpm run site:chromium workbench`, to run it alone. |
-| Performance              | Run `pnpm run scale` and `pnpm run benchmark` separately on an otherwise idle machine.                                                                                                                                                                                                                                                                |
+| Purpose                  | Commands                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Core and diagnostics     | `pnpm run proof`, `pnpm run falsify`, `pnpm run core:migration-falsify`                                                                                                                                                                                                                                                                    |
+| Deterministic simulation | `pnpm run dst` (set `MOTIVE_SEED`, `MOTIVE_SEEDS`, and `MOTIVE_STEPS` to replay a range).                                                                                                                                                                                                                                                  |
+| Package checks           | `pnpm run <name>:pack` and `pnpm run <name>:falsify` for `cluster`, `rpc`, `browser`, `ui`, `ui-effect`, `elk`, `lint`, or `alchemy`.                                                                                                                                                                                                      |
+| Cluster proofs           | Run `pnpm run cluster:compile` before `cluster:scale`, `cluster:crash`, `cluster:timely`, or `cluster:handoff`. Use `pnpm run cluster:migration-falsify` for migration controls.                                                                                                                                                           |
+| Browser checks           | Install Chromium (`npx playwright install chromium` or set `MOTIVE_CHROME_BIN`), build the site (`pnpm --filter @radiantops/motive-site run build:site`), then run `pnpm run browser:chromium`, `elk:chromium`, `diagram:chromium`, `workbench:chromium`, and `site:chromium` (or a single suite like `pnpm run site:chromium workbench`). |
+| Performance              | Run `pnpm run scale` and `pnpm run benchmark` separately on an idle machine.                                                                                                                                                                                                                                                               |
 
-The default suite uses SQLite. The PostgreSQL suite, `cluster:timely`, `cluster:handoff`, and the full Cluster falsification run require a disposable PostgreSQL 18.4 server. Set `MOTIVE_DISPOSABLE=1`, `PGHOST=127.0.0.1`, `PGDATABASE=postgres`, `PGPASSWORD`, and a dedicated `PGPORT` above 1024 other than 5432. Use an isolated database for each run. [CI](.github/workflows/ci.yml) includes the PostgreSQL service and the separate Docker replacement test.
+The default suite uses SQLite. The PostgreSQL suite, `cluster:timely`, `cluster:handoff`, and full Cluster falsification require a disposable PostgreSQL 18.4 server (`MOTIVE_DISPOSABLE=1`, `PGHOST=127.0.0.1`, `PGDATABASE=postgres`, `PGPASSWORD`, and a dedicated `PGPORT` above 1024 other than 5432). See [CI](.github/workflows/ci.yml) for the full matrix.
 
 ## Contributing & Security
 

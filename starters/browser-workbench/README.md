@@ -23,8 +23,8 @@ Open the printed localhost URL in two tabs of the same browser profile. The brow
 3. Close the fork and return to **Live**. Open **Send**, choose **Pause**, enter a reason and send to live. Both tabs see the step. **Resume** restores Sam and preserves the review deadline.
 4. Reload the page. The ticket and its recent diary survive. **Resolve** ends the timer. Open `?ticket=43` to try another instance.
 
-[The chart](src/ticket.ts) mounts Review on Ticket and restarts it after each firing. [The worker](src/worker.ts) holds one Web Lock across recovery, writes to strict IndexedDB storage and releases the lock on shutdown. Keep the same lock name across versions sharing this database and namespace.
+[The chart](src/ticket.ts) mounts Review on Ticket and restarts it after each firing. [The worker](src/worker.ts) holds one Web Lock until it exits, writes to strict IndexedDB storage, and releases the lock on shutdown. Keep the same lock name across versions sharing this database and namespace.
 
 [The page](src/app.ts) binds a resident client, joins timeline rows to the corresponding checkpoint and keeps decoded frames for forks. The inspector displays up to 64 steps from a store retaining 128. Pinning a row freezes the clock at commit time. A fork starts fresh simulated timer durations. A live send always goes to the current ticket, even when viewing an old row.
 
-Closing the last tab can stop the worker. Recovery uses the stored deadline when you return. Browser eviction or clearing site data can delete the ticket. This example has no server backup or cross-device synchronization. For a shared server with authenticated WebSocket clients, see the [Ticket Alchemy starter](../ticket-alchemy/README.md).
+Closing the last tab can stop the worker. Recovery uses the stored deadline when you return. Browser eviction or clearing site data can delete the ticket. This example has no server backup or cross-device synchronization. For a shared server with authenticated WebSocket clients, see the [Ticket Alchemy starter](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy).

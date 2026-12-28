@@ -263,7 +263,7 @@ export const DecisionMigration = Migration.make({
             [
               "Running Activity",
               "`retain`, `cancel`",
-              "Retaining preserves input, invocation ID, attempt count, and retry journal",
+              "Retaining preserves input, invocation ID, attempt count, and retry journal.",
             ],
             [
               "Retrying Activity",
@@ -283,7 +283,7 @@ export const DecisionMigration = Migration.make({
             [
               "Resource Provider & Grants",
               "`retain` (or `release` for grants on a cancelled subtree)",
-              "Retains open publication duties, detached expiry timers, and live scheduling coordinates",
+              "Retains open publication duties, detached expiry timers, and live scheduling coordinates.",
             ],
             [
               "Child Chart",
@@ -345,11 +345,13 @@ export const runTreeUpgrade = (rootId: string) =>
         },
         {
           _tag: "Paragraph",
-          text: "Each instance commits its checkpoint, `Migrate` step, outbox, receipt, and fence closure together. If Graph fails after Decision and Node commit, those descendants stay upgraded. An upgraded child can start new Activities before its parent commits. On retry, the migration keeps them and continues with Graph. Only new commits appear in `committed`. Without release versions it relies on receipts, so use distinct versions for a migration that must not run twice.",
+          text: "Each instance commits its checkpoint, `Migrate` step, outbox, receipt, and fence closure together. If Graph fails after Decision and Node commit, those descendants stay upgraded and only new commits appear in `committed` when you retry. Use distinct release versions for migrations that must not run twice.",
         },
         {
-          _tag: "Paragraph",
-          text: "Success covers only the machines that `child` selects. Leaving a machine out also leaves out everything below it, even if `child` selects it. `child` is not asked about a child that has ended, waits for its next attempt or has not started yet. Such a child can still start on a runner of the old release, so run the upgrade again once those runners have stopped. Without release versions it finds such a child only if the shape of its chart has changed.",
+          _tag: "Callout",
+          tone: "note",
+          title: "Rolling upgrades and descendant selection",
+          text: "Select every parent along the path to upgraded descendants; skipping a parent skips its subtree. `child` only visits currently running descendants, so run the upgrade again after old runners stop to pick up children that started during rollout.",
         },
       ],
     },

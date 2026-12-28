@@ -10,6 +10,7 @@ import {
   TerminologyCard,
 } from "../components/InteractiveLesson.js"
 import { renderInline, type SiteView } from "../components/Html.js"
+import { serverCode } from "../data/deployTargets.js"
 import {
   SiteRoute,
   type CurriculumGroupId,
@@ -30,6 +31,11 @@ export interface DocsProps<Msg> {
   readonly polarity: ResolvedPolarity
 }
 
+function tableCell<Msg>(h: SiteView<Msg>, cell: string) {
+  const link = /^\[([^\]]+)\]\((\/docs\/[\w/-]+#[\w-]+)\)$/u.exec(cell)
+  return h.td(link ? h.a.attr("href", link[2]!).children(link[1]!) : renderInline(h, cell))
+}
+
 function blockView<Msg>(
   h: SiteView<Msg>,
   block: DocBlock,
@@ -40,8 +46,7 @@ function blockView<Msg>(
     case "Paragraph":
       return h.p(renderInline(h, block.text))
     case "Code":
-      if (block.filename === "alchemy-server.ts")
-        return DeployInstrument(h, { key, props: { home: false } })
+      if (block.code === serverCode) return DeployInstrument(h, { key, props: { home: false } })
       const figure = h.figure
         .key(key)
         .children(
@@ -68,7 +73,7 @@ function blockView<Msg>(
             h.thead(
               h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(renderInline(h, cell)))),
             ),
-            h.tbody(block.rows.map((row) => h.tr(row.map((cell) => h.td(renderInline(h, cell)))))),
+            h.tbody(block.rows.map((row) => h.tr(row.map((cell) => tableCell(h, cell))))),
           ),
         )
     case "List":
@@ -217,7 +222,7 @@ const sectionSummaries = {
   "versioning-and-migrations":
     "Upgrade running charts across releases while preserving active state, timers, and child links.",
   understand:
-    "Core concepts, the Bikeshed intro, comparisons with Effect reducers and XState, and macrostep rules.",
+    "Core concepts, a step-by-step introduction, comparisons with Effect reducers and XState, and macrostep rules.",
   recipes: "Runnable patterns and starter examples for common workflows and UI flows.",
   reference:
     "Searchable API reference covering all 11 Motive packages, their entry points, and exported symbols.",

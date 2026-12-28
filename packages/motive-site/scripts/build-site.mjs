@@ -198,7 +198,7 @@ async function pruneRoutes(dir) {
 }
 
 export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
-  const { getStaticRoutes, renderSiteDocument } = await import("../dist/server/render.js")
+  const { getStaticRoutes, renderCrawlFiles, renderSiteDocument } = await import("../dist/server/render.js")
   const { buildSearchIndex } = await import("../dist/search/index.js")
   const { generateLlmsTxt } = await import("../dist/llms/generate.js")
   const { SiteRoute } = await import("../dist/contracts.js")
@@ -240,7 +240,11 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
     const destination = join(rootDir, file)
     await mkdir(dirname(destination), { recursive: true })
     await writeFile(destination, content)
-    return { file, bytes: Buffer.byteLength(content) }
+    return {
+      file,
+      bytes: Buffer.byteLength(content),
+      sha256: createHash("sha256").update(content).digest("base64"),
+    }
   }
   // Keep the generated HTML and bundled third-party code out of source
   // checks and Git, including on repeat builds in a fresh checkout.
@@ -253,7 +257,33 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   // Names change with the content, so remove what an earlier build left here.
   for (const name of await readdir(join(rootDir, "assets")).catch(() => []))
     if (/\.(?:js|css|json)$/u.test(name)) await rm(join(rootDir, "assets", name))
-  const assets = [await write("llms.txt", summary), await write("llms-full.txt", full)]
+  const canonicalRoutePath = (route) => {
+    if (route._tag !== "DocsSection") return undefined
+    const landing = catalog.getLesson(
+      catalog.curriculum.find(({ id }) => id === route.params.section)?.landing ?? "",
+    )
+    return landing
+      ? SiteRoute.DocsLesson.href({ params: { section: landing.sectionId, slug: landing.slug } })
+      : undefined
+  }
+  const canonicalRoutes = [
+    ...new Set(
+      routes
+        .filter((path) => path !== "/404")
+        .map((path) => {
+          const parsed = SiteRoute.parse(path)
+          return parsed._tag === "Some" ? (canonicalRoutePath(parsed.value) ?? path) : path
+        }),
+    ),
+  ]
+  const origin = process.env.MOTIVE_SITE_ORIGIN
+  const { robots, sitemap } = renderCrawlFiles(canonicalRoutes, origin)
+  const assets = [
+    await write("llms.txt", summary),
+    await write("llms-full.txt", full),
+    await write("robots.txt", robots),
+    await write("sitemap.xml", sitemap),
+  ]
   async function writeHashed(name, content) {
     names[name] = withHash(name, content)
     assets.push(await write("assets/" + names[name], content))
@@ -348,7 +378,6 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   const pages = []
   const polarity = "light"
   const assetBase = "/assets"
-  const origin = process.env.MOTIVE_SITE_ORIGIN ?? "https://motive.radiantops.com"
   const renderWorkbench = makeWorkbenchSlotRenderer()
   for (const path of routes) {
     const parsed = SiteRoute.parse(path)
@@ -361,6 +390,7 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
       renderWorkbench,
       workbenchOwnsBar: true,
     }
+    const canonicalPath = canonicalRoutePath(route)
     const document = await renderSiteDocument({
       app,
       props,
@@ -371,6 +401,7 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
       origin,
       extraCss,
       machinePreloads: preloads,
+      canonicalPath,
     })
     const file = path === "/" ? "index.html" : path === "/404" ? "404.html" : path.slice(1) + "/index.html"
     pages.push({ path, ...(await write(file, document)) })

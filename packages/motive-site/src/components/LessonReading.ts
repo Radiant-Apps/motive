@@ -49,7 +49,7 @@ export class LessonReading {
       still = now === last ? still + 1 : 0
       last = now
       // The browser says when a glide ends, except Safari before 26.2. There it has ended once it holds still.
-      // A glide that never starts must not hold the page for ever.
+      // A glide that never starts must not hold the page forever.
       const enough = now === from || "onscrollend" in window ? 120 : 12
       if (still >= enough) return this.#release()
       this.#frame = window.requestAnimationFrame(look)
