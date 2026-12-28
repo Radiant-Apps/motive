@@ -168,6 +168,12 @@ export const administration = [
             "Pass a unique `requestId` for each distinct operator action (reuse it only to repeat the same request). If redrive returns `Queued`, poll `ops.disposition(target, requestId)`. For `StillParked`, check `ops.listParked` for the current incident and its failed duties. `ReplayCommitted` releases held work, and `Superseded` means an interrupt replaced this redrive.",
           ),
           paragraph(
+            "Here `Check` belongs to the root. After you repair its handler, `redriveParked` can run it again and reach `ReplayCommitted`. If a child already committed a defect, redrive delivers the same `ChildOutcome` to the parent. Fixing the child alone leaves the parent `StillParked`. Handle `on(Child.Defect)` in the parent and decide whether to start a fresh child.",
+          ),
+          paragraph(
+            "A terminal `Done` or `Error` records the machine’s result. Durable compensation can settle later. Before reporting that cleanup finished, check the outstanding duties and confirm the external change with the provider.",
+          ),
+          paragraph(
             "`ops.interruptParked` terminates the whole instance (omit `dutyId`). `Interrupted` means that the machine has ended. Inspect `outboxPending` separately for outstanding notifications, cleanup and publications, including exhausted deliveries.",
           ),
           snippet(

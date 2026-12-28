@@ -362,7 +362,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
         blocks: [
           {
             _tag: "Paragraph",
-            text: "A parent subscribes to a specific child occurrence (`Renderer.emits.RenderProgress`) and reads payload fields directly (`event.percent`). External `emits` handlers can observe the same child emissions independently.",
+            text: "A parent subscribes to a specific child occurrence (`Renderer.emits.RenderProgress`) and reads payload fields directly (`event.percent`). For a family created with `.each` or `.batch`, read the sender from `event.payload.key` and its progress from `event.payload.event.percent`. External `emits` handlers can observe the same child emissions independently.",
           },
           {
             _tag: "Table",

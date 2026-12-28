@@ -139,6 +139,24 @@ export const migrations = defineLesson({
   ],
   proseSections: [
     {
+      id: "successor-registration",
+      heading: "Registering the next release on Cluster",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "In the SQLite example `migration-commit-01`, build the v1 registration with its original handlers and lineage. Pass it in `migrationSources` to the next runner on the same database. Register v2 as the active release, then call `StatechartMigration.migrate` for account 42. The source lets the runner read v1 while the migration decides what to carry over.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "List builds whose messages v2 understands in `lineage.readsMessagesFrom`. That list cannot convert an old checkpoint.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'In the Playground, `ReviewV2` still names a timer called `Review`. The SQLite example uses `Review.as("BalanceReview")` to rename the occurrence itself. Both releases bind `timers.Review`. Check that the migrated timer has the new name, the old reference and the original deadline. Only a fresh timer gets the new one-hour delay.',
+        },
+      ],
+    },
+    {
       id: "participant-receipts",
       heading: "Resuming an interrupted tree migration",
       blocks: [
@@ -250,6 +268,10 @@ export const DecisionMigration = Migration.make({
         {
           _tag: "Paragraph",
           text: "`Migration.prepare` checks that each live obligation has exactly one valid disposition. Preparation fails if you omit an armed timer, claim a token twice, or supply a token from another preparation.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Keep the handle you passed to `spawn`. If a parent used a forward contract in `spawn(peers.Step)`, look up the token with `source.child(peers.Step)`. The implementation `StepChart` can have the same name and still give you `None` from `source.child(StepChart)`. Retain the token against the occurrence the new parent spawns.",
         },
         {
           _tag: "Table",

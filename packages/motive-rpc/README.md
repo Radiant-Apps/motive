@@ -98,3 +98,43 @@ Mount `OpsRpc` and `InspectRpc` separately behind operator authorization:
 - **Read-only inspection (`InspectRpc`):** `InspectRpc.toLayer(StatechartInspect, authorize)` exposes the six storage reads over a read-only database connection without registering or waking charts.
 
 See [ARCHITECTURE.md](https://github.com/Radiant-Apps/motive/blob/main/ARCHITECTURE.md) for the complete wire, logging, and error-redaction rules.
+
+## Complete unary HTTP server example
+
+Install `@effect/platform-node@4.2.1` and append this to the first TypeScript block, in the same module as `chart` and `surface`. Start ticket 42 before listening. Both routes share its in-memory engine. This local demo allows every request. Supply your own `authorize` policy before exposing it to other callers.
+
+```ts
+import { createServer } from "node:http"
+import { NodeHttpServer, NodeRuntime } from "@effect/platform-node"
+import { StatechartEngine } from "@radiantops/motive"
+import * as ViewHttpApi from "@radiantops/motive-rpc/http"
+import { Layer } from "effect"
+import { HttpRouter } from "effect/http"
+import { HttpApiBuilder } from "effect/http-api"
+
+const http = ViewHttpApi.make(surface)
+const routes = HttpApiBuilder.layer(http.api).pipe(Layer.provide(http.toLayer(ViewRpc.allowAll)))
+const server = HttpRouter.serve(routes).pipe(
+  Layer.provide(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 3000 })),
+)
+const main = Effect.gen(function* () {
+  yield* chart.register()
+  const ticket = (yield* chart.client)(Statechart.id("42"))
+  yield* ticket.start()
+  return yield* Layer.launch(server)
+})
+
+NodeRuntime.runMain(main.pipe(Effect.provide(StatechartEngine.layerMemory)))
+```
+
+Send these requests in order. On a fresh server, the assignment commits at sequence 2. For later writes, copy the `position` from the send response into `after` on the read.
+
+```sh
+curl --json '{"instanceId":"42","event":{"_tag":"Assign","assignee":"Sam"}}' \
+  http://127.0.0.1:3000/statecharts/Ticket/send
+
+curl --json '{"instanceId":"42","view":"assignee","after":{"chart":"Ticket","instance":"42","seq":2}}' \
+  http://127.0.0.1:3000/statecharts/Ticket/read
+```
+
+The read returns `{"_tag":"Some","value":"Sam"}` in the frame’s `value` field.

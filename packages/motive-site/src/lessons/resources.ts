@@ -383,6 +383,63 @@ export const Write = Activity.make("Write", {
       ],
     },
     {
+      id: "retrying-a-delivery",
+      heading: "Retrying delivery of a published report",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "Suppose a report should disappear after delivery. The provider’s `prepare` stages the text and returns a key. Once the key commits, `settle` receives `Publish`. Only after publication does `Generate.Done` hand the key to `Sending`.",
+        },
+        {
+          _tag: "Code",
+          filename: "report-delivery.ts",
+          language: "ts",
+          code: `import { Activity, Resource, Retry, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const Report = Resource.make("Report", {
+  key: Schema.String,
+  resource: Schema.String,
+}).pipe(Resource.consumeOnSuccess)
+const Generate = Activity.make("Generate", {
+  success: Schema.Struct({ report: Report.Output }),
+})
+const Deliver = Activity.make("Deliver", {
+  input: Schema.Struct({ text: Report.Input.pipe(Resource.wait) }),
+  success: Schema.Void,
+  error: Schema.Literal("Offline"),
+})
+const Again = Retry.make("Again")
+const rules = Rules.of<typeof Delivery>()
+class Delivery extends State.Compound<Delivery>()("Delivery") {
+  static states = States.make(() => [Generating, Sending, Sent, Failed])
+  static rules = rules(this, ({ provide }) => [provide(Report, { exclusive: true })])
+}
+class Generating extends State.Atomic<Generating>()("Generating") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Generate),
+    on(Generate.Done, Sending, ({ event }) => ({ key: event.value.report })),
+    on(Generate.Error, Failed),
+  ])
+}
+class Sending extends State.Atomic<Sending>()("Sending", { key: Schema.String }) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Deliver, ({ state }) => ({ text: Report.acquire(state.key) })).retry(Again),
+    on(Deliver.Done, Sent),
+    on(Deliver.Error, Failed),
+  ])
+}
+class Sent extends State.Done<Sent>()("Sent") {}
+class Failed extends State.Error<Failed>()("Failed") {}
+export const DeliveryChart = Statechart.make(Delivery)`,
+        },
+        {
+          _tag: "Paragraph",
+          text: "Bind `Again` to retry `Offline` once. If another attempt holds that key, `Resource.wait` queues the claim. On admission the handler gets the report text. A failed attempt releases its grant and leaves the report intact. The retry acquires a fresh grant for the same key, so it skips generation and publication. Only success commits `Consume`. If deletion needs a separate receipt, use the acknowledgement policy above instead.",
+        },
+      ],
+    },
+    {
       id: "admission-fairness-and-attenuation",
       heading: "Capacity limits, scheduling policies, and narrowed child scopes",
       blocks: [
@@ -392,7 +449,11 @@ export const Write = Activity.make("Write", {
         },
         {
           _tag: "Paragraph",
-          text: "The `Submission` policy above checks each claim with `allows` and each further delegation with `narrows`. Here the parent gives a reader access to keys under `thread-42/`. A child can restrict that prefix further, but cannot broaden it. An unauthorized claim returns `ResourceUnavailable` with reason `Unauthorized`.",
+          text: "`weightedFair` shares permits across classes. `boundedPriority` limits how often a higher class can overtake a waiter. Both govern who runs next when capacity opens. Ten permits can serve hundreds of fast requests per second. Use a separate rate limiter to cap starts at ten per second.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Give each reader a separate prefix at spawn. The `legal` member can claim `thread-42/legal/edit-1`. A claim for `thread-42/editorial/edit-1` fails with `ResourceUnavailable` and reason `Unauthorized`. The policy checks each claim with `allows` and each further delegation with `narrows`.",
         },
         {
           _tag: "Code",
@@ -406,18 +467,23 @@ import { Submission } from "./send-resources.js"
 
 const Reader = Statechart.contract({
   name: "Reader",
+  input: Schema.Struct({ thread: Schema.String }),
   resources: [Submission.Input],
   output: Schema.Never,
   error: Schema.Never,
 })
+const Readers = Reader.each("Readers")
 
 const rules = Rules.of<typeof Thread>()
 class Thread extends State.Atomic<Thread>()("Thread") {
   static rules = rules(this, ({ provide, spawn }) => [
     provide(Submission),
-    spawn(Reader).attenuate(Submission, {
-      prefix: "thread-42/",
-    }),
+    spawn(Readers, () => ({
+      legal: { thread: "thread-42" },
+      editorial: { thread: "thread-42" },
+    })).attenuate(Submission, ({ member }) => ({
+      prefix: member.input.thread + "/" + member.key + "/",
+    })),
   ])
 }
 
