@@ -240,7 +240,7 @@ export const wave2eLessons: readonly PublishedLesson[] = [
             "On all three engines, retry with the exact same event address, `PrimaryKey`, and encoded payload. While the receipt is retained, Motive returns the original receipt, with the position at which the event was applied; mismatched bytes under the same key return `Conflict`, and expired receipts return `ReceiptExpired` (reconcile against current state before issuing a new key).",
           ),
           paragraph(
-            "In the browser, a repeated keyed send is safe only while its receipt survives. If the browser deletes the database, the receipts go with it. After `StoreLost`, drop saved cursors and reconcile before sending again. Unkeyed sends or interrupts whose reply was lost report `GenerationOutcomeUnknown`; read the current head before retrying.",
+            "In the browser, a repeated keyed send is safe only while its receipt survives. Clearing browser storage also removes retained receipts; after `StoreLost`, drop saved cursors and reconcile before sending again. Unkeyed sends or interrupts whose reply was lost report `GenerationOutcomeUnknown`; read the current head before retrying.",
           ),
           paragraph(
             "Command keys protect chart admission, while external sinks must deduplicate delivery `idempotencyKey` values and verify `ProviderFence` epochs in the same transaction so a stale runner cannot overwrite a newer shard leader.",

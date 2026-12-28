@@ -222,7 +222,7 @@ const sectionSummaries = {
   "versioning-and-migrations":
     "Upgrade running charts across releases while preserving active state, timers, and child links.",
   understand:
-    "Core concepts, the Bikeshed intro, comparisons with Effect reducers and XState, and macrostep rules.",
+    "Core concepts, a step-by-step introduction, comparisons with Effect reducers and XState, and macrostep rules.",
   recipes: "Runnable patterns and starter examples for common workflows and UI flows.",
   reference:
     "Searchable API reference covering all 11 Motive packages, their entry points, and exported symbols.",

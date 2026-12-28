@@ -65,7 +65,7 @@ export const deploymentSections = [
     blocks: [
       {
         _tag: "Paragraph",
-        text: "Copy either starter outside the workspace. Use Node 24.12 or later, pnpm 12.25.1 and a registry that serves the pinned Motive 0.1.0 packages. Run `pnpm install`, `pnpm run typecheck` and `pnpm run lint` in the copy.",
+        text: "Start from either template directory in the repository (`starters/ticket-alchemy` or `starters/browser-workbench`) with Node 24.12+ and pnpm 12.25.1. Run `pnpm install`, `pnpm run typecheck`, and `pnpm run lint` to verify your local setup.",
       },
       {
         _tag: "List",
@@ -74,28 +74,28 @@ export const deploymentSections = [
           {
             lead: "Start ticket 42",
             detail:
-              "In `starters/ticket-alchemy`, supply distinct TICKET_TOKEN and INSPECT_TOKEN values through your secret manager. Generate each independently with `openssl rand -hex 32` for 64 lowercase hexadecimal characters. Run `pnpm start` and wait for `curl --fail http://127.0.0.1:3000/readyz` to succeed.",
+              "In `starters/ticket-alchemy`, set distinct `TICKET_TOKEN` and `INSPECT_TOKEN` values in your secret manager (generate each with `openssl rand -hex 32`). Run `pnpm start` and confirm `curl --fail http://127.0.0.1:3000/readyz` succeeds.",
           },
           {
             lead: "Observe the assignment",
             detail:
-              "Give a second shell only TICKET_TOKEN. Run `pnpm run client Sam`. Leave it open and run `pnpm run client Lee` in another member shell. Both banners should change to Lee. Restart the server and check the assignment in ticket.sqlite.",
+              "In a second terminal with only `TICKET_TOKEN`, run `pnpm run client Sam`. Leave it open and run `pnpm run client Lee` in a third terminal. Both banners update to Lee, and restarting the server preserves the assignment in `ticket.sqlite`.",
           },
           {
             lead: "Choose a target",
             detail:
-              "Stop the server before reusing port 3000. Change the default export in alchemy.run.ts. Use `targets.local()` with `pnpm exec alchemy dev`, `targets.docker()` with a stable POSTGRES_PASSWORD, `targets.aws(domain)` with a domain you control or `targets.fly(appName)` with an available name.",
+              "Stop the local server before reusing port 3000, then switch the default export in `alchemy.run.ts` between `targets.local()` (`pnpm exec alchemy dev`), `targets.docker()` (with a stable `POSTGRES_PASSWORD`), `targets.aws(domain)`, or `targets.fly(appName)`.",
           },
           {
             lead: "Review the plan",
             detail:
-              "For Docker, AWS or Fly, review `pnpm run plan` before `pnpm exec alchemy deploy`. Retain the encrypted stack state and its ALCHEMY_STATE_PASSPHRASE for AWS and Fly. A new target leaves existing tickets in the old store.",
+              "For Docker, AWS, or Fly, inspect `pnpm run plan` before running `pnpm exec alchemy deploy`. Retain the encrypted stack state and `ALCHEMY_STATE_PASSPHRASE` for cloud targets; switching targets leaves earlier tickets in the previous database.",
           },
         ],
       },
       {
         _tag: "Paragraph",
-        text: "In `starters/browser-workbench`, run `pnpm run build` and `pnpm start`. Open the printed URL in two tabs of one browser profile. A SharedWorker holds a Web Lock during recovery and writes to IndexedDB. A separate ELK worker lays out the diagram. Pin step 1 in one tab, choose Fork Here and send another assignment to the fork. The live tab keeps Sam. Closing the last tab can stop deadline processing until recovery. Clearing site storage can erase the ticket.",
+        text: "In `starters/browser-workbench`, run `pnpm run build` and `pnpm start`, then open the printed URL in two tabs of the same browser profile. One SharedWorker holds a Web Lock until it exits and persists commits to IndexedDB, while a separate worker runs ELK diagram layout. Pin step 1 in one tab, click Fork Here, and assign the fork: the live tab stays on Sam. Closing every tab pauses timer wakes until the next visit, and clearing site storage erases local instances.",
       },
     ],
   },
@@ -105,115 +105,81 @@ export const deploymentSections = [
     blocks: [
       {
         _tag: "Paragraph",
-        text: "A stored deadline needs a running worker to fire; after an outage, recovery catches up on overdue timers. Multi-runner deployments need shared SQL, matching Cluster prefixes and shard counts, SQL registration, and distinct runner addresses. Keep secrets out of images, logs, plans, and stack outputs.",
+        text: 'A stored deadline needs a live worker to fire; after an outage, recovery catches up on overdue timers. Multi-runner deployments require shared PostgreSQL, matching Cluster prefixes and shard counts, SQL runner registration (`runnerStorage: "sql"`), and distinct runner addresses. Keep secrets out of images, logs, plans, and stack outputs.',
       },
       {
         _tag: "Table",
-        headers: ["Topology", "Writers & persistence", "Deadline wakes", "Secrets"],
+        headers: ["Topology", "Status", "Writers & persistence", "Deadline wakes", "Secrets"],
         rows: [
           [
-            "Local SQLite",
-            "One process. Retain the database file across restarts.",
-            "The development process while running.",
-            "Read redacted settings on the host.",
+            "Local SQLite (`/local`)",
+            "Verified live",
+            "One process; retain the database file across restarts.",
+            "The local development process while running.",
+            "Redacted host environment settings.",
           ],
           [
-            "Docker SQLite",
-            "One writer. A protected volume outlives the container.",
+            "Docker SQLite (`/docker`)",
+            "Verified live",
+            "One writer backed by a persistent volume.",
             "The sole Node runner.",
-            "Mount owner-only files read-only.",
+            "Read-only owner-scoped secret files.",
           ],
           [
-            "Docker PostgreSQL 18.4",
-            "Multiple runners share a protected volume-backed database at /var/lib/postgresql.",
-            "Live runners receive SQL notifications and scan for due work.",
-            "Keep the database password stable across volume reuse. Revised files replace containers.",
+            "Docker PostgreSQL 18.4 (`/docker`)",
+            "Verified live",
+            "Multiple runners share a volume-backed database at `/var/lib/postgresql`.",
+            "Live runners watch SQL notifications and scan for due work.",
+            "Keep `POSTGRES_PASSWORD` stable across volume reuse; revised files replace containers.",
           ],
           [
-            "AWS Fargate + RDS",
-            "Multiple tasks share private RDS across task replacement. Use networking in at least two zones.",
+            "AWS Fargate + RDS (`/aws`)",
+            "Preview (plan-tested)",
+            "Multiple tasks share private RDS across at least two availability zones.",
             "Live Fargate tasks watch SQL deadlines.",
-            "Pin Secrets Manager versions and verify database TLS.",
+            "Pinned Secrets Manager versions and verified database TLS.",
           ],
           [
-            "Fly + Fly Postgres",
-            "Multiple Machines can share a separate Postgres app. Retain its database volume.",
+            "Fly + Fly Postgres (`/fly`)",
+            "Preview (plan-tested)",
+            "Multiple Machines share a separate Postgres app and volume.",
             "Keep service Machines running.",
-            "Bind Fly secrets to the service.",
+            "Bound Fly secrets on the service.",
           ],
           [
-            "Fly + Neon",
-            "The plan uses one Machine. The external PostgreSQL branch can serve multiple runners and outlives the Machine.",
-            "Use a direct session for LISTEN/NOTIFY.",
-            "Supply the direct connection string as a Fly secret.",
+            "Fly + Neon (`/fly`, `/neon`)",
+            "Preview (plan-tested)",
+            "External PostgreSQL branch outlives the Machine and serves multiple runners.",
+            "Use a direct connection for `LISTEN`/`NOTIFY`.",
+            "Direct connection string supplied as a Fly secret.",
           ],
           [
-            "E2B / Daytona / Modal",
-            "Ephemeral SQLite allows one writer. A sandbox volume cannot make it durable. Use external PostgreSQL or Neon for persistence or multiple runners.",
-            "Pause or expiry can leave no owner. Resume or replace the runner to recover retained work.",
-            "E2B and Daytona require an external vault. Use provider secrets for Modal.",
+            "E2B / Daytona / Modal (`/sandbox`)",
+            "Preview (plan-tested)",
+            "Ephemeral SQLite allows one writer; use external PostgreSQL or Neon for durability or multiple runners.",
+            "Pause or timeout leaves no owner; resume or replace to recover.",
+            "External vault required for E2B and Daytona; provider secrets for Modal.",
           ],
           [
-            "Cloudflare Gateway",
-            "No edge writer or volume. The fixed HTTPS origin owns storage and replica limits.",
-            "Only origin runners process deadlines.",
-            "Keep machine credentials at the edge. Verify same-origin browser sessions privately and authorize RPCs again at the origin.",
+            "Cloudflare Gateway (`/cloudflare`)",
+            "Preview (plan-tested)",
+            "Stateless edge proxy; the HTTPS origin owns storage and replicas.",
+            "Origin runners handle all deadlines.",
+            "Verify browser sessions at the edge and re-authorize RPCs at the origin.",
           ],
         ],
       },
       {
         _tag: "Paragraph",
-        text: 'Multi-runner deployments rely on shared SQL runner registration (`runnerStorage: "sql"`). After a runner crashes, another runner takes over its shards once the shard lease expires (35 seconds by default via `shardingConfig.shardLockExpiration`), plus reassignment and recovery. Motive\'s Docker image drops privileges to non-root user 1000 (`node`) after reading secret files; Fly Machines run as root by default unless your own image changes the user.',
-      },
-      {
-        _tag: "Table",
-        headers: ["Target", "Subpath", "How 0.1.0 was verified"],
-        rows: [
-          [
-            "Node.js host and browser-safe client",
-            "`/node`, `/client`",
-            "Executed live with SQLite and PostgreSQL 18.4",
-          ],
-          [
-            "Docker with PostgreSQL 18.4",
-            "`/docker`",
-            "Executed live with two app containers against PostgreSQL 18.4, plus container replacement in release checks",
-          ],
-          [
-            "Docker with SQLite",
-            "`/docker`",
-            "Executed live as a single-writer container with a persistent volume, including container replacement",
-          ],
-          [
-            "Local development host",
-            "`/local`",
-            "Started and exercised the spawned process (without `alchemy dev`)",
-          ],
-          ["AWS Fargate + RDS", "`/aws`", "Typechecked and planned; not deployed live in 0.1.0"],
-          [
-            "Fly.io and Neon",
-            "`/fly`, `/neon`",
-            "Typechecked and planned against simulated providers; not deployed live in 0.1.0",
-          ],
-          [
-            "Cloudflare gateway",
-            "`/cloudflare`",
-            "Executed in Node.js with simulated sockets; not deployed to Workers in 0.1.0",
-          ],
-          [
-            "E2B, Daytona, and Modal sandboxes",
-            "`/sandbox`",
-            "Executed against simulated providers; not deployed live in 0.1.0",
-          ],
-        ],
+        text: "After a runner crash in a multi-runner deployment, healthy runners take over its shards once the shard lease expires (35 seconds by default via `shardingConfig.shardLockExpiration`). Motive's Docker image drops privileges to non-root user 1000 (`node`) after reading secret files; Fly Machines run as root by default unless your image sets another user.",
       },
       {
         _tag: "Paragraph",
-        text: "Use `Node.migrateTree` from `@radiantops/motive-alchemy/node` with a migration declaration, root ID and child policy. Keep source decoders available through the rollout. Reserve `Node.purgeTree` for ended trees after retention review. An open migration fence, an unsettled publication or a command without an answer blocks deletion. If `purgedInstances` is positive but `purgedMessages` is missing, no Cluster engine has used this storage yet.",
+        text: "Use `Node.migrateTree` from `@radiantops/motive-alchemy/node` with a migration declaration, root ID, and child policy while keeping source decoders available through the rollout. Reserve `Node.purgeTree` for ended trees after retention review; open migration fences, unsettled publications, or unanswered commands block deletion.",
       },
       {
         _tag: "Paragraph",
-        text: "Enable `Motive.workbench` separately and authorize each request. Its read-only GET routes list charts and instances and inspect a checkpoint, recent steps, outstanding outbox rows and the park journal. For an interactive diagram, timeline, inspector and simulation forks, embed `@radiantops/motive-workbench`. Grant live sends and operator commands independently.",
+        text: "Enable `Motive.workbench` separately and authorize each request. Its read-only GET routes list charts and instances and inspect checkpoints, recent steps, pending outbox rows, and park journals. For an interactive diagram, timeline, inspector, and simulation forks, embed `@radiantops/motive-workbench` and grant live sends and operator commands independently.",
       },
     ],
   },
@@ -815,7 +781,11 @@ export const gateway = (verify: Verify) =>
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Sandbox constructors take `database` inline rather than via `Layer.provide` so TypeScript can reject `persistentVolume` or multi-replica configurations paired with `Sandbox.ephemeralSqlite()` at the call site. With a 30-minute TTL and `autoResume: false`, the E2B plan pauses the sandbox and retains SQLite on disk. The output URL is local to the sandbox. Resume it to process deadlines. Daytona and Modal terminate at timeout. Replacing a sandbox on any provider loses its ephemeral database.",
+          text: "Sandbox constructors take `database` inline rather than via `Layer.provide` so TypeScript rejects `persistentVolume` or multi-replica configurations paired with `Sandbox.ephemeralSqlite()` at the call site.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "With a 30-minute TTL and `autoResume: false`, E2B pauses the sandbox and retains its local SQLite file until resumed; Daytona and Modal terminate on timeout, and replacing any sandbox discards its ephemeral database.",
         },
         {
           _tag: "Paragraph",

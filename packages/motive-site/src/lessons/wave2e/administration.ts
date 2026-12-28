@@ -67,7 +67,7 @@ export const administration = [
               [
                 "Ended-tree cleanup",
                 "Verify the entire tree has ended with no pending duties.",
-                "`Purge.purgeEndedTree` refuses live or parked trees and commands without an answer. It also removes the tree's Cluster messages. If `purgedInstances` is positive but `purgedMessages` is missing, no Cluster engine has used this storage yet. `Purge.purgeExpiredReceiptTombstones` prunes expired receipt keys separately.",
+                "`Purge.purgeEndedTree` deletes ended trees and their Cluster messages, refusing live, parked, or unsettled trees. Prune expired receipt keys separately with `Purge.purgeExpiredReceiptTombstones`.",
               ],
             ],
           },
@@ -229,7 +229,7 @@ export function interrupt({ target, incidentId }: Engine.Incident, requestId: st
             "`Migration.formatVersion` is `1` in Motive 0.1.0. A `Migration.Manifest` captures state paths, IDs, fields, topology, mounts, and event addresses. `static stableId` preserves a state's identity across a class rename without automatically verifying decoders or rule changes.",
           ),
           paragraph(
-            '`Migration.versioned` adds a `Migration.Lineage` to the manifest. Usually a release and a build are enough: `{ release: "2", build: "standard" }`. `readsMessagesFrom` lists other releases whose messages this one can read. `providers` gives a contract version to a Resource that the chart provides, so that a migration can replace it with another Resource of the same version. `Migration.canonical` serializes manifests deterministically for comparison.',
+            "`Migration.versioned` attaches a `Migration.Lineage` (`{ release, build }`) to the manifest. List compatible peer releases in `readsMessagesFrom`, version Resource contracts with `providers`, and compare manifests deterministically via `Migration.canonical`.",
           ),
           paragraph(
             "Cluster checks stored manifests before loading checkpoints. Whenever persisted shapes or live obligations change, define an explicit `Migration.make` plan to restore destination state and account for active timers, Activities, resources, and children.",
@@ -241,16 +241,13 @@ export function interrupt({ target, incidentId }: Engine.Incident, requestId: st
         heading: "Bidirectional message compatibility and error phases",
         blocks: [
           paragraph(
-            "Cluster and the browser try to decode the message first. Readable messages cross builds, even if neither lists the other. If decoding fails between versioned state machines, `Migration.readsMessages` checks the sender against the recipient's own release and build and the pairs in `readsMessagesFrom`.",
+            "Both Cluster and Browser engines decode incoming messages directly when possible. If decoding fails between versioned machines, `Migration.readsMessages` checks whether the sender's release and build appear in the recipient's `readsMessagesFrom` list.",
           ),
           paragraph(
-            "A failed decode from an unlisted build waits with the sender. Different build names per chart can turn an ordinary decoding bug into a warning and a retry. Check the payload and deploy a compatible decoder. A retry may take up to a minute. Cancellation, resource wakes and expiry never wait for this check.",
+            "Unrecognized newer messages stay queued at the sender (retrying for up to a minute) until a compatible release takes over, while cancellation, resource wakes, and expiries never block on this check. Before rolling back, confirm no in-flight messages require decoders from the newer release.",
           ),
           paragraph(
-            "The usual failure handling still applies to the same or a listed build, to an unversioned recipient and to a message saved by an unversioned sender. Before going back to an older release, make sure no messages need a decoder that only the newer one has. They and the messages behind them wait until a release that can read them runs again.",
-          ),
-          paragraph(
-            "Inspect `CheckpointIncompatible.phase` (`BeforeCommit`, `Read`, `Reply`) and `StorageError.phase` (`BeforeCommit`, `AfterCommit`, `Read`, `Unknown`). Check receipts before retrying an uncertain write or a lost reply. See the Migrations guide (`migration-commit-01`) for a full SQLite migration example.",
+            "Messages from matching or listed builds, and messages involving unversioned builds, follow standard error handling. Inspect `CheckpointIncompatible.phase` (`BeforeCommit`, `Read`, `Reply`) and `StorageError.phase` (`BeforeCommit`, `AfterCommit`, `Read`, `Unknown`), and check receipts before retrying an uncertain write. See the Migrations guide (`migration-commit-01`) for a full SQLite example.",
           ),
         ],
       },

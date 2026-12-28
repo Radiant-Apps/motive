@@ -412,8 +412,7 @@ function draftSend() {
   return describe({
     id: "send",
     title: "Lost Reply",
-    summary:
-      "Illustrative flow modeling draft retry under one idempotency key (the browser and cluster test suites verify the full submission, receipt, and Resource protocol).",
+    summary: "Drop a reply mid-submit and retry the draft under the same idempotency key.",
     baseId: "draft-18",
     chart,
     input: undefined,

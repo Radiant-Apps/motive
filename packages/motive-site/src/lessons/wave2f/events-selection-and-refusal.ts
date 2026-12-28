@@ -87,12 +87,12 @@ export const events = defineLesson({
             [
               "Engine ingress",
               "`KeyTooLong`",
-              "The event's key, or a family or Resource key that its rule works out, has more than 1,100 bytes. Use a shorter key, such as a hash.",
+              "The event's key, or a family or Resource key that its rule computes, exceeds 1,100 bytes. Use a shorter key, such as a hash.",
             ],
             [
               "Client send",
               "`NotStarted`",
-              "The chart needs startup input, so call `start(input)` first. Without input, the first event starts the machine, also under a mistyped ID and even if the event is then refused.",
+              "The chart needs startup input, so call `start(input)` first. Without input, the first event starts the machine, even if the ID is mistyped or the event is refused.",
             ],
             ["Any send", "`InstanceEnded`", "The instance has already reached a terminal status."],
             [

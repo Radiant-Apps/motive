@@ -135,7 +135,7 @@ export const viewsAndRpc = defineLesson({
     {
       title: "Compare WebSocket, HTTP NDJSON, and Unary HTTP transports",
       body: "Select each transport to see how `Publish` (`Closed`) flows over the wire: WebSocket multiplexes continuous observations, HTTP NDJSON streams one request per observation, and unary HTTP supports request/response `read` and `send` only.",
-      note: "This in-process illustration runs locally in your browser. It opens no network connections and measures no network traffic.",
+      note: "Runs in-process in your browser to illustrate each transport without opening network connections.",
       source: hostSource,
       chart,
       mode: "host",

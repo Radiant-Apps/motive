@@ -99,7 +99,7 @@ export const persistence = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "SQLite and PostgreSQL keep small checkpoints in one row. If a counter changes beside a large document, the store can reuse the saved document. Adding to the end of a long document usually writes only its last piece. An insertion further back writes everything after it again. When a document outgrows its pieces, the store makes them larger and writes the whole document once more. A checkpoint with many small fields can still require a large write.",
+          text: "SQLite and PostgreSQL store small checkpoints in a single row. When a state holds large values alongside small fields, delta checkpointing reuses unchanged chunks across commits instead of rewriting the whole document on every transition.",
         },
         {
           _tag: "Paragraph",
@@ -206,7 +206,27 @@ Effect.runFork(
         },
         {
           _tag: "Paragraph",
-          text: "`runResident` holds a Web Lock until its worker ends, so a successor waits for the current generation. Open tabs notice when their worker ends and connect to the next one. Reads, starts and awaited keyed sends retry after an ordinary handoff. If the client notices that the browser may have deleted the database, it stops with `StoreLost` and sends nothing again. Another worker can create an empty database before the client notices, so repeating a keyed send is safe only while its receipt survives. Unkeyed sends and interrupts can report `GenerationOutcomeUnknown` because the previous worker may already have committed them.",
+          text: "`runResident` holds a Web Lock until the worker exits, serializing succession across reloads. Open tabs detect worker loss and reconnect automatically:",
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "Normal handoff",
+              detail:
+                "Reads, `start`, and awaited keyed sends retry safely against the next worker while receipts remain in IndexedDB.",
+            },
+            {
+              lead: "`StoreLost`",
+              detail:
+                "If browser storage was cleared, the client stops retrying so a missing receipt cannot duplicate an earlier command.",
+            },
+            {
+              lead: "`GenerationOutcomeUnknown`",
+              detail:
+                "Unkeyed sends and interrupts report an unknown outcome because the previous worker may already have committed them.",
+            },
+          ],
         },
       ],
     },

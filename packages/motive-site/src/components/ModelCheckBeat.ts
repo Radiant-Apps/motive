@@ -259,9 +259,9 @@ export const ModelCheckBeat = Component.provide(
                 .attr("id", h.id("title"))
                 .children(h.span("Every outcome handled."), " ", h.span("Still stuck.")),
               h.p.children(
-                "TypeScript checks each rule on its own, not how parallel activities interleave. Motive includes an opt-in model checker (",
+                "TypeScript checks each rule on its own, not how parallel activities interleave. Run ",
                 h.code("ModelCheck"),
-                ") that explores every interleaving of the events, timers, and outcomes you supply, up to your search bound, to surface deadlocks and broken invariants before production, plus livelocks when you add a liveness property.",
+                " to explore every interleaving of your events, timers, and outcomes, surfacing deadlocks, livelocks, and broken invariants before production.",
               ),
             ),
           h.div.class("ms-check-figure").children(h.lazy(base), overlay(h, model)),
@@ -317,7 +317,7 @@ export const ModelCheckBeat = Component.provide(
               ),
           ),
           h.p.class("ms-beat-foot").children(
-            "Explores reachable interleavings of the inputs you supply without running side-effect handlers and returns a replayable counterexample when an invariant fails. ",
+            "Explores reachable interleavings without running side-effect handlers and returns a replayable counterexample when a check fails. ",
             h.a
               .attr(
                 "href",

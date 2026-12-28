@@ -272,7 +272,7 @@ function floors<Msg>(h: SiteView<Msg>): View.Content<Msg> {
     floor(
       1,
       "Composable state machines, checked by TypeScript.",
-      "States nest inside each other, run in parallel, and compose from reusable components. TypeScript checks reachable topology, invalid state reads, missing data, and unhandled outcomes at compile time, with assembly checks catching the remaining whole-chart constraints before a machine starts. Machines can also spawn supervised child actors, including recursive ones bounded by an explicit depth limit.",
+      "States nest, run in parallel, and compose from reusable components. TypeScript catches invalid state reads, missing data, and unhandled outcomes before a machine runs. Machines can also spawn supervised child machines, including recursive ones bounded by an explicit depth limit.",
       [
         readout(h, [
           ["socket", "Socket"],
@@ -353,7 +353,7 @@ function floors<Msg>(h: SiteView<Msg>): View.Content<Msg> {
     floor(
       3,
       "Atomic commits and crash recovery.",
-      "Every transition commits state, idempotency receipts, and pending work in one atomic transaction across IndexedDB, SQLite, or Postgres. If a worker dies mid-flight or a browser tab reloads, the successor resumes from the last committed checkpoint without replaying history. Saved Activity outcomes are not re-run; work still in flight, or outbound settlement after a crash, can retry under a stable idempotency key and monotonic settlement order so external systems can deduplicate and fence writes.",
+      "Every transition commits state, idempotency receipts, and pending work in one atomic transaction across IndexedDB, SQLite, or Postgres. If a worker dies mid-flight or a browser tab reloads, the successor resumes from the last committed checkpoint without replaying history. Completed activities never re-run; in-flight work retries under a stable idempotency key so external writes stay safe to deduplicate.",
       [
         readout(h, [
           ["worker", "Worker"],

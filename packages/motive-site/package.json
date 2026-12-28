@@ -2,7 +2,7 @@
   "name": "@radiantops/motive-site",
   "version": "0.1.0",
   "private": true,
-  "description": "Motive launch website, interactive statechart lessons, and embedded live browser Workbench",
+  "description": "Motive launch website, interactive state machine lessons, and embedded live browser Workbench",
   "license": "MIT",
   "type": "module",
   "sideEffects": true,

@@ -53,10 +53,9 @@ For Docker, AWS or Fly, review `pnpm run plan` before `pnpm exec alchemy deploy`
 
 The Docker target builds the app automatically. PostgreSQL uses the protected `ticket-pg18` volume at `/var/lib/postgresql`. If the Docker daemon cannot read your home directory, set `MOTIVE_DOCKER_SECRET_ROOT` to a private directory that it can read, outside the repository. Keep the owner-only files while containers mount them read-only. New secret file versions trigger container replacement. Changing a file alone cannot rotate the database password on an initialized volume.
 
-## What the typecheck covers
+## Typechecking and peer dependencies
 
-TypeScript 7.0.2 checks every application and deployment source with strict optional properties and indexed access. [The AWS shim](alchemy-beta.d.ts) redirects two leaked build paths to their published Distilled types. The provider graph still imports optional database and React declarations, and Distilled's `UnknownGraphQLError.code` includes `undefined` where `GraphQLIssue` requires a string when present. The stack check skips library declarations. [The standalone check](tsconfig.app.json) also checks every declaration reachable from the server and CLI with `skipLibCheck: false`.
+`pnpm run typecheck` checks both the standalone app (`tsconfig.app.json`, with `skipLibCheck: false`) and the Alchemy deployment stack with strict optional properties and indexed access, verifying each vendor Layer against the services its Host requires.
 
-Keep the Modal and Motive UI development dependencies available to the deployment bundler. It follows optional provider and Workbench imports even though this application enables neither feature.
-
-The Distilled release used by these providers declares an Effect `~4.1.7` peer. pnpm can warn about that range. Keep Effect at 4.2.1 to match Motive and Alchemy. Each vendor Layer is checked against the services its configured Host requires.
+- Keep `effect` pinned at `4.2.1` to match Motive and Alchemy (Distilled's AWS provider declares `~4.1.7`, so pnpm may print a peer warning).
+- Keep the optional provider and UI devDependencies listed in `package.json`; the Alchemy bundler inspects optional imports even when those targets are unused.

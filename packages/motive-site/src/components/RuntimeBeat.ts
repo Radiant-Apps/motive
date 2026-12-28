@@ -207,7 +207,7 @@ export const RuntimeBeat = Component.provide(
           h.p
             .class("ms-beat-foot")
             .children(
-              "Durable engines share the same inspection contract, so the same Workbench attaches to a browser worker, a SQLite file, or a live Postgres cluster (or any host supplying a memory timeline). ",
+              "Durable engines share the same inspection contract, so the same Workbench attaches to a browser worker, a SQLite file, or a live Postgres cluster. ",
               h.a
                 .attr("href", SiteRoute.Workbench.href({ search: { scenario: "ticket" } }))
                 .children("Try the Workbench →"),
