@@ -109,7 +109,7 @@ function code<Msg>(h: SiteView<Msg>, name: string, { file, passages }: Excerpt, 
     .attrs({ "data-excerpt": name, hidden: hidden ? "" : undefined })
     .children(
       h.figcaption(file),
-      h.pre.children(
+      h.pre.attr("tabindex", "0").children(
         h.code.children(
           passages.map(({ on, code }) =>
             h.span

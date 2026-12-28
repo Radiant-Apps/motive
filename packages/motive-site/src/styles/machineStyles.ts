@@ -114,8 +114,8 @@ ${loaderStyles}
       background: var(--ms-canvas); border: 2px solid var(--ms-accent);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--ms-canvas) 55%, transparent);
     }
-    .ms-cues:not([data-near]) .ms-cue :is(.ms-chip, .ms-leader, .ms-tip), .ms-cue[data-away] > :is(.ms-leader, .ms-tip) { opacity: 0; }
-    .ms-cues[data-near] .ms-cue .ms-chip { pointer-events: auto; }
+    .ms-cues:not([data-near]) .ms-cue :is(.ms-chip, .ms-leader, .ms-tip), .ms-cue[data-away] > :is(.ms-leader, .ms-tip) { opacity: 0; visibility: hidden; }
+    .ms-cues[data-near] .ms-cue .ms-chip { pointer-events: auto; visibility: visible; }
     .ms-cue:is([data-cue="socket"], [data-cue="dial"]) .ms-card { flex-direction: column; align-items: start; }
     .ms-stops { display: flex; padding: 0 4px; gap: 0; }
     .ms-stops button {

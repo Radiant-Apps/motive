@@ -628,8 +628,10 @@ export async function createStage(
       if (name === theme) return
       previous = theme
       theme = name
-      blend = 0
-      wake()
+      blend = 1
+      repaint(1)
+      dirty = true
+      wake(true)
     },
     descend(to, immediate) {
       goal = Math.min(3, Math.max(0, to))
