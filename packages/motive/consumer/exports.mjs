@@ -101,7 +101,7 @@ await check(
 await check("@radiantops/motive/experimental", "event internal infer", {})
 await check(
   "@radiantops/motive/internal",
-  "admitKey admitRequest admitted catchInPull decoders deliveryGap grantHolders idle incidentBytes InspectionCodec inTimer isClosing isIdle keyMismatch keyRefusal malformedEvent malformedInput newIncidentId outbound outboundKinds outcomes publicPart Registry report reportChild reportMessages reportRefused reportRelated reportUnseen retryDelay settled stopped TreeUpgrade unheard unmade Used whileOpen withOriginal without workPlace",
+  "admitKey admitRequest admitted catchInPull decoders deliveryGap eventJson grantHolders idle incidentBytes InspectionCodec inTimer isClosing isIdle keyMismatch keyRefusal malformedEvent malformedInput newIncidentId outbound outboundKinds outcomes publicPart readAfterTimeout Registry report reportChild reportMessages reportRefused reportRelated reportUnseen retryDelay settled stopped TreeUpgrade unheard unmade Used viewFrames whileOpen withOriginal without workPlace",
   {},
 )
 for (const path of ["dist/index.js", "dist/State.js", "src/Query.js", "package.json"]) {

@@ -33,6 +33,8 @@ import {
   malformedInput,
   newIncidentId,
   outbound,
+  readAfterTimeout,
+  viewFrames,
   retryDelay,
   outcomes,
   Registry as Registrations,
@@ -144,6 +146,8 @@ export interface RuntimeOptions {
   /** Source releases supply old codecs without taking over live registration. */
   readonly migrationSources?: readonly Registration[]
   readonly generationId?: string
+  /** Limit the wait for a unary View read's requested position. Defaults to 30 seconds. */
+  readonly readAfterTimeoutMillis?: number
   readonly receiptTtlMs?: number
   readonly maximumDynamicOccurrencesPerInstance?: number
   readonly trace?: boolean
@@ -1832,6 +1836,7 @@ export function makeBrowserRuntime(
   deferRecovery = false,
 ) {
   return Effect.gen(function* () {
+    const timeout = readAfterTimeout(options.readAfterTimeoutMillis)
     const activations = yield* Scope.make()
     const registry = new Registry(activations, Effect.runForkWith(yield* Effect.context()))
     const tracked = (used: Used) => registry.track(used)
@@ -2788,7 +2793,7 @@ export function makeBrowserRuntime(
           Effect.gen(function* () {
             valid(who)
             const raw = yield* Effect.try({
-              try: () => wireSafe(input),
+              try: () => wireSafe(input, true),
               catch: () => new Engine.MalformedEvent(who),
             })
             const { event, address, derived } = yield* admitted(registry.open(who), who, raw)
@@ -3110,57 +3115,38 @@ export function makeBrowserRuntime(
         revision,
         providers: Object.freeze(Object.values(snapshot.facets.providers)),
       })
-    const observeView: Engine.Driver["observeView"] = (surface, instanceId, view, options) => {
-      const who = { chartName: surface.chart.name, instanceId }
-      const floor = options?.after
-      return Stream.unfold<
-        number | undefined,
-        { result: Engine.ViewResult; end: boolean },
-        Engine.ViewError,
-        never
-      >(undefined, (prior) =>
-        operation(Engine.ViewError)(
-          Effect.gen(function* () {
-            const mismatch = () =>
-              new Engine.PositionMismatch({
-                ...who,
-                ...(floor && Number.isSafeInteger(floor.seq) && { floor: floor.seq }),
-              })
-            if (
-              floor &&
-              (floor.chart !== who.chartName ||
-                floor.instance !== instanceId ||
-                !Number.isSafeInteger(floor.seq) ||
-                floor.seq < 1)
-            )
-              return yield* mismatch()
-            if (!isView(surface)) return yield* new Engine.UnknownView({ ...who, view })
-            while (true) {
-              const next = pulse.wait()
-              const snapshot = yield* readSnapshot(who.chartName, who.instanceId)
-              const end = snapshot._tag !== "Running"
-              if (!floor || snapshot.seq >= floor.seq) {
-                if (prior !== snapshot.seq) {
-                  const value = yield* projectView(surface, view, snapshot).pipe(
-                    Effect.provideContext(registry.require(who.chartName).context),
-                  )
-                  return [
-                    { result: { position: position(who, snapshot.seq), value }, end },
-                    snapshot.seq,
-                  ] as const
+    const views =
+      (limit?: number): Engine.Driver["observeView"] =>
+      (surface, instanceId, view, opts) => {
+        const who = { chartName: surface.chart.name, instanceId }
+        if (!isView(surface)) return Stream.fail(new Engine.UnknownView({ ...who, view }))
+        const frames = Stream.unfold<number | undefined, Snapshot.Frame, Engine.ViewError, never>(
+          undefined,
+          (prior) =>
+            operation(Engine.ViewError)(
+              Effect.gen(function* () {
+                while (true) {
+                  const next = pulse.wait()
+                  const snapshot = yield* readSnapshot(who.chartName, who.instanceId)
+                  if (prior !== snapshot.seq) return [snapshot, snapshot.seq] as const
+                  if (snapshot._tag !== "Running") return
+                  yield* next
                 }
-                if (end) return
-              } else if (end) return yield* mismatch()
-              yield* next
-            }
-          }),
-        ),
-      ).pipe(
-        Stream.takeUntil((row) => row.end),
-        Stream.map((row) => row.result),
-        Stream.changesWith((a, b) => Protocol.same(a.value, b.value)),
-      )
-    }
+              }),
+            ),
+        ).pipe(Stream.takeUntil((snapshot) => snapshot._tag !== "Running"))
+        return viewFrames(frames, who, opts?.after, limit).pipe(
+          Stream.mapEffect((snapshot) =>
+            operation(Engine.ViewError)(
+              projectView(surface, view, snapshot).pipe(
+                Effect.provideContext(registry.require(who.chartName).context),
+                Effect.map((value) => ({ position: position(who, snapshot.seq), value })),
+              ),
+            ),
+          ),
+          Stream.changesWith((a, b) => Protocol.same(a.value, b.value)),
+        )
+      }
 
     const timeline: Engine.Driver["timeline"] = (chartName, instanceId, options) => {
       const who = { chartName, instanceId }
@@ -3217,9 +3203,9 @@ export function makeBrowserRuntime(
       send,
       interrupt,
       timeline,
-      observeView,
+      observeView: views(),
       snapshot: readSnapshot,
-      readView: (...args) => observeView(...args).pipe(Stream.runHead, Effect.map(Option.getOrThrow)),
+      readView: (...args) => views(timeout)(...args).pipe(Stream.runHead, Effect.map(Option.getOrThrow)),
       resourceLedger: (chartName, instanceId) =>
         operation(Engine.SnapshotError)(Effect.map(current({ chartName, instanceId }), ledger)),
       observeLedger: (chartName, instanceId) =>

@@ -13,6 +13,7 @@ import {
   asConfigError,
   invalid,
   nonEmpty,
+  validateAllowedOrigins,
   validateHost,
   runtimeEnv,
   captures,
@@ -24,6 +25,7 @@ export interface LocalHostOptions {
   readonly replicas?: 1
   readonly cwd?: string
   readonly command?: string
+  readonly allowedOrigins?: readonly string[]
 }
 
 export function host(options: LocalHostOptions = {}): HostLayer<Database | Provider<Command.Dev>> {
@@ -33,6 +35,10 @@ export function host(options: LocalHostOptions = {}): HostLayer<Database | Provi
       const database = yield* Database
       const { port = DEFAULT_PORT, replicas = 1, cwd, command } = options
       yield* validateHost("local", database, port, replicas)
+      const allowedOrigins =
+        options.allowedOrigins !== undefined
+          ? yield* validateAllowedOrigins("local", options.allowedOrigins)
+          : undefined
       if (replicas !== 1) return yield* invalid("local", "replicas", "Local runs one development process")
       if (database._tag !== "Sqlite" && (database._tag !== "Postgres" || database.source === "fly"))
         return yield* invalid("local", "database", "Expected SQLite, an external PostgreSQL URL or Neon")
@@ -47,7 +53,7 @@ export function host(options: LocalHostOptions = {}): HostLayer<Database | Provi
           const { id, main, rpcPath } = request
           const file = database._tag === "Sqlite" ? database.filename : undefined
           const binding = database._tag === "Postgres" ? yield* database.connect(id) : undefined
-          const runtime = yield* runtimeEnv(port, rpcPath, file)
+          const runtime = yield* runtimeEnv(port, rpcPath, file, allowedOrigins)
           const path = command === undefined ? (yield* serviceEntry(main)).path : ""
           const slot = id + "App"
           const construct = yield* Effect.cached(

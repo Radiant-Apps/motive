@@ -1486,6 +1486,9 @@ function arming<F extends Chart, T extends Chart>(
     ),
   )
   function seed(member: Snapshot.Member, old: Mount, next: Mount) {
+    // Even a cancelled key keeps its original ref while it remains mapped.
+    const origin = prior.get(member.ref)?.origin ?? old.id
+    if (next.id !== origin) aliases.push({ origin, ref: member.ref, destination: next.id })
     const cohort = (initial[next.index] ??= { token: previous.work[old.index]!.token, rows: {} })
     cohort.rows[Snapshot.slot(member.key)] = member
     suppressed.add(next.index)
@@ -1523,8 +1526,6 @@ function arming<F extends Chart, T extends Chart>(
     const mount = destinations.get(choice.destination)!
     const saved = Object.freeze({ ...member, mount: mount.index, input: inputs.get(work) })
     retained.push(saved)
-    const origin = prior.get(member.ref)?.origin ?? old.id
-    if (mount.id !== origin) aliases.push({ origin, ref: member.ref, destination: mount.id })
     seed(saved, old, mount)
   }
   for (const cohort of Object.values(initial)) {
@@ -1712,7 +1713,10 @@ function arming<F extends Chart, T extends Chart>(
     microsteps: 0,
     book: set.transaction.finish(),
   }
-  return { decision, retained, aliases }
+  const surviving = new Set<string>()
+  for (const cohort of Object.values(work))
+    for (const member of Object.values(cohort.rows)) surviving.add(member.ref)
+  return { decision, retained, aliases: aliases.filter((a) => surviving.has(a.ref)) }
 }
 
 /** Reconcile before invoking a cancellation saga, including when a caller

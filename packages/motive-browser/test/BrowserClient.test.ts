@@ -54,7 +54,7 @@ const version = { __motiveBrowser: BrowserWireVersion }
 class Save
   extends Schema.TaggedClass<Save, { readonly brand: unique symbol }>()("Save", {
     key: Schema.String,
-    edit: Schema.Struct({ n: Schema.Int }),
+    edit: Schema.Struct({ n: Schema.Int, note: Schema.optional(Schema.String) }),
   })
   implements PrimaryKey.PrimaryKey
 {
@@ -673,7 +673,7 @@ it.effect("qualified component keys stay distinct and raw event identities never
     expect(checkCount(worker.last)).toBe(1)
     for (const invalid of [
       new Save({ key: "ok", edit: { n: 1 } }),
-      { ...add(), bad: undefined },
+      { ...add(), bad: [undefined] },
       add(Infinity),
       { _tag: "Save" },
     ])
@@ -1291,5 +1291,37 @@ it.effect("bounds a slow subscriber and restarts its producer from the last cons
       1, 33, 65,
     ])
     expect(worker.active[0]?.streams.size).toBe(0)
+  }),
+)
+
+it.effect("a tab times out at a future View position after 30 seconds", () =>
+  Effect.gen(function* () {
+    const worker = new WorkerHarness()
+    worker.boot()
+    const { engine } = yield* tab(worker)
+    const after = { chart: name, instance: root, seq: 2 }
+    const pending = yield* Effect.forkChild(engine.readView(surface, root, "parity", { after }))
+    yield* worker.progress.until(() => worker.opens.length === 1)
+    yield* TestClock.adjust(29_999)
+    expect(pending.pollUnsafe()).toBeUndefined()
+    yield* TestClock.adjust(1)
+    expect(yield* Effect.flip(Fiber.join(pending))).toMatchObject({ _tag: "PositionMismatch", floor: 2 })
+    yield* engine.send(name, root, add())
+    expect((yield* engine.readView(surface, root, "parity", { after })).position).toEqual(after)
+  }),
+)
+
+it.effect("omits undefined optional event fields before sending a keyed command from a tab", () =>
+  Effect.gen(function* () {
+    const worker = new WorkerHarness()
+    worker.boot()
+    const { ctx } = yield* tab(worker)
+    const client = (yield* draft.client.pipe(Effect.provide(ctx)))(root)
+    const edit = { n: 1, note: undefined }
+    yield* client.send.Save({ key: "a", edit })
+    expect(worker.sends[0]?.event).toStrictEqual({ _tag: "Save", key: "a", edit: { n: 1 } })
+    expect(Object.hasOwn(edit, "note")).toBe(true)
+    yield* client.send.Save({ key: "a", edit: { n: 1 } })
+    expect(worker.commits).toHaveLength(1)
   }),
 )

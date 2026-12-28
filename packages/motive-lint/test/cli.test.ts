@@ -67,6 +67,10 @@ it("runs the packaged motive-lint bin and finds a nested CS1 violation without f
   const version = spawnSync(bin, ["--version"], { cwd, encoding: "utf8" })
   expect(version.status).toBe(0)
   expect(version.stdout).toContain("9.8.7")
+  const help = spawnSync(bin, ["--help"], { cwd, encoding: "utf8" })
+  expect(help.status).toBe(0)
+  expect(help.stdout).toContain("motive-lint")
+  expect(help.stdout).not.toContain("check-chart-style")
   write(chart, "")
   write(other, "")
   const nested = "packages/demo/src/nested/chart.ts"

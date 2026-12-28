@@ -100,7 +100,7 @@ const reportDiagnostics = Effect.fnUntraced(function* (
 })
 
 const command = Command.make(
-  "check-chart-style",
+  "motive-lint",
   {
     files: Argument.String("file").pipe(Argument.variadic()),
     fix: Flag.Boolean("fix").pipe(

@@ -191,6 +191,8 @@ it.effect(
       // @ts-expect-error A migration source is an assembled chart or its registration.
       expect(() => App.make({ ...example, migrationSources: [{}] })).toThrow(error)
       for (const change of [
+        { allowedOrigins: ["null"] },
+        { allowedOrigins: ["https://desk.example/path"] },
         { port: 65536 },
         { port: -1 },
         { port: 0.5 },
@@ -319,13 +321,14 @@ const availablePort = Effect.promise(
     }),
 )
 
-function upgradeStatus(url: string) {
+function upgradeStatus(url: string, origin?: string) {
   return Effect.promise(
     (signal) =>
       new Promise<number | undefined>((resolve, reject) => {
         const probe = request(url, {
           signal,
           headers: {
+            ...(origin !== undefined && { Origin: origin }),
             Connection: "Upgrade",
             Upgrade: "websocket",
             "Sec-WebSocket-Version": "13",
@@ -345,6 +348,49 @@ function upgradeStatus(url: string) {
       }),
   )
 }
+
+it.effect(backend + " / checks the WebSocket Origin before the direct host upgrades", () =>
+  Effect.gen(function* () {
+    const app = App.make(example)
+    for (const options of [{}, { allowedOrigins: ["https://desk.example"] }, { allowedOrigins: [] }]) {
+      const { config } = yield* storage
+      const server = yield* Node.serve(app, { host, port: 0, storage: config, ...options })
+      const rpc = server.url + "/rpc"
+      expect(yield* upgradeStatus(rpc)).toBe(101)
+      expect(yield* upgradeStatus(rpc, server.url)).toBe(options.allowedOrigins ? 403 : 101)
+      expect(yield* upgradeStatus(rpc, "https://desk.example")).toBe(
+        options.allowedOrigins?.length ? 101 : 403,
+      )
+      for (const origin of ["null", "https://desk.example.other", "http://desk.example"])
+        expect(yield* upgradeStatus(rpc, origin)).toBe(403)
+    }
+
+    // Generated Alchemy deployments configure origins via MOTIVE_ALLOWED_ORIGINS behind TLS termination.
+    const { config: envConfig } = yield* storage
+    const envServer = yield* Node.serve(app, { host, port: 0, storage: envConfig }).pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({
+          MOTIVE_ALLOWED_ORIGINS: "https://api.desk.example, https://app.desk.example",
+        }),
+      ),
+    )
+    expect(yield* upgradeStatus(envServer.url + "/rpc", "https://api.desk.example")).toBe(101)
+    expect(yield* upgradeStatus(envServer.url + "/rpc", "https://app.desk.example")).toBe(101)
+    expect(yield* upgradeStatus(envServer.url + "/rpc", envServer.url)).toBe(403)
+    expect(yield* upgradeStatus(envServer.url + "/rpc", "https://evil.example")).toBe(403)
+    expect(
+      yield* Effect.flip(
+        Node.serve(app, { host, port: 0, storage: envConfig }).pipe(
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromUnknown({ MOTIVE_ALLOWED_ORIGINS: "https://desk.example/path" }),
+          ),
+        ),
+      ),
+    ).toBeInstanceOf(App.InvalidDeploymentConfigError)
+  }).pipe(Effect.scoped, TestClock.withLive),
+)
 
 it.effect(backend + " / serves liveness during seeding, refuses HTTP and upgrade traffic until ready", () =>
   Effect.gen(function* () {
@@ -727,7 +773,6 @@ it.effect(
 it.effect(backend + " / shuts everybody out where an access check answers false", () =>
   Effect.gen(function* () {
     const { config } = yield* storage
-    // This compiles, because an Effect of a boolean fits where one of void is asked for.
     const nobody = { authorize: () => Effect.succeed(false) }
     const app = App.make({
       ...example,

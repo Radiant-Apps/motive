@@ -639,7 +639,7 @@ engineContractSuite("browser-resident", (_, retention) =>
 
 const id = "draft"
 const zero = Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
-const Tick = Schema.TaggedStruct("Tick", { by: Schema.Int })
+const Tick = Schema.TaggedStruct("Tick", { by: Schema.Int, note: Schema.optional(Schema.String) })
 class Approve
   extends Schema.TaggedClass<Approve, { readonly brand: unique symbol }>()("Approve", {
     id: Schema.NonEmptyString,
@@ -1953,3 +1953,52 @@ it("requires an open registration layer and an explicit beforeReady effect", () 
 })
 
 type DatabaseService = typeof import("../src/index.js").IndexedDbStorageService.Service
+
+it.effect("bounds unary reads at a future worker position while a subscription keeps waiting", () =>
+  Effect.gen(function* () {
+    const surface = View.make(desk).withView(
+      "total",
+      desk.select(
+        Query.gen(function* () {
+          return (yield* Desk).total
+        }),
+      ),
+      {
+        schema: Schema.Int,
+        error: Schema.Never,
+      },
+    )
+    const { driver } = yield* BrowserGeneration
+    yield* driver.start(desk.name, id)
+    const after = { chart: desk.name, instance: id, seq: 2 }
+    const read = yield* Effect.forkScoped(driver.readView(surface, id, "total", { after }), {
+      startImmediately: true,
+    })
+    const observed = yield* Effect.forkScoped(
+      Stream.runHead(driver.observeView(surface, id, "total", { after })),
+    )
+    yield* TestClock.adjust(99)
+    expect(read.pollUnsafe()).toBeUndefined()
+    yield* TestClock.adjust(1)
+    expect(yield* Effect.flip(Fiber.join(read))).toMatchObject({ _tag: "PositionMismatch", floor: 2 })
+    expect(observed.pollUnsafe()).toBeUndefined()
+    yield* driver.send(desk.name, id, { _tag: "Tick", by: 1 })
+    expect(Option.getOrThrow(yield* Fiber.join(observed)).position).toEqual(after)
+  }).pipe(
+    Effect.provide(
+      BrowserStatechartEngine.layer(desk.toLayer(), {
+        beforeReady: Effect.void,
+        readAfterTimeoutMillis: 100,
+      }).pipe(Layer.provide(storage(makeStore()))),
+    ),
+  ),
+)
+
+it.effect("accepts an explicitly undefined optional field on a worker command", () =>
+  Effect.gen(function* () {
+    const { driver } = yield* BrowserGeneration
+    yield* driver.start(desk.name, id)
+    const result = yield* driver.send(desk.name, id, Tick.make({ by: 1, note: undefined }))
+    expect(result.outcome).toBe("Handled")
+  }).pipe(Effect.provide(live(makeStore()))),
+)

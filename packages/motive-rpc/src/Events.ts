@@ -209,7 +209,7 @@ export function commands<E>(
     node[label] = (props: unknown = {}) =>
       Effect.gen(function* () {
         const value = yield* codec.make(props).pipe(checked)
-        const encoded = yield* codec.encode(value).pipe(checked)
+        const encoded = yield* codec.encode(value).pipe(Effect.map(Original.eventJson), checked)
         const body = yield* Schema.decodeUnknownEffect(Send.fields.event)(encoded).pipe(checked)
         const event = { ...body, _tag: address }
         const messageId = yield* Effect.sync(() => primary(value)).pipe(checked)

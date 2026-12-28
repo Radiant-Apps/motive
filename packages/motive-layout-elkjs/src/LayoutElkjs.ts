@@ -34,8 +34,8 @@ const decodeGeneration = Schema.decodeUnknownOption(Layout.LayoutGeneration)
 
 const acquire = ({ requestTimeoutMs = 30_000, workerFactory = browserWorker }: Options) =>
   Effect.gen(function* () {
-    const client = yield* Effect.result(
-      Effect.try({
+    const start = () =>
+      Result.try({
         try: () => {
           if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs <= 0) {
             throw new RangeError("requestTimeoutMs must be a positive finite number")
@@ -43,8 +43,8 @@ const acquire = ({ requestTimeoutMs = 30_000, workerFactory = browserWorker }: O
           return makeClient(workerFactory())
         },
         catch: failureReason,
-      }),
-    )
+      })
+    let client = start()
     let disposed = false
     const dispose = yield* Effect.cached(
       Effect.try({
@@ -80,9 +80,13 @@ const acquire = ({ requestTimeoutMs = 30_000, workerFactory = browserWorker }: O
             reason: "The ELK layout provider has been disposed",
           })
         }
-        if (Result.isFailure(client)) {
-          return yield* new Layout.LayoutUnavailable({ generation, reason: client.failure })
+        // Replace a crashed port once, before either direction yields to another request.
+        const current = Result.isSuccess(client) && client.success.crashed ? start() : client
+        if (Result.isFailure(current)) {
+          return yield* new Layout.LayoutUnavailable({ generation, reason: current.failure })
         }
+        client = current
+        const active = current.success
 
         const failed = (error: unknown) =>
           new Layout.LayoutFailed({ generation, reason: failureReason(error) })
@@ -94,8 +98,10 @@ const acquire = ({ requestTimeoutMs = 30_000, workerFactory = browserWorker }: O
         const results = yield* Effect.forEach(
           translated,
           ({ candidate, graph, index }) =>
-            client.success.layout(graph).pipe(
-              Effect.mapError(failed),
+            active.layout(graph).pipe(
+              Effect.mapError((reason) =>
+                active.crashed ? new Layout.LayoutUnavailable({ generation, reason }) : failed(reason),
+              ),
               Effect.flatMap((output) =>
                 Effect.try({
                   try: () => fromElkGraph(decoded, candidate, output, index),
@@ -116,7 +122,7 @@ const acquire = ({ requestTimeoutMs = 30_000, workerFactory = browserWorker }: O
     })
   })
 
-/** Acquire one worker per layer scope. Explicit and scoped disposal share the same outcome. */
+/** Share one live worker per scope. Explicit and scoped disposal share the same outcome. */
 export const layerWith = (options: Options): Layer.Layer<Layout.Layout> =>
   Layer.effect(
     Layout.Layout,

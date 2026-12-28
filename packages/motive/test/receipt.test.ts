@@ -480,3 +480,48 @@ it.effect(
       expect((yield* engine.snapshot(desk.name, "sym-desk")).seq).toBe(1)
     }).pipe(Effect.provide(Engine.layerMemoryWith({ receiptLifetimeMillis: 10 }))),
 )
+
+for (const options of [{}, { readAfterTimeoutMillis: 100 }])
+  it.effect(
+    "bounds only the wait for a memory View position at " +
+      (options.readAfterTimeoutMillis ?? 30_000) +
+      "ms",
+    () =>
+      Effect.gen(function* () {
+        yield* desk.register()
+        const driver = yield* Engine.StatechartEngine
+        const id = "reader"
+        yield* driver.start(desk.name, id)
+        const after = { chart: desk.name, instance: id, seq: 2 }
+        const pending = yield* Effect.forkScoped(driver.readView(remote, id, "text", { after }), {
+          startImmediately: true,
+        })
+        const observer = yield* Effect.forkScoped(
+          Stream.runHead(driver.observeView(remote, id, "text", { after })),
+        )
+        yield* TestClock.adjust((options.readAfterTimeoutMillis ?? 30_000) - 1)
+        expect(pending.pollUnsafe()).toBeUndefined()
+        yield* TestClock.adjust(1)
+        expect(yield* Effect.flip(Fiber.join(pending))).toMatchObject({
+          _tag: "PositionMismatch",
+          floor: 2,
+        })
+        expect(observer.pollUnsafe()).toBeUndefined()
+        const client = yield* View.client(remote, id)
+        yield* client.send.Legal.Submit({ id: "1", edit: "A" })
+        expect(Option.getOrThrow(yield* Fiber.join(observer)).position).toEqual(after)
+        const guarded = View.make(desk).withView("text", text, {
+          schema: Schema.String,
+          error: Schema.String,
+          authorize: () => Effect.andThen(Effect.sleep(31_000), Effect.fail("denied")),
+        })
+        const slow = yield* Effect.forkScoped(driver.readView(guarded, id, "text", { after }), {
+          startImmediately: true,
+        })
+        yield* TestClock.adjust(31_000)
+        expect(yield* Effect.flip(Fiber.join(slow))).toMatchObject({
+          _tag: "ViewRefused",
+          reason: "denied",
+        })
+      }).pipe(Effect.provide(Engine.layerMemoryWith(options))),
+  )

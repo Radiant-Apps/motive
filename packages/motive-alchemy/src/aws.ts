@@ -20,6 +20,7 @@ import {
   publicOrigin,
   readyCommand,
   runtimeEnv,
+  validateAllowedOrigins,
   validateCapture,
 } from "./internal/validateTarget.js"
 
@@ -65,6 +66,7 @@ export interface FargateOptions {
   readonly port?: number
   /** Omit for regional discovery. Explicit zones also support offline plans. */
   readonly availabilityZones?: readonly [string, string, ...string[]]
+  readonly allowedOrigins?: readonly string[]
 }
 
 function httpsOrigin(value: string | undefined): string {
@@ -96,6 +98,10 @@ export function fargate(options: FargateOptions): PostgresHostLayer<FargateProvi
       const name = typeof domain === "string" ? domain : domain?.name
       if (typeof name !== "string" || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]+$/i.test(name))
         return yield* invalid("aws", "domain", "Expected a public domain for the HTTPS listener")
+      const allowedOrigins =
+        options.allowedOrigins !== undefined
+          ? yield* validateAllowedOrigins("aws", options.allowedOrigins)
+          : ["https://" + name.toLowerCase()]
       for (const [key, value] of Object.entries({ replicas, port, cpu, memoryMb })) {
         if (!Number.isSafeInteger(value) || value < 1)
           return yield* invalid("aws", key, "Expected a positive integer")
@@ -149,7 +155,12 @@ export function fargate(options: FargateOptions): PostgresHostLayer<FargateProvi
             toPort: port,
             referencedGroupId: runner.groupId,
           })
-          const env: Record<string, string | Text> = yield* runtimeEnv(port, request.rpcPath)
+          const env: Record<string, string | Text> = yield* runtimeEnv(
+            port,
+            request.rpcPath,
+            undefined,
+            allowedOrigins,
+          )
           const secrets = new Map<string, SecretReference>()
           let protectedResources: readonly string[] = []
           if (database._tag === "Rds") {

@@ -801,3 +801,83 @@ it.effect(
   },
   20000,
 )
+
+it.live(
+  "commits and decodes a migration that cancels and unmaps a previously renamed family member",
+  () => {
+    const Work = Activity.make("RenamedDropWork", { success: Schema.Void })
+    const Jobs = Work.each("Jobs")
+    const LaterJobs = Work.each("LaterJobs")
+    class First extends State.Atomic<First>()("RenamedDrop") {
+      static rules = Rules.of<typeof First>()(this, ({ invoke }) => [invoke(Jobs, () => ["a"])])
+    }
+    class Second extends State.Atomic<Second>()("RenamedDrop") {
+      static rules = Rules.of<typeof Second>()(this, ({ invoke }) => [invoke(LaterJobs, () => ["a"])])
+    }
+    class Third extends State.Atomic<Third>()("RenamedDrop") {
+      static rules = Rules.of<typeof Third>()(this, ({ invoke }) => [invoke(LaterJobs, () => [])])
+    }
+    const v1 = Statechart.make(First)
+    const v2 = Statechart.make(Second)
+    const v3 = Statechart.make(Third)
+    const rename = Migration.make({
+      migrationId: "rename-jobs-durable",
+      from: v1,
+      to: v2,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        v2.restore({
+          _tag: "Running",
+          configuration: [new Second()],
+          dispositions: [Migration.retain(Option.getOrThrow(s.activity(Jobs, "a")), LaterJobs)],
+        }),
+    })
+    const cancelAndUnmap = Migration.make({
+      migrationId: "cancel-unmap-jobs-durable",
+      from: v2,
+      to: v3,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        v3.restore({
+          _tag: "Running",
+          configuration: [new Third()],
+          dispositions: [Migration.cancel(Option.getOrThrow(s.activity(LaterJobs, "a")))],
+        }),
+    })
+    const started = Deferred.makeUnsafe<void>()
+    const handlers = {
+      activities: {
+        RenamedDropWork: Work.of(() => Effect.andThen(Deferred.succeed(started, undefined), Effect.never)),
+      },
+    }
+    const id = Statechart.id("drop-renamed-1")
+    const host = (reg: Engine.Registration, sources: readonly Engine.Registration[]) =>
+      Layer.effectDiscard(Effect.flatMap(Engine.StatechartEngine, (engine) => engine.register(reg))).pipe(
+        Layer.provideMerge(
+          layerSingle({ clusterPrefix: "mc_drop_alias_c", migrationSources: [...sources] }),
+        ),
+      )
+    return Effect.gen(function* () {
+      const r1 = yield* v1.registration(handlers)
+      const r2 = yield* v2.registration(handlers)
+      const r3 = yield* v3.registration(handlers)
+      yield* Effect.gen(function* () {
+        const first = (yield* v1.client)(id)
+        yield* first.start()
+        yield* Deferred.await(started)
+      }).pipe(Effect.provide(host(r1, []), { local: true }))
+      yield* Effect.gen(function* () {
+        const moved = yield* SM.migrate({ declaration: rename, instanceId: id })
+        expect(moved._tag).toBe("Migrated")
+      }).pipe(Effect.provide(host(r2, [r1]), { local: true }))
+      yield* Effect.gen(function* () {
+        const dropped = yield* SM.migrate({ declaration: cancelAndUnmap, instanceId: id })
+        expect(dropped._tag).toBe("Migrated")
+        const third = (yield* v3.client)(id)
+        const snapshot = yield* third.snapshot
+        expect(snapshot.activities).toEqual([])
+      }).pipe(Effect.provide(host(r3, [r2]), { local: true }))
+    }).pipe(Effect.provide(database({ prefix: "mc_drop_alias" })))
+  },
+  20000,
+)

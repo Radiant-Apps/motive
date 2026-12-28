@@ -779,7 +779,6 @@ export function authorErrors<E>(
         }),
       )
       const spec = { schema: Schema.Int, error: Schema.Never }
-      // This compiles, because an Effect of a boolean fits where one of void is asked for.
       const view = View.make(order)
         .withView("closed", total, { ...spec, authorize: () => Effect.succeed(false) })
         .withView("open", total, { ...spec, authorize: () => Effect.succeed(true) })

@@ -28,6 +28,7 @@ import { afterPark, type Redrive } from "./Recovery.js"
 import * as Diary from "./Diary.js"
 import type { Cell, Parent } from "./Diary.js"
 import { admitKey, keyRefusal } from "./KeyLimit.js"
+import { readAfterTimeout, viewFrames } from "./ViewFrames.js"
 import { isSurface, deliver } from "./View.js"
 import * as Kernel from "./Kernel.js"
 import type { Decision, Intent, Stimulus, StepMeta, Limits } from "./Decision.js"
@@ -45,6 +46,8 @@ import { digest, valid, child as childId } from "./Identity.js"
 import { fail, isRecord, Violation } from "./Types.js"
 
 export interface Options extends Limits {
+  /** Limit the wait for a unary View read's requested position. Defaults to 30 seconds. */
+  readonly readAfterTimeoutMillis?: number
   readonly timelineRetention?: number
   readonly development?: boolean
   readonly receiptLifetimeMillis?: number
@@ -330,6 +333,7 @@ export function make(scope: Scope.Scope, options: Options = {}): Engine.Driver &
 export function makeRuntime(scope: Scope.Scope, options: Options = {}) {
   const charts = new Map<string, Registered>()
   const registrations = new Registrations()
+  const timeout = readAfterTimeout(options.readAfterTimeoutMillis)
   const retention = options.timelineRetention ?? 100
   if (!Number.isSafeInteger(retention) || retention < 0) fail("InvalidTimelineRetention")
   if (
@@ -1953,36 +1957,24 @@ export function makeRuntime(scope: Scope.Scope, options: Options = {}) {
 
   const changes: Engine.Driver["changes"] = (name, id, opts) =>
     Diary.changes(() => get(name, id), name, id, opts?.after?.seq)
-  const observeView: Engine.Driver["observeView"] = (surface, id, view, opts) => {
-    if (!isSurface(surface))
-      return Stream.fail(new Engine.UnknownView({ chartName: "", instanceId: id, view }))
-    const name = surface.chart.name
-    if (!Object.hasOwn(surface.viewIds, view) || charts.get(name)?.chart !== surface.chart)
-      return Stream.fail(new Engine.UnknownView({ chartName: name, instanceId: id, view }))
-    const after = opts?.after
-    const mismatch = () =>
-      new Engine.PositionMismatch({
-        chartName: name,
-        instanceId: id,
-        ...(after && Number.isSafeInteger(after.seq) && { floor: after.seq }),
-      })
-    if (
-      after &&
-      (after.chart !== name || after.instance !== id || !Number.isSafeInteger(after.seq) || after.seq < 1)
-    )
-      return Stream.fail(mismatch())
-    return changes(name, id).pipe(
-      Stream.mapEffect(({ snapshot }) => {
-        if (after && snapshot.seq < after.seq)
-          return snapshot._tag === "Running" ? Effect.undefined : Effect.fail(mismatch())
-        return Runtime.capture(deliver(surface, view, snapshot), get(name, id)!.reg.context).pipe(
-          Effect.map((value) => Object.freeze({ position: Diary.position(snapshot), value })),
-        )
-      }),
-      Stream.filter((r): r is Engine.ViewResult => r !== undefined),
-      Stream.changesWith((l, r) => Protocol.same(l.value, r.value)),
-    )
-  }
+  const views =
+    (limit?: number): Engine.Driver["observeView"] =>
+    (surface, id, view, opts) => {
+      if (!isSurface(surface))
+        return Stream.fail(new Engine.UnknownView({ chartName: "", instanceId: id, view }))
+      const name = surface.chart.name
+      if (!Object.hasOwn(surface.viewIds, view) || charts.get(name)?.chart !== surface.chart)
+        return Stream.fail(new Engine.UnknownView({ chartName: name, instanceId: id, view }))
+      const frames = Stream.map(changes(name, id), ({ snapshot }) => snapshot)
+      return viewFrames(frames, { chartName: name, instanceId: id }, opts?.after, limit).pipe(
+        Stream.mapEffect((snapshot) =>
+          Runtime.capture(deliver(surface, view, snapshot), get(name, id)!.reg.context).pipe(
+            Effect.map((value) => Object.freeze({ position: Diary.position(snapshot), value })),
+          ),
+        ),
+        Stream.changesWith((l, r) => Protocol.same(l.value, r.value)),
+      )
+    }
   /** Give an Activity that parking stopped its next delivery and a new worker.
    * One that has returned, or that started later, waits and goes on by itself. */
   function restart(
@@ -2052,9 +2044,9 @@ export function makeRuntime(scope: Scope.Scope, options: Options = {}) {
     send,
     changes,
     interrupt: (name, id) => interrupting(interrupt(name, id)),
-    observeView,
+    observeView: views(),
     readView: (surface, id, view, opts) =>
-      Effect.flatMap(Stream.runHead(observeView(surface, id, view, opts)), (head) =>
+      Effect.flatMap(Stream.runHead(views(timeout)(surface, id, view, opts)), (head) =>
         Effect.mapError(
           Effect.fromOption(head),
           () => new Engine.PositionMismatch({ chartName: surface.chart.name, instanceId: id }),

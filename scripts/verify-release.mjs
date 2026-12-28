@@ -98,6 +98,50 @@ function hasRequire(value) {
   )
 }
 
+function brokenReadmeLinks(markdown, files) {
+  const withoutFences = markdown.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "")
+  const targets = []
+  // Match inline links/images (including backtick labels and empty alt text) while skipping standalone code spans.
+  const token =
+    /!?\[(?:[^\]\\`]|\\.|`[^`\n]*`)*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`[^`\n]*`/g
+  for (const match of withoutFences.matchAll(token)) {
+    const target = match[1] ?? match[2]
+    if (target) targets.push(target)
+  }
+  for (const match of withoutFences.matchAll(/^[ \t]{0,3}\[[^\]]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm)) {
+    const target = match[1] ?? match[2]
+    if (target) targets.push(target)
+  }
+  const broken = []
+  for (const target of targets) {
+    if (/^(?:https?:|mailto:|#)/i.test(target)) continue
+    const normalized = target.split("#", 1)[0].split("?", 1)[0].replace(/^\.\//, "")
+    if (normalized.length === 0 || normalized.startsWith("..") || !files.includes("package/" + normalized))
+      broken.push(target)
+  }
+  return broken
+}
+
+function readmeLinkControl() {
+  const sample = [
+    "[`Kernel`](./missing.md)",
+    "![](../img.png)",
+    "[ref]: ../ARCHITECTURE.md#section",
+    "[ok](https://motive.radiantops.com)",
+    "[anchor](#top)",
+    "[packed](./LICENSE)",
+    "`[ignored](../code-span.md)`",
+    "```md",
+    "[ignored-fence](../fence.md)",
+    "```",
+  ].join("\n")
+  assert.deepEqual(brokenReadmeLinks(sample, ["package/README.md", "package/LICENSE"]), [
+    "./missing.md",
+    "../img.png",
+    "../ARCHITECTURE.md#section",
+  ])
+}
+
 function pack(dir, destination) {
   mkdirSync(destination)
   run(dir, "pnpm", "pack", "--pack-destination", destination)
@@ -124,6 +168,17 @@ function pack(dir, destination) {
   assert(!JSON.stringify(pkg).includes("workspace:"), "Unresolved workspace: dependency")
   const files = run(destination, "tar", "-tzf", archive).trim().split("\n")
   assert(files.includes("package/README.md"), "The npm page would be blank")
+  const readmeBytes = statSync(join(unpacked, "README.md")).size
+  assert(
+    readmeBytes < 60_000,
+    `${pkg.name} README.md is ${readmeBytes} bytes. Keep it under 60,000 UTF-8 bytes to avoid npm truncation.`,
+  )
+  const broken = brokenReadmeLinks(read(join(unpacked, "README.md")), files)
+  assert.deepEqual(
+    broken,
+    [],
+    `${pkg.name} README.md contains relative links that break on npm: ${broken.join(", ")}`,
+  )
   assert(files.includes("package/LICENSE"))
   assert.equal(
     read(join(unpacked, "LICENSE")),
@@ -701,6 +756,7 @@ function release(work) {
   const packages = []
   const packed = new Map()
   gate("publint", (check) => {
+    check("readme link controls", readmeLinkControl)
     for (const name of workspace) {
       const dir = join(root, "packages", name)
       if (manifest(dir).private === true) continue

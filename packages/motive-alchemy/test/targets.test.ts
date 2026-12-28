@@ -1080,6 +1080,24 @@ it("rejects invalid databases and replica counts before a vendor resource exists
     invalid("filename"),
   )
   await refuse(DockerTarget.host({ port: -1 }).pipe(Layer.provide(sqlite)), invalid("port"))
+  await refuse(
+    Local.host({ allowedOrigins: ["https://desk.example/path"] }).pipe(Layer.provide(sqlite)),
+    invalid("allowedOrigins"),
+  )
+  await refuse(
+    DockerTarget.host({ allowedOrigins: ["null"] }).pipe(Layer.provide(sqlite)),
+    invalid("allowedOrigins"),
+  )
+  await refuse(
+    FlyTarget.service({ allowedOrigins: ["ftp://desk.example"] }).pipe(Layer.provide(external)),
+    invalid("allowedOrigins"),
+  )
+  await refuse(
+    AwsTarget.fargate({ domain: "desk.example.org", allowedOrigins: ["https://desk.example/sub"] }).pipe(
+      Layer.provide(external),
+    ),
+    invalid("allowedOrigins"),
+  )
   await refuse(FlyTarget.service({ replicas: 0 }).pipe(Layer.provide(external)), invalid("replicas"))
   await refuse(
     FlyTarget.service().pipe(Layer.provide(FlyTarget.postgres({ volumeSizeGb: 0 }))),
@@ -1722,6 +1740,9 @@ for (const { name, database, ids, source, storage } of [
                 const revision =
                   service && "props" in service ? service.props.env.MOTIVE_SECRETS_VERSION : undefined
                 expect(revision).toContain("API_TOKEN=/motive:secret:v1:")
+                const origins =
+                  service && "props" in service ? service.props.env.MOTIVE_ALLOWED_ORIGINS : undefined
+                expect(origins).toMatch(/^https:\/\/[a-z0-9-]+\.fly\.dev$/)
                 return { plan, output, revision }
               }),
             state,

@@ -224,6 +224,32 @@ it("suppresses empty child batch completion after owner exit", () => {
   expect(stopped.states[0]).toMatchObject({ pass: 1 })
   expect(stopped.configuration).toEqual(["", "Long"])
 })
+it("reconciles a full family in constant passes for ignored additions and removals", () => {
+  const Clear = Schema.TaggedStruct("Clear", {})
+  const Members = Timer.relative("Reminder").each("Members")
+  const keys = Array.from({ length: 4096 }, (_, i) => String(i))
+  let evaluations = 0
+  const rules = Rules.of<typeof Family>()
+  class Family extends State.Atomic<Family>()("Family", {
+    cleared: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  }) {
+    static rules = rules(this, ({ arm, on }) => [
+      arm(Members, ({ state }) => {
+        evaluations++
+        return state.cleared ? [] : keys
+      }),
+      on(Clear).update(Family, () => ({ cleared: true })),
+    ])
+  }
+  const program = compile(Statechart.make(Family, { accepts: [Clear] }))
+  const full = Kernel.boot(program)
+  expect(full.snapshot.timers).toHaveLength(keys.length)
+  expect(evaluations).toBe(2)
+  evaluations = 0
+  const empty = Kernel.step(program, full.snapshot, { _tag: "Event", event: Clear.make({}) })
+  expect(empty.snapshot.timers).toHaveLength(0)
+  expect(evaluations).toBe(2)
+})
 it("follows every added member of a full family", () => {
   const size = Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
   const Resize = Schema.TaggedStruct("Resize", { size: Schema.Int })

@@ -18,7 +18,7 @@ export const layout = (request: Layout.LayoutRequest) =>
   }).pipe(Effect.provide(LayoutElkjs.layer))
 ```
 
-Provide `LayoutElkjs.layer` once and keep it alive for the page. The layer starts the worker and stops it when its scope closes. The [Workbench](https://www.npmjs.com/package/@radiantops/motive-workbench) uses the same service for its diagram.
+Provide `LayoutElkjs.layer` once and keep it alive for the page. The layer starts the worker and stops it when its scope closes. A worker crash fails pending requests with `LayoutUnavailable`. The next layout request starts a fresh worker. A custom `workerFactory` must return a new port each time. The [Workbench](https://www.npmjs.com/package/@radiantops/motive-workbench) uses the same service for its diagram.
 
 Your bundler must support `new Worker(new URL(...), { type: "module" })`. Vite does. Without a browser `Worker` a request fails with `LayoutUnavailable`. Use `LayoutElkjs.layerWith({ workerFactory })` to supply a worker on another host, and `requestTimeoutMs` to change the 30 second limit.
 

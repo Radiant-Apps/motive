@@ -228,23 +228,74 @@ it.effect("maps a synchronous post failure, corrupt graph, and malformed envelop
   }),
 )
 
-it.effect("fails both active directions on error or messageerror without waiting for a timeout", () =>
+it.effect("retires a crashed worker and runs the next layout on a fresh port", () =>
   Effect.gen(function* () {
     for (const kind of ["error", "messageerror"]) {
       const port = new Port()
+      const replacement = new Port()
+      replacement.reply = (command) =>
+        replacement.receive(
+          command.cmd === "register" ? { id: command.id } : { id: command.id, data: command.graph },
+        )
+      const factory = vi.fn<() => Port>(() => replacement).mockReturnValueOnce(port)
       yield* Effect.gen(function* () {
+        const service = yield* Layout.Layout
         const pending = yield* Effect.forkChild(layoutFailure())
         yield* Deferred.await(port.bothPosted)
         if (kind === "error") port.onerror?.({ message: "worker crashed" })
         else port.onmessageerror?.({ data: null })
         const failure = yield* Fiber.join(pending)
-        expect(failure._tag).toBe("LayoutFailed")
+        expect(failure._tag).toBe("LayoutUnavailable")
+        expect(failure.generation.value).toBe(7)
         expect(failure.reason).toContain(kind === "error" ? "worker crashed" : "deserialize")
-        const again = yield* layoutFailure()
-        expect(again.reason).toBe(failure.reason)
+        expect(port.terminations).toBe(1)
+        expect(port.onmessage).toBeNull()
+        expect(factory).toHaveBeenCalledTimes(1)
+        const next = yield* service.layout(request(8, "replacement", [], []))
+        expect(next.generation.value).toBe(8)
+        expect(next.anatomySignature).toBe("replacement")
+        expect(factory).toHaveBeenCalledTimes(2)
         expect(port.commands).toHaveLength(3)
-      }).pipe(Effect.provide(layerFor(port)))
+      }).pipe(Effect.provide(Provider.layerWith({ workerFactory: factory })))
+      expect(port.terminations).toBe(1)
+      expect(replacement.terminations).toBe(1)
     }
+  }),
+)
+
+it.effect("retries worker creation after a crash during registration and a failed replacement", () =>
+  Effect.gen(function* () {
+    const stalled = new Port()
+    stalled.reply = () => {}
+    const ready = new Port()
+    ready.reply = (command) =>
+      ready.receive(
+        command.cmd === "register" ? { id: command.id } : { id: command.id, data: command.graph },
+      )
+    const factory = vi
+      .fn<() => Port>(() => ready)
+      .mockReturnValueOnce(stalled)
+      .mockImplementationOnce(() => {
+        throw new Error("cannot start replacement")
+      })
+    yield* Effect.gen(function* () {
+      const service = yield* Layout.Layout
+      const pending = yield* Effect.forkChild(layoutFailure(), { startImmediately: true })
+      stalled.onerror?.({ message: "registration crashed" })
+      expect(yield* Fiber.join(pending)).toMatchObject({
+        _tag: "LayoutUnavailable",
+        reason: "registration crashed",
+      })
+      expect(yield* layoutFailure()).toMatchObject({
+        _tag: "LayoutUnavailable",
+        reason: "cannot start replacement",
+      })
+      const result = yield* service.layout(request(8, "retry", [], []))
+      expect(result.anatomySignature).toBe("retry")
+    }).pipe(Effect.provide(Provider.layerWith({ workerFactory: factory })))
+    expect(factory).toHaveBeenCalledTimes(3)
+    expect(stalled.terminations).toBe(1)
+    expect(ready.terminations).toBe(1)
   }),
 )
 
