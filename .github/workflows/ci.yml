@@ -191,7 +191,7 @@ jobs:
             echo "cluster=false" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
             packages/motive packages/motive-storage packages/motive-cluster \
-            scripts/shard.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
+            scripts/shard.ts package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
             .github/workflows/ci.yml .github/workflows/cluster-falsify.yml; then
             echo "cluster=false" >> "$GITHUB_OUTPUT"
           else
@@ -329,11 +329,11 @@ jobs:
           pnpm run diagram:chromium
           pnpm run workbench:chromium
           pnpm run site:plan
-          node packages/motive-site/test/verify-upload.mjs
+          node packages/motive-site/test/verify-upload.ts
       - if: matrix.parts
         env:
           MOTIVE_VIEWPORT_SHARD: ${{ matrix.viewport }}
-        run: node packages/motive-site/test/chromium-site.mjs ${{ matrix.parts }}
+        run: node packages/motive-site/test/chromium-site.ts ${{ matrix.parts }}
 
   chromium-machine:
     needs: site-build
@@ -363,7 +363,7 @@ jobs:
       - if: matrix.viewport
         env:
           MOTIVE_VIEWPORT_SHARD: ${{ matrix.viewport }}
-        run: node packages/motive-site/test/chromium-site.mjs machine
+        run: node packages/motive-site/test/chromium-site.ts machine
 
   complete:
     if: always()

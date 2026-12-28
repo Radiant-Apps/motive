@@ -2,6 +2,8 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "ES2024.Promise", "ES2025.RegExp"],
+    "allowImportingTsExtensions": true,
     "types": ["node"],
     "paths": {
       "@radiantops/motive": ["./packages/motive/src/index.ts"],
@@ -187,6 +189,16 @@
         },
         "overrides": [
           {
+            "include": ["packages/motive-site/test/verify-upload.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/http/HttpClientResponse#fromWeb",
+                "effect/http/HttpClient#HttpClient",
+                "effect/http/HttpClient#make"
+              ]
+            }
+          },
+          {
             "include": ["packages/*/src/**/*.ts"],
             "options": {
               "diagnosticSeverity": {
@@ -294,8 +306,12 @@
     "packages/*/fixtures",
     "packages/*/test",
     "packages/*/consumer/*.ts",
-    "scripts/*.ts",
-    "scripts/test"
+    "packages/*/scripts",
+    "scripts"
   ],
-  "exclude": ["packages/motive-alchemy/**", "packages/motive-site/test/deployment.test.ts"]
+  "exclude": [
+    "packages/motive-alchemy/**",
+    "packages/motive-site/test/deployment.test.ts",
+    "packages/motive-site/test/verify-upload.ts"
+  ]
 }

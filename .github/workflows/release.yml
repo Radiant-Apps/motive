@@ -64,7 +64,7 @@ jobs:
           done
           archives=(release/*.tgz)
           test "${#archives[@]}" -eq 11
-      - run: node scripts/publish-release.mjs release --dry-run
+      - run: node scripts/publish-release.ts release --dry-run
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-packages
@@ -117,4 +117,4 @@ jobs:
         with:
           name: npm-packages
           path: release
-      - run: node scripts/publish-release.mjs release --provenance
+      - run: node scripts/publish-release.ts release --provenance

@@ -7,6 +7,8 @@
   "include": [
     "packages/motive-alchemy/src",
     "packages/motive-alchemy/test",
+    "packages/motive-alchemy/scripts",
+    "packages/motive-site/test/verify-upload.ts",
     "packages/motive-alchemy/consumer/*.ts",
     "packages/motive-site/alchemy.run.ts",
     "packages/motive-site/deploy",

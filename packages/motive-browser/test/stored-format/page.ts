@@ -7,7 +7,7 @@ import { recordings, type Recorded } from "./cases.js"
 import { answer, load, save, type Saved } from "./database.js"
 import type { Job } from "./worker.js"
 
-// The page of `real-browsers.mjs`. Its first visit writes the databases. After the browser was closed and
+// The page of `real-browsers.ts`. Its first visit writes the databases. After the browser was closed and
 // opened again, the second visit reads them, and their machines go on.
 
 const files = Object.keys(recordings) as Job["file"][]

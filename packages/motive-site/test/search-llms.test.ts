@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { Effect, Exit, Layer, Option, Scope } from "effect"
 import { BrowserRouter, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest"
-import { buildSite } from "../scripts/build-site.mjs"
+import { buildSite } from "../scripts/build-site.ts"
 import { searchSite } from "../src/components/CommandPalette.js"
 import {
   SiteRoute,

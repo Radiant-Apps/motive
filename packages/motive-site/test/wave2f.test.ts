@@ -14,7 +14,7 @@ import { Statechart, issues } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Effect, Exit, Option, Scope } from "effect"
 import { HtmlHydrate, HtmlServer } from "effect/ui/html"
-import { bundleBrowser } from "../scripts/build-site.mjs"
+import { bundleBrowser } from "../scripts/build-site.ts"
 import { SiteRoute } from "../src/contracts.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
@@ -682,7 +682,7 @@ it("runs the browser recipe through a session gateway against the starter policy
 }, 30000)
 
 it("regenerates the package tables from every built public entry", async () => {
-  const generatorPath = join(import.meta.dirname, "../scripts/generate-api-reference.mjs")
+  const generatorPath = join(import.meta.dirname, "../scripts/generate-api-reference.ts")
   const generator: { generateApiReference(options: { repoRoot: string }): Promise<string> } = await import(
     generatorPath
   )

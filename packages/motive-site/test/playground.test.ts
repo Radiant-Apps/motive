@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect"
 import { Html, HtmlServer } from "effect/ui/html"
 import type { typescript as Monaco } from "monaco-editor"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
-import { buildSite, bundleBrowser } from "../scripts/build-site.mjs"
+import { buildSite, bundleBrowser } from "../scripts/build-site.ts"
 import { generateLlmsTxt } from "../src/llms/generate.js"
 import { buildSearchIndex, SearchIndex } from "../src/search/index.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
@@ -60,7 +60,7 @@ const chunkShape = Schema.Struct({
 })
 
 const workspace = resolve(import.meta.dirname, "../../..")
-const generatorUrl = new URL("../scripts/generate-playground-types.mjs", import.meta.url)
+const generatorUrl = new URL("../scripts/generate-playground-types.ts", import.meta.url)
 async function generate(outDir: string) {
   const generator: {
     generatePlaygroundTypes(options: { outDir: string; repoRoot: string }): Promise<unknown>
@@ -817,7 +817,7 @@ it("builds separate lazy editor and worker assets without Node imports or eager 
   for (const file of assets.filter((name) => /\.(?:js|css|json)$|^playground-types\//u.test(name)))
     expect(file).toMatch(/^assets\/.+-[\w-]{8}\.\w+$|^playground-types\/[a-f0-9]{8}\//u)
   expect(await read(site.files["playground-types"] + "/sandbox.html")).toBe(sandboxDocument)
-  const serverUrl = new URL("../scripts/serve.mjs", import.meta.url)
+  const serverUrl = new URL("../scripts/serve.ts", import.meta.url)
   const {
     startStaticServer,
   }: {

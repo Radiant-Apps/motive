@@ -26,9 +26,9 @@
   },
   "scripts": {
     "build": "tsc -b --force",
-    "build:site": "node scripts/build-site.mjs",
-    "site:chromium": "node test/chromium-site.mjs",
-    "serve": "node scripts/serve.mjs"
+    "build:site": "node scripts/build-site.ts",
+    "site:chromium": "node test/chromium-site.ts",
+    "serve": "node scripts/serve.ts"
   },
   "dependencies": {
     "@radiantops/motive": "workspace:*",

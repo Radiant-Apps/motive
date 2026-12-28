@@ -849,7 +849,7 @@ it.effect("a refused release clears the scrubber and leaves Fork Here at the con
       yield* frame
       expect(errors.at(-1)).toMatchObject({ _tag: "CommandCapacityExceeded", command: "ReleaseMacrostep" })
       expect(track.getAttribute("aria-valuenow")).toBe("2")
-      expect(get(".mw-badge").textContent).toBe("-1 step")
+      expect(get(".mw-badge").textContent).toBe("1 step back")
       get(".mw-fork-here").click()
       yield* frame
     }

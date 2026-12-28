@@ -206,6 +206,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      devtools-protocol:
+        specifier: 0.0.1781925
+        version: 0.0.1781925
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -224,6 +227,9 @@ importers:
       publint:
         specifier: 0.3.25
         version: 0.3.25
+      rolldown:
+        specifier: 1.2.16
+        version: 1.2.16
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2051,6 +2057,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
+  devtools-protocol@0.0.1781925:
+    resolution: {integrity: sha512-W5pzUwkaiwSNQ+6/dESUT2lCgwS0J32XrTVFC1D8ak4p4ARtw3ZkE9IhGsy1RjpqXfc5rNyHnZcVNliq4n66Dg==}
+
   dompurify@3.5.2:
     resolution: {integrity: sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg==}
 
@@ -3673,6 +3682,8 @@ snapshots:
   commander@10.0.1: {}
 
   detect-libc@2.1.2: {}
+
+  devtools-protocol@0.0.1781925: {}
 
   dompurify@3.5.2:
     optionalDependencies:
