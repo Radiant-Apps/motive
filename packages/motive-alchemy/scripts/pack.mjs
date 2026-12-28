@@ -19,6 +19,9 @@ import {
 } from "../../motive/scripts/compiler.mjs"
 
 const args = process.argv.slice(2)
+const modes = ["NodeNext", "bundler"]
+const selectedMode = args.at(-2) === "--mode" ? args.splice(-2)[1] : undefined
+if (selectedMode !== undefined) assert(modes.includes(selectedMode), "Unknown mode " + selectedMode)
 const lanes = args.length ? args : Object.keys(compiler)
 for (const lane of lanes) assert(Object.hasOwn(compiler, lane), "Unknown compiler " + lane)
 
@@ -264,7 +267,7 @@ const proof = {
 const results = []
 for (const lane of lanes) {
   const version = compilerVersion(lane, dir)
-  for (const mode of ["NodeNext", "bundler"]) {
+  for (const mode of selectedMode ? [selectedMode] : modes) {
     const scope = lane + "-" + mode
     const destination = directory(join(dir, scope))
     const log = (file) => join(artifacts, scope + "-" + file)
