@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -11,10 +12,14 @@ import {
   issues,
 } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Effect, Layer, Logger, Schema } from "effect"
-import { expect, it } from "vitest"
-import { chartFor, openRelease, policies, triggers } from "../src/demos/defectDispositions/runner.js"
+import { Deferred, Effect, Exit, Layer, Logger, Schema, Scope } from "effect"
+import { Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
+import { expect, it, onTestFinished, vi } from "vitest"
+import { defectDispositionsExplorable } from "../src/demos/DefectDispositionsExplorable.js"
+import * as runner from "../src/demos/defectDispositions/runner.js"
 import { defectDispositions } from "../src/lessons/supervision/defectDispositions.js"
+
+const { chartFor, openRelease, policies, triggers } = runner
 
 it("keeps the four Release charts and both copyable examples clean", () => {
   for (const policy of policies) expect(issues(chartFor(policy))).toEqual([])
@@ -37,6 +42,59 @@ it("keeps the four Release charts and both copyable examples clean", () => {
     expect(analyzeChartStyleSource(filename!, code)).toEqual([])
     expect(code.split("\n").filter((line) => line.length > 82)).toEqual([])
   }
+})
+
+it.each([
+  ["index", "Parked"],
+  ["escalate", "Escalated"],
+] as const)("never reports Handled while %s awaits the engine", async (trigger, status) => {
+  const gate = Deferred.makeUnsafe<void>()
+  const spy = vi
+    .spyOn(runner, "openRelease")
+    .mockImplementation((policy) =>
+      Effect.map(
+        openRelease(policy),
+        (read) => (key) => (key ? Effect.andThen(Deferred.await(gate), read(key)) : read()),
+      ),
+    )
+  const app = Html.component({ name: "ReleaseTest", model: Schema.Null, message: Schema.Never }).make({
+    init: () => null,
+    update: () => null,
+    view: (h) => defectDispositionsExplorable.render(h, "release"),
+  })
+  const host = document.createElement("div")
+  const scope = await Effect.runPromise(Scope.make())
+  onTestFinished(async () => {
+    spy.mockRestore()
+    await Effect.runPromise(Scope.close(scope, Exit.void))
+    host.remove()
+  })
+  const page = await Effect.runPromise(HtmlServer.renderToHtml(app, {}))
+  host.innerHTML = page.html
+  document.body.append(host)
+  const root = await Effect.runPromise(
+    HtmlHydrate.hydrateEffect(app, {}, host, page.state).pipe(Scope.provide(scope)),
+  )
+  await Effect.runPromise(root.adopted)
+  const click = (key: string) =>
+    host.querySelector<HTMLButtonElement>('[data-command="' + key + '"]')!.click()
+  const busy = () => host.querySelector(".dd-panel")?.getAttribute("aria-busy")
+  const result = () => host.querySelector('[role="status"]')?.textContent
+  await expect.poll(busy).toBe("false")
+  click("unhandled")
+  await expect
+    .poll(() => host.querySelector('[aria-pressed="true"]')?.getAttribute("data-command"))
+    .toBe("unhandled")
+  await expect.poll(busy).toBe("false")
+  expect(result()).toContain("Running · Publishing")
+  click(trigger)
+  await expect.poll(busy).toBe("true")
+  expect(result()).not.toContain("Handled")
+  expect(host.querySelector("[data-active]")).toBeNull()
+  await Effect.runPromise(Deferred.succeed(gate, undefined))
+  await expect.poll(busy).toBe("false")
+  expect(result()).toContain(status)
+  expect(host.querySelector("[data-active]")?.getAttribute("data-command")).toBe(trigger)
 })
 
 const destinations = {

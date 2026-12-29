@@ -88,8 +88,11 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(section.id.trim().length).toBeGreaterThan(0)
       expect(sectionIds.has(section.id)).toBe(false)
       sectionIds.add(section.id)
-      const explorer = doc.id === "reference/overview" && section.id === "explorer"
-      expect(section.heading).toMatch(explorer ? /^$/u : /\S/u)
+      const unheaded =
+        (doc.id === "reference/overview" && section.id === "explorer") ||
+        (doc.id === "supervision/required-and-optional-defect-dispositions" &&
+          section.id === "supervise-a-release")
+      expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)
       expect(section.blocks.length).toBeGreaterThan(0)
       for (const block of section.blocks) {
         const text =

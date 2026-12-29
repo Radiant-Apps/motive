@@ -135,6 +135,7 @@ export const triggers = ["publish", "index", "fail", "escalate"] as const
 export type Trigger = (typeof triggers)[number]
 type Status = "Running" | "Settled" | "Cancelled" | "Interrupted on park"
 export interface Reading {
+  readonly trigger: Trigger | undefined
   readonly path: string
   readonly seq: number
   readonly snapshot: string
@@ -222,6 +223,7 @@ export const openRelease = (policy: Policy) =>
           sibling = parked.length ? "Interrupted on park" : "Cancelled"
         }
         return {
+          trigger,
           path: configuration.includes("Active") ? "Active" : configuration.at(-1)!,
           seq: row.seq,
           snapshot: snapshot._tag,

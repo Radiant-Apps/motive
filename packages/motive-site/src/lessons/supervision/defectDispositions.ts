@@ -1,5 +1,14 @@
+import { breakIdentifier, breakLongIdentifier, type SiteView } from "../../components/Html.js"
 import { defectDispositionsExplorable } from "../../demos/DefectDispositionsExplorable.js"
 import { defineLesson } from "../authoring.js"
+
+function tableCode<Msg>(h: SiteView<Msg>, code: string) {
+  return h.code
+    .class("ms-inline-code")
+    .children(
+      code.length < 15 || /^\w+$/u.test(code) ? breakLongIdentifier(h, code) : breakIdentifier(h, code),
+    )
+}
 
 export const defectDispositions = defineLesson({
   id: "supervision/required-and-optional-defect-dispositions",
@@ -51,20 +60,27 @@ export const defectDispositions = defineLesson({
   exercises: [],
   proseSections: [
     {
-      id: "required-vs-optional-matrix",
-      heading: "Which outcomes require a handler?",
+      id: "supervise-a-release",
+      heading: "",
       blocks: [
         {
           _tag: "Paragraph",
           text: "Each run starts with `Publish` and `Index` active. Choose Unhandled root and let `Index` die. Can you still read the last committed step?",
         },
         defectDispositionsExplorable,
+      ],
+    },
+    {
+      id: "required-vs-optional-matrix",
+      heading: "Which outcomes require a handler?",
+      blocks: [
         {
           _tag: "Paragraph",
           text: "`Statechart.make` requires a total listener in every configuration where a required outcome can arrive. Missing coverage for work gives `WorkOutcomeNeedsHandler`. For a nested state completion it gives `StateCompletionNeedsHandler`. The state machine consumes its own root completion directly.",
         },
         {
           _tag: "Table",
+          renderCode: tableCode,
           headers: ["Source", "Channel", "Coverage", "Runtime behavior"],
           rows: [
             [
@@ -141,12 +157,6 @@ export const defectDispositions = defineLesson({
             ],
           ],
         },
-        {
-          _tag: "Callout",
-          tone: "note",
-          title: "Resource failures and empty batches",
-          text: 'An Activity with no `error` field still needs `on(A.Error)` when its schema uses a `Resource.Input` or `Resource.Output`. Those fields introduce modeled failures.\n\n`Observer.batch("Watchers")` still needs `on(Watchers.Done)` when `Observer` has `success: Schema.Never`. An empty roster can finish immediately.',
-        },
       ],
     },
     {
@@ -175,6 +185,7 @@ export const defectDispositions = defineLesson({
         },
         {
           _tag: "Table",
+          renderCode: tableCode,
           headers: ["Diagnostic", "Assembly-rejected pattern", "Valid replacement"],
           rows: [
             [
@@ -320,6 +331,7 @@ export const ReleaseChart = Statechart.make(Release)`,
         },
         {
           _tag: "Table",
+          renderCode: tableCode,
           headers: ["Situation", "Winning rule", "Why"],
           rows: [
             [
@@ -384,7 +396,9 @@ export class Publishing extends State.Atomic<Publishing>()("Publishing") {
 export class Live extends State.Atomic<Live>()("Live") {}
 export class Blocked extends State.Atomic<Blocked>()("Blocked") {}
 export class Halted extends State.Atomic<Halted>()("Halted") {}
-class ScopeFallback extends State.Atomic<ScopeFallback>()("ScopeFallback") {}
+export class ScopeFallback extends State.Atomic<ScopeFallback>()(
+  "ScopeFallback",
+) {}
 export class IndexOffline extends State.Atomic<IndexOffline>()("IndexOffline") {}
 
 export const ReleaseChart = Statechart.make(Release)`,
@@ -414,6 +428,10 @@ export const ReleaseChart = Statechart.make(Release)`,
                 "For an unhandled Activity defect the kernel produces `Escalated` with a `Die` in the cause. The memory engine parks the root and leaves that result uncommitted. Unexpected self-interruption also becomes a defect, `ActivityInterruptedWithoutCancellation`.",
             },
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "Here’s what changes when a root parks.",
         },
         {
           _tag: "List",

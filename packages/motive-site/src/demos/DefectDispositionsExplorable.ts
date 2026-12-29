@@ -35,7 +35,6 @@ class Session extends Schema.Class<Session, { readonly brand: unique symbol }>("
   readonly actions = Effect.runSync(Queue.bounded<Trigger | undefined>(1))
   reading?: Reading
   error?: string
-  trigger?: Trigger
 }
 class Boot extends Command.Service<Boot>()("motive-site/BootRelease", {
   args: {},
@@ -71,39 +70,40 @@ const live = Run.toLayer(({ session }) =>
 
 function listeners(h: SiteView<string>, policy: Policy, reading?: Reading) {
   const { path, snapshot, exactHits } = reading ?? {}
-  const rule = (text: string, wins: boolean) =>
-    h.li.attr("data-winner", wins ? "true" : undefined).children(h.code(text), wins && h.strong("Selected"))
+  const rule = (owner: string, text: string, wins: boolean) =>
+    h.li
+      .attr("data-winner", wins ? "true" : undefined)
+      .children(h.span(owner, wins && h.strong("Selected")), h.code(text))
   return h.ul
     .class("dd-rules")
     .children(
-      policy === "exact" && rule("on(State.defect(Publishing), ScopeFallback)", path === "ScopeFallback"),
+      policy === "exact" &&
+        rule("Publishing", "on(State.defect(Publishing), ScopeFallback)", path === "ScopeFallback"),
       policy === "parallel"
-        ? rule("on(Publish.Defect) · stay", exactHits === 1)
+        ? rule("Publishing", "on(Publish.Defect) · stay", exactHits === 1)
         : rule(
+            "Publishing",
             "on(Publish.Defect, Halted)" + (policy === "guarded" ? ".when(() => false)" : ""),
             path === "Halted",
           ),
       policy === "parallel"
-        ? rule("on(State.defect(Active), IndexOffline)", path === "IndexOffline")
+        ? rule("Active", "on(State.defect(Active), IndexOffline)", path === "IndexOffline")
         : policy !== "unhandled" &&
-            rule("on(State.defect(Release), IndexOffline)", path === "IndexOffline"),
+            rule("Release", "on(State.defect(Release), IndexOffline)", path === "IndexOffline"),
       policy === "unhandled" &&
         h.li
           .attr("data-miss", snapshot === "InstanceParked" ? "true" : undefined)
           .children("No matching defect rule for Index"),
-      rule(
-        snapshot === "Escalated"
-          ? "Publish.Error → then.escalate()"
-          : "Publish.Error → .orElse(…) → Blocked",
-        path === "Blocked" || snapshot === "Escalated",
-      ),
+      rule("Publishing", 'Publish.Error · .when("forward") → then.escalate()', snapshot === "Escalated"),
+      rule("Publishing", "Publish.Error · .orElse(…) → Blocked", path === "Blocked"),
     )
 }
 
-function decision(reading?: Reading, trigger?: Trigger) {
+function decision(reading?: Reading) {
   if (!reading) return ["Starting", "Opening Release"] as const
   if (reading.snapshot === "InstanceParked") return ["Parked", "Index.Defect reached the root"] as const
   if (reading.snapshot === "Escalated") return ["Escalated", "Publish.Error · terminal cause"] as const
+  const { trigger } = reading
   if (!trigger) return ["Running", "Waiting for an outcome"] as const
   if (reading.exactHits) return ["Handled", "Publish.Defect · stayed in Active"] as const
   const outcome =
@@ -111,9 +111,9 @@ function decision(reading?: Reading, trigger?: Trigger) {
   return ["Handled", outcome + " → " + reading.path] as const
 }
 
-function probes(h: SiteView<string>, { reading, trigger, policy }: Session) {
+function probes(h: SiteView<string>, { reading, policy }: Session) {
   const incident = reading?.parked[0]
-  const [status, result] = decision(reading, trigger)
+  const [status, result] = decision(reading)
   const probe = (name: string, value: string) => h.li(h.code(name), h.span(value))
   return h.div
     .class("dd-probes")
@@ -152,7 +152,10 @@ function probes(h: SiteView<string>, { reading, trigger, policy }: Session) {
                 " · duty " +
                 incident.duties.map((d) => d.kind).join(", "),
             ),
-            h.code("cause " + JSON.stringify(incident.cause)),
+            h.code(
+              "cause: " +
+                incident.cause.map(({ kind, index }) => kind + " (index " + index + ")").join(", "),
+            ),
             h.a.attr("href", "/docs/operations/incidents-and-parking").children("Incidents & Parking →"),
           ),
     )
@@ -173,9 +176,8 @@ const Panel = Component.provide(
       if (action === "updated") return { session: current, busy: !current.reading && !current.error }
       const trigger = triggers.find((key) => key === action)
       const policy = policies.find((key) => key === action) ?? current.policy
-      const reuse = trigger && !$.model.busy && !current.error && !current.trigger
+      const reuse = trigger && !$.model.busy && !current.error && !current.reading?.trigger
       const session = reuse ? current : new Session({ policy })
-      if (trigger) session.trigger = trigger
       Queue.offerUnsafe(session.actions, trigger)
       const next = { session, busy: true }
       return reuse ? next : $.set(next).run(Run.make({ session }))
@@ -185,9 +187,11 @@ const Panel = Component.provide(
       const button = (key: keyof typeof labels, pressed?: boolean) =>
         h.button
           .key(key)
+          .disabled(key === "reset" && !busy && !error && !reading?.trigger)
           .attrs({
             type: "button",
             "data-command": key,
+            "data-active": key === reading?.trigger ? "true" : undefined,
             "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
           })
           .on("click", key)
@@ -198,6 +202,7 @@ const Panel = Component.provide(
           .attr("data-work", status)
           .children(h.code(name), status ?? "Starting")
       const path = reading?.path ?? (policy === "parallel" ? "Active" : "Publishing")
+      const status = reading?.snapshot === "InstanceParked" ? "Parked" : reading?.snapshot
       return h.div
         .class("dd-panel")
         .attrs({
@@ -207,9 +212,7 @@ const Panel = Component.provide(
           "aria-busy": busy ? "true" : "false",
         })
         .children(
-          h.div
-            .class("dd-head")
-            .children(h.h3(title), h.code("StatechartEngine.layerMemory"), button("reset")),
+          h.div.class("dd-head").children(h.h3(title), button("reset")),
           h.div.class("dd-controls").children(
             h.div
               .class("dd-policies")
@@ -231,7 +234,9 @@ const Panel = Component.provide(
                     .class("dd-path")
                     .children(
                       h.strong("Release → " + path),
-                      h.span.class("dd-badge").children(reading ? "seq " + reading.seq : "…"),
+                      h.span
+                        .class("dd-badge")
+                        .children(reading ? "seq " + reading.seq + " · " + status : "…"),
                     ),
                   path === "Active" && h.code("Work → Publishing  |  Audit"),
                   h.div
@@ -242,6 +247,7 @@ const Panel = Component.provide(
                 ),
               probes(h, session),
             ),
+          h.div.class("dd-engine").children(h.code("StatechartEngine.layerMemory")),
         )
     },
   }),
