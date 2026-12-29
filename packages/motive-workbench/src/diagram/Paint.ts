@@ -1,6 +1,7 @@
 import * as ReadModel from "@radiantops/motive-ui/ReadModel"
 import type { DiagramProps } from "../Contracts.js"
 import type { ColorToken } from "../theme/Palette.js"
+import { ownership } from "./Ownership.js"
 import type { DiagramEdge } from "./Measure.js"
 
 export type PaintProps = Pick<
@@ -70,6 +71,7 @@ export function selectionPaint(edges: readonly DiagramEdge[], props: PaintProps)
       const minus = exited.has(id)
       const evidence =
         state.kind === "History" ? undefined : observations(temporal?.states, state.identity.path)
+      const work = ownership(state)
       const title = [
         state.identity.id,
         state.containmentRole === "Region" && "Region",
@@ -77,18 +79,19 @@ export function selectionPaint(edges: readonly DiagramEdge[], props: PaintProps)
         isActive && "Active",
         plus && "Entered",
         minus && "Exited",
+        ...work.map((item) => item.title),
         evidence?.description,
       ]
         .filter(Boolean)
         .join(", ")
-      return { isActive, plus, minus, evidence, title, emphasis: emphasis(id) }
+      return { work, isActive, plus, minus, evidence, title, emphasis: emphasis(id) }
     },
     route(edge: DiagramEdge) {
       const id = edge.id.value
       const branches = executed.get(id)
       const ran = branches !== undefined
       const { fact } = edge
-      const outcomes = fact && (fact.alternatives ?? [fact])
+      const outcomes = fact ? (fact.alternatives ?? [fact]) : []
       const leads = targetBranches(edge)
       const taken = new Set<number>()
       const shown = new Set<string>()
@@ -127,24 +130,37 @@ export function selectionPaint(edges: readonly DiagramEdge[], props: PaintProps)
       const targets = [...new Set(fact && pathsOf(fact.targets))]
         .filter((path) => !shown.has(path))
         .join(", ")
-      const still = outcomes?.map((outcome) => ReadModel.movementOf(outcome)) ?? []
+      const still = outcomes.map(ReadModel.movementOf)
       const kind =
         edge.kind === "stay"
           ? [...new Set(still.map((movement) => (movement === "Escalate" ? "Escalate" : "Stay")))].join(
               " or ",
             )
           : edge.kind === "reentry" && "Reenter"
+      // All branches share a source port. A mixed match cannot promise
+      // that taking this rule always preserves the parent.
+      const internal =
+        edge.kind === "direct" &&
+        fact?.kind === "Internal" &&
+        outcomes.every((arm) => !arm.escalates && !arm.reentry) &&
+        fact.targets.every(
+          ({ path }) =>
+            path !== fact.identity.sourcePath &&
+            (!fact.identity.sourcePath || path.startsWith(fact.identity.sourcePath + ".")),
+        )
       const title = [
         edge.kind === "history" ? "History default" : edge.label || "Initial",
         ...(ran ? results : [kind]),
         targets && (ran ? "other targets: " : "to ") + targets,
-        candidate && "Potential exit before guards",
+        internal && "Parent stays active",
+        candidate && (internal ? "Before guards" : "Potential exit before guards"),
         evidence?.description,
       ]
         .filter(Boolean)
         .join(", ")
       return {
         ran,
+        internal,
         /** Whether the arrow to this target is one that ran. */
         reached: (target: number) => taken.has(target),
         /** It ran and left the machine where it was, so no arrow did. */

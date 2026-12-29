@@ -12,6 +12,7 @@ import type {
 import * as Diagram from "@radiantops/motive-workbench/Diagram"
 import { themeCss } from "@radiantops/motive-workbench/Theme"
 import { lamps } from "./diagram-lamp.js"
+import { recovery } from "./diagram-recovery.js"
 import {
   branchRows,
   edited,
@@ -414,6 +415,14 @@ async function acquire() {
   }
   return {
     prepareLamps,
+    showRecovery: () =>
+      change({
+        model: recovery("retain"),
+        layout: null,
+        signals: null,
+        paintMode: "model",
+        motion: "reduced",
+      }),
     prepareBranches,
     branches,
     beat,

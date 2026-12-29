@@ -114,7 +114,11 @@ function pointerTarget(stage: HTMLElement, event: PointerEvent) {
   for (const hit of hits) {
     if (hit === stage) break
     if (!(hit instanceof SVGElement) || !stage.contains(hit)) continue
-    if (hit.matches("text, [data-edge-label] *, [data-node-hit], [data-kind='History'] > circle")) {
+    if (
+      hit.matches(
+        "text, [data-edge-label] *, [data-internal-anchor] circle, [data-node-hit], [data-kind='History'] > circle",
+      )
+    ) {
       const id = semantic(hit)
       if (id) return id
     }
@@ -335,6 +339,7 @@ function connect(host: HTMLElement, first: Binding) {
       return
     }
     view = { width, height }
+    host.style.setProperty("--motive-stage-height", height + "px")
     syncSvgSize()
     emit({ _tag: "Measure", width, height })
     if (props.layout) fit()
@@ -420,6 +425,20 @@ function connect(host: HTMLElement, first: Binding) {
     options,
   )
   stage.addEventListener("pointerleave", () => brush(undefined), options)
+  // Dismiss the legend before the stage or an enclosing Workbench handles Escape.
+  host.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || event.isComposing) return
+      const toggle = host.querySelector<HTMLButtonElement>('[data-legend-toggle][aria-expanded="true"]')
+      if (!toggle) return
+      event.stopPropagation()
+      event.preventDefault()
+      toggle.focus({ preventScroll: true })
+      toggle.click()
+    },
+    { ...options, capture: true },
+  )
   stage.addEventListener(
     "keydown",
     (event) => {

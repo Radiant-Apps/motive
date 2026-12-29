@@ -987,6 +987,48 @@ async function interactions({
   metrics.extraLayouts = (await report()).requests.length - baseline
   assert.equal(metrics.extraLayouts, 0)
   console.log(JSON.stringify(metrics))
+
+  // Escape takes precedence over clearing diagram focus on a wide canvas.
+  await click(await center("[data-legend-toggle]"))
+  await evaluate('document.querySelector("[data-anchor]").focus()')
+  await key("Escape")
+  await settle()
+  assert.equal(await focused(), "legend")
+  assert.equal(await evaluate('document.querySelector("[data-legend]").hidden'), true)
+
+  await size(320, 844, 2)
+  await evaluate("service.layout()")
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] })
+  await click(await center("[data-legend-toggle]"))
+  assert.equal(await evaluate('document.querySelector("[data-stage]").inert'), true)
+  // The two rings stay at opposite ends of their state boxes without color.
+  const sides = await evaluate(`["Done", "Active"].map(name => {
+    const item = [...document.querySelectorAll("[data-key-group] div")].find(el => el.lastChild.textContent === name)
+    const marker = item.querySelector("circle").getBoundingClientRect()
+    const box = item.querySelector("rect").getBoundingClientRect()
+    return marker.left + marker.right < box.left + box.right ? "left" : "right"
+  })`)
+  assert.deepEqual(sides, ["left", "right"])
+  await key("Tab")
+  assert.equal(await evaluate('document.activeElement.matches("[data-legend]")'), true)
+  await key("Escape")
+  await settle()
+  assert.equal(await focused(), "legend")
+  assert.equal(await evaluate('document.querySelector("[data-stage]").inert'), false)
+  await key("Tab")
+  assert.equal(await focused(), "state:")
+  await send("Emulation.setEmulatedMedia", { features: [] })
+
+  await evaluate("service.showRecovery(); service.settled()")
+  await evaluate("service.layout()")
+  const anchor = await center("[data-internal-anchor] circle")
+  const anchorPoint = { x: anchor.x, y: anchor.y + 1 }
+  const hits = await evaluate(`document.elementsFromPoint(${anchorPoint.x},${anchorPoint.y})
+    .filter(el => el.matches("[data-internal-anchor] circle, [data-node-hit]"))
+    .map(el => el.closest("[data-route]")?.dataset.route ?? el.closest("[data-state]").dataset.state)`)
+  assert.deepEqual(hits, ["transition:#1", "state:"])
+  await click(anchorPoint)
+  assert.equal((await report()).opened.at(-1), "transition:#1")
 }
 
 /** Check the branch and the state at the end of each arrow that is painted as executed. */

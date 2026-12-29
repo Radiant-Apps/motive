@@ -346,6 +346,20 @@ it.effect("HTTP operators authorize reads on the routed chart and check every ou
     expect(yield* poll("42", "retry")).toEqual(disposition)
     expect(yield* read("42", "unknown")).toBeUndefined()
     expect(yield* poll("42", "unknown")).toBeUndefined()
+    for (const [operation, key] of [
+      ["incident", "incidentId"],
+      ["disposition", "requestId"],
+    ] as const) {
+      const reply = yield* Effect.promise(() =>
+        fetch(`http://127.0.0.1:${address.port}/statecharts/Ticket/ops/${operation}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ instanceId: "42", [key]: "unknown" }),
+        }),
+      )
+      expect(reply.status).toBe(200)
+      expect(yield* Effect.promise(() => reply.json())).toBeNull()
+    }
     expect(yield* Effect.flip(read("42", "broken"))).toEqual(new AccessDenied())
     expect(yield* Effect.flip(poll("42", "foreign"))).toEqual(new AccessDenied())
     expect(yield* Effect.flip(poll("42", "mismatched"))).toEqual(new AccessDenied())

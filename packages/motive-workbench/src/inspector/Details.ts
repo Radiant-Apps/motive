@@ -1,3 +1,4 @@
+import { Delivery } from "@radiantops/motive/driver"
 import { ReadModel } from "@radiantops/motive-ui"
 import { DateTime, Option, Predicate, Schema } from "effect"
 import { EventOutbox } from "../controls/EventOutbox.js"
@@ -100,8 +101,53 @@ function coordinate(h: Ui, c: Coordinate) {
     )
 }
 
+function workLabels({ selected, views }: ReadModel.Inspection) {
+  const root = selected.identity.chartName
+  // The activity key is a Ref, even for a single. Only the saved member
+  // tells us the authored family key (which may itself be empty).
+  const keys = new Map(selected.snapshot.activities.map((member) => [member.ref, member.key]))
+  const label = (path: string, name: string, key?: string) =>
+    `${path || root} · ${name}${key === undefined ? "" : `[${JSON.stringify(key)}]`}`
+  // Stopped members no longer appear in the snapshot. Their owner either
+  // left in this step or still owns the replacement in the active tree.
+  const mounts = new Map<string, NonNullable<ReadModel.StateAnatomy["mounts"]>[number]>()
+  const add = (state: ReadModel.StateFact) => {
+    for (const mount of state.anatomy.mounts ?? []) mounts.set(mount.id, mount)
+  }
+  const visit = (node: ReadModel.ConfigurationFact) => {
+    add(node.state)
+    node.children.forEach(visit)
+  }
+  const { canceledTimerKeys, stoppedActivityKeys } = selected.schedule
+  if (selected.matchesChart && (canceledTimerKeys.length || stoppedActivityKeys.length)) {
+    views.now.configuration.forEach(visit)
+    for (const step of views.step.microsteps) for (const exit of step.exited) add(exit.state)
+  }
+  const stopped = (key: string, kind: "Timer" | "Activity") => {
+    if (kind === "Timer" && key.startsWith("timer/")) {
+      const name = ReadModel.timerOccurrenceFromKey(key)
+      if (name) return label(key.split("/")[1]!, name)
+    }
+    const ref = Schema.decodeOption(Delivery.Ref)(key)
+    if (Option.isSome(ref)) {
+      const [, chart, instance, id, member] = ref.value
+      const mount = mounts.get(id)
+      if (chart === root && instance === selected.identity.instanceId && mount?.kind === kind)
+        return label(mount.statePath, mount.name, member ?? undefined)
+    }
+    return `${kind} · occurrence unavailable`
+  }
+  return {
+    timer: (t: ReadModel.TimerArmedFact) => label(t.statePath, t.timer, t.memberKey),
+    activity: (a: ReadModel.ActivityFact | ReadModel.ActivityStartedFact) =>
+      label(a.statePath, a.invokeId, keys.get(a.key)),
+    stopped,
+  }
+}
+
 export const SnapshotInspector = surface("MotiveSnapshotInspector", props, (h) => {
   const now = h.props.inspection.views.now
+  const labels = workLabels(h.props.inspection)
   const { snapshot } = now
   const families = now.mountedFamilies
   // The tree above already identifies every active state. Show its fields
@@ -151,8 +197,7 @@ export const SnapshotInspector = surface("MotiveSnapshotInspector", props, (h) =
               .key(timer.key)
               .class("mw-group")
               .children(
-                line(h, timer.timer, `Armed #${timer.position}`),
-                timer.memberKey !== undefined && line(h, "Member", JSON.stringify(timer.memberKey)),
+                line(h, labels.timer(timer), `Armed #${timer.position}`),
                 Option.isSome(remainingMillis)
                   ? h.output
                       .class("mw-countdown")
@@ -176,10 +221,8 @@ export const SnapshotInspector = surface("MotiveSnapshotInspector", props, (h) =
               .key(activity.key)
               .class("mw-group")
               .children(
-                line(h, activity.invokeId, activity.status),
-                line(
-                  h,
-                  activity.statePath || "Root",
+                line(h, labels.activity(activity), activity.status),
+                h.code.children(
                   `${activity.src === undefined ? "Armed" : `${activity.src} · armed`} #${activity.position}`,
                 ),
                 Option.isSome(activity.attempt) && line(h, "Attempt", String(activity.attempt.value)),
@@ -310,6 +353,11 @@ export const MacrostepDetails = surface("MotiveMacrostepDetails", props, (h) => 
   const { cause, causeKind, candidates, microsteps, result, retry, schedule, families } =
     inspection.views.step
   const { seq } = inspection.selected.identity
+  const labels = workLabels(inspection)
+  const side = (value: Schema.Json | undefined) =>
+    value === undefined
+      ? h.span.class("mw-meta").children("absent")
+      : h.code.children(JSON.stringify(value))
   const deliveries = outbox?.filter((item) => item.seq === seq)
   const extra = inspection.selected.effects.filter(
     (e) => (e.kind !== "Emit" && e.kind !== "Send") || !microsteps.some((m) => m.effects.includes(e)),
@@ -389,18 +437,22 @@ export const MacrostepDetails = surface("MotiveMacrostepDetails", props, (h) => 
             .children("Exact predecessor unavailable. Facet changes cannot be determined.")
         : !result.dataChanges.length
           ? h.p.class("mw-meta").children("No facet changes.")
-          : h.ol.class("mw-list").children(
-              result.dataChanges.map((change) =>
-                h.li
-                  .class("mw-group")
-                  .attr("data-change", change.kind)
-                  .children(
-                    line(h, change.kind, change.name),
-                    change.before !== undefined && line(h, "Before", jsonText(change.before)),
-                    change.after !== undefined && line(h, "After", jsonText(change.after)),
-                  ),
+          : h.ol
+              .class("mw-list")
+              .children(
+                result.dataChanges.map((change) =>
+                  h.li
+                    .class("mw-group mw-change")
+                    .attr("data-change", change.kind)
+                    .children(
+                      h.code.class("mw-field-name").children(change.name),
+                      ": ",
+                      side(change.before),
+                      " → ",
+                      side(change.after),
+                    ),
+                ),
               ),
-            ),
     ),
     schedule.armed.length +
       schedule.canceledTimerKeys.length +
@@ -411,10 +463,10 @@ export const MacrostepDetails = surface("MotiveMacrostepDetails", props, (h) => 
         h,
         "Schedule",
         h.div.children(
-          schedule.armed.map((timer) => line(h, "Armed", timer.key)),
-          schedule.canceledTimerKeys.map((key) => line(h, "Canceled", key)),
-          schedule.started.map((a) => line(h, "Started", `${a.invokeId} · ${a.key}`)),
-          schedule.stoppedActivityKeys.map((key) => line(h, "Stopped", key)),
+          schedule.armed.map((timer) => line(h, "Armed", labels.timer(timer))),
+          schedule.canceledTimerKeys.map((key) => line(h, "Canceled", labels.stopped(key, "Timer"))),
+          schedule.started.map((a) => line(h, "Started", labels.activity(a))),
+          schedule.stoppedActivityKeys.map((key) => line(h, "Stopped", labels.stopped(key, "Activity"))),
         ),
       ),
     families.armedKeys.length + families.canceledKeys.length > 0 &&

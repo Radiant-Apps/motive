@@ -322,6 +322,8 @@ export type WorkerWireMessage =
       readonly streamId: string
       readonly generation: string
       readonly error?: unknown
+      /** Absent for a full shared inbox and on older workers. */
+      readonly streamLimit?: true
     }
   | {
       readonly __motiveBrowser: typeof BrowserWireVersion

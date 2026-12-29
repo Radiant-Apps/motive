@@ -86,9 +86,9 @@ const outbox: readonly WorkbenchOutboxItem[] = [
 ]
 const rows: ReadModel.InspectStepRow[] = []
 const heads = new Map<number, ReadModel.InspectHeadRow>()
-const frames = new Map<number, Frame>()
+let live: Frame
 const resolve = W.ResolveWindow.of(({ input }) =>
-  frames.has(input.pendingSeq)
+  rows[input.pendingSeq - 1]?.seq === input.pendingSeq
     ? Effect.succeed({ fromSeq: 1, toSeq: rows.length })
     : Effect.fail(new W.RowResolutionError({ seq: input.pendingSeq, reason: "truncation" })),
 )
@@ -142,18 +142,17 @@ const explorer = Effect.gen(function* () {
   yield* bench.start()
   yield* bench.awaitPresent(W.chart.at(W.Ready))
 
-  // Keep the native frames the worker actually returned. Timeline rows carry
-  // inspection evidence, but do not retain the program needed by Simulator.
+  // As after a cold load, only the live head is available as a native frame.
   const append = Effect.fnUntraced(function* (frame: Frame) {
     if (frame.seq === rows.length) return
     const [entry] = (yield* subject.timeline({ fromSeq: frame.seq, limit: 1 })).entries
     if (!entry || entry.seq !== frame.seq || frame.seq !== rows.length + 1)
       throw new Error("Non-contiguous incident timeline at #" + frame.seq)
     const head = yield* checkpoint
-    frames.set(frame.seq, frame)
+    live = frame
     rows.push(ReadModel.inspectStepRow(target, entry))
     // A checkpoint read can race the next commit. Keep the intervening
-    // frames but only publish a head after its own row has arrived.
+    // rows but only publish a head after its own row has arrived.
     if (head.seq !== frame.seq) return
     heads.set(head.seq, head)
     yield* bench.send.CoherentHeadResolved({ seq: head.seq, retainedStartSeq: 1 })
@@ -173,12 +172,8 @@ const explorer = Effect.gen(function* () {
   const fork = yield* makeForkBridge({
     chart,
     timers: { Review: reviewMillis },
-    snapshotAt: (seq) => frames.get(seq),
-    live: () => {
-      const current = frames.get(rows.length)
-      if (!current) throw new Error("Missing live incident frame")
-      return current
-    },
+    snapshotAt: (seq) => rows[seq - 1],
+    live: () => live,
   })
   const controller = yield* bindWorkbenchChart(
     bench,

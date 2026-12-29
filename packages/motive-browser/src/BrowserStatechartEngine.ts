@@ -574,7 +574,14 @@ export function runWithRuntime<E = never, R = never>(
             const { streamId } = m
             if (peer.streams.has(streamId)) return peer.drop()
             const release = reserve(streams, id, maximumStreams)
-            if (!release) return overflow(peer, m, maximumStreams)
+            if (!release)
+              return peer.post({
+                ...base,
+                kind: "StreamEnd",
+                streamId,
+                error: refusal(m.op, maximumStreams),
+                streamLimit: true,
+              })
             const stream: { fiber?: Fiber.Fiber<void> } = {}
             peer.streams.set(streamId, stream)
             // A close can arrive before dispatch, followed by a new open with the same ID.
