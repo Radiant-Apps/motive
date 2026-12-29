@@ -56,7 +56,7 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 3, 3, 3, 3, 3, 3, 1, 3, 0, 3, 1, 1])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 3, 3, 3, 3, 3, 3, 0, 3, 0, 3, 1, 1])
   expect(examples.map((e) => e.id)).toEqual([
     ...Object.keys(paths),
     "recovery-readiness-01",
@@ -80,8 +80,8 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(29)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(23)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(28)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(22)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
