@@ -1,5 +1,6 @@
 // Run pnpm run build and pnpm --filter @radiantops/motive-site run build:site before this proof.
 // Without arguments it runs every part. Name one or more parts to run only those.
+// Set MOTIVE_CAPTURE_PAGES=1 to keep PNGs of passing page sweeps as well as failures.
 import assert from "node:assert/strict"
 import { channel, findChrome, type Send } from "../../../scripts/chromium.ts"
 import { spawn } from "node:child_process"
@@ -463,12 +464,12 @@ function driver({ send, evaluate: ask, wait }: Chrome) {
         a.animationName !== "motive-wire-flow")`)
   }
   async function capture(name: string, width?: number, height?: number, directory = screenshots) {
-    if (
-      name !== "scrolly-source" &&
-      name !== "failure" &&
-      (await evaluate('!!document.querySelector(".ms-lesson")'))
-    )
+    const failure = name.startsWith("failure-")
+    if (name !== "scrolly-source" && !failure && (await evaluate('!!document.querySelector(".ms-lesson")')))
       await settleLesson()
+    // Still wait for lesson layout and run all the viewport checks in visual().
+    if (!failure && process.argv[2]?.startsWith("pages-") && process.env.MOTIVE_CAPTURE_PAGES !== "1")
+      return false
     const { data } = await send("Page.captureScreenshot", { format: "png", fromSurface: true })
     const png = Buffer.from(data, "base64")
     if (width !== undefined)
@@ -476,6 +477,7 @@ function driver({ send, evaluate: ask, wait }: Chrome) {
     const path = join(directory, name + ".png")
     await writeFile(path, png)
     hashes.set(relative(screenshots, path), createHash("sha256").update(png).digest("hex"))
+    return true
   }
   const mouse = (
     type: "mouseMoved" | "mousePressed" | "mouseReleased",
@@ -2698,8 +2700,7 @@ async function photo(ui: UI, name: string, width = 1440, height = 900, theme = "
     )
   })
   const file = name + "-" + (width === 1440 ? "desktop" : "mobile") + (pane ? "-" + pane : "") + "-" + theme
-  await ui.capture(file, width, height, captureDir)
-  saved.push(file + ".png")
+  if (await ui.capture(file, width, height, captureDir)) saved.push(file + ".png")
 }
 
 async function cover(ui: UI, name: string) {
@@ -6077,6 +6078,15 @@ async function prove(name: string, directory: string) {
     return { ...result, browser: site?.chrome.version, screenshots }
   } catch (error) {
     console.error(error)
+    const report = {
+      part: name,
+      error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+      actions: acts,
+      browser: site?.chrome.version,
+      freezes: freezes.flat(),
+      elapsedMs: Math.round(performance.now() - started),
+    }
+    await writeFile(join(screenshots, name + ".json"), JSON.stringify(report, null, 2) + "\n")
     if (site) await explain(site.ui, site.chrome, name)
     throw new Error("The part " + name + " failed")
   }

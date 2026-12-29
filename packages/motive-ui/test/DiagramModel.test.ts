@@ -144,7 +144,7 @@ describe("DiagramModel", () => {
         }),
       ),
     )
-    expect(mixedResult).toMatchObject({
+    expect(mixedResult, "selected step crossed chart identities").toMatchObject({
       _tag: "Failure",
       failure: {
         _tag: "DiagramIdentityMismatch",

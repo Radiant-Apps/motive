@@ -88,7 +88,7 @@ it.effect("counts a second Previous from the pending row and interrupts the firs
     expect(first).toMatchObject({ site: "manual", pendingSeq: 11 })
     expect((yield* client.send.SelectPreviousMacrostep())._tag).toBe("Handled")
     const second = yield* next
-    expect(second.pendingSeq).toBe(10)
+    expect(second.pendingSeq, "second Previous ignored the pending row").toBe(10)
     yield* Deferred.await(first.interrupted)
     expect(data(yield* client.snapshot)).toMatchObject({
       pendingSeq: 10,
@@ -242,7 +242,7 @@ it.effect("rearms a spent offline cadence but never restarts playback paused dur
     expect((yield* client.snapshot).timers).toHaveLength(0)
     yield* client.send.ReconnectCompleted()
     yield* confirm
-    expect((yield* client.snapshot).timers).toHaveLength(1)
+    expect((yield* client.snapshot).timers, "spent offline cadence did not rearm").toHaveLength(1)
     yield* TestClock.adjust(750)
     const read = yield* next
     expect(read.pendingSeq).toBe(10)
@@ -609,7 +609,7 @@ it.effect("deposition cancels outstanding work and refuses every navigation comm
         new Command.RequestWindow(retainedWindow),
       ]) {
         const refused = Result.getOrThrow(deposed.send(event))
-        expect(refused.trace.at(-1)?.outcome).toBe("Unhandled")
+        expect(refused.trace.at(-1)?.outcome, "deposed owner accepted navigation").toBe("Unhandled")
         expect(refused.snapshot.seq).toBe(deposed.snapshot.seq)
       }
       const focused = Result.getOrThrow(

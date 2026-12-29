@@ -1,131 +1,55 @@
-import assert from "node:assert/strict"
-import { cpSync } from "node:fs"
-import { basename, join } from "node:path"
-import { execute, fresh, hash, json, read, root, write } from "../../motive/scripts/compiler.ts"
+import { falsify, workspace } from "../../../scripts/falsify.ts"
 
-// Mutate an isolated copy. Neither an import failure nor a timeout counts
-// as a detection. The named test must fail for the predicted reason.
-const cases: [string, string, string, string, string, string, RegExp][] = [
-  [
-    "previous success",
-    "Render",
-    "return cases.failure(result.cause)",
-    'return result.previousSuccess._tag==="Some" ? render(result.previousSuccess.value,cases) : cases.failure(result.cause)',
-    "Ticket",
-    "hides a previous success",
-    /private.*Denied/,
-  ],
-  [
-    "one stream per selection",
-    "Client",
-    "changes.set(client, atom)",
-    "changes.delete(client)",
-    "Graph",
-    "shares nine independent selections",
-    /expected 9 to be 1/,
-  ],
-  [
-    "business key",
-    "Client",
-    "prior : fromClient(current))",
-    "prior : Object.assign(fromClient(current),{key}))",
-    "Graph",
-    "keys a replaced N-001",
-    /expected .*N-001.* to be/,
-  ],
-  [
-    "history restore",
-    "ChartUI",
-    "restore: false,",
-    "restore: undefined,",
-    "Ticket",
-    "mounts an in-memory ticket",
-    /expected undefined to be false/,
-  ],
-  [
-    "stale frame",
-    "Remote",
-    "if (frame.position.seq < min) return Effect.succeed(false)",
-    "",
-    "Remote",
-    "keeps the greatest position",
-    /REGRESSION.*CURRENT/,
-  ],
-  [
-    "cold hydration",
-    "Remote",
-    'if (result._tag === "Some") remember(result.value.position)',
-    "",
-    "Hydration",
-    "adopts the server button",
-    /expected undefined to be 2/,
-  ],
-]
-const dir = fresh("ui-falsification")
-const workspace = join(root, "../..")
-const copy = join(dir, "workspace")
-const ui = "packages/motive-ui-effect"
-cpSync(workspace, copy, {
-  recursive: true,
-  filter: (file) =>
-    ![".git", ".jj", "node_modules", ".local", "dist", "notes", "probes", "verification"].includes(
-      basename(file),
-    ),
-})
-execute(copy, ["pnpm", "install", "--frozen-lockfile", "--offline"], join(dir, "install.log"))
-const run = (stage: string, name?: string, test?: string) => {
-  const file = join(dir, stage + ".json")
-  const args = [
-    "pnpm",
-    "exec",
-    "vitest",
-    "run",
-    ui + "/test" + (name ? "/" + name + ".test.ts" : ""),
-    "--maxWorkers=4",
-    "--reporter=json",
-    "--outputFile=" + file,
-  ]
-  if (test) args.push("-t", test)
-  const { status } = execute(copy, args, join(dir, stage + ".log"), { failing: Boolean(test) })
-  const report: import("../../motive/scripts/compiler.ts").TestReport = JSON.parse(read(file))
-  if (!test) {
-    assert.equal(status, 0)
-    assert(report.numPassedTests > 0)
-    assert.equal(report.numFailedTests, 0)
-    return report.numPassedTests
-  }
-  assert.equal(status, 1)
-  const failed = report.testResults.flatMap((suite) =>
-    suite.assertionResults.filter((item) => item.status === "failed"),
-  )
-  assert.equal(failed.length, 1)
-  const [hit] = failed
-  assert(hit)
-  assert(hit.fullName.includes(test))
-  return hit.failureMessages.join("\n")
+const cases = {
+  "previous success": {
+    file: "Render.ts",
+    needle: "return cases.failure(result.cause)",
+    replacement:
+      'return result.previousSuccess._tag==="Some" ? render(result.previousSuccess.value,cases) : cases.failure(result.cause)',
+    suite: "Ticket",
+    test: "hides a previous success even when AsyncResult retained it in Failure",
+    expected: /private.*Denied/,
+  },
+  "one stream per selection": {
+    file: "Client.ts",
+    needle: "changes.set(client, atom)",
+    replacement: "changes.delete(client)",
+    suite: "Graph",
+    test: "shares nine independent selections on one Node and releases only the final reader per registry",
+    expected: /expected 9 to be 1/,
+  },
+  "business key": {
+    file: "Client.ts",
+    needle: "prior : fromClient(current))",
+    replacement: "prior : Object.assign(fromClient(current),{key}))",
+    suite: "Graph",
+    test: "keys a replaced N-001 by incarnation and resets the child component without retargeting captured clients",
+    expected: /expected .*N-001.* to be/,
+  },
+  "history restore": {
+    file: "ChartUI.ts",
+    needle: "restore: false,",
+    replacement: "restore: undefined,",
+    suite: "Ticket",
+    test: "mounts an in-memory ticket and forwards clicks with no restorable model",
+    expected: /expected undefined to be false/,
+  },
+  "stale frame": {
+    file: "Remote.ts",
+    needle: "if (frame.position.seq < min) return Effect.succeed(false)",
+    replacement: "",
+    suite: "Remote",
+    test: "keeps the greatest position across receipts, out-of-order delivery, a late read and a replacement handle",
+    expected: /REGRESSION.*CURRENT/,
+  },
+  "cold hydration": {
+    file: "Remote.ts",
+    needle: 'if (result._tag === "Some") remember(result.value.position)',
+    replacement: "",
+    suite: "Hydration",
+    test: "adopts the server button, resumes at its position on a new handle and patches it in place",
+    expected: /expected undefined to be 2/,
+  },
 }
-const before = run("before")
-const results = []
-for (const [name, module, needle, change, file, test, reason] of cases) {
-  const path = join(copy, ui, "src", module + ".ts")
-  const source = read(path)
-  const original = hash(path)
-  assert.equal(source.split(needle).length, 2, "Mutation must be unique: " + name)
-  try {
-    write(path, source.replace(needle, change))
-    assert.notEqual(hash(path), original)
-    const failure = run("mutant-" + results.length, file, test)
-    assert(typeof failure === "string")
-    assert.match(failure, reason)
-    console.log("Detected", name, "in", test)
-    results.push({ name, test, original, mutant: hash(path), failure: failure.split("\n")[0] })
-  } finally {
-    write(path, source)
-    assert.equal(hash(path), original)
-    assert.equal(hash(join(workspace, ui, "src", module + ".ts")), original)
-  }
-}
-const after = run("after")
-assert.equal(before, after)
-console.log(before, "clean tests before and after", results.length, "detected mutations")
-json(join(process.env.ARTIFACTS ?? dir, "mutations.json"), { before, results, after })
+
+falsify(workspace("motive-ui-effect"), cases, { all: true })

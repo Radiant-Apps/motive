@@ -364,7 +364,30 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     check("persistentVolume:", /not assignable to type '(?:undefined|never)'/u, 2)
   }, 360_000)
 
-  it("compiles every lesson program, Playground example and source exhibit and rejects illegal reads and missing auth", async () => {
+  it("bundles the browser client and runs the documented Node entry points", async () => {
+    const { dir, write } = consumer()
+    const browser = await bundleBrowser({ ticket: join(dir, "browser-client.ts") })
+    expect(browser.has("ticket.js")).toBe(true)
+    for (const source of browser.values())
+      expect(source).not.toMatch(/MOTIVE_GATEWAY_SECRET|x-motive-gateway-token|@alchemy\.run\//iu)
+    // TypeScript resolves a .js import to a .ts source. The local Node host cannot.
+    execFileSync(process.execPath, ["--experimental-strip-types", "server.ts"], {
+      cwd: dir,
+      stdio: "pipe",
+      timeout: 10_000,
+    })
+
+    // Assemble the shared Ticket chart, including its Activity and public
+    // view. Importing either endpoint must leave the socket unopened.
+    write("endpoints.ts", 'import "./browser-client.ts"\nimport "./gateway.ts"')
+    execFileSync(process.execPath, ["--experimental-strip-types", "endpoints.ts"], {
+      cwd: dir,
+      stdio: "pipe",
+      timeout: 10_000,
+    })
+  })
+
+  it("compiles every lesson program, Playground example and source exhibit and rejects illegal reads and missing auth", () => {
     const { dir, write, files, compile, ui } = consumer()
     const validAuth = `import * as Motive from "@radiantops/motive-alchemy"
 import { DeskSurface } from "./desk-surface.ts"
@@ -386,25 +409,6 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
       for (const id of ui.keys()) rmSync(join(dir, "program-" + id + ".ts"))
     }
     if (compiler === "typescript-ts6") checkUiPeer()
-    const browser = await bundleBrowser({ ticket: join(dir, "browser-client.ts") })
-    expect(browser.has("ticket.js")).toBe(true)
-    for (const source of browser.values())
-      expect(source).not.toMatch(/MOTIVE_GATEWAY_SECRET|x-motive-gateway-token|@alchemy\.run\//iu)
-    // TypeScript resolves a .js import to a .ts source. The local Node host cannot.
-    execFileSync(process.execPath, ["--experimental-strip-types", "server.ts"], {
-      cwd: dir,
-      stdio: "pipe",
-      timeout: 10_000,
-    })
-
-    // Assemble the shared Ticket chart, including its Activity and public
-    // view. Importing either endpoint must leave the socket unopened.
-    write("endpoints.mjs", 'import "./browser-client.ts"\nimport "./gateway.ts"')
-    execFileSync(process.execPath, ["--experimental-strip-types", "endpoints.mjs"], {
-      cwd: dir,
-      stdio: "pipe",
-      timeout: 10_000,
-    })
 
     // The article invites readers to uncomment this selection. Ensure that
     // both compilers still reject precisely the documented strict read.

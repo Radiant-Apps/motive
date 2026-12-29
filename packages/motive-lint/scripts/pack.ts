@@ -127,6 +127,21 @@ const expected = invalid.map(([line, token, code], i) => [
   line.indexOf(token) + 1,
   code,
 ])
+// Resolution and the installed command belong to the installation. Each
+// compiler still has to emit and execute its own consumer below.
+const parity = execute(
+  project,
+  ["node", "--input-type=module", "-e", runtime],
+  join(artifacts, "parity.log"),
+)
+write(join(project, "chart.ts"), 'class Ready extends State.Atomic<Ready>()("Ready") {}\n')
+const cli = execute(
+  project,
+  [join(project, "node_modules/.bin/motive-lint"), "chart.ts"],
+  join(artifacts, "cli.log"),
+)
+assert.match(cli.stdout, /chart style: 1 source files checked/)
+
 const results = []
 for (const lane of lanes) {
   const version = compilerVersion(lane, dir)
@@ -148,7 +163,6 @@ for (const lane of lanes) {
     const emitted = inspectDeclarations(join(consumer, "dist"))
     write(join(artifacts, key + ".d.ts"), read(join(consumer, "dist/index.d.ts")))
     execute(consumer, ["node", "dist/index.js"], log("esm"))
-    execute(consumer, ["node", "--input-type=module", "-e", runtime], log("parity"))
     write(join(consumer, "invalid.ts"), [...setup, ...invalid.map(([line]) => line)].join("\n") + "\n")
     const result = compile("invalid.ts", "invalid", true)
     assert.notEqual(result.status, 0)
@@ -165,7 +179,7 @@ for (const lane of lanes) {
     console.log(
       version,
       mode,
-      "declarations, ESM/CJS parity and",
+      "declarations, ESM execution and",
       rejected.length,
       "negative diagnostics passed",
     )
@@ -178,5 +192,7 @@ json(join(artifacts, "results.json"), {
   declarations,
   publint: publint.status,
   attw: attw.status,
+  parity: parity.status,
+  cli: cli.status,
   results,
 })

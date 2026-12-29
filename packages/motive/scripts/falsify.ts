@@ -1,4 +1,5 @@
 import { cpSync } from "node:fs"
+import { checkDiagnostics } from "./diagnostics.ts"
 import { basename, join } from "node:path"
 import assert from "node:assert/strict"
 import { directory, execute, fresh, hash, json, read, root, write } from "./compiler.ts"
@@ -7,14 +8,11 @@ import { directory, execute, fresh, hash, json, read, root, write } from "./comp
 // Require the named assertion to fail. A startup failure does not count.
 // Run the same check on the unchanged copy first. If that fails, the check is
 // broken and says nothing about the defect.
-const expectedCount = JSON.parse(read(join(root, "diagnostics/expected.json"))).length
 const cases = {
   "a-types": {
     file: "Statechart.ts",
     edit: (source: string) => source.replace("Work.Coverage<R>", "unknown"),
-    args: ["node", "packages/motive/scripts/proof.ts", "effect"],
-    markers: ["missing missing-outcome.ts:8:17 TS2345 WorkOutcomeNeedsHandler"],
-    pass: "bundler B declarations, smoke and " + expectedCount + " diagnostics",
+    compiler: true,
   },
   "a-assembly": {
     file: "Check.ts",
@@ -57,6 +55,50 @@ const cases = {
     title: "RootValue selects the actual final",
   },
 }
+// The release proof still checks every packed compiler/resolution pair. Here
+// we only need the law being removed, beside its own legal repair. Compile
+// both against the isolated source so unrelated diagnostics fail the proof.
+function checkCoverage(workspace: string, dir: string, mutate: (check: () => number) => number) {
+  const base = join(workspace, "packages/motive/diagnostics")
+  const file = "missing-outcome.ts"
+  const definitions: Parameters<typeof checkDiagnostics>[3] = JSON.parse(read(join(base, "expected.json")))
+  const expected = definitions.filter((row) => row.file === file)
+  assert.equal(expected.length, 1)
+  const [bad, good]: [string, string] = JSON.parse(read(join(base, "repairs.json")))["missing-outcome"]
+  const source = read(join(base, file))
+  assert.equal(source.split(bad).length, 2)
+  write(join(base, "repaired.ts"), source.replace(bad, good))
+  json(join(workspace, "tsconfig.coverage.json"), {
+    extends: "./tsconfig.json",
+    include: ["packages/motive/diagnostics/" + file, "packages/motive/diagnostics/repaired.ts"],
+  })
+  const check = (stage: "control" | "mutant" | "restored") => {
+    const planted = stage === "mutant"
+    const { output, status } = execute(
+      workspace,
+      [
+        join(workspace, "node_modules/.bin/effect-tsgo"),
+        "tsc",
+        "-p",
+        "tsconfig.coverage.json",
+        "--pretty",
+        "false",
+        "--noErrorTruncation",
+      ],
+      join(dir, stage + ".log"),
+      { failing: !planted },
+    )
+    const result = checkDiagnostics(workspace, base, output, planted ? [] : expected, "effect")
+    assert.deepEqual(result.issues, [], output)
+    assert.equal(status, planted ? 0 : 1)
+    return status
+  }
+  const controlExit = check("control")
+  const mutantExit = mutate(() => check("mutant"))
+  const restoredExit = check("restored")
+  return { controlExit, mutantExit, restoredExit, expected }
+}
+
 const work = fresh("mutations")
 const records: Record<string, unknown> = {}
 const only = process.argv.slice(2)
@@ -85,43 +127,37 @@ for (const id of only.length ? only : Object.keys(cases)) {
   const text = read(file)
   const altered = probe.edit(text)
   assert.notEqual(altered, text, "could not apply mutation " + id)
-  const args =
-    "args" in probe
-      ? probe.args
-      : [
-          join(workspace, "node_modules/.bin/vitest"),
-          "run",
-          "packages/motive/test/" + probe.test + ".test.ts",
-          "-t",
-          probe.title,
-        ]
-  const markers =
-    "markers" in probe ? probe.markers : ["FAIL", probe.title, "AssertionError", probe.failure]
-  const control = execute(workspace, args, join(dir, "control.log"))
-  assert(control.output.includes("pass" in probe ? probe.pass : "1 passed"))
-  let changed, result
-  try {
-    write(file, altered)
-    changed = hash(file)
-    assert.notEqual(changed, before)
-    result = execute(workspace, args, join(dir, "mutated.log"), { failing: true })
+  let changed: string | undefined
+  function mutate<T>(check: () => T): T {
+    try {
+      write(file, altered)
+      changed = hash(file)
+      assert.notEqual(changed, before)
+      return check()
+    } finally {
+      write(file, text)
+      assert.equal(hash(file), before)
+    }
+  }
+  function checkRuntime(probe: { test: string; title: string; failure: string }) {
+    const args = [
+      join(workspace, "node_modules/.bin/vitest"),
+      "run",
+      "packages/motive/test/" + probe.test + ".test.ts",
+      "-t",
+      probe.title,
+    ]
+    const markers = ["FAIL", probe.title, "AssertionError", probe.failure]
+    const control = execute(workspace, args, join(dir, "control.log"))
+    assert(control.output.includes("1 passed"))
+    const result = mutate(() => execute(workspace, args, join(dir, "mutated.log"), { failing: true }))
     assert.equal(result.status, 1)
     for (const marker of markers)
       assert(result.output.includes(marker), marker + " was not observed\n" + result.output.slice(0, 1300))
-  } finally {
-    write(file, text)
-    assert.equal(hash(file), before)
+    return { mutantExit: result.status, controlExit: control.status, markers, control: "1 passed" }
   }
-  records[id] = {
-    file: probe.file,
-    before,
-    changed,
-    restored: hash(file),
-    mutantExit: result.status,
-    controlExit: control.status,
-    markers,
-    control: "pass" in probe ? probe.pass : "1 passed",
-  }
+  const evidence = "compiler" in probe ? checkCoverage(workspace, dir, mutate) : checkRuntime(probe)
+  records[id] = { file: probe.file, before, changed, restored: hash(file), ...evidence }
   json(join(work, "mutations.json"), records)
   console.log(id, probe.file, "control passed, mutant rejected, hash restored")
 }
