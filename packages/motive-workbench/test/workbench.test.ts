@@ -11,6 +11,7 @@ import {
   Statechart,
   StatechartEngine,
   States,
+  Timer,
 } from "@radiantops/motive"
 import { Command, Layout, ReadModel, WorkbenchChart as W } from "@radiantops/motive-ui"
 import { layer, Play, TestHost } from "@radiantops/motive-ui-effect/testing"
@@ -519,6 +520,78 @@ const openWith = Effect.fnUntraced(function* (
 })
 const open = openWith(W.ResolveWindow.of(() => Effect.succeed({ fromSeq: 1, toSeq: 3 })))
 
+it.effect(
+  "attributes parallel stays to verified winners, even on a timer restart without a data change",
+  () =>
+    Effect.gen(function* () {
+      const Snooze = Schema.TaggedStruct("Snooze", {})
+      const Assign = Schema.TaggedStruct("Assign", {})
+      const Reminder = Timer.relative("Reminder")
+      const incidentRules = Rules.of<typeof Incident>()
+      class Incident extends State.Parallel<Incident>()("Incident") {
+        static states = States.make(() => [Comms, Mitigation, SlaWatch])
+      }
+      class Comms extends State.Compound<Comms>()("Comms") {
+        static states = States.make(() => [CustomerNotified])
+      }
+      class CustomerNotified extends State.Atomic<CustomerNotified>()("CustomerNotified") {}
+      class Mitigation extends State.Compound<Mitigation>()("Mitigation", {
+        count: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+      }) {
+        static states = States.make(() => [Investigating])
+        static rules = incidentRules(this, ({ on }) => [
+          on(Assign).update(Mitigation, ({ state }) => ({ count: state.count + 1 })),
+          on(Tick),
+        ])
+      }
+      class Investigating extends State.Atomic<Investigating>()("Investigating") {}
+      class SlaWatch extends State.Atomic<SlaWatch>()("SlaWatch") {
+        static rules = incidentRules(this, ({ arm, on }) => [
+          arm(Reminder),
+          on(Reminder.Done),
+          on(Snooze).restart(Reminder),
+          on(Tick),
+        ])
+      }
+      const incident = Statechart.make(Incident, { accepts: [Assign, Snooze, Tick] })
+      yield* incident.register({ timers: { Reminder: () => 1000 } })
+      const subject = (yield* incident.client)(Statechart.id("incident"))
+      yield* subject.start()
+      yield* subject.send.Assign()
+      yield* subject.send.Snooze()
+      yield* subject.send.Tick()
+      const history = (yield* subject.timeline()).entries.map((row) =>
+        ReadModel.inspectStepRow({ chartName: incident.name, instanceId: subject.id }, row),
+      )
+      const { client } = yield* open
+      const cursor = requireNode(workbenchCursor(yield* client.snapshot))
+      const summaries = (entries: typeof history) =>
+        Result.getOrThrow(
+          projectWorkbench(
+            { ...cursor, selectedSeq: 4, liveHeadSeq: 4 },
+            {
+              model: ReadModel.projectStatechart(incident),
+              referenceTime: DateTime.makeUnsafe(0),
+              rows: entries,
+            },
+            { onCommand: () => {} },
+          ),
+        )
+          .rows.slice(1)
+          .map((row) => row.summaryText)
+      expect(summaries(history)).toEqual([
+        "Mitigation · stayed",
+        "SlaWatch · stayed",
+        "Mitigation + SlaWatch · stayed",
+      ])
+      expect(summaries(history.map((row) => ({ ...row, rules: null })))).toEqual([
+        "Stayed",
+        "Stayed",
+        "Stayed",
+      ])
+    }).pipe(Effect.provide(StatechartEngine.layerMemoryWith({ trace: true }))),
+)
+
 it.effect("keeps the path when a compact diary label could name either placement", () =>
   Effect.gen(function* () {
     const Review = Component.make(() => {
@@ -920,6 +993,48 @@ it.effect(
       expect(get(".mw-fork").textContent).toContain("LAST KNOWN @ #3")
       expect(get(".mw-fork").textContent).not.toContain("LIVE @")
     }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
+it.effect("announces a refused fork without replacing the branch and clears the notice on retry", () =>
+  Effect.gen(function* () {
+    const { client, data, fork } = yield* open
+    const errors: unknown[] = []
+    let available = true
+    const bridge = yield* makeForkBridge({
+      ...fork.source,
+      snapshotAt: (seq) => (available ? fork.source.snapshotAt(seq) : undefined),
+    })
+    yield* bridge.open(2)
+    const previous = yield* bridge.current
+    available = false
+    const controller = yield* bindWorkbenchChart(client, () => data, {
+      fork: bridge,
+      onError: (cause) => errors.push(Cause.squash(cause)),
+    })
+    const { root, get } = yield* mount(yield* controller.read)
+    const notice = get('.mw-fork-error[role="status"]')
+    expect(notice.textContent).toBe("")
+    get(".mw-fork-here").click()
+    const refused = Option.getOrThrow(
+      yield* Stream.runHead(Stream.filter(controller.changes, (view) => !!view.forkError)),
+    )
+    root.setProps(refused)
+    yield* frame
+    expect(notice.textContent).toBe("Cannot fork #3. The step is no longer retained.")
+    expect(get(".mw-fork").textContent).toContain("FORK @ #2")
+    expect(yield* bridge.current).toBe(previous)
+    expect((yield* controller.read).forkError).toBe(refused.forkError)
+    expect(errors).toHaveLength(1)
+    available = true
+    get(".mw-fork-here").click()
+    const retried = Option.getOrThrow(
+      yield* Stream.runHead(Stream.filter(controller.changes, (view) => view.activeFork?.baseSeq === 3)),
+    )
+    root.setProps(retried)
+    yield* frame
+    expect(notice.textContent).toBe("")
+    expect(get(".mw-fork").textContent).toContain("FORK @ #3")
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
 )
 
 it.effect("says a step cannot be shown instead of leaving the previous one on screen as live", () =>
@@ -1527,18 +1642,22 @@ it.effect("shows nothing from a window that mixes two machines", () =>
         }
         expect(errors).toHaveLength(1)
         expect(reads).toBe(2)
-        const { host, get } = yield* mount(requireNode(views[0]))
-        expect(host.textContent).not.toContain("Cancelled · ")
-        expect(host.querySelectorAll('[role="option"]')).toHaveLength(0)
-        expect(host.querySelector(".mw-fork")).toBeNull()
-        expect(get('.mw-controls button[type="submit"]').hasAttribute("disabled")).toBe(true)
-        expect(get(".mw-fork-here").hasAttribute("disabled")).toBe(true)
-        const shown = "Cannot show this history"
-        expect(get(".mw-status .mw-status-group").textContent).toBe("NOT LIVE" + shown)
-        expect(get('[role="tabpanel"]').textContent).toBe(shown + ".")
-        // No step number, count or last known head came from a checked window.
-        for (const unseen of host.querySelectorAll("style, .mw-target[hidden]")) unseen.remove()
-        expect(host.textContent).not.toMatch(/#\d|retained|Last known|Awaiting|Waiting/)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { host, get } = yield* mount(requireNode(views[0]))
+            expect(host.textContent).not.toContain("Cancelled · ")
+            expect(host.querySelectorAll('[role="option"]')).toHaveLength(0)
+            expect(host.querySelector(".mw-fork")).toBeNull()
+            expect(get('.mw-controls button[type="submit"]').hasAttribute("disabled")).toBe(true)
+            expect(get(".mw-fork-here").hasAttribute("disabled")).toBe(true)
+            const shown = "Cannot show this history"
+            expect(get(".mw-status .mw-status-group").textContent).toBe("NOT LIVE" + shown)
+            expect(get('[role="tabpanel"]').textContent).toBe(shown + ".")
+            // No step number, count or last known head came from a checked window.
+            for (const unseen of host.querySelectorAll("style, .mw-target[hidden]")) unseen.remove()
+            expect(host.textContent).not.toMatch(/#\d|retained|Last known|Awaiting|Waiting/)
+          }),
+        )
       }
   }).pipe(Effect.provide(StatechartEngine.layerMemoryWith({ trace: true }))),
 )
@@ -1745,6 +1864,22 @@ it.effect(
       expect(get(".motive-wb").dataset.live).toBe("false")
       expect(get(".mw-target").textContent).toBe("Last known head (#10000)")
       expect(get(".mw-outbox").textContent).toContain("No deliveries.")
+      expect(host.querySelector(".mw-main > .mw-outbox")).toBeNull()
+      const item = {
+        id: "42",
+        destination: "Customer",
+        seq: 1,
+        kind: "Send",
+        status: "pending" as const,
+        attempts: 0,
+      }
+      root.setProps({ ...p, outbox: [item] })
+      yield* frame
+      expect(get(".mw-main > .mw-diary + .mw-outbox").textContent).toContain("pending")
+      expect(get(".mw-controls .mw-outbox").textContent).toContain("pending")
+      root.setProps({ ...p, outbox: [] })
+      yield* frame
+      expect(host.querySelector(".mw-main > .mw-outbox")).toBeNull()
     }),
 )
 

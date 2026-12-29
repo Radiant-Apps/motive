@@ -136,6 +136,7 @@ export interface TimeTravelScrubberProps extends Timeline {
   readonly disabled?: boolean
   readonly onCommand: WorkbenchProps["onCommand"]
   readonly onForkAtStep?: (seq: number) => void
+  readonly forkError?: string
   readonly forkPanel?: ForkPanelProps
 }
 const Message = Schema.Union([
@@ -289,6 +290,7 @@ export const TimeTravelScrubber = Html.component({
             .on("click", { _tag: "Fork", seq })
             .children("Fork Here"),
       ),
+      h.div.class("mw-fork-error mw-error").attr("role", "status").children(p.forkError),
       p.forkPanel && ForkPanel(h, { key: p.forkPanel.fork.branchId, props: p.forkPanel }),
     )
   },
