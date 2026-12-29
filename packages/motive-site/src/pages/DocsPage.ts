@@ -39,7 +39,8 @@ function blockView<Msg>(
   const inline = (text: string, members = false) => {
     if (lessonId === "operations/overview" || lessonId === "state-modeling/chart-and-instance")
       return renderInline(h, text, "identifiers")
-    if (lessonId === "versioning-and-migrations/migrations") return renderInline(h, text, "camelCase")
+    if (lessonId === "versioning-and-migrations/migrations" || lessonId === "events-and-transitions/on")
+      return renderInline(h, text, "camelCase")
     const renderCode = block._tag === "Table" ? block.renderCode : undefined
     return renderInline<Msg>(h, text, members ? "members" : undefined, renderCode)
   }
@@ -202,6 +203,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "side-effects/activity-done" &&
                   lesson.id !== "side-effects/activity-error" &&
                   lesson.id !== "supervision/child-defect" &&
+                  lesson.id !== "events-and-transitions/on" &&
                   lesson.id !== "understand/determinism-canonical-ir-and-identity" &&
                   !isAtlas &&
                   (layout !== "hub" || section.title !== lesson.title) &&
