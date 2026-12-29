@@ -1292,6 +1292,18 @@ export function resolve(
   const alias = aliases.find((a) => a.origin === header.mountId && a.ref === header.packet.ref)
   return Delivery.resolve(frame, alias ? { ...header, mountId: alias.destination } : header)
 }
+
+// A fork receives just the decoded frame. Keep only aliases checked by prepare
+// or the decoding driver. A mismatched reference alone cannot prove a rename.
+const validatedAliases = new WeakMap<Snapshot.Frame, readonly RetainedAddress[]>()
+export function validateFork(program: Program, frame: Snapshot.Frame, options: Protocol.Options) {
+  validate(program, frame, validatedAliases.get(frame), options)
+}
+export function inheritAliases(from: Snapshot.Frame, to: Snapshot.Frame) {
+  const aliases = validatedAliases.get(from)
+  if (aliases) validatedAliases.set(to, aliases)
+}
+
 /** Check renamed arming tuples against their committed original addresses.
  * The shadow mounts exist only for validation. All other Snapshot invariants,
  * including the input, retry, authority, generation and delivery checks, apply. */
@@ -1359,6 +1371,10 @@ export function validate(
       frame.result,
     ),
     options,
+  )
+  validatedAliases.set(
+    frame,
+    aliases.filter((a) => indices.has(a.ref)).map((a) => ({ ...a })),
   )
 }
 

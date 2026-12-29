@@ -14,6 +14,7 @@ import * as Namespace from "./Namespace.js"
 import { compile, useKey } from "./Compile.js"
 import * as Kernel from "./Kernel.js"
 import * as Deadline from "./Deadline.js"
+import * as Migration from "./Migration.js"
 import { read } from "./Original.js"
 import { fail, Violation } from "./Types.js"
 import { eventValue } from "./Workset.js"
@@ -169,6 +170,11 @@ function stamp(d: Kernel.Decision, opts: Options) {
   const members = d.plan.flatMap((i) => (i._tag === "Start" ? [i.member] : []))
   return Deadline.stamp(d, clock(d.snapshot, opts, d.meta, members))
 }
+function step(frame: Snapshot.Frame, stimulus: Kernel.Stimulus, options: Options, now: number) {
+  const d = stamp(Kernel.step(frame.program, frame, stimulus, { ...options, now, trace: true }), options)
+  Migration.inheritAliases(frame, d.snapshot)
+  return d
+}
 
 /** The virtual host has no I/O. Publication confirmation, local capacity wakes
  * and admission refusals still enter through the same numbered driver steps. */
@@ -213,7 +219,7 @@ function settle(initial: Kernel.Decision, options: Options, rows: TraceEntry[], 
               })
     const next = queue.shift()
     if (!next) return frame
-    current = stamp(Kernel.step(frame.program, frame, next, { ...options, trace: true, now: at }), options)
+    current = step(frame, next, options, at)
     rows.push(
       Object.freeze({
         op: next._tag,
@@ -262,10 +268,7 @@ function construct<C extends Chart>(
       publication?: PendingPublication
     } = {},
   ) {
-    const decision = stamp(
-      Kernel.step(program, from, stimulus, { ...options, trace: true, now: time }),
-      options,
-    )
+    const decision = step(from, stimulus, options, time)
     const outcome = decision.committed
       ? "Step"
       : decision.outcome === "AlreadyTerminal"
@@ -400,7 +403,7 @@ function construct<C extends Chart>(
       if (!first) break
       if (++firings > 256) return fail("CascadeLimitExceeded", chart.name)
       const now = Math.max(first.deadline, elapsed)
-      const d = stamp(Kernel.step(program, s, first.stimulus, { ...options, now, trace: true }), options)
+      const d = step(s, first.stimulus, options, now)
       rows.push(Object.freeze({ op: "advance", outcome: "Step", from: elapsed, to: now, step: d }))
       elapsed = now
       s = settle(d, options, rows, now)
@@ -429,6 +432,7 @@ function construct<C extends Chart>(
         // Like fireTimer, this does not wait or move the clock. The key is due now.
         const { generation } = held
         const due = Deadline.replace(snapshot, new Map([[generation, time]]))
+        Migration.inheritAliases(snapshot, due)
         return decide(op, { _tag: "Expire", provider: p.id, key, generation }, { from: due })
       }),
     snapshot: snapshot as Snapshot.Of<C>,
@@ -550,7 +554,7 @@ export function fromSnapshot(chart: Chart, snapshot: Snapshot.Frame, inputOption
   const options = { keyIdentity: encodeKey, ...(inputOptions as Options), beginOnArm: true }
   return Effect.try({
     try: () => {
-      Snapshot.validate(compile(chart), snapshot, options)
+      Migration.validateFork(compile(chart), snapshot, options)
       const now = options.startAt ? DateTime.toEpochMillis(options.startAt) : 0
       const meta = {
         instanceId: snapshot.instanceId,
@@ -559,6 +563,7 @@ export function fromSnapshot(chart: Chart, snapshot: Snapshot.Frame, inputOption
         messageId: "fromSnapshot",
       }
       const frame = Deadline.replace(snapshot, clock(snapshot, options, meta, snapshot.timers, true))
+      Migration.inheritAliases(snapshot, frame)
       const requests =
         options.publication === "manual"
           ? Object.freeze(

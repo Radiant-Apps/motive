@@ -221,11 +221,12 @@ class Clock extends State.Atomic<Clock>()("Clock") {
   static rules = clockRules(this, ({ arm, on }) => [arm(Tick, () => 3), on(Tick.Done)])
 }
 const clock = Statechart.make(Clock)
+const Wait = Schema.TaggedStruct("Wait", {})
 const newerRules = Rules.of<typeof NewClock>()
 class NewClock extends State.Atomic<NewClock>()("Clock") {
-  static rules = newerRules(this, ({ arm, on }) => [arm(Later, () => 8), on(Later.Done)])
+  static rules = newerRules(this, ({ arm, on }) => [arm(Later, () => 8), on(Later.Done), on(Wait)])
 }
-const newer = Statechart.make(NewClock)
+const newer = Statechart.make(NewClock, { accepts: [Wait] })
 const migration = (action: "Retain" | "Replace") =>
   Migration.make({
     from: clock,
@@ -243,6 +244,71 @@ const migration = (action: "Retain" | "Replace") =>
       })
     },
   })
+const retainedClock = Effect.gen(function* () {
+  const { snapshot } = yield* Simulator.make(clock, { timers: { Tick: 20 } })
+  const kept = yield* Migration.prepare(migration("Retain"), Migration.source({ chart: clock, snapshot }))
+  return { original: snapshot.timers[0]!, kept }
+})
+it.effect("forks a retained timer with its original ref and a fresh virtual deadline after a rename", () =>
+  Effect.gen(function* () {
+    const { original, kept } = yield* retainedClock
+    const fork = yield* Simulator.fromSnapshot(newer, kept.snapshot, {
+      startAt: DateTime.makeUnsafe(100),
+      timers: {
+        Tick: ({ address, input }) => {
+          expect(address.occurrence).toBe("Later")
+          expect(input).toBe(3)
+          return 50
+        },
+      },
+    })
+    expect(fork.snapshot.timers).toEqual([{ ...original, deadline: 150 }])
+    const early = Result.getOrThrow(fork.advance(49))
+    expect(early.snapshot.seq).toBe(kept.snapshot.seq)
+    const due = Result.getOrThrow(early.advance(1))
+    expect(due.snapshot.seq).toBe(kept.snapshot.seq + 1)
+    expect(due.snapshot.timers).toEqual([])
+    const waiting = Result.getOrThrow(early.send(Wait.make({})))
+    const again = yield* Simulator.fromSnapshot(newer, waiting.snapshot, { timers: { Tick: 10 } })
+    const fired = Result.getOrThrow(again.fireTimer(Later, { ref: original.ref }))
+    expect(fired.snapshot.timers).toEqual([])
+    expect(fired.snapshot.seq).toBe(waiting.snapshot.seq + 1)
+    expect(kept.snapshot.timers).toEqual([original])
+  }),
+)
+it.effect("requires validated alias evidence for a timer from another mount", () =>
+  Effect.gen(function* () {
+    const { kept } = yield* retainedClock
+    const { program, instanceId, seq, active, data, facets } = kept.snapshot
+    const decoded = new Snapshot.Frame(program, instanceId, seq, active, data, facets)
+    const fork = Simulator.fromSnapshot(newer, decoded, { timers: { Tick: 10 } })
+    expect(yield* Effect.flip(fork)).toMatchObject({ _tag: "InvalidOccurrenceRef" })
+    Migration.validate(program, decoded, kept.aliases)
+    expect(Result.getOrThrow((yield* fork).fireTimer(Later)).snapshot.timers).toEqual([])
+  }),
+)
+it.effect("forks an unchanged timer without an alias", () =>
+  Effect.gen(function* () {
+    const { snapshot } = yield* Simulator.make(clock, { timers: { Tick: 20 } })
+    const unchanged = Migration.make({
+      from: clock,
+      to: clock,
+      migrationId: "keep-clock",
+      rejection: Schema.Never,
+      migrate: (s) =>
+        clock.restore({
+          _tag: "Running",
+          configuration: [new Clock()],
+          dispositions: [Migration.retain(Option.getOrThrow(s.timer(Tick)), Tick)],
+        }),
+    })
+    const kept = yield* Migration.prepare(unchanged, Migration.source({ chart: clock, snapshot }))
+    expect(kept.aliases).toEqual([])
+    const fork = yield* Simulator.fromSnapshot(clock, kept.snapshot, { timers: { Tick: 10 } })
+    expect(Result.getOrThrow(fork.advance(10)).snapshot.timers).toEqual([])
+    expect(Result.getOrThrow(fork.fireTimer(Tick)).snapshot.timers).toEqual([])
+  }),
+)
 it.effect("retains a renamed timer and its old delivery, replaces once, or removes its deadline", () =>
   Effect.gen(function* () {
     const { snapshot } = yield* Simulator.make(clock, { timers: { Tick: 20 } })

@@ -119,6 +119,36 @@ it("arms a key-only Write and gives the child its own attenuated scope", () => {
     }),
   )
 })
+it("defaults explicit void terminals on entry but requires their fields on the wire", () => {
+  const Stop = Schema.TaggedStruct("Stop", {})
+  const rules = Rules.of<typeof Job>()
+  class Job extends State.Compound<Job>()("Job") {
+    static states = States.make(() => [Open, Completed, Stopped])
+  }
+  class Open extends State.Atomic<Open>()("Open") {
+    static rules = rules(this, ({ on }) => [on(Go, Completed), on(Stop, Stopped)])
+  }
+  class Completed extends State.Done<Completed>()("Completed", Schema.Void) {}
+  class Stopped extends State.Error<Stopped>()("Stopped", Schema.Void) {}
+  const initial = Kernel.boot(compile(Statechart.make(Job, { accepts: [Go, Stop] }))).snapshot
+  const done = event(initial, go)
+  expect(done._tag).toBe("Done")
+  expect(done.value).toBeUndefined()
+  expect(done.states.at(-1)).toEqual(new Completed())
+  const failed = event(initial, Stop.make({}))
+  expect(failed._tag).toBe("Error")
+  expect(failed.cause).toEqual(Cause.fail(undefined))
+  expect(failed.states.at(-1)).toEqual(new Stopped())
+
+  const success = Schema.toCodecJson(Completed)
+  const failure = Schema.toCodecJson(Stopped)
+  expect(Schema.encodeSync(success)(new Completed())).toEqual({ _tag: "Completed", value: null })
+  expect(Schema.encodeSync(failure)(new Stopped())).toEqual({ _tag: "Stopped", error: null })
+  expect(Schema.decodeSync(success)({ _tag: "Completed", value: null })).toEqual(new Completed())
+  expect(Schema.decodeSync(failure)({ _tag: "Stopped", error: null })).toEqual(new Stopped())
+  expect(() => Schema.decodeSync(success)({ _tag: "Completed" })).toThrow("Missing key")
+  expect(() => Schema.decodeSync(failure)({ _tag: "Stopped" })).toThrow("Missing key")
+})
 it("RootValue selects the actual final with void first and void last", () => {
   const r = Rules.of<typeof Root>()
   class Root extends State.Compound<Root>()("Root") {

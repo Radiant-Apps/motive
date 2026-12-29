@@ -98,7 +98,9 @@ type Make<Self, I, K extends Kind> = <const T extends string, const F extends Sh
   annotations?: Schema.Annotations.Declaration<Self, readonly [Schema.TaggedStruct<T, FieldsOf<F>>]>,
 ) => [Self] extends [never] ? MissingSelf<K> : Class<Self, K, T, FieldsOf<F>, I>
 type TerminalField<K extends "Done" | "Error", S extends Schema.Constraint | undefined> = {
-  readonly [P in K extends "Done" ? "value" : "error"]: S extends Schema.Constraint ? S : typeof emptyResult
+  readonly [P in K extends "Done" ? "value" : "error"]: S extends Schema.Void | undefined
+    ? typeof emptyResult
+    : S
 }
 type Final<Self, I, K extends "Done" | "Error"> = <
   const T extends string,
@@ -177,12 +179,14 @@ function state(kind: Kind) {
     })
 }
 function terminal(kind: "Done" | "Error") {
-  return (tag: string, result?: Schema.Constraint, annotations?: Schema.Annotations.Augment) =>
+  return (tag: string, result: Schema.Constraint = Schema.Void, annotations?: Schema.Annotations.Augment) =>
     declare({
       kind,
       tag,
-      result: result ?? Schema.Void,
-      struct: Schema.Struct({ [kind === "Done" ? "value" : "error"]: result ?? emptyResult }),
+      result,
+      struct: Schema.Struct({
+        [kind === "Done" ? "value" : "error"]: result === Schema.Void ? emptyResult : result,
+      }),
       annotations,
       scope: "",
     })
