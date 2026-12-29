@@ -401,6 +401,13 @@ export interface Then<T extends Table, S extends Fact, E, V = Ev.Of<E>, Proof = 
 }
 type AllowedLabels<Remaining extends string> = Remaining | Multiple<Remaining>
 type Names<K> = K extends readonly string[] ? K[number] : K
+/** The arm can see any possible label, but only guaranteed labels leave the fallback. */
+type Covered<K> =
+  true extends IsUnion<K>
+    ? never
+    : K extends readonly string[]
+      ? { [I in keyof K]: true extends IsUnion<K[I]> ? never : K[I] }[number]
+      : K
 type OnePerTag<K> = K extends readonly string[] ? Distinct<K> : unknown
 type RemainingArgs<S extends Fact, E, K> = Omit<Args<S, E>, "event"> & {
   readonly event: RemainingEvent<E, K>
@@ -415,7 +422,7 @@ export interface Match<
   tag<const K extends AllowedLabels<Remaining>, const A extends Item = Item<never>>(
     tag: K & NoInfer<OnePerTag<K>>,
     arm?: (then: Then<T, S, Tagged<Ev.Members<E>, Names<K>>, EventAt<Ev.Members<E>, Names<K>>>) => A,
-  ): Match<T, S, E, Exclude<Remaining, Names<K>>, U | Used<A>>
+  ): Match<T, S, E, Exclude<Remaining, Covered<K>>, U | Used<A>>
   when<
     const Picks extends
       | NonEmpty<Pin | Ref>

@@ -18,7 +18,25 @@ const Closed = Schema.TaggedStruct("Closed", { reason: Schema.String })
 const Report = Activity.make("Report", { success: Schema.Union([Network, Closed]) })
 const matchRules = Rules.of<typeof Billing>()
 class Billing extends State.Atomic<Billing>()("Billing") {}
+declare const choice: "Offline" | "Timeout"
 matchRules(Billing, ({ on }) => [
+  on(Report.Done, ({ match }) =>
+    match.tag(choice).orElse((then) =>
+      then.emit(Code, ({ event }) => {
+        // @ts-expect-error Only one of the two network errors was matched.
+        const _closed: "Closed" = event.value._tag
+        return { code: event.value._tag === "Closed" ? event.value.reason.length : event.value.delay }
+      }),
+    ),
+  ),
+  on(Report.Done, ({ match }) =>
+    match.tag([choice, "Closed"]).orElse((then) =>
+      then.emit(Code, ({ event }) => {
+        expectTypeOf(event.value._tag).toEqualTypeOf<"Offline" | "Timeout">()
+        return { code: event.value.seconds() }
+      }),
+    ),
+  ),
   on(Charge.Error, ({ match }) =>
     match
       .tag("Declined", (then) =>
@@ -62,10 +80,13 @@ matchRules(Billing, ({ on }) => [
 
 const Backoff = Retry.make("Backoff")
 const Shared = Retry.make("Shared")
+const Other = Retry.make("Other")
+declare const flag: boolean
 const Hold = Resource.make("Hold", { key: Schema.String, resource: Schema.String })
 const Save = Activity.make("Save", { success: Schema.Never, error: Schema.String })
 const Load = Activity.make("Load", { success: Schema.Never, error: Schema.Int, input: Hold.Input })
 const Copy = Save.as("Copy")
+const Backup = Save.as("Backup")
 const Count = Activity.make("Count", { success: Schema.Never, error: Schema.Int })
 const retryRules = Rules.of<typeof Sync>()
 class Sync extends State.Atomic<Sync>()("Sync") {
@@ -75,8 +96,9 @@ class Sync extends State.Atomic<Sync>()("Sync") {
     invoke(Load, () => Hold.acquire("one")),
     spawn(worker),
     invoke(Copy).retry(Shared),
-    invoke(Count).retry(Shared),
-    on([Save.Error, Load.Error, worker.Error, Copy.Error, Count.Error]),
+    invoke(Backup).retry(Other),
+    invoke(Count).retry(flag ? Shared : Other),
+    on([Save.Error, Load.Error, worker.Error, Copy.Error, Backup.Error, Count.Error]),
   ])
 }
 Statechart.make(Sync).toLayer({
@@ -89,6 +111,14 @@ Statechart.make(Sync).toLayer({
     },
     Shared: ({ error }) => {
       expectTypeOf(error).toEqualTypeOf<string | number>()
+      // @ts-expect-error Count may select Shared and fail with a number.
+      error.toUpperCase()
+      return { times: 1 }
+    },
+    Other: ({ error }) => {
+      expectTypeOf(error).toEqualTypeOf<string | number>()
+      // @ts-expect-error Count may select Other and fail with a number.
+      error.toUpperCase()
       return { times: 1 }
     },
   },
@@ -120,6 +150,11 @@ new Editing({ names: names() })
 const extra = () => ({ names: names(), unexpected: true })
 declare function hybrid(): { names: string[] } | ReturnType<typeof extra>
 listRules(Editing, ({ on, invoke }) => [
+  invoke(Undo, () => Object.assign(names(), { "0": "west" })),
+  // @ts-expect-error An explicit index can contradict the array's element type.
+  invoke(Undo, () => Object.assign(["ok"], { "0": true })),
+  // @ts-expect-error A numeric property writes the same index as its string spelling.
+  invoke(Undo, () => Object.assign(["ok"], { 0: true })),
   // @ts-expect-error A mutable field does not permit excess keys on the event.
   on(Finish).emit(Changed, extra),
   // @ts-expect-error Every possible return must have only the declared fields.
