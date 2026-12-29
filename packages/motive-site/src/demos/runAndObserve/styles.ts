@@ -1,3 +1,5 @@
+import { hubSourceFold } from "../hubSourceFold.js"
+
 export const styles = `@layer site-components {
 @scope ([data-lesson="run-and-observe/overview"]) {
   .ms-lesson-body .ms-lesson-prose { max-inline-size: 900px }
@@ -9,22 +11,7 @@ export const styles = `@layer site-components {
   .ms-lesson-article .ms-lesson-prose :is(a,.ms-inline-code), .ms-lesson-article .ms-deck .ms-inline-code {
     overflow-wrap: normal; word-break: normal; box-decoration-break: slice;
   }
-  .ms-lesson-prose .ms-source-fold { max-inline-size: 100% }
-  .ms-lesson-prose .ms-source-fold summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; overflow-wrap: normal }
-  .ms-source-fold summary::before { content: "▸"; color: var(--ms-accent) }
-  .ms-lesson-prose .ms-source-fold[open] {
-    position: relative;
-    & summary {
-      position: absolute; z-index: 1; inset: 0 5rem auto 0; min-block-size: 44px;
-      background: transparent; border: 0; align-items: center;
-    }
-    & summary::before { content: "▾" }
-    & summary :is(code,span) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
-    & figure { margin-block-start: 0 }
-    & .ms-code-head { padding-inline-start: 36px }
-    & .ms-file { flex-shrink: 1; overflow-wrap: normal }
-  }
-  .ms-source-fold summary span { margin-inline-start: auto }
+  ${hubSourceFold}
   .ms-lesson-prose .ms-prose figure { max-inline-size: none }
   .ms-lesson-prose figure .ms-code-head { flex-wrap: nowrap }
   .ms-lesson-prose figure .ms-code-actions { margin-inline-start: auto }
@@ -54,7 +41,6 @@ export const styles = `@layer site-components {
   }
   @media (width <= 520px) {
     .ms-lesson-prose .ms-prose .ms-inline-code { font-size: .85em }
-    .ms-lesson-prose .ms-source-fold summary { padding-inline: 9px; font-size: 12px; gap: 4px 8px }
   }
 
   @media (width <= 420px) {

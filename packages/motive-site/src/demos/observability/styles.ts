@@ -1,3 +1,5 @@
+import { hubSourceFold } from "../hubSourceFold.js"
+
 export const styles = `@layer site-components {
 @scope ([data-lesson="observability/overview"]) {
   .ms-lesson-body .ms-lesson-prose, .ms-lesson-prose .ms-prose { max-inline-size: 900px }
@@ -5,9 +7,16 @@ export const styles = `@layer site-components {
   .ms-lesson-prose .ms-prose h2 { max-inline-size: 38ch; font-size: clamp(22px, 2.2vw, 29px) }
   .ms-lesson-prose .ms-prose > section > :is(p,ul) { max-inline-size: 66ch; line-height: 1.6 }
   .ms-lesson-prose li + li { margin-block-start: .9em }
-  .ms-lesson-prose .ms-inline-code { overflow-wrap: anywhere; box-decoration-break: slice }
+  .ms-lesson-article .ms-lesson-prose .ms-inline-code {
+    overflow-wrap: break-word; word-break: normal; box-decoration-break: slice;
+  }
+  @media (width <= 520px) {
+    .ms-lesson-prose .ms-prose .ms-inline-code { font-size: .85em }
+  }
   .ms-lesson-prose .ms-prose :is(figure,.ms-source-fold) { max-inline-size: 100% }
-  .ms-source-fold summary span { display: inline-block }
+  ${hubSourceFold}
+  .ms-lesson-prose figure .ms-code-head { flex-wrap: nowrap }
+  .ms-lesson-prose figure .ms-code-actions { margin-inline-start: auto }
   .ms-lesson-prose .ms-prose .ms-table-scroll { max-inline-size: none; container: ob-table / inline-size; margin-block: 28px }
   .ms-prose .ms-table-scroll table { table-layout: fixed; width: 100%; font-size: 14px }
   .ms-prose .ms-table-scroll table :is(th,td):nth-child(n) {
@@ -16,7 +25,7 @@ export const styles = `@layer site-components {
   #evidence-chain th:first-child { width: 17% }
   #evidence-chain th:nth-child(2) { width: 26% }
   #where-to-go-next th:nth-child(2) { width: 24% }
-  .ms-table-scroll td a { display: inline-block; min-block-size: 24px; font-weight: 600 }
+  .ms-lesson-prose .ms-table-scroll td a { display: inline; padding-block: 5px; font-weight: 600 }
   @container ob-table (width < 760px) {
     .ms-prose .ms-table-scroll table:has(td[data-column]):not(:has(thead a)) {
       display: block;
@@ -27,7 +36,7 @@ export const styles = `@layer site-components {
       & td::before { display: none }
       & td:first-child { font-size: 16px; font-weight: 590 }
     }
-    #evidence-chain .ms-table-scroll table tr td[data-column]:not(:first-child)::before {
+    :is(#evidence-chain,#correlation-and-spans) .ms-table-scroll table tr td[data-column]:not(:first-child)::before {
       display: block; content: attr(data-column) / ""; color: var(--ms-ink-muted); font-size: 13px; font-weight: 600;
     }
   }
@@ -43,21 +52,22 @@ export const styles = `@layer site-components {
   .ob-top, .ob-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-inline: var(--pad) }
   .ob-top { justify-content: space-between; padding-block-start: var(--pad) }
   .ob-top h3 { font: 620 18px/1.4 var(--ms-mono); letter-spacing: normal }
+  .ob-caption { padding: 5px var(--pad) 0; color: var(--ms-ink-muted); font-size: 13px }
   .ob-state, .ob-result {
     display: inline-block; border-radius: 4px; padding: 3px 8px;
     font: 580 13px/1.45 var(--ms-mono); color: var(--ms-ok); background: var(--ms-ok-soft);
   }
   .ob-state:not([data-phase=Live]) { color: var(--ms-ink-muted); background: var(--ms-well) }
-  .ob-result { margin: 0 8px 4px 0 }
+  .ob-detail dd:has(.ob-result) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px }
   .ob-result[data-lost=true], .ob-state[data-phase=Failed] { color: var(--ms-warn); background: var(--ms-warn-soft) }
   .ob-controls { padding-block: 14px var(--pad) }
   .ob-chain button { min-block-size: 42px; font-size: 14px; font-weight: 570; scroll-margin-block: calc(var(--ms-header) + 10px) }
   .ob-controls button { padding: 8px 12px; border: 1px solid var(--ms-border); text-wrap: balance }
-  .ob-controls button:first-child span {
-    display: grid; place-items: center; width: 16px; height: 16px; line-height: 1; border-radius: 3px; border: 1px solid currentColor;
+  .ob-controls button span {
+    display: grid; place-items: center; flex: none; width: 16px; height: 16px; line-height: 1; border-radius: 3px; border: 1px solid currentColor;
   }
   .ob-controls button[aria-pressed=true] { color: var(--ms-accent); background: var(--ms-accent-subtle); border-color: currentColor }
-  .ob-controls .ob-run, .ob-controls button[aria-pressed=true] span, .ob-hops button[aria-pressed=true] .ob-step {
+  .ob-controls .ob-run[data-phase=Preview], .ob-controls button[aria-pressed=true] span, .ob-hops button[aria-pressed=true] .ob-step {
     background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
   }
   .ob-controls button:last-child { margin-inline-start: auto }
@@ -76,28 +86,46 @@ export const styles = `@layer site-components {
     border-radius: 50%; background: var(--ms-surface); font: 650 14px/1 var(--ms-mono);
   }
   .ob-hops button:not(:last-child)::after, .ob-hops button:not(:first-child)::before {
-    content: ""; position: absolute; inset: 28px 0 auto 65%; border-top: 1px solid var(--ms-border); pointer-events: none;
+    content: ""; position: absolute; inset: 28px 0 auto calc(50% + 20px); border-top: 1px solid var(--ms-border); pointer-events: none;
   }
-  .ob-hops button:not(:first-child)::before { inset-inline: 0 65% }
+  .ob-hops button:not(:first-child)::before { inset-inline: 0 calc(50% + 20px) }
   .ob-hops button:not(:first-child) .ob-step::before {
-    content: ""; position: absolute; inset: 24px auto auto calc(35% - 9px); width: 9px; height: 9px; transform: rotate(45deg);
+    content: ""; position: absolute; inset: 24px auto auto calc(50% - 20px - 9px); width: 9px; height: 9px; transform: rotate(45deg);
     border: solid var(--ms-border); border-width: 1px 1px 0 0;
   }
   .ob-summary { color: var(--ms-ink-muted); font: 490 13px/1.4 var(--ms-mono) }
-  .ob-detail { padding: var(--pad) }
+  .ob-detail { display: flex; flex-direction: column; padding-block-start: var(--pad) }
+  .ob-detail > :is(strong,dl) { margin-inline: var(--pad) }
+  @container ob (width >= 545px) {
+    .ob-detail { min-block-size: 515px }
+    .ob-detail dl { display: grid; flex: 1; align-content: stretch }
+    .ob-detail dl > div { align-content: center }
+  }
+  @container ob (width >= 800px) {
+    .ob-detail { min-block-size: 465px }
+  }
   .ob-detail > strong { display: block; font-size: 17px; line-height: 1.4; text-wrap: balance }
-  .ob-detail dl { margin-block: 12px; border-block: var(--line) }
-  .ob-detail dl > div { padding-block: 10px; display: grid; grid-template-columns: 12rem 1fr; gap: 4px 14px; align-items: baseline }
+  .ob-detail dl { margin-block: 12px 0; border-block-start: var(--line) }
+  .ob-detail dl > div { padding-block: 10px; display: grid; grid-template-columns: 14.25rem minmax(0,1fr); gap: 4px 14px; align-items: baseline }
   .ob-detail dl > div + div { border-block-start: var(--line) }
   .ob-detail dt { color: var(--ms-ink-muted); font-weight: 565 }
   .ob-detail code { display: block; font-size: 13px; line-height: 1.65; white-space: normal; overflow-wrap: anywhere }
-  .ob-limit { color: var(--ms-ink-muted); max-inline-size: 68ch }
+  .ob-detail .ob-key {
+    display: inline-block; padding: 1px 7px; border-radius: 4px; font-weight: 600;
+    background: var(--ms-accent-subtle); color: var(--ms-accent);
+  }
+  .ob-limit {
+    display: flex; align-items: baseline; gap: 4px 14px; padding: 14px var(--pad); border-block-start: var(--line);
+    background: var(--ms-well); border-radius: 0 0 var(--ms-radius) var(--ms-radius);
+  }
+  .ob-limit strong { flex: none; color: var(--ms-warn) }
   @container ob (width < 750px) {
     .ob-controls button:last-child { margin-inline-start: 0 }
     .ob-summary { font: 500 13px/1.45 var(--ms-font) }
   }
   @container ob (width < 545px) {
     .ob-detail dl > div { grid-template-columns: 1fr }
+    .ob-limit { flex-direction: column }
     .ob-controls button { flex: 1 1 auto }
     .ob-hops { grid-template-columns: 1fr }
     .ob-hops button {
@@ -116,7 +144,7 @@ export const styles = `@layer site-components {
     .ob-chain .ob-hops button[aria-pressed=true] .ob-step {
       background: ButtonFace; color: ButtonText; border-color: ButtonText;
     }
-    .ob-chain button, .ob-result, .ob-state { border: 1px solid ButtonText }
+    .ob-chain button, .ob-result, .ob-state, .ob-key { border: 1px solid ButtonText }
     .ob-chain button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -3px }
     .ob-chain button:focus-visible { outline: 3px dashed Highlight; outline-offset: -4px }
   }

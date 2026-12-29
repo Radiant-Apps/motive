@@ -54,7 +54,7 @@ export const inspection = [
             "Suppose an HTTP request sends `Authorize` to `Order/ord-42`. In one atomic commit (`#2`), the state machine enters `Fulfilling`, spawns a `Receipt` child, arms the `SlaTimer`, and emits `WebhookRequested`. Ten seconds later the timer fires, the webhook log shows two HTTP POSTs, and someone asks what actually happened.",
           ),
           paragraph(
-            "No single record answers that question on its own. Follow the request through four stages. Each record answers a different question. The example shortens the timer to 15 milliseconds and uses a local webhook receiver.",
+            "No single record answers that question on its own. Follow the request through four stages. Each record answers a different question.",
           ),
           {
             _tag: "Explorable",
@@ -86,7 +86,7 @@ export const inspection = [
               ],
               [
                 "**4. Receiver acknowledgement**",
-                "External sink's idempotency table keyed by `idempotencyKey` (and `ProviderFence` epoch where exclusive)",
+                "Receiver’s idempotency table keyed by `idempotencyKey` alone",
                 "How many external effects actually committed at the downstream system.",
                 "The internal state machine topology or earlier microsteps. Join back via `idempotencyKey` or a business ID carried in the event.",
               ],
@@ -96,7 +96,10 @@ export const inspection = [
             "Start with the snapshot when you only need current domain state. `Order/ord-42` is `Fulfilling` at `#2` (or `Escalated` at `#3`). Remember that even a terminal snapshot (`Done`, `Error`, or `Interrupted`) records the state machine's own result. It does not certify that outbound emits or Resource settlement have finished.",
           ),
           paragraph(
-            "Move to the timeline when you need to know *why* a step happened. Refused external commands and malformed events never advance `seq` and leave no timeline entry. Each of these committed steps records `provenance`.",
+            "Move to the timeline when you need to know *why* a step happened. A refused command never advances `seq` or adds a row for the event. If you send a valid command to an unborn inputless state machine, you’ll still see the implicit `Start` at `#1` even if the command is refused. A malformed first event fails admission before birth and leaves the timeline empty.",
+          ),
+          paragraph(
+            "Each committed step records `provenance`. Here’s how to read the order’s timeline alongside the child’s.",
           ),
           {
             _tag: "List",
@@ -161,7 +164,13 @@ export const inspection = [
             ],
           },
           paragraph(
-            "Two delivery logs alone cannot tell you how many webhooks the receiver accepted. Check `outboxPending` to see whether the engine still considers the duty open (`pending`, `delivering`, or `exhausted`), and check the receiver's idempotency record for `idempotencyKey` to know how many requests the receiver actually accepted. Deduplicate `idempotencyKey` inside the same database transaction as the receiver's write.",
+            "Two delivery logs alone cannot tell you how many webhooks the receiver accepted. Check `outboxPending` to see whether the engine still considers the duty open (`pending`, `delivering`, or `exhausted`), then look up `idempotencyKey` at the receiver.",
+          ),
+          paragraph(
+            "Deduplicate by `idempotencyKey` alone. If the provider requires exclusive access, check the `ProviderFence` grant separately in the same transaction as deduplication and the receiver’s write. A restart can advance the epoch while the key stays the same. Including the epoch in the key would let the same webhook through twice.",
+          ),
+          paragraph(
+            "This example isolates the emit and timer, so you can see why it waits separately for the webhook acknowledgement and the terminal snapshot.",
           ),
           snippet(
             "observability-trace-chain",
@@ -249,25 +258,44 @@ export const traceOrder = Effect.gen(function* () {
             "It is tempting to look up an OpenTelemetry trace ID or a request correlation header in storage and expect it to explain a crash recovery an hour later. Motive keeps these three channels separate.",
           ),
           {
-            _tag: "List",
-            items: [
-              {
-                lead: "Durable provenance (`ExternalAdmission`, `CommittedIntent`)",
-                detail:
-                  "is persisted by durable engines in step rows and outbox duties. It survives process restarts, shard handoffs, and clock skew, and carries only coordinates (`admissionId`, or `owner`, `seq`, `actionIndex`).",
-              },
-              {
-                lead: "Ambient correlation (`Provenance.withCorrelation`, `Provenance.annotateCorrelation`)",
-                detail:
-                  "lives in an in-process `WeakMap` keyed by the exact `Engine.Provenance` object. In memory it propagates across in-process `CommittedIntent` hops (child births, timers, activities, emits) and is deep-frozen so caller mutations cannot corrupt it. Guards, queries, and transition actions cannot read it, and it is never written to storage or timeline JSON. Calling `Provenance.correlationOf` on a serialized-and-parsed provenance object always returns `Option.none()`. Put any ID that must survive restart (such as an order ID or tenant ID) in a typed event or state schema field.",
-              },
-              {
-                lead: "OpenTelemetry spans and redacted `Engine.Evidence`",
-                detail:
-                  "observe execution without leaking domain payloads. With tracing enabled, every engine emits a `Statechart.activity` span per Activity attempt (`motive.chart.name`, `motive.instance.id`, `motive.activity.tag`, `motive.activity.attempt`). Only the memory engine emits `Statechart.execute` for step execution. On Cluster, step execution appears on Effect Cluster's `Statechart/<chart>/Apply` span. Motive’s span attributes exclude payloads and correlation fields, span IDs never enter durable provenance, and `Engine.Evidence` retains only ordered `Fail`, `Die`, and `Interrupt` reason kinds and indices while stripping raw exception messages and stack traces.",
-              },
+            _tag: "Table",
+            headers: ["Channel", "Where it lives", "Survives restart?", "Excludes payloads?"],
+            rows: [
+              [
+                "**Durable provenance**",
+                "Step rows and outbox duties on durable engines",
+                "Yes, including across shard handoffs.",
+                "Yes. Only `admissionId` or `owner`, `seq` and `actionIndex`.",
+              ],
+              [
+                "**Ambient correlation**",
+                "A process-local `WeakMap` keyed by the exact `Engine.Provenance` object",
+                "No. Even a JSON round trip loses it.",
+                "You choose the fields. Motive adds no event payload.",
+              ],
+              [
+                "**OpenTelemetry spans**",
+                "The tracer and any configured exporter",
+                "Only if collected and retained outside the process.",
+                "Motive’s attributes exclude payloads and correlation fields.",
+              ],
             ],
           },
+          paragraph(
+            "Use `Provenance.withCorrelation` to carry a request ID and `Provenance.annotateCorrelation` to add fields. In memory the frozen context follows child births, timers, activities and emits. Guards, queries and transition actions cannot read it.",
+          ),
+          paragraph(
+            "Try the JSON round trip above. `CommittedIntent` still points to the same action, but `Provenance.correlationOf` returns `Option.none()`. Put any ID you need after restart in a typed event or state field.",
+          ),
+          paragraph(
+            "With tracing enabled, look for `Statechart.execute` in memory. On Cluster, look for `Statechart/<chart>/Apply` for commands and `Statechart/<chart>/Due` for scheduled timers. Span IDs never enter durable provenance.",
+          ),
+          paragraph(
+            "Every engine emits a `Statechart.activity` span per Activity attempt when tracing is enabled. Filter by `motive.chart.name`, `motive.instance.id`, `motive.activity.tag` and `motive.activity.attempt`.",
+          ),
+          paragraph(
+            "For failures, `Engine.Evidence` keeps the ordered reason kinds (`Fail`, `Die`, `Interrupt`) and their indices. It strips exception messages and stack traces.",
+          ),
         ],
       },
       {
@@ -289,7 +317,7 @@ export const traceOrder = Effect.gen(function* () {
               [
                 "Read live snapshots, follow change streams, confirm read-after-write positions, and page retained timelines from a client",
                 "[Client Reads & Timeline](/docs/run-and-observe/client-reads-and-timeline)",
-                "`client.snapshot`, `client.read`, `client.observe`, `view.read(name, { after, positioned: true })`, `client.timeline({ fromSeq, limit })`, and `Engine.Driver.changes`.",
+                "`client.snapshot`, `client.read`, `client.observe`, positioned `view.read` with `after`, `client.timeline` with `fromSeq` and `limit`, and `Engine.Driver.changes`.",
               ],
               [
                 "Query SQL or IndexedDB directly without waking entities, page multi-action commits, and match rows to diagram builds",
@@ -313,7 +341,7 @@ export const traceOrder = Effect.gen(function* () {
               ],
               [
                 "Inspect release lineage, decode incompatible checkpoints, and migrate live instances without losing timers or obligations",
-                "[Migrations](/docs/versioning-and-migrations/migrations) and [Versioning & Migrations](/docs/versioning-and-migrations/overview)",
+                "[Versioning & Migrations](/docs/versioning-and-migrations/overview) and [Migrations](/docs/versioning-and-migrations/migrations)",
                 "`Migration.Manifest`, `static stableId`, `readsMessagesFrom`, `CheckpointIncompatible`, and upgrades declared with `Migration.make`.",
               ],
             ],

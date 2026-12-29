@@ -62,6 +62,7 @@ const OrderChart = Statechart.make(Order, { accepts: Authorize })
 
 const orderId = Statechart.id("ord-42")
 const duration = "15 millis"
+export const exampleDefect = "secret-webhook-bearer-token"
 const RequestContext = Schema.Struct({ requestId: Schema.String, tenant: Schema.String })
 const Route = Schema.Struct({ route: Schema.String })
 function correlated<A, E, R>(effect: Effect.Effect<A, E, R>) {
@@ -150,7 +151,7 @@ function receiver(dropFirstAck: boolean) {
         attempts,
         accepted: ledger.size,
         ...first,
-        redacted: evidence(Cause.die(new Error("secret-webhook-bearer-token"))),
+        redacted: evidence(Cause.die(exampleDefect)),
       }
     },
   }

@@ -6,6 +6,7 @@ import type { Explorable } from "../contracts.js"
 import {
   Chain,
   correlation,
+  exampleDefect,
   initialEvidenceChain,
   runEvidenceChain,
 } from "./observability/evidenceChain.js"
@@ -23,7 +24,7 @@ const Model = Schema.Struct({
 const Outcome = Schema.Union([Chain, Schema.Literal("Failed")])
 const Message = Schema.Union([Hop, Outcome, Schema.Literals(["Toggle", "Run", "Restart"])])
 type UI = SiteView<typeof Message.Type>
-type Content = View.Content<typeof Message.Type> | string
+type Content = View.Content<typeof Message.Type> | string | false
 class Run extends Command.Service<Run>()("@radiantops/motive-site/EvidenceChain", {
   args: { dropFirstAck: Schema.Boolean },
   mode: "switch",
@@ -34,7 +35,10 @@ function coordinate({ owner, seq, actionIndex }: Chain["child"]["provenance"]) {
   return owner.chartName + "/" + owner.instanceId + " #" + seq + " · actionIndex " + actionIndex
 }
 function key(h: UI, value: string) {
-  return h.code.attr("title", value).children(value.slice(0, 8), h.wbr, value.slice(8, 16) + "…")
+  return h.code
+    .class("ob-key")
+    .attr("title", value)
+    .children(value.slice(0, 8), h.wbr, value.slice(8, 16) + "…")
 }
 
 function detail(h: UI, chain: Chain, { hop, restart }: typeof Model.Type) {
@@ -46,12 +50,16 @@ function detail(h: UI, chain: Chain, { hop, restart }: typeof Model.Type) {
     h.div
       .class("ob-detail")
       .attrs({ role: "status", "aria-atomic": "true" })
-      .children(h.strong(question), h.dl(...rows), h.div.class("ob-limit").children(limit))
+      .children(
+        h.strong(question),
+        h.dl(...rows),
+        h.div.class("ob-limit").children(h.strong("Cannot prove"), h.span(limit)),
+      )
   switch (hop) {
     case "Decision":
       return panel(
         "What did Authorize commit, and which work did it start?",
-        "Even a terminal snapshot cannot tell you whether the webhook arrived.",
+        "Whether the webhook arrived, even if the snapshot is terminal.",
         row(
           "Parent #" + parent.seq,
           parent.from + " → " + parent.to,
@@ -72,7 +80,7 @@ function detail(h: UI, chain: Chain, { hop, restart }: typeof Model.Type) {
     case "Outbox":
       return panel(
         "Which committed action requested the webhook?",
-        "An open duty can still have a matching write at the receiver.",
+        "Whether the receiver already committed a write while the duty was open.",
         row("Duty coordinate", h.code(coordinate(provenance))),
         row("Destination", h.code("Emit · " + event._tag + " · " + event.orderId)),
         row(
@@ -81,15 +89,19 @@ function detail(h: UI, chain: Chain, { hop, restart }: typeof Model.Type) {
         ),
         row("idempotencyKey", key(h, first.idempotencyKey)),
         row(
-          "Durable storage",
-          "outboxPending lists pending, delivering and exhausted duties in (seq, actionIndex) order.",
+          "Duty lifecycle",
+          h.code(
+            "pending → delivering",
+            ...attempts.slice(1).map((a, i) => " (Attempt " + (i + 1) + " ack lost) → " + a.redelivery),
+            " → delivered",
+          ),
         ),
       )
     case "Delivery": {
       const fields = correlation(first, restart)
       return panel(
         "Which attempts reached the handler?",
-        "Sampled spans and delivery logs cannot count writes at the receiver.",
+        "How many writes the receiver committed. Spans can also be sampled out.",
         ...attempts.map((a, i) =>
           row(
             "Attempt " + (i + 1),
@@ -102,31 +114,37 @@ function detail(h: UI, chain: Chain, { hop, restart }: typeof Model.Type) {
             key(h, a.idempotencyKey),
           ),
         ),
-        row(provenance._tag, h.code(coordinate(provenance))),
         row(
-          restart ? "After JSON round-trip" : "In this process",
-          h.code(
-            "Provenance.",
-            h.wbr,
-            "correlationOf → ",
-            Option.isSome(fields)
-              ? ["Option.some(", h.wbr, JSON.stringify(fields.value).replaceAll(",", ", "), ")"]
-              : "Option.none()",
-          ),
+          provenance._tag,
+          restart && h.span.class("ob-result").children("Survived JSON"),
+          h.code(coordinate(provenance)),
+        ),
+        row(
+          "Provenance.correlationOf",
+          Option.isSome(fields)
+            ? h.code("Option.some(", h.wbr, JSON.stringify(fields.value).replaceAll(",", ", "), ")")
+            : h.span.class("ob-result").attr("data-lost", "true").children("Dropped → Option.none()"),
         ),
         row(
           "Span names",
           h.code(
-            "Statechart.execute (memory) · Statechart/Order/Apply (Cluster) · Statechart.activity (Activities)",
+            "Statechart.execute (memory) · Statechart/Order/Apply (Cluster commands) · Statechart/Order/Due (Cluster timers) · Statechart.activity (Activities)",
           ),
         ),
-        row("Engine.Evidence", h.code(JSON.stringify(chain.redacted)), "Synthetic error, message removed"),
+        row(
+          "Engine.Evidence",
+          h.code(
+            "Cause.die(" + JSON.stringify(exampleDefect) + ") → ",
+            h.wbr,
+            JSON.stringify(chain.redacted),
+          ),
+        ),
       )
     }
     case "Receiver":
       return panel(
         "How many webhooks did the receiver accept?",
-        "The receiver cannot reconstruct the state machine’s steps. Join its record to the delivery by key.",
+        "Which state machine steps led here. Join the receiver’s record to the delivery by key.",
         row("Receiver key", key(h, first.idempotencyKey)),
         row("Webhooks accepted", accepted + " · Attempt " + acceptedOnAttempt),
         row("Duplicates suppressed", String(duplicatesIgnored)),
@@ -179,7 +197,7 @@ const Explorer = Component.provide(
       const first = chain.attempts[0]!
       const labels = [
         "#" + chain.parent.seq + " · " + chain.parent.to,
-        "Emit · action " + first.stamp.actionIndex,
+        first.lost ? "Retried · delivered" : "Delivered first try",
         chain.attempts.map((a) => a.redelivery).join(" + "),
         chain.accepted + " accepted · " + chain.duplicatesIgnored + " ignored",
       ]
@@ -199,6 +217,11 @@ const Explorer = Component.provide(
               h.h3("Order/ord-42"),
               h.span.class("ob-state").attrs({ role: "status", "data-phase": phase }).children(state),
             ),
+          h.div
+            .class("ob-caption")
+            .children(
+              "The example shortens the timer to 15 milliseconds and uses a local webhook receiver.",
+            ),
           h.div.class("ob-controls").children(
             h.button
               .attrs({ type: "button", "aria-pressed": dropFirstAck ? "true" : "false" })
@@ -207,11 +230,18 @@ const Explorer = Component.provide(
                 h.span.attr("aria-hidden", "true").children(dropFirstAck ? "✓" : ""),
                 "Drop 1st webhook ack",
               ),
-            h.button.class("ob-run").attr("type", "button").on("click", "Run").children("Run live engine"),
+            h.button
+              .class("ob-run")
+              .attrs({ type: "button", "data-phase": phase })
+              .on("click", "Run")
+              .children(phase === "Preview" ? "Run live engine" : "Re-run"),
             h.button
               .attrs({ type: "button", "aria-pressed": restart ? "true" : "false" })
               .on("click", "Restart")
-              .children("Simulate restart (JSON round-trip)"),
+              .children(
+                h.span.attr("aria-hidden", "true").children(restart ? "✓" : ""),
+                "Simulate restart (JSON round-trip)",
+              ),
           ),
           h.div
             .class("ob-hops")

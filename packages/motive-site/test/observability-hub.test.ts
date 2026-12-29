@@ -137,14 +137,17 @@ it("adopts the preview, runs both scenarios and drops only correlation after ser
       "observability/explorer",
       "operations/overview",
       "operations/incidents-and-parking",
-      "versioning-and-migrations/migrations",
       "versioning-and-migrations/overview",
+      "versioning-and-migrations/migrations",
     ].map((path) => "/docs/" + path),
   )
   const panel = host.querySelector<HTMLElement>('[data-explorable="evidence-chain"]')!
   const text = () => panel.textContent
+  const keys = () => Array.from(panel.querySelectorAll(".ob-key"), (el) => el.getAttribute("title"))
+  const key = initialEvidenceChain().attempts[0]!.idempotencyKey
   expect(text()).toContain("Simulator preview")
   expect(text()).toContain("SlaTimer.Done")
+  expect(panel.querySelector(".ob-limit strong")?.textContent).toBe("Cannot prove")
   const root = await Effect.runPromise(
     HtmlHydrate.hydrateEffect(Page, {}, host, page.state).pipe(Scope.provide(scope)),
   )
@@ -160,14 +163,27 @@ it("adopts the preview, runs both scenarios and drops only correlation after ser
   await click("Delivery", "req-84f")
   await click("Outbox", "WebhookRequested")
   await click("Run live", "Live engine result")
+  expect(text()).toContain("Re-run")
+  expect(text()).toContain("Retried · delivered")
+  expect(text()).toContain("pending → delivering (Attempt 1 ack lost) → reclaimed → delivered")
+  expect(keys()).toEqual([key])
   await click("Delivery", "req-84f")
   expect(text()).toContain("duplicate suppressed")
-  await click("Simulate restart", "Option.none()")
+  expect(keys()).toEqual([key, key])
+  expect(text()).toContain("Statechart/Order/Due")
+  expect(text()).toContain('Cause.die("secret-webhook-bearer-token") → [{"kind":"Die","index":0}]')
+  await click("Simulate restart", "Dropped → Option.none()")
+  expect(text()).toContain("Survived JSON")
+  expect(panel.querySelector(".ob-controls button:last-child")?.getAttribute("aria-pressed")).toBe("true")
   expect(text()).not.toContain("req-84f")
   expect(text()).toContain("CommittedIntent")
-  expect(text()).toContain(initialEvidenceChain().attempts[0]!.idempotencyKey.slice(0, 16))
+  expect(keys()).toEqual([key, key])
   await click("Simulate restart", "req-84f")
   await click("Receiver", "2 attempts")
+  expect(keys()).toEqual([key])
   await click("Drop 1st", "1 attempt")
   expect(text()).not.toContain("reclaimed")
+  await click("Outbox", "pending → delivering → delivered")
+  expect(text()).toContain("Delivered first try")
+  expect(keys()).toEqual([key])
 })
