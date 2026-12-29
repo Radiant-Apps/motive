@@ -26,6 +26,7 @@ import {
   wave2ePaths,
   wave2fPaths,
 } from "./exercisePaths.js"
+import { DoorChart, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { lessonId } from "../src/lessons/curriculum.js"
 import { extraExamples } from "../src/lessons/registry.js"
@@ -410,7 +411,7 @@ it("adapts Connect guidance from the real trace and never commits a refusal or s
   expect(run.reset()).toEqual(before)
 })
 
-function diagramFor(item: LessonBeat) {
+function diagramFor(item: Pick<LessonBeat, "chart">) {
   const anatomy = anatomyFor(ReadModel.projectStatechart(item.chart!))
   return (snapshot?: LessonBeatSnapshot) => {
     const { entered, exited, executed } = lessonSignals(anatomy, snapshot)
@@ -486,19 +487,38 @@ it("distinguishes shallow initial descent from deep restoration of the same edit
 })
 
 it("diffs custom door frames without treating a lone retained frame as a start", () => {
-  const page = lesson("state-modeling/chart-and-instance")
-  const run = runtime(page, 1)
-  onTestFinished(() => run.dispose?.())
-  const signals = diagramFor(beat(page, 1))
-  expect(signals(run.snapshot()).executed).toEqual(["start:", "start:Closed"])
-  const unlocked = run.dispatch("UnlockDoor")
+  const signals = diagramFor({ chart: DoorChart })
+  const [started, unlocked, locked] = Effect.runSync(
+    Effect.gen(function* () {
+      const { frontDoor } = yield* startDoors
+      const trace: LessonBeatSnapshot["trace"][number][] = []
+      function frame(trigger: string) {
+        return Effect.map(frontDoor.snapshot, ({ seq, configuration: activePaths }) => {
+          trace.push({
+            seq,
+            activePaths,
+            trigger,
+            outcome: trigger === "Start" ? "Step" : "Handled",
+            summary: trigger,
+          })
+          return { seq, activePaths, trace: [...trace], actions: [], readouts: [] }
+        })
+      }
+      const first = yield* frame("Start")
+      yield* frontDoor.send.UnlockDoor()
+      const second = yield* frame("UnlockDoor")
+      yield* frontDoor.send.LockDoor()
+      return [first, second, yield* frame("LockDoor")] as const
+    }).pipe(Effect.provide(live)),
+  )
+  expect(signals(started).executed).toEqual(["start:", "start:Closed"])
   expect(signals(unlocked)).toEqual({
     entered: ["state:Closed.Unlocked"],
     exited: ["state:Closed.Locked"],
     executed: [],
   })
   expect(signals({ ...unlocked, trace: unlocked.trace.slice(-1) }).entered).toEqual([])
-  expect(signals(run.dispatch("LockDoor")).executed).toEqual([])
+  expect(signals(locked).executed).toEqual([])
 })
 
 it("uses the registered Checkout payment logic and compares retained data with root reentry", () => {

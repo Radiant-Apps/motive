@@ -920,7 +920,7 @@ it("shows exact identifiers and authoritative destinations in the full palette",
     ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
     ["Port.make", "/docs/child-charts/ports#beat-1"],
     ["View.make", "/docs/views-and-rpc/overview#beat-1"],
-    ["Statechart.make", "/docs/state-modeling/chart-and-instance#beat-1"],
+    ["Statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],
     ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ] as const
   expect(querySearchIndex(index, "WorkOutcomeNe")[0]?.matchedIdentifier?.name).toBe(

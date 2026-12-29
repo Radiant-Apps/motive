@@ -467,8 +467,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
   if (!item.beatId || !item.chart) return item.summary
   if (item.id.startsWith("call-") && item.chart.accepts.length)
     return "Send Connect and inspect the active states. Compare the available events with the rules in the source."
-  if (item.id.startsWith("chart-and-instance-"))
-    return "Send UnlockDoor and compare the active states at steps 1 and 2."
   const first = item.chart.accepts[0]
   if (first && item.chart.name === "PackingList")
     return (
