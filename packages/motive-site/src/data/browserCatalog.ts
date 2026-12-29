@@ -79,7 +79,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "supervision/activity-defect": composition,
   "supervision/child-defect": composition,
   "supervision/causes-and-defect-channels": composition,
-  "supervision/retry-policies-and-exhaustion": composition,
+  "supervision/retry-policies-and-exhaustion": async () =>
+    (await import("../lessons/supervision/retryPolicies.js")).retryPolicies,
   "supervision/required-and-optional-defect-dispositions": composition,
   "multiplicity/named-occurrences": composition,
   "multiplicity/fixed-families": composition,
@@ -133,7 +134,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "versioning-and-migrations/overview": runtime,
   "understand/concepts": async () => (await import("../lessons/wave2f/concepts.js")).concepts,
   "understand/introduction": platform,
-  "understand/honest-comparison": platform,
+  "understand/honest-comparison": async () =>
+    (await import("../lessons/wave2f/honest-comparison.js")).honestComparison,
   "understand/macrostep": platform,
   "understand/macrosteps-and-atomic-publication": platform,
   "understand/events-selection-and-refusal": platform,

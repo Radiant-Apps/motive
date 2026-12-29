@@ -82,6 +82,8 @@ type Program = ReturnType<typeof programWriter>
 
 function blockText(block: DocBlock, section: DocSection, href: string, program: Program) {
   switch (block._tag) {
+    case "Subheading":
+      return "#### " + block.text
     case "Paragraph":
       return block.text
     case "Callout":
@@ -92,7 +94,7 @@ function blockText(block: DocBlock, section: DocSection, href: string, program: 
       return block.items
         .map(
           ({ lead, detail }, i) =>
-            (block.ordered ? String(i + 1) + ". " : "- ") + "**" + lead + "** " + detail,
+            (block.ordered ? String(i + 1) + ". " : "- ") + (lead ? "**" + lead + "** " : "") + detail,
         )
         .join("\n")
     case "Explorable":
@@ -117,6 +119,7 @@ function lessonText(lesson: LessonDefinition, program: Program) {
   if (lesson.summary && lesson.summary !== lesson.deck) parts.push(lesson.summary)
   if (lesson.symbols.length) parts.push("**API** " + lesson.symbols.join(", "))
   if (lesson.diagnostics.length) parts.push("**Diagnostics** " + lesson.diagnostics.join(", "))
+  if (lesson.opening) parts.push(...lesson.opening)
   if (lesson.terminology?.length)
     parts.push(
       "### Terminology",

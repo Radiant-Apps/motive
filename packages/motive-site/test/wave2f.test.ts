@@ -89,7 +89,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 2, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -148,7 +148,7 @@ for (const { lesson, examples } of wave2fLessons) {
   })
   it(lesson.id + " requires live exercise evidence and clears it on reset", () => {
     const solutions = paths[lesson.slug === "overview" ? lesson.sectionId : lesson.slug]!
-    expect(solutions.length === 0).toBe(lesson.id === "understand/concepts")
+    expect(solutions.length > 0).toBe(lesson.beats.length > 0)
     expect(lesson.exercises.length).toBe(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!
@@ -210,14 +210,6 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   }
 })
 
-it("distinguishes the explicit return path and deep history", () => {
-  for (const id of ["honest-comparison-01", "honest-comparison-02"]) {
-    const run = runtime(id)
-    run.dispatch("Assign")
-    expect(valueOf(run.dispatch("Pause"), "Assigned.assignee")).toBe("absent")
-    expect(valueOf(run.dispatch("Resume"), "Assigned.assignee")).toBe(id.endsWith("02") ? "Ada" : "absent")
-  }
-})
 it("retains the prior head and trace for both rejected folds", () => {
   for (const [example, id] of [
     ["macrostep-02", "Drain"],
@@ -414,17 +406,17 @@ it("executes the comparison and diagnostic listings against installed Effect and
  import { Effect, PrimaryKey } from "effect"
  import { WorkflowEngine } from "effect/workflow"
  import { step } from "./effect-machine.ts"
- import { AssignTicket, live } from "./workflow.ts"
+ import { FulfillOrder, FulfillOrderLive } from "./workflow.ts"
  import { findings } from "./preemption.ts"
  import { advisories } from "./advisories.ts"
  import { original, changed } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
- const assigned = step({ _tag: "Open" }, { _tag: "Assign", assignee: "Ada" })
- const resumed = step(step(assigned, { _tag: "Pause" }), { _tag: "Resume" })
+ const assigned = step({ _tag: "Unassigned" }, { _tag: "Assign", assignee: "Ada" })
+ const resumed = step(step(assigned, { _tag: "Pause", reason: "waiting" }), { _tag: "Resume" })
  const result = await Effect.runPromise(
-   AssignTicket.execute({ticket:"42", assignee:"Ada", request:"assign-1"}).pipe(
-     Effect.provide(live((ticket, who) => Effect.succeed(ticket + "/" + who))),
+   FulfillOrder.execute({orderId:"42", amountCents:3500}).pipe(
+     Effect.provide(FulfillOrderLive),
      Effect.provide(WorkflowEngine.layerMemory),
      Effect.timeout("4 seconds")
    )
@@ -448,7 +440,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
     resumed: { _tag: "Assigned", assignee: "Ada" },
-    result: "42/Ada",
+    result: { receiptId: "charge-42-3500:shipment-42" },
     issues: ["ListenerAlwaysPreempted"],
     advisories: [{ _tag: "ListenerMustHaveSource", path: "", detail: "Pay" }],
     keys: ["signoff-7", "signoff-7"],

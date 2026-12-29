@@ -45,7 +45,7 @@ export type SearchEntry = typeof Entry.Type
 export function plainText(text: string) {
   return text
     .replace(/!?\[([^\]\n]+)\]\([^\n)]*\)/gu, "$1")
-    .replace(/^(?:#{1,6}|[-*+]|\d+\.)\s+/gmu, " ")
+    .replace(/^\s*(?:#{1,6}|[-*+]|\d+\.)\s+/gmu, " ")
     .replace(/[`*]|__|~~/gu, "")
     .replace(/\s+/gu, " ")
     .trim()
@@ -53,6 +53,7 @@ export function plainText(text: string) {
 
 function blockText(block: DocBlock): string {
   switch (block._tag) {
+    case "Subheading":
     case "Paragraph":
       return block.text
     case "Callout":
@@ -198,6 +199,7 @@ export function buildSearchIndex(catalog: SiteCatalog): SearchIndex {
       body: [
         lesson.deck,
         lesson.summary,
+        ...(lesson.opening ?? []),
         ...(lesson.terminology?.map(({ term, definition }) => term + " " + definition) ?? []),
         ...(lesson.applications?.map(({ title, body }) => title + " " + body) ?? []),
         ...(lesson.boundaryCards?.flatMap(({ title, columns, caption }) => [

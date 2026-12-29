@@ -3,6 +3,10 @@
   "printWidth": 108,
   "overrides": [
     {
+      "files": ["packages/motive-site/src/demos/comparison/examples/*.ts"],
+      "options": { "printWidth": 86 }
+    },
+    {
       "files": ["packages/motive-site/src/lessons/wave2d/charts/overview01.ts"],
       "options": { "printWidth": 84 }
     },

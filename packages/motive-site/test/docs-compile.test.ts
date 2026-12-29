@@ -481,6 +481,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
   )
   const files = [
     ...entryPoints,
+    join(import.meta.dirname, "../node_modules/xstate/dist/declarations/src/index.d.ts"),
     ...["index", "ui/index", "ui/html/index", "workflow/index"].map((name) =>
       join(workspace, "node_modules/effect/dist", name + ".d.ts"),
     ),
@@ -570,14 +571,22 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     // Non-exported aliases in a checked program (for example Renderer.Done)
     // are local bindings, even when another package exports a like-named type.
     if (source.includes("const " + root + " =") && source.includes(name)) return true
+    // A named child can have a different local variable and occurrence name.
+    for (const [, variable, occurrence] of source.matchAll(/const (\w+) = \w+\.as\("(\w+)"\)/gu))
+      if (occurrence === root && source.includes(variable + "." + parts.join("."))) return true
     const candidates = roots.get(root)
     return candidates?.some((s) => resolves(s, parts)) ?? false
   }
   const bad: string[] = []
   for (const lesson of catalog.lessons) {
-    const source = lesson.beats
-      .map((b) => catalog.getPlaygroundExample(b.playgroundExampleId)!.sourceCode)
-      .join("\n")
+    const source = [
+      ...lesson.beats.map((b) => catalog.getPlaygroundExample(b.playgroundExampleId)!.sourceCode),
+      ...lesson.proseSections.flatMap((section) =>
+        section.blocks.flatMap((block) =>
+          block._tag === "Code" && block.language === "ts" ? [block.code] : [],
+        ),
+      ),
+    ].join("\n")
     for (const name of lesson.symbols) if (!valid(name, source)) bad.push(lesson.id + " " + name)
   }
   expect(bad).toEqual([])

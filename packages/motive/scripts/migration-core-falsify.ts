@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
-import { cpSync } from "node:fs"
-import { basename, join } from "node:path"
-import { directory, execute, fresh, hash, json, read, root, write } from "./compiler.ts"
+import { join } from "node:path"
+import { coreWorkspace, directory, execute, fresh, hash, json, read, write } from "./compiler.ts"
 
 const probes: Record<
   string,
@@ -56,24 +55,7 @@ for (const id of requested.length ? requested : Object.keys(probes)) {
   assert(Object.hasOwn(probes, id), "Unknown mutation " + id)
   const probe = probes[id]!
   const dir = directory(join(work, id))
-  const workspace = directory(join(dir, "workspace"))
-  for (const path of new Set([
-    "package.json",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    "tsconfig.base.json",
-    "tsconfig.json",
-    "vitest.config.ts",
-    "packages/motive",
-    "packages/" + probe.file.split("/")[0],
-  ])) {
-    cpSync(join(root, "../..", path), join(workspace, path), {
-      recursive: true,
-      filter: (file) =>
-        !["node_modules", "dist"].includes(basename(file)) && !file.endsWith(".tsbuildinfo"),
-    })
-  }
-  execute(workspace, ["pnpm", "install", "--prefer-offline", "--frozen-lockfile"], join(dir, "install.log"))
+  const workspace = coreWorkspace(dir, probe.file.split("/")[0])
   const file = join(workspace, "packages", probe.file)
   const before = hash(file)
   const source = read(file)

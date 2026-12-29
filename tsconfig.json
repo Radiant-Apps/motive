@@ -189,6 +189,22 @@
         },
         "overrides": [
           {
+            "include": ["packages/motive-site/src/demos/comparison/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/workflow/Activity#make",
+                "effect/workflow/DurableDeferred#await",
+                "effect/workflow/DurableDeferred#make",
+                "effect/workflow/DurableDeferred#succeed",
+                "effect/workflow/DurableDeferred#tokenFromExecutionId",
+                "effect/workflow/Workflow#make",
+                "effect/workflow/Workflow#withCompensation",
+                "effect/workflow/WorkflowEngine#WorkflowEngine",
+                "effect/workflow/WorkflowEngine#layerMemory"
+              ]
+            }
+          },
+          {
             "include": ["packages/motive-site/test/verify-upload.ts"],
             "options": {
               "allowedUnstableApis": [

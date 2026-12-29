@@ -13,8 +13,6 @@ import { valueOf } from "../src/lessons/runtime.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
-import * as recovered from "../src/lessons/wave2c/charts/retry02.js"
-import * as exhausted from "../src/lessons/wave2c/charts/retry03.js"
 import * as retained from "../src/lessons/wave2c/charts/spawn02.js"
 import * as retired from "../src/lessons/wave2c/charts/spawn03.js"
 import * as artwork from "../src/lessons/wave2c/charts/named02.js"
@@ -76,9 +74,9 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical twenty lessons and forty-six browser programs in reading order", () => {
+it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(46)
+  expect(programs).toHaveLength(43)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples).toHaveLength(lesson.beats.length)
@@ -149,7 +147,7 @@ it.each(["typescript-ts6", "typescript"])(
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
-    expect(files.size).toBeGreaterThan(46)
+    expect(files.size).toBeGreaterThan(programs.length)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     writeFileSync(
       join(dir, "tsconfig.json"),
@@ -271,44 +269,6 @@ it("shows occurrence references and the supervising handler’s fresh incident I
   run.dispatch("renderer")
   expect(valueOf(run.dispatch("publisher"), "Publisher incident")).not.toBe(id)
 })
-it("delays the modeled result and bypasses retry for defects", () => {
-  const run = start("retry03")
-  const first = run.dispatch("charge")
-  expect(valueOf(first, "State")).toBe("Charging")
-  expect(valueOf(first, "ChargeCard")).toBe("Retrying")
-  const second = run.dispatch("retry")
-  expect(valueOf(second, "idempotencyKey")).toBe(valueOf(first, "idempotencyKey"))
-  expect(valueOf(first, "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 1")
-  expect(valueOf(second, "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 2")
-  const wire = "Wire key with attempt"
-  expect(valueOf(second, wire)).not.toBe(valueOf(first, wire))
-  expect(run.dispatch("charge").trace.map((t) => t.trigger)).toEqual([
-    "Start",
-    "ChargeCard.WaitRetry",
-    "Retry",
-    "ChargeCard.Error",
-  ])
-  run.reset()
-  const key = valueOf(run.snapshot(), "idempotencyKey")
-  expect(valueOf(run.dispatch("defect"), "State")).toBe("Halted")
-  expect(valueOf(run.snapshot(), "Attempt")).toBe("1")
-  expect(valueOf(run.snapshot(), "idempotencyKey")).toBe(key)
-  expect(valueOf(run.snapshot(), "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 1")
-  expect(valueOf(run.snapshot(), wire)).toBe(valueOf(first, wire))
-  expect(valueOf(run.snapshot(), "Policy evaluations")).toBe("0")
-  run.reset()
-  const attempt1 = run.dispatch("charge")
-  const attempt1Key = valueOf(attempt1, "idempotencyKey")
-  run.dispatch("retry")
-  const secondDefect = run.dispatch("defect")
-  expect(valueOf(secondDefect, "State")).toBe("Halted")
-  expect(valueOf(secondDefect, "ChargeCard")).toBe("Retired")
-  expect(valueOf(secondDefect, "Attempt")).toBe("2")
-  expect(valueOf(secondDefect, "idempotencyKey")).toBe(attempt1Key)
-  expect(valueOf(secondDefect, "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 2")
-  expect(valueOf(secondDefect, wire)).toBe(valueOf(second, wire))
-  expect(valueOf(secondDefect, "Policy evaluations")).toBe("1")
-})
 it("selects the guarded remedy, the fallback, the exact supervisor and its scope", () => {
   const run = start("dispositions02")
   for (const [action, state] of [
@@ -343,48 +303,6 @@ for (const kind of ["fixed", "instance"] as const) {
           ["Deposit", "Balance"]
             .flatMap((part) => ["issued ", "accepted "].map((phase) => phase + prefix + "-" + part))
             .sort(),
-        )
-      }).pipe(Effect.provide(StatechartEngine.layerMemory), Effect.timeout("4 seconds")),
-    )
-  })
-}
-
-for (const path of ["success", "exhaustion", "defect"] as const) {
-  it("uses the live payment policy for " + path, async () => {
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const calls: Array<[number, string]> = []
-        const record = (attempt: number, key: string) => calls.push([attempt, key])
-        if (path === "success") yield* recovered.PaymentChart.register(recovered.paymentBindings(record))
-        else if (path === "exhaustion")
-          yield* exhausted.PaymentChart.register(exhausted.paymentBindings(record))
-        else
-          yield* exhausted.PaymentChart.register({
-            activities: { ChargeCard: () => Effect.die("adapter") },
-            retries: {
-              RetryOnce: () => {
-                throw new Error("Defects must bypass retry")
-              },
-            },
-          })
-        const engine = yield* StatechartEngine.StatechartEngine
-        yield* engine.start("Payment", "order")
-        const outcome = yield* engine.changes("Payment", "order").pipe(
-          Stream.filter((c) => !c.snapshot.activities.length),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
-        )
-        expect(outcome.snapshot.configuration).toContain(
-          path === "success" ? "Paid" : path === "exhaustion" ? "Declined" : "Halted",
-        )
-        expect(calls.map((c) => c[0])).toEqual(path === "defect" ? [] : [1, 2])
-        expect(new Set(calls.map((c) => c[1])).size).toBe(path === "defect" ? 0 : 1)
-        expect(outcome.snapshot.states.at(-1)).toMatchObject(
-          path === "success"
-            ? { receipt: "receipt-42" }
-            : path === "exhaustion"
-              ? { lastFailure: "card declined" }
-              : { _tag: "Halted" },
         )
       }).pipe(Effect.provide(StatechartEngine.layerMemory), Effect.timeout("4 seconds")),
     )

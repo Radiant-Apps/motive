@@ -111,6 +111,18 @@ async function browserBundle(input: Readonly<Record<string, string>>) {
     chunk.imports.forEach(visit)
   }
   for (const chunk of statics.values()) if (chunk.isEntry) visit(chunk.fileName)
+  if (input.site === join(site, "dist/client/entry.js")) {
+    const chunks = [...statics.values()]
+    const owners = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]xstate[\\/]/u.test(id)))
+    const [comparison] = owners
+    if (
+      owners.length !== 1 ||
+      !comparison?.isDynamicEntry ||
+      !comparison.facadeModuleId?.endsWith(join("wave2f", "honest-comparison.js")) ||
+      chunks.some((chunk) => chunk.imports.includes(comparison.fileName))
+    )
+      throw new Error("XState must only ship inside the lazy honest-comparison lesson.")
+  }
   return { files, names, statics }
 }
 

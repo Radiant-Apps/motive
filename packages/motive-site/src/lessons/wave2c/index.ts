@@ -684,65 +684,6 @@ export const wave2cLessons: readonly PublishedLesson[] = [
     ],
   }),
   page({
-    id: "supervision/retry-policies-and-exhaustion",
-    title: "Retry Policies and Exhaustion",
-    deck: "Attach durable retry policies with .retry() so Motive tracks attempts, delays, and idempotency keys on the mounted work.",
-    summary:
-      "Compare an unretried payment failure against a one-retry policy through recovery, exhaustion, and defect bypass.",
-    keywords: ["Charging", "Payment", "attempt", "exhaustion", "idempotencyKey", "schedule"],
-    symbols: ["Retry.make", ".retry", "Runtime.CurrentAttempt", "ChargeCard.Error", "ChargeCard.Defect"],
-    diagnostics: ["WorkOutcomeNeedsHandler"],
-    steps: [
-      {
-        program: "retry01",
-        title: "Immediate decline without a retry policy",
-        body: "Run the charge once. With no `.retry()` policy attached, the first `busy` error is terminal and `ChargeCard.Error` transitions immediately to `Declined`.",
-        focus: ["invoke(ChargeCard)", "on(ChargeCard.Error"],
-        prompt: "Decline the payment on attempt 1.",
-        expected: "`Declined` stores `busy` on attempt `1`.",
-        check: shows({ State: "Declined", "Last failure": "busy", Attempt: "1" }),
-      },
-      {
-        program: "retry02",
-        title: "Retry on the same Activity mount",
-        body: "Run attempt 1: the policy schedules one retry while `Charging` stays active. Start the retry and succeed on attempt 2, comparing the default stable idempotency key against `Wire key with attempt`.",
-        focus: ["invoke(ChargeCard).retry", "Retry.make", "times: 1"],
-        prompt: "Recover from `busy` on attempt 2.",
-        expected: "`State` reaches `Paid` with `Handler calls` showing `1 → 2`.",
-        check: shows({ State: "Paid", "Handler calls": "1 → 2" }),
-      },
-      {
-        program: "retry03",
-        title: "Exhaust retries or bypass on defect",
-        body: "Fail both attempts so the exhausted policy delivers `card declined` to `ChargeCard.Error`. Reset and trigger a defect to see `Cause.die` bypass retries entirely.",
-        focus: ["on(ChargeCard.Error", "on(ChargeCard.Defect"],
-        prompt: "Exhaust the retry policy with a second modeled failure.",
-        expected: "`Declined` records `card declined` on attempt `2`.",
-        check: shows({ State: "Declined", "Last failure": "card declined", Attempt: "2" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "payment-policy",
-        heading: "Durable retry state and idempotency keys",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Avoid hiding retry loops inside an Activity handler: doing so hides the attempt cursor from the chart and operators. Attaching a named `.retry()` policy keeps attempt state durable on the mount and works on eligible Activities, child charts, and families. Bind it to an Effect `Schedule` or options like `times`, `while`, and `until`.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Handlers can inspect `Runtime.CurrentAttempt` and receive an `idempotencyKey` that stays the same for every attempt. `Wire key with attempt` shows the key sent when `includeAttempt: true` is configured for providers that distinguish attempts.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "A successful retry delivers `Done`. Exhausting the policy delivers the final modeled failure on `Error`; there is no separate `Exhausted` event.",
-          },
-        ],
-      },
-    ],
-  }),
-  page({
     id: "supervision/required-and-optional-defect-dispositions",
     title: "Required Outcomes and Optional Supervision",
     deck: "Modeled Done and Error channels require total coverage; Defect handlers are optional and can target one site, a state scope, or operator parking.",
