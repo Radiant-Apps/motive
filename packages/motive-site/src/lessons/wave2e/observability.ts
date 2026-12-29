@@ -1,6 +1,6 @@
 import { valueOf } from "../runtime.js"
 import { CaptureChart } from "./charts/capture.js"
-import { FulfillmentChart } from "./charts/fulfillment.js"
+import { FulfillmentChart } from "./fulfillment.js"
 import { NotificationChart } from "./charts/notification.js"
 import { TicketChart } from "./charts/ticket.js"
 import { causes, notifications } from "./causes.js"

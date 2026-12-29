@@ -37,7 +37,7 @@ const workspace = join(import.meta.dirname, "../../..")
 const examples = [...wave2eLessons.flatMap((p) => p.examples), ...wave2eExtraExamples]
 import { wave2ePaths as paths } from "./exercisePaths.js"
 
-it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
+it("covers the remaining Wave 2E pages in curriculum order", () => {
   const pages = curriculum
     .filter((s) =>
       ["run-and-observe", "observability", "operations", "versioning-and-migrations"].includes(s.id),
@@ -45,6 +45,7 @@ it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
     .flatMap((s) =>
       s.pages.filter(
         (p) =>
+          p.id !== "operations/overview" &&
           ![
             "choose-an-engine",
             "persistence-and-recovery",
@@ -55,9 +56,7 @@ it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([
-    0, 3, 3, 3, 3, 3, 3, 1, 3, 0, 3, 1, 1, 1,
-  ])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 3, 3, 3, 3, 3, 3, 1, 3, 0, 3, 1, 1])
   expect(examples.map((e) => e.id)).toEqual([
     ...Object.keys(paths),
     "recovery-readiness-01",
@@ -81,8 +80,8 @@ it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(30)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(24)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(29)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(23)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -474,18 +473,6 @@ it("forks from the pin, withholds a diff without the predecessor and rejoins the
   expect(run.dispatch("Live").seq).toBe(4)
   expect(valueOf(run.snapshot(), "Selection")).toBe("Following head")
   expect(valueOf(run.snapshot(), "Fork")).toBe("—")
-})
-
-it("keeps target authority and incident identity separate", () => {
-  const triage = experimentFor("operations-overview-01")
-  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("AccessDenied")
-  triage.dispatch("Grant")
-  triage.dispatch("Stale")
-  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("ParkIncidentConflict")
-  triage.dispatch("Refresh")
-  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("Queue a duty repair")
-  triage.dispatch("Retire")
-  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("TreeInstanceStillRunning")
 })
 
 it("compares real state identities and directional message contracts", () => {

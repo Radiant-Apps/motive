@@ -12,6 +12,7 @@
     { "path": "../motive-browser" },
     { "path": "../motive-layout-elkjs" },
     { "path": "../motive-lint" },
+    { "path": "../motive-rpc" },
     { "path": "../motive-storage" },
     { "path": "../motive-ui" },
     { "path": "../motive-ui-effect" },

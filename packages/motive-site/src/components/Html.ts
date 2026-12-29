@@ -65,12 +65,17 @@ export function scrollRegion<Msg>(h: SiteView<Msg>, selection: string) {
   return h.el(tag).prop("selectionKey", selection)
 }
 
+/** Prefer identifier boundaries to a break in the middle of a word. */
+export function breakIdentifier<Msg>(h: SiteView<Msg>, value: string) {
+  return value.split(/(?<=[./_:,(-])/u).flatMap((part, index) => (index ? [h.wbr, part] : [part]))
+}
+
 /** Keep unmatched or unsafe markup literal. Code spans take precedence over
  * links, and Effect UI escapes both the label and the attribute value. */
 export function renderInline<Msg>(
   h: SiteView<Msg>,
   text: string,
-  wrapMembers = false,
+  wrap?: "members" | "identifiers",
 ): Array<string | View.Content<Msg>> {
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
@@ -83,12 +88,14 @@ export function renderInline<Msg>(
     if (code) {
       const identifier = /^\w{28,}$/u.test(code)
       // Break qualified names without inserting invisible characters into copied code.
-      const qualified = wrapMembers && code.includes(".")
+      const qualified = wrap === "members" && code.includes(".")
       const breaks = qualified ? /(?<=\.)(?=[A-Za-z_$])/u : identifier ? /(?<=[a-z])(?=[A-Z])/u : /(?<=\()/u
       const content =
-        !qualified && code.length < 28
-          ? code
-          : code.split(breaks).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
+        wrap === "identifiers" && code.length > 18 && !identifier
+          ? breakIdentifier(h, code)
+          : !qualified && code.length < 28
+            ? code
+            : code.split(breaks).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
       parts.push(
         h.code
           .class("ms-inline-code")
@@ -96,7 +103,7 @@ export function renderInline<Msg>(
           .children(content),
       )
     } else if (strong) {
-      parts.push(h.strong(renderInline(h, strong, wrapMembers)))
+      parts.push(h.strong(renderInline(h, strong, wrap)))
     } else if (emphasis) {
       parts.push(h.em(emphasis))
     } else if (href && label && safeLink(href)) {

@@ -35,6 +35,7 @@
     "@radiantops/motive-browser": "workspace:*",
     "@radiantops/motive-layout-elkjs": "workspace:*",
     "@radiantops/motive-lint": "workspace:*",
+    "@radiantops/motive-rpc": "workspace:*",
     "@radiantops/motive-storage": "workspace:*",
     "@radiantops/motive-ui": "workspace:*",
     "@radiantops/motive-ui-effect": "workspace:*",

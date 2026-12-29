@@ -697,6 +697,8 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     expect(text(".ms-prose ul strong")).toBe("Resume.")
     expect(Boolean(host.querySelector(".ms-lesson"))).toBe(lesson.beats.length > 0)
     const first = lesson.beats[0]
+    expect(Boolean(host.querySelector(".ms-lesson-stage"))).toBe(Boolean(first))
+    expect(Boolean(host.querySelector(".ms-lesson-playground"))).toBe(Boolean(first))
     expect(host.querySelector<HTMLElement>(".ms-lesson")?.dataset.beat).toBe(first?.id)
     expect(host.querySelector(".ms-lesson-playground")?.getAttribute("href")).toBe(
       first && "/playground?example=" + first.playgroundExampleId,
@@ -780,7 +782,7 @@ it("opens, filters, dismisses and follows palette destinations", async () => {
   key("Escape", {}, escape)
   await expect.poll(() => get(".ms-palette").hasAttribute("open")).toBe(false)
   expect(text("h1")).toBe("Page not found")
-  await search("docs deployment", false, 3)
+  await search("docs deployment", false, 4)
   click('[role="option"]')
   await expect.poll(() => text("h1")).toBe("Infrastructure as Effects")
   expect(document.title).toBe("Infrastructure as Effects · Motive Docs")

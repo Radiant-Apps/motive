@@ -12,6 +12,7 @@ import { migrations } from "./migrations.js"
 import { modelChecking } from "./modelChecking.js"
 import { incidentsAndParking } from "./operations/incidentsAndParking.js"
 import { deployment } from "./deployment.js"
+import { operationsOverview } from "./operations/overview.js"
 import { curriculum } from "./curriculum.js"
 import { wave2aLessons } from "./wave2a/index.js"
 import { wave2bLessons } from "./wave2b/index.js"
@@ -45,6 +46,7 @@ const publications = [
   resourceOverview,
   ...wave2dLessons,
   ...wave2eLessons,
+  operationsOverview,
   ...wave2fLessons,
 ]
 const byId = new Map(publications.map((item) => [item.lesson.id, item]))

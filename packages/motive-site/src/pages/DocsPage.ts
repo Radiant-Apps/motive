@@ -36,19 +36,22 @@ function blockView<Msg>(
 ): View.Content<Msg> {
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
+  const inline = (text: string, members = false) =>
+    renderInline(
+      h,
+      text,
+      lessonId === "operations/overview" ? "identifiers" : members ? "members" : undefined,
+    )
   switch (block._tag) {
     case "Subheading":
       return h.h3(renderInline(h, block.text))
     case "Paragraph":
-      return h.p(renderInline(h, block.text, wrapMembers))
+      return h.p(inline(block.text, wrapMembers))
     case "Code":
       if (block.code === serverCode) return DeployInstrument(h, { key, props: { home: false } })
       const figure = h.figure
         .key(key)
-        .children(
-          CodeFrame(h, { ...block, key }),
-          block.caption && h.figcaption(renderInline(h, block.caption)),
-        )
+        .children(CodeFrame(h, { ...block, key }), block.caption && h.figcaption(inline(block.caption)))
       const lines = block.code.split("\n").length
       if (!block.filename || (block.expand ?? lines <= 20)) return figure
       return h.details
@@ -59,7 +62,7 @@ function blockView<Msg>(
       return h.aside
         .class("ms-callout")
         .attrs({ "data-tone": block.tone, "aria-label": block.tone })
-        .children(h.strong(renderInline(h, block.title)), h.p(renderInline(h, block.text)))
+        .children(h.strong(inline(block.title)), h.p(inline(block.text)))
     case "Table":
       return h.div
         .class("ms-table-scroll")
@@ -67,11 +70,7 @@ function blockView<Msg>(
         .children(
           h.table.children(
             h.thead(
-              h.tr(
-                block.headers.map((cell) =>
-                  h.th.attr("scope", "col").children(renderInline(h, cell, overview)),
-                ),
-              ),
+              h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(inline(cell, overview)))),
             ),
             h.tbody(
               block.rows.map((row, rowIndex) =>
@@ -84,8 +83,8 @@ function blockView<Msg>(
                       )
                       .children(
                         overview && index === 0 && cell === block.rows[rowIndex - 1]?.[0]
-                          ? h.span.class("ms-repeated-label").children(renderInline(h, cell, true))
-                          : renderInline(h, cell, overview),
+                          ? h.span.class("ms-repeated-label").children(inline(cell, true))
+                          : inline(cell, overview),
                       ),
                   ),
                 ),
@@ -97,10 +96,10 @@ function blockView<Msg>(
       return (block.ordered ? h.ol : h.ul).children(
         block.items.map((item) =>
           h.li(
-            item.lead && h.strong(renderInline(h, item.lead, overview)),
+            item.lead && h.strong(inline(item.lead, overview)),
             item.lead && " ",
-            renderInline(h, item.detail, wrapMembers),
-            item.points && h.ul(item.points.map((point) => h.li(renderInline(h, point, wrapMembers)))),
+            inline(item.detail, wrapMembers),
+            item.points && h.ul(item.points.map((point) => h.li(inline(point, wrapMembers)))),
           ),
         ),
       )

@@ -1,94 +1,9 @@
-import { FulfillmentChart } from "./charts/fulfillment.js"
 import { original } from "./charts/releases.js"
-import { fulfillment } from "./operations.js"
 import { page, paragraph, shows } from "./page.js"
 import { rollout } from "./rollout.js"
 import { sources } from "./sources.js"
 
 export const administration = [
-  page({
-    section: "operations",
-    slug: "overview",
-    title: "Operations",
-    chart: FulfillmentChart,
-    deck: "Keep read-only triage separate from authorized repairs, using incident IDs so stale operator commands cannot overwrite newer failures.",
-    summary:
-      "Distinguish parked incidents, pending outbox duties, lost replies, stranded migrations, and ended-tree cleanup.",
-    keywords: ["operator", "authority", "outbox", "reconciliation", "retirement"],
-    symbols: [
-      "OpsRpc.toLayer",
-      "PrimaryKey",
-      "StatechartMigration.recoverOrphaned",
-      "Purge.purgeEndedTree",
-    ],
-    diagnostics: ["AccessDenied", "ParkIncidentConflict", "GenerationOutcomeUnknown"],
-    steps: [
-      {
-        title: "Verify role authorization and current incident ID",
-        source: sources.fulfillment,
-        createRuntime: fulfillment("triage"),
-        body: "Attempt a repair with read-only access (`AccessDenied`), then as an operator holding stale incident `P6` (`ParkIncidentConflict`), and finally refresh to current incident `P7`.",
-        focus: ["entry().emit(Pick)", "const target"],
-        prompt: "Trigger `ParkIncidentConflict` by repairing with stale incident `P6`.",
-        expected: "`Result` is `ParkIncidentConflict` because `P6` does not match active incident `P7`.",
-        check: shows({ Result: "ParkIncidentConflict" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "triage",
-        heading: "Operational recovery playbook",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Condition", "Inspect first", "Action and scope"],
-            rows: [
-              [
-                "Parked instance",
-                "Read the incident and its failed duties.",
-                "Redrive or interrupt with the exact `expectedIncidentId`, then check `disposition`.",
-              ],
-              [
-                "Pending outbox duty",
-                "Check pending or delivering outbox rows.",
-                "`StatechartOps/redriveOutbox` wakes the target; it does not steal active claims or restore deleted work.",
-              ],
-              [
-                "Lost client reply",
-                "Keep the event address, `PrimaryKey`, and encoded payload.",
-                "Retry the identical keyed command within receipt retention; on `GenerationOutcomeUnknown`, inspect head state first.",
-              ],
-              [
-                "Stranded migration",
-                "Inspect epoch, open fences, and committed receipts.",
-                "`StatechartMigration.recoverOrphaned` cleans expired work; `abort` releases open fences without rolling back already-committed leaves.",
-              ],
-              [
-                "Ended-tree cleanup",
-                "Verify the entire tree has ended with no pending duties.",
-                "`Purge.purgeEndedTree` deletes ended trees and their Cluster messages, refusing live, parked, or unsettled trees. Prune expired receipt keys separately with `Purge.purgeExpiredReceiptTombstones`.",
-              ],
-            ],
-          },
-          paragraph(
-            "Keep the receipt tombstone cutoff older than any possible client retry; once purged, a replayed key can be accepted as new.",
-          ),
-        ],
-      },
-      {
-        id: "policy",
-        heading: "Separating inspection from mutation authority",
-        blocks: [
-          paragraph(
-            '`OpsRpc.toLayer({ authorize, authorizeRow }, "engine")` checks access to the target and each named row. The engine verifies ownership of the entire batch before waking the target. Pass `{ inspect, mailbox }` instead of `"engine"` to check the rows against inspection first.',
-          ),
-          paragraph(
-            "Every park mutation requires `(target, expectedIncidentId)` so stale operator retries fail with `ParkIncidentConflict`. Motive intentionally provides no raw status-override flag that would bypass unresolved duties.",
-          ),
-        ],
-      },
-    ],
-  }),
   page({
     section: "versioning-and-migrations",
     slug: "overview",
