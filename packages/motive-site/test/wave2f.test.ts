@@ -501,13 +501,8 @@ it("executes the comparison and diagnostic listings against installed Effect and
  } finally {
    console.error = log
  }
-<<<<<<< HEAD
- import { advisories } from "./advisories.ts"
- import { original, edited } from "./keyed-approval.ts"
-=======
  import { findings as advisories } from "./lint-advisories.ts"
- import { original, changed } from "./keyed-approval.ts"
->>>>>>> 702e74c44 (Show chart style diagnostics and compare lint fixes across two files)
+ import { original, edited } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
  const assigned = step({ _tag: "Unassigned" }, { _tag: "Assign", assignee: "Ada" })
