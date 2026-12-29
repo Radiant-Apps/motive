@@ -1011,6 +1011,12 @@ it.each(catalog.lessons)(
       if (index) click("[data-next]")
       await expect.poll(selected).toBe(frame.id)
       const program = catalog.getPlaygroundExample(frame.playgroundExampleId)!.sourceCode
+      for (const button of host.querySelectorAll<HTMLButtonElement>(
+        '.ms-import-fold[aria-expanded="false"]',
+      )) {
+        button.click()
+        await expect.poll(() => button.getAttribute("aria-expanded")).toBe("true")
+      }
       const lines = [...host.querySelectorAll(".ms-lesson-source .ms-code-line")]
       const source = (line: Element) => element(line, ".ms-source").textContent
       expect(lines.map(source).join("\n")).toBe(program)

@@ -17,7 +17,7 @@ import {
   type TerminologyEntry,
   type SiteCatalog,
 } from "../contracts.js"
-import { tokenizeTypeScript } from "./CodeFrame.js"
+import { projectSource } from "../lessons/sourceProjection.js"
 import { renderInline, scrollRegion, type SiteView } from "./Html.js"
 import {
   LessonDiagram,
@@ -27,10 +27,10 @@ import {
   sourceTargets,
   type ChartLayoutKind,
 } from "./LessonDiagram.js"
-import { fullSource, previewRange } from "../lessons/authoring.js"
+import { fullSource } from "../lessons/authoring.js"
 import { destinationOf } from "../lessons/runtime.js"
 import { LessonReading, stacked } from "./LessonReading.js"
-import { captureSource, morphFrame } from "./SourceMorph.js"
+import { captureSource, morphCanvas } from "./SourceMorph.js"
 import { routerService } from "../router.js"
 
 export function TerminologyCard<Msg>(h: SiteView<Msg>, entries: ReadonlyArray<TerminologyEntry>) {
@@ -147,7 +147,7 @@ export function LessonExercises<Msg>(h: SiteView<Msg>, props: ExerciseProps<Msg>
 
 export interface InteractiveLessonProps {
   readonly lesson: LessonDefinition
-  readonly catalog?: SiteCatalog
+  readonly catalog: SiteCatalog
   readonly polarity?: ResolvedPolarity
   readonly renderProse?: <Msg>(h: SiteView<Msg>) => View.Content<Msg>
 }
@@ -249,6 +249,7 @@ const Message = Schema.Union([
   Complete,
   Reading,
   Copied,
+  Schema.TaggedStruct("Fold", { key: Schema.String }),
   Schema.TaggedStruct("Tab", { tab: Tab }),
   Schema.TaggedStruct("Dispatch", { id: Schema.String }),
   Schema.TaggedStruct("Reset", {}),
@@ -812,66 +813,31 @@ function morphBadge(h: SiteView<Message>, beat: LessonBeat) {
   )
 }
 
-// Resolve against the entire module before slicing the preview. A bare event
-// name is ambiguous until its enclosing state and transition owner are known.
-const tokenCache = new WeakMap<LessonBeat, ReturnType<typeof resolveTokens>>()
-export function lessonTokens(beat: LessonBeat) {
-  const cached = tokenCache.get(beat)
-  if (cached) return cached
-  const lines = resolveTokens(beat)
-  tokenCache.set(beat, lines)
-  return lines
-}
-
-function resolveTokens(beat: LessonBeat) {
-  const targets = beat.chart ? sourceTargets(beat.chart) : undefined
-  const edges = beat.chart ? anatomyFor(ReadModel.projectStatechart(beat.chart)).edges : []
-  let owner: string | undefined
-  return tokenizeTypeScript(beat.sourceCode).map((tokens) => {
-    const text = tokens.map((item) => item.text).join("")
-    const name = /^(?:export )?class (\w+)/u.exec(text)?.[1]
-    if (name) owner = name
-    const state = owner && targets?.get(owner)
+function sourceLines(
+  h: SiteView<Message>,
+  catalog: SiteCatalog,
+  beat: LessonBeat,
+  preview: boolean,
+  hovered: string | null,
+  expanded: readonly string[],
+  previous: LessonBeat | undefined,
+) {
+  const { lines, long, reveal, digits } = projectSource(catalog, beat, preview, expanded, previous)
+  const targets = beat.chart && sourceTargets(beat.chart)
+  const edges = beat.chart ? anatomyFor(chartReadModel(beat.chart)).edges : []
+  const rows = lines.map((row) => {
+    const state = row.owner && targets?.get(row.owner)
     const local = edges.filter((edge) => edge.fact && edge.owner.value === state)
-    const items = tokens.map((token) => {
+    const items = row.items.map((token) => {
       const matches = local.filter((edge) => edge.label === token.text)
       const id = matches.length === 1 ? matches[0]?.id.value : targets?.get(token.text)
       return { ...token, id }
     })
-    const rule =
-      morphStates.has(beat.playgroundExampleId) && owner && text.includes("on(HangUp, Idle)")
-        ? "hang-up-" + owner.toLowerCase()
-        : undefined
-    if (text.startsWith("}") || (name && text.endsWith("{}"))) owner = undefined
-    return { items, rule }
+    return { ...row, items }
   })
-}
-
-function sourceLines(
-  h: SiteView<Message>,
-  beat: LessonBeat,
-  preview = false,
-  hovered: string | null = null,
-) {
-  const lines = lessonTokens(beat)
-  const changes = new Set(beat.changedLines)
-  const range = preview ? previewRange(beat) : { start: 0, end: lines.length }
-  if (preview && (beat.playgroundExampleId === "call-07" || beat.playgroundExampleId === "call-08")) {
-    const source = beat.sourceCode.split("\n")
-    range.start = source.findIndex((line) => line.startsWith("export class Connected "))
-    range.end = source.findIndex((line) => line.startsWith("export class Muted ")) + 3
-  }
-  const { start, end } = range
-  // Keep the same scroll origin as Connected is inserted. Revealing each new
-  // highlight independently would scroll the wrapping motion out of view.
-  const reveal = morphStates.has(beat.playgroundExampleId)
-    ? beat.sourceCode.split("\n").findIndex((line) => line.startsWith("export class Idle ")) + 1
-    : Math.max(1, (beat.highlightLines[0]?.startLine ?? 1) - 3)
-  // Keep long declarations intact while opening the nine-row window at the focus.
-  // The call morph needs both rule owners on the same, stationary surface.
-  const long = preview && end - start > 9 && !morphStates.has(beat.playgroundExampleId)
-  const region = preview && !long ? h.div : scrollRegion(h, beat.playgroundExampleId)
-  return region
+  // Every token is a direct sibling. Grouping by row would replace a node
+  // whenever an edit moved it to a different line.
+  return scrollRegion(h, beat.playgroundExampleId)
     .attrs({
       class: "ms-code-scroll",
       role: "region",
@@ -881,60 +847,72 @@ function sourceLines(
     })
     .children(
       h.pre(
-        h.code.style({ "--ms-digits": String(String(lines.length).length) }).children(
-          lines.slice(start, end).map(({ items: tokens, rule }, i) => {
-            const line = start + i + 1
-            const changed = changes.has(line)
-            const highlighted = beat.highlightLines.some(
-              (span) => span.startLine <= line && line <= span.endLine,
-            )
-            const ids = tokens.map((token) => token.id)
-            const row = h.span
-              .key(String(line))
-              .class("ms-code-line")
-              .attrs({
-                "data-line": String(line),
-                "data-brushed": hovered && ids.includes(hovered) ? "" : undefined,
-                "data-changed": changed ? "" : undefined,
-                "data-highlight": highlighted ? "" : undefined,
-                "data-reveal": line === reveal ? "" : undefined,
-              })
-            const painted = tokens.map(({ text, kind, id }) => {
-              const token = h.span.attr("data-token", kind)
-              if (!id) return token.children(text)
-              return token
-                .class("ms-brush-token")
-                .attrs({
-                  tabindex: "0",
-                  "data-brush-target": id,
-                  "data-brushed": hovered === id ? "" : undefined,
-                })
-                .on("pointerenter", { _tag: "Brush", id })
-                .on("pointerleave", { _tag: "Brush", id: null })
-                .on("focus", { _tag: "Brush", id })
-                .on("blur", { _tag: "Brush", id: null })
-                .children(text)
-            })
-            if (rule) {
-              const first = tokens.findIndex(
-                (item, index) => item.text === "on" && tokens[index + 2]?.text === "HangUp",
-              )
-              const last = tokens.findIndex((item, index) => index > first && item.text === ")")
-              if (first >= 0 && last > first)
-                painted.splice(
-                  first,
-                  last - first + 1,
-                  h.span.attr("data-morph-rule", rule).children(painted.slice(first, last + 1)),
-                )
-            }
-            return row.children(
+        h.code.style({ "--ms-digits": String(digits) }).children(
+          h.span.class("ms-source-rows").children(
+            rows.map(({ line, items, changed, highlighted, text, fold, collapsed }) =>
               h.span
-                .class("ms-line-number")
-                .attr("aria-hidden", "true")
-                .children(changed && h.span("+"), String(line)),
-              h.span.class("ms-source").children(painted),
-            )
-          }),
+                .key(String(line))
+                .class("ms-code-line")
+                .attrs({
+                  "data-line": String(line),
+                  "data-brushed": hovered && items.some((item) => item.id === hovered) ? "" : undefined,
+                  "data-changed": changed ? "" : undefined,
+                  "data-highlight": highlighted ? "" : undefined,
+                  "data-reveal": (!preview || long) && line === reveal ? "" : undefined,
+                })
+                .children(
+                  h.span
+                    .class("ms-line-number")
+                    .attr("aria-hidden", "true")
+                    .children(changed && h.span("+"), String(line)),
+                  h.span.class("ms-source").children(text || h.br),
+                  fold &&
+                    h.button
+                      .class("ms-import-fold")
+                      .attrs({
+                        type: "button",
+                        "aria-expanded": collapsed ? "false" : "true",
+                        "aria-label": (collapsed ? "Expand" : "Collapse") + " import on line " + line,
+                      })
+                      .on("click", { _tag: "Fold", key: fold.key })
+                      .children(h.span.attr("aria-hidden", "true").children("›")),
+                ),
+            ),
+          ),
+          morphCanvas(h, beat.playgroundExampleId + "/" + expanded.join(",")).children(
+            rows.flatMap(({ line, items }, row) =>
+              items.map(({ text, kind, id, column, key, entering, after }, i) => {
+                const token = h.span
+                  .key(key)
+                  .attrs({
+                    "data-token": kind,
+                    "data-source-key": key,
+                    "data-source-line": String(line),
+                    "data-entering": entering ? "" : undefined,
+                  })
+                  .style({
+                    "--position": "translate(" + column + "ch," + row + "lh)",
+                    ...(entering && {
+                      "--source-highlight-before": (i === 0 ? column : 0) + "ch",
+                      "--source-highlight-after": after + "ch",
+                    }),
+                  })
+                if (!id) return token.attr("aria-hidden", "true").children(text)
+                return token
+                  .class("ms-brush-token")
+                  .attrs({
+                    tabindex: "0",
+                    "data-brush-target": id,
+                    "data-brushed": hovered === id ? "" : undefined,
+                  })
+                  .on("pointerenter", { _tag: "Brush", id })
+                  .on("pointerleave", { _tag: "Brush", id: null })
+                  .on("focus", { _tag: "Brush", id })
+                  .on("blur", { _tag: "Brush", id: null })
+                  .children(text)
+              }),
+            ),
+          ),
         ),
       ),
     )
@@ -951,8 +929,10 @@ function stage(
   copy: typeof CopyStatus.Type,
   stableNested: boolean,
   hasInteractiveBeats: boolean,
+  expanded: readonly string[],
+  previous: LessonBeat | undefined,
 ) {
-  const example = props.catalog?.getPlaygroundExample(beat.playgroundExampleId)
+  const example = props.catalog.getPlaygroundExample(beat.playgroundExampleId)
   const href = SiteRoute.Playground.href({ search: { example: beat.playgroundExampleId } })
   return h.div
     .class("ms-lesson-stage")
@@ -1020,7 +1000,8 @@ function stage(
           tab === "Topology"
             ? [
                 topology(h, beat, snapshot, live, hovered, props.polarity ?? "light", stableNested),
-                morphFrame(h, beat.playgroundExampleId, "preview")
+                h.div
+                  .key("preview")
                   .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")
                   .attr("data-language", "ts")
                   .children(
@@ -1039,19 +1020,20 @@ function stage(
                           .on("click", { _tag: "Tab", tab: "Source" })
                           .children("Full source →"),
                       ),
-                    h.lazy(sourceLines, beat, true, hovered),
+                    h.lazy(sourceLines, props.catalog, beat, true, hovered, expanded, previous),
                   ),
               ]
             : tab === "Evidence"
               ? snapshot
                 ? evidence(h, snapshot, beat)
                 : h.p("Static source step (no runtime attached).")
-              : morphFrame(h, beat.playgroundExampleId, "source")
+              : h.div
+                  .key("source")
                   .attr("class", "ms-code-frame ms-lesson-source")
                   .attr("data-language", "ts")
                   .children(
                     morphBadge(h, beat),
-                    h.lazy(sourceLines, fullSource(beat, example), false, hovered),
+                    h.lazy(sourceLines, props.catalog, beat, false, hovered, expanded, previous),
                   ),
         ),
     )
@@ -1074,6 +1056,8 @@ export const InteractiveLesson = Component.provide(
       hovered: Schema.NullOr(Schema.String),
       index: Schema.Int,
       tab: Tab,
+      previous: Schema.Int,
+      expanded: Schema.Array(Schema.String),
       revision: Schema.Int,
       copy: CopyStatus,
     }),
@@ -1086,6 +1070,8 @@ export const InteractiveLesson = Component.provide(
         live: false,
         hovered: null,
         index: 0,
+        previous: -1,
+        expanded: [],
         tab: initialTab($.props.lesson.beats[0]),
         revision: 0,
         copy: "Copy",
@@ -1151,6 +1137,7 @@ export const InteractiveLesson = Component.provide(
           const selection = $.set({
             ...model,
             index,
+            previous: model.index,
             hovered: null,
             tab:
               initialTab(next) === "Source" || initialTab(beat) === "Source" ? initialTab(next) : model.tab,
@@ -1167,10 +1154,18 @@ export const InteractiveLesson = Component.provide(
               )
             : selection
         }
+        case "Fold":
+          captureSource(beat.id)
+          return {
+            ...model,
+            expanded: model.expanded.includes(action.key)
+              ? model.expanded.filter((key) => key !== action.key)
+              : [...model.expanded, action.key],
+          }
         case "Tab":
           return { ...model, hovered: null, tab: action.tab }
         case "Copy": {
-          const example = props.catalog?.getPlaygroundExample(beat.playgroundExampleId)
+          const example = props.catalog.getPlaygroundExample(beat.playgroundExampleId)
           return $.run(Clipboard.make({ id: beat.id, code: fullSource(beat, example).sourceCode }))
         }
         case "Copied":
@@ -1183,7 +1178,7 @@ export const InteractiveLesson = Component.provide(
         }
       }
     },
-    view(h, { session, index, tab, copy, live, hovered }) {
+    view(h, { session, index, tab, copy, live, hovered, expanded, previous }) {
       const { lesson, renderProse } = h.props
       const beat = lesson.beats[index]
       if (!beat) return h.div.children(renderProse?.(h))
@@ -1203,7 +1198,20 @@ export const InteractiveLesson = Component.provide(
           .attrs({ "data-beat": beat.id, "aria-label": "Interactive lesson" })
           .children(
             editorial(h, lesson, index, session),
-            stage(h, h.props, beat, snapshot, live, hovered, tab, copy, stableNested, hasInteractiveBeats),
+            stage(
+              h,
+              h.props,
+              beat,
+              snapshot,
+              live,
+              hovered,
+              tab,
+              copy,
+              stableNested,
+              hasInteractiveBeats,
+              expanded,
+              lesson.beats[previous],
+            ),
           ),
         renderProse && h.lazy(renderProse<Message>),
         lesson.exercises.length > 0 &&

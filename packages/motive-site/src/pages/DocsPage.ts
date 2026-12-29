@@ -3,12 +3,6 @@ import type { View } from "effect/ui"
 import { curriculumGroups, lessonHref, sectionLinks } from "../components/DocsSidebar.js"
 import { CodeFrame } from "../components/CodeFrame.js"
 import { DeployInstrument } from "../components/DeployInstrument.js"
-import {
-  ApplicationsGrid,
-  BoundaryDiagramCards,
-  InteractiveLesson,
-  TerminologyCard,
-} from "../components/InteractiveLesson.js"
 import { renderInline, type SiteView } from "../components/Html.js"
 import { serverCode } from "../data/deployTargets.js"
 import {
@@ -114,6 +108,7 @@ const lessonUrl = ({ sectionId, slug }: LessonDefinition) => lessonHref(sectionI
 export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Content<Msg> {
   const { catalog, lesson, section, sidebar, mobileSidebar } = props
   const { lessons } = catalog
+  const { ApplicationsGrid, BoundaryDiagramCards, InteractiveLesson, TerminologyCard } = catalog.lessonView
   const current = lessons.findIndex((item) => item.id === lesson.id)
   const previous = lessons[current - 1]
   const next = current >= 0 && lessons[current + 1]

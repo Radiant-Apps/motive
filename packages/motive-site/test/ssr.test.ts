@@ -390,6 +390,12 @@ it("refuses builtins and unresolved imports in real browser bundle graphs", asyn
         "Node dependency in browser bundle: " + id,
       )
     }
+    for (const id of ["typescript", "typescript-ts6"]) {
+      await writeFile(path, 'export const lazy = () => import("' + id + '")')
+      await expect(bundleBrowser({ probe: path })).rejects.toThrow(
+        "Editor dependency in eager browser bundle: " + id,
+      )
+    }
     await writeFile(path, 'import "motive-missing-dependency"')
     await expect(bundleBrowser({ probe: path })).rejects.toThrow(/motive-missing-dependency/)
   } finally {

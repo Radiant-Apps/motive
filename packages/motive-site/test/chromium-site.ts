@@ -458,7 +458,7 @@ function driver({ send, evaluate: ask, wait }: Chrome) {
     // Let scroll selection, the UI patch and the first animation frame run.
     await frames()
     await wait(`!document.querySelector(".ms-lesson-drawing :is([data-pending-layout],[data-moving],[data-diagram-morphing],[data-diagram-exit-ghost])") &&
-      !document.querySelector(".ms-lesson [data-code-exit-ghost]") &&
+      !document.querySelector("motive-code-morph[data-gliding]") &&
       !document.querySelector(".ms-lesson")?.getAnimations({subtree:true}).some(a =>
         (a.pending || a.playState === "running") && a.effect?.getTiming().iterations !== Infinity &&
         a.animationName !== "motive-wire-flow")`)
@@ -1172,6 +1172,11 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     const fills = []
     for (let el: Element | null = node; el; el = el.parentElement)
       fills.push(getComputedStyle(el).backgroundColor)
+    if (node instanceof HTMLElement && node.dataset.sourceKey) {
+      const row = node.closest("code")!.querySelector('[data-line="' + node.dataset.sourceLine + '"]')!
+      fills.splice(1, 0, getComputedStyle(row).backgroundColor)
+      fills.unshift(getComputedStyle(node, "::before").backgroundColor)
+    }
     ctx.clearRect(0, 0, 1, 1)
     fills.reverse().forEach((color) => paint(color))
     if (node instanceof SVGTextElement) {
@@ -1226,7 +1231,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     .filter(pageElement)
     .filter(
       (el) =>
-        !el.matches("style,script,option") &&
+        !el.matches("style,script,option,.ms-source-rows .ms-source") &&
         ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) ||
           el.matches("input,select,textarea")),
     )
@@ -3603,6 +3608,36 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
   await ui.wait("scrollY < " + before)
 }
 
+async function checkImportFold(ui: UI, chrome: Chrome) {
+  await chrome.navigate("/docs/start/crash-course")
+  await checkDiagramFit(ui, ".ms-lesson-drawing")
+  await ui.click(".ms-lesson-preview button")
+  const toggle = ".ms-lesson-source .ms-import-fold"
+  const expanded = get(toggle) + '.getAttribute("aria-expanded")'
+  await ui.evaluate(get(".ms-lesson-source .ms-code-scroll") + ".scrollTop = 0")
+  await ui.wait(expanded + ' === "false"')
+  const code = get(".ms-lesson-source code")
+  assert.match(await ui.evaluate(code + ".querySelector('.ms-source').textContent"), /import \{ … \}/)
+  await ui.click(toggle)
+  await ui.wait(expanded + ' === "true"')
+  await ui.settleLesson()
+  const selection = await ui.evaluate(`(() => {
+    const range = getSelection()
+    range.selectAllChildren(${code})
+    const text = range.toString()
+    range.removeAllRanges()
+    Object.defineProperty(navigator, "clipboard", { configurable: true,
+      value: { writeText: async value => { window.copied = value } } })
+    return text
+  })()`)
+  assert.match(selection, /import \{\n  Activity,/)
+  await ui.click(toggle)
+  await ui.wait(expanded + ' === "false"')
+  await ui.click(".ms-lesson .ms-copy")
+  await ui.wait("!!window.copied")
+  assert.equal(await ui.evaluate("window.copied"), selection)
+}
+
 async function checkScrollytelling(ui: UI, chrome: Chrome) {
   const viewport = ".ms-lesson-drawing motive-diagram-viewport"
   const selected = (n: number) =>
@@ -3611,45 +3646,63 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
     await scrollToBeat(ui, "#beat-" + n)
     await ui.wait(selected(n))
   }
-  // Record in the page as each animation starts. The shortest is over in 110 ms.
-  const watch = () =>
+  // Hold the original DOM object across reconciliation. A replacement node
+  // with the same markup, a stationary token or a pane fade must all fail.
+  const watch = (text: string, after?: string) =>
     ui.evaluate(`(() => {
-    const frame = document.querySelector("motive-code-morph")
-    const proof = { durations: [], ghosts: 0, rules: 0, diagramMorph: false }
-    const animate = Element.prototype.animate
-    Element.prototype.animate = function (frames, options) {
-      const animation = animate.call(this, frames, options)
-      if (!frame.contains(this)) return animation
-      const duration = animation.effect.getTiming().duration
-      if (!proof.durations.includes(duration)) proof.durations.push(duration)
-      proof.ghosts = Math.max(proof.ghosts, frame.querySelectorAll('[aria-hidden="true"][data-code-exit-ghost]').length)
-      proof.rules = Math.max(proof.rules, frame.querySelectorAll(".ms-rule-ghost").length)
-      return animation
-    }
-    const observer = new MutationObserver(() => {
-      if (document.querySelector(".ms-lesson-drawing [data-diagram-morphing]")) proof.diagramMorph = true
-    })
-    observer.observe(document, { subtree: true, attributeFilter: ["data-diagram-morphing"] })
-    window.motionDone = () => {
-      Element.prototype.animate = animate
-      observer.disconnect()
-      return { ...proof, done: true }
-    }
-  })()`)
-  const finish = async () => {
+      const canvas = document.querySelector("motive-code-morph")
+      const node = [...canvas.children].find(el => el.textContent === ${JSON.stringify(text)} &&
+        (!${JSON.stringify(after)} || el.previousElementSibling?.textContent === ${JSON.stringify(after)}))
+      const key = node.dataset.sourceKey
+      const frames = new Set()
+      let diagramMorph = false, animations = 0, id
+      const sample = () => {
+        if (canvas.hasAttribute("data-gliding")) frames.add(getComputedStyle(node).transform)
+        animations = Math.max(animations, canvas.getAnimations({subtree:true}).length)
+        id = requestAnimationFrame(sample)
+      }
+      sample()
+      const observer = new MutationObserver(() => {
+        if (document.querySelector(".ms-lesson-drawing [data-diagram-morphing]")) diagramMorph = true
+      })
+      observer.observe(document, { subtree: true, attributeFilter: ["data-diagram-morphing"] })
+      window.motionDone = () => {
+        observer.disconnect()
+        cancelAnimationFrame(id)
+        return { text: node.textContent, retained: node.isConnected &&
+          canvas.querySelector('[data-source-key="' + key + '"]') === node,
+          frames: frames.size, animations, diagramMorph, target: node.dataset.brushTarget }
+      }
+    })()`)
+  const finish = async (reduced = false) => {
     await ui.settleLesson()
-    return ui.evaluate("window.motionDone()")
+    const proof = await ui.evaluate("window.motionDone()")
+    if (reduced) {
+      assert.equal(proof.frames, 0)
+      assert.equal(proof.animations, 0)
+      assert(!proof.diagramMorph)
+    } else assert(proof.retained && proof.frames > 3, JSON.stringify(proof))
+    return proof
+  }
+  const contrast = async () => {
+    const stats = await ui.evaluate(
+      `(${measure.toString()})(${contrastRatio.toString()}, "motive-code-morph")`,
+    )
+    assert(stats.textCount > 0 && stats.textContrast >= 4.5, JSON.stringify(stats))
+    return stats.textContrast
   }
   await ui.viewport(1440, 900, "light")
+  await checkImportFold(ui, chrome)
   await chrome.navigate("/docs/state-modeling/atomic-states")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await ui.evaluate("window.lessonHost = " + get(viewport) + "; true")
-  await watch()
   await scroll(2)
-  const preview = await finish()
-  assert.equal(preview.ghosts, 0)
-  assert.deepEqual(preview.durations, [160])
+  await ui.settleLesson()
+  await watch("Proceed", "class")
   await scroll(3)
+  const preview = await finish()
+  assert(preview.animations > 0)
+  const lightContrast = await contrast()
   await ui.click('[data-action="ClearSignal"]')
   await ui.wait(get('.ms-lesson-drawing [data-state="state:Proceed"]') + '?.dataset.active === "true"')
   await ui.settleLesson()
@@ -3662,36 +3715,75 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   })
   await ui.click(".ms-lesson-preview button")
   await ui.settleLesson()
-  await watch()
+  await watch("SignalChart")
   await scroll(4)
   await ui.capture("scrolly-source", 1440, 900)
   const source = await finish()
-  assert(
-    source.ghosts && [110, 190, 300].every((duration) => source.durations.includes(duration)),
-    JSON.stringify(source),
-  )
   await ui.capture("scrolly-source-settled", 1440, 900)
   await ui.viewport(1440, 900, "dark")
   await chrome.navigate("/docs/start/getting-started")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
+  await scrollToBeat(ui, "#beat-1")
+  await ui.settleLesson()
+  await watch("<")
+  await scroll(2)
+  const generic = await finish()
+  assert(generic.animations > 0)
+  const darkContrast = await contrast()
   await scroll(3)
   await ui.click('[data-action="Connect"]')
   await scroll(6)
   await ui.settleLesson()
   await checkCallRules(ui, 6)
-  await watch()
+  await watch("HangUp", "(")
   await scroll(7)
   const wrapped = await finish()
-  assert(wrapped.durations.includes(300) && wrapped.diagramMorph, JSON.stringify(wrapped))
+  assert.equal(wrapped.target, "transition:Connected.Live#0")
+  assert(wrapped.diagramMorph, JSON.stringify(wrapped))
   await checkCallRules(ui, 7)
   await ui.capture("scrolly-wrapped", 1440, 900)
-  await watch()
+  await watch("HangUp", "(")
   await scroll(8)
   const consolidated = await finish()
-  assert.equal(consolidated.rules, 2)
+  assert.equal(consolidated.target, "transition:Connected#0")
   assert(consolidated.diagramMorph, JSON.stringify(consolidated))
   await checkCallRules(ui, 8)
-  for (const n of [7, 8, 6, 12, 3]) await scroll(n)
+  const lifted = 'motive-code-morph [data-brush-target="transition:Connected#0"]'
+  const pos = await ui.rect(lifted)
+  await ui.mouse("mouseMoved", { x: pos.left + pos.width / 2, y: pos.top + pos.height / 2 })
+  await ui.wait(
+    get('.ms-lesson-drawing [data-route="transition:Connected#0"]') + '?.dataset.emphasis === "primary"',
+  )
+  await ui.mouse("mouseMoved", { x: 1, y: 1 })
+  await ui.wait("!" + get(lifted) + '.hasAttribute("data-brushed")')
+  // Reverse an unfinished lift. The first frame after the patch starts
+  // at the actual painted point, even though the owner's row has changed.
+  await ui.evaluate("window.lifted = " + get(lifted) + "; true")
+  await scroll(7)
+  const reversal = await ui.evaluate(`new Promise(resolve => {
+    const node = window.lifted
+    const before = node.getBoundingClientRect()
+    const moving = node.parentElement.hasAttribute("data-gliding")
+    const observer = new MutationObserver(() => {
+      observer.disconnect()
+      requestAnimationFrame(() => {
+        const after = node.getBoundingClientRect()
+        resolve({ moving, retained: node === ${get(lifted)},
+          jump: Math.hypot(after.x - before.x, after.y - before.y) })
+      })
+    })
+    observer.observe(document.querySelector(".ms-lesson"), { attributeFilter: ["data-beat"] })
+    document.querySelector("[data-next]").click()
+  })`)
+  assert(reversal.moving && reversal.retained && reversal.jump < 5, JSON.stringify(reversal))
+  const landed = (n: number) =>
+    ui.wait(
+      `Math.abs(document.getElementById("beat-${n}").getBoundingClientRect().top - ${revealOffset}) < 2`,
+    )
+  await ui.wait(selected(8))
+  await landed(8)
+  await ui.settleLesson()
+  for (const n of [6, 12, 3]) await scroll(n)
   await ui.settleLesson()
   await ui.soon(async () => {
     assert.equal(await read(ui, ".ms-lesson-seq"), "#2")
@@ -3700,10 +3792,6 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   await ui.capture("scrolly-return", 1440, 900)
   await ui.click('[data-select-beat="beat-4"]')
   await ui.wait(selected(4))
-  const landed = (n: number) =>
-    ui.wait(
-      `Math.abs(document.getElementById("beat-${n}").getBoundingClientRect().top - ${revealOffset}) < 2`,
-    )
   await landed(4)
   await ui.settleLesson()
   await ui.soon(async () => {
@@ -3752,17 +3840,11 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
       { name: "prefers-reduced-motion", value: "reduce" },
     ],
   })
-  await watch()
+  await watch("class")
   await ui.click("[data-next]")
   await ui.wait(selected(5))
   await landed(5)
-  assert.deepEqual(await finish(), {
-    durations: [],
-    ghosts: 0,
-    rules: 0,
-    diagramMorph: false,
-    done: true,
-  })
+  await finish(true)
   await ui.click(".ms-call-action")
   await ui.soon(async () => {
     assert.equal(
@@ -3780,7 +3862,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
     assert.equal(await read(ui, ".ms-lesson-status [data-outcome]"), "Refused")
   })
   assert.deepEqual(chrome.exceptions, [])
-  return { preview, source, wrapped, consolidated }
+  return { preview, source, generic, wrapped, consolidated, reversal, lightContrast, darkContrast }
 }
 
 async function checkCallRules(ui: UI, n: number) {
@@ -3792,16 +3874,20 @@ async function checkCallRules(ui: UI, n: number) {
     ] as const
   )[n - 6]!
   await ui.wait(get("[data-morph-state]") + '?.dataset.morphState === "' + mode + '"')
-  await ui.wait('!document.querySelector(".ms-rule-ghost")')
   await ui.soon(async () => {
     assert.deepEqual(
-      await ui.evaluate(all(".ms-lesson-preview [data-morph-rule]") + ".map(rule=>rule.textContent)"),
-      owners.map(() => "on(HangUp, Idle)"),
+      await ui.evaluate(
+        all(".ms-lesson-preview [data-source-key]") +
+          `.flatMap((token,i,tokens) =>
+        token.textContent === "HangUp" && tokens[i-2]?.textContent === "on"
+          ? [tokens.slice(i-2,i+4).map(el=>el.textContent).join("")] : [])`,
+      ),
+      owners.map(() => "on(HangUp,Idle)"),
     )
   })
   for (const owner of owners) {
     const id = "transition:" + owner + "#0"
-    const token = get('[data-morph-rule] [data-brush-target="' + id + '"]')
+    const token = get('motive-code-morph [data-brush-target="' + id + '"]')
     const route = get('.ms-lesson-drawing [data-route="' + id + '"]')
     const anchor = get('.ms-lesson-drawing [data-anchor="' + id + '"]')
     await ui.evaluate(token + ".focus({preventScroll:true})")

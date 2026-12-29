@@ -244,6 +244,9 @@ export interface PlaygroundExample {
 }
 
 export interface SiteCatalog {
+  /** Available alongside a loaded lesson, before rendering or hydration. */
+  readonly lessonView: typeof import("./components/InteractiveLesson.js")
+  readonly sourceIdentities: Readonly<Record<string, string>>
   readonly curriculum: ReadonlyArray<CurriculumSectionMeta>
   readonly lessons: ReadonlyArray<LessonDefinition>
   readonly getLesson: (id: string) => LessonDefinition | undefined
