@@ -16,7 +16,7 @@ function group(load: () => Promise<readonly PublishedLesson[]>) {
 const composition = group(async () => (await import("../lessons/wave2c/index.js")).wave2cLessons)
 const resources = group(async () => (await import("../lessons/wave2d/index.js")).wave2dLessons)
 const runtime = group(async () => (await import("../lessons/wave2e/index.js")).runtimeLessons)
-const platform = group(async () => (await import("../lessons/wave2f/platform.js")).platformLessons)
+const platform = group(async () => (await import("../lessons/wave2f/platform.js")).platformLessons())
 
 const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "start/getting-started": async () => (await import("../lessons/call.js")).call,
@@ -146,7 +146,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "understand/completion-and-terminal-lifecycle": platform,
   "understand/determinism-canonical-ir-and-identity": platform,
   "understand/testing-simulation-and-conformance": platform,
-  "understand/laws": platform,
+  "understand/laws": async () => (await import("../lessons/wave2f/laws.js")).laws,
   "understand/scxml-conformance": platform,
   "recipes/overview": platform,
   "recipes/build-a-machine": platform,

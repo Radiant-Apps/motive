@@ -92,7 +92,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -412,7 +412,15 @@ it("executes the comparison and diagnostic listings against installed Effect and
  import { WorkflowEngine } from "effect/workflow"
  import { step } from "./effect-machine.ts"
  import { FulfillOrder, FulfillOrderLive } from "./workflow.ts"
- import { findings } from "./preemption.ts"
+ import { assign } from "./handle-faults.ts"
+ const findings = []
+ const log = console.error
+ try {
+   console.error = (_tag, context) => findings.push({ _tag, context })
+   await import("./inspect-violation.ts")
+ } finally {
+   console.error = log
+ }
  import { advisories } from "./advisories.ts"
  import { original, changed } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
@@ -431,7 +439,8 @@ it("executes the comparison and diagnostic listings against installed Effect and
  console.log(JSON.stringify({
    resumed,
    result,
-   issues: findings.map(i => i._tag),
+   issues: findings,
+   effect: Effect.isEffect(assign),
    advisories,
    keys: [original, changed].map(x => PrimaryKey.value(x)),
    deploy: { status: deploy.status, reached: deploy.reachability.reached },
@@ -446,7 +455,8 @@ it("executes the comparison and diagnostic listings against installed Effect and
   expect(parsed).toMatchObject({
     resumed: { _tag: "Assigned", assignee: "Ada" },
     result: { receiptId: "charge-42-3500:shipment-42" },
-    issues: ["ListenerAlwaysPreempted"],
+    issues: [{ _tag: "ListenerAlwaysPreempted", context: [{ _tag: "ListenerAlwaysPreempted" }] }],
+    effect: true,
     advisories: [{ _tag: "ListenerMustHaveSource", path: "", detail: "Pay" }],
     keys: ["signoff-7", "signoff-7"],
     deploy: { status: "Passed" },

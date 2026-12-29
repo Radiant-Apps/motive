@@ -46,8 +46,10 @@ export function demonstration(
 
 // Diff against the previous authored frame. A longest common subsequence
 // keeps unchanged lines stable when an import or an entire state is inserted.
-function additions(before: string, after: string): number[] {
-  if (!before || before === after) return []
+export function diffLines(before: string, after: string) {
+  const removed: number[] = []
+  const added: number[] = []
+  if (!before || before === after) return { removed, added }
   const a = before.split("\n")
   const b = after.split("\n")
   const keep = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1))
@@ -56,19 +58,19 @@ function additions(before: string, after: string): number[] {
       keep[i]![j] = a[i] === b[j] ? 1 + keep[i + 1]![j + 1]! : Math.max(keep[i + 1]![j]!, keep[i]![j + 1]!)
     }
   }
-  const changed: number[] = []
-  for (let i = 0, j = 0; j < b.length;) {
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
     if (a[i] === b[j]) {
       i++
       j++
-    } else if (i < a.length && keep[i + 1]![j]! >= keep[i]![j + 1]!) {
+    } else if (j === b.length || (i < a.length && keep[i + 1]![j]! >= keep[i]![j + 1]!)) {
+      if (a[i]?.trim()) removed.push(i + 1)
       i++
     } else {
-      if (b[j]?.trim()) changed.push(j + 1)
+      if (b[j]?.trim()) added.push(j + 1)
       j++
     }
   }
-  return changed
+  return { removed, added }
 }
 
 export function excerpt(program: string, from: string, until?: string) {
@@ -165,7 +167,7 @@ export function defineLesson({ examplePrefix, beats, ...meta }: Draft): Publishe
       playgroundExampleId,
       sourceCode: source,
       highlightLines,
-      changedLines: additions(beats[index - 1]?.source ?? "", source),
+      changedLines: diffLines(beats[index - 1]?.source ?? "", source).added,
     }
   })
   return { lesson: { ...meta, sectionId, slug, beats: frames }, examples }

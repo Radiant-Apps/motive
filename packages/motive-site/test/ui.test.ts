@@ -683,6 +683,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
       lesson.opening ||
         lesson.id === "operations/incidents-and-parking" ||
         lesson.id === "observability/inspect-an-instance" ||
+        lesson.id === "understand/laws" ||
         (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
         ? undefined
         : sectionTitle,
