@@ -221,7 +221,7 @@ export const makeApp = (tickets: StatechartEngine.StatechartEngine["Service"],
       name: "TicketBanner", chart: banner, queries: { banner },
       view: h => h.span(ChartUI.render(h.queries.banner, {
         initial: () => "Loading", failure: () => "Unavailable",
-        absent: () => "Unassigned", present: ({ who }) => who,
+        absent: () => "No active assignment", present: ({ who }) => who,
       })),
     })
     const key = Statechart.id("draft-" + id)
@@ -299,12 +299,12 @@ export const makeApp = (tickets: StatechartEngine.StatechartEngine["Service"],
             {
               lead: "Browser pass (`BrowserRouter.layer` + `Router.subscription` + `HtmlHydrate.hydrateEffect`).",
               detail:
-                "Build `BrowserRouter.layer({ routes: Routes, window, restore: false })` once for the document, read the initial route with `Router.props(Routes)`, subscribe to subsequent navigations with `Router.subscription(Routes)` so Back and link clicks update your rendered model, call `HtmlHydrate.hydrateEffect(app, Effect.succeed({ route }), container, state)`, and `yield* root.adopted`.",
+                "Build `BrowserRouter.layer({ routes: Routes, window, restore: false })` once for the document, read the initial route with `Router.props(Routes)`, subscribe to subsequent navigations with `Router.subscription` so Back and link clicks update your rendered model, call `HtmlHydrate.hydrateEffect(app, Effect.succeed({ route }), container, state)`, and `yield* root.adopted`.",
             },
             {
               lead: "Causal resume and immediate failure hiding.",
               detail:
-                "When `fromView` decodes the hydrated state, it captures `position.seq` as its session floor and opens `observeView` with `after: { chart, instance, seq }`. If the server committed `#3` while HTML was in flight, the live stream delivers `#3` and patches the adopted DOM node in place without re-reading from `#1`. When a browser stream fails or delivers an authorization refusal (`AccessDenied`), `ChartUI.render` immediately hides the previous value rather than leaving stale HTML on screen.",
+                "When `fromView` decodes the hydrated state, it captures `position.seq` as its session floor and opens `observeView` with `after: { chart, instance, seq }`. If the server committed `#3` while HTML was in flight, the live stream delivers `#3` and patches the adopted DOM node in place without re-reading from `#1`. When the first browser stream fails or a live stream delivers an authorization refusal (`AccessDenied`), `ChartUI.render` immediately hides the previous value rather than leaving stale HTML on screen.",
             },
           ],
         },
@@ -341,7 +341,7 @@ export const makeApp = (tickets: StatechartEngine.StatechartEngine["Service"],
             {
               lead: "Trusting SSR HTML after a failed browser stream.",
               detail:
-                "A value decoded from `HtmlServer.serializeState` has no client outage grace period. When the browser stream fails or delivers `AccessDenied`, `ChartUI.render` switches straight to `failure` so disconnected or refused data never lingers on screen.",
+                "A value decoded from `HtmlServer.serializeState` has no client outage grace period. When the first browser stream fails or a stream delivers `AccessDenied`, `ChartUI.render` switches straight to `failure` so unverified or refused data never lingers on screen.",
             },
           ],
         },
