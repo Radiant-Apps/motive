@@ -80,6 +80,8 @@ export type DocBlock =
     }
   | {
       readonly _tag: "Table"
+      readonly renderCode?: <Msg>(h: SiteView<Msg>, code: string) => View.Content<Msg>
+      readonly caption?: string
       readonly headers: ReadonlyArray<string>
       readonly rows: ReadonlyArray<ReadonlyArray<string>>
     }

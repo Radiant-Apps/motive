@@ -7,6 +7,11 @@ import ts from "typescript-ts6"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { SiteRoute } from "../src/contracts.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
+import {
+  filterReferenceEntries,
+  referencePackages,
+  searchReferenceSymbols,
+} from "../src/demos/ReferenceExplorer.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 
@@ -178,8 +183,53 @@ it("labels action groups, companion diagrams and reference links in the rendered
   expect(routing.querySelectorAll('[data-diagrams="multi"] .ms-lesson-graph')).toHaveLength(2)
   expect(routing.querySelector(".ms-lesson-action-group")).toBeNull()
   const page = await render("/docs/reference/overview")
-  expect(page.querySelector(".ms-applications h2")?.textContent).toBe("API quick links")
-  const eyebrows = page.querySelectorAll(".ms-applications .ms-eyebrow")
-  expect(eyebrows).toHaveLength(8)
-  for (const label of eyebrows) expect(label.textContent).toMatch(/^@radiantops\//u)
+  expect(page.querySelector('[data-explorable="reference-symbol-explorer"]')).not.toBeNull()
+  expect(
+    page.querySelectorAll(".ms-applications, .ms-exercises, .ms-prose .ms-eyebrow, .ms-lesson"),
+  ).toHaveLength(0)
+  expect(page.querySelector("#explorer h2, article .ms-eyebrow, a[href='#explorer']")).toBeNull()
+  expect(page.querySelector("article")?.textContent).not.toContain("—")
+  expect(page.querySelector(".ref-lookups button")?.textContent).toBe("Statechart.make")
+  expect(page.querySelectorAll(".ref-lookups button")).toHaveLength(4)
+  expect(page.querySelector(".ref-summary .ref-more")?.textContent).toBe("Show all 51")
+  expect(page.querySelectorAll(".ref-row .ref-safety")).toHaveLength(2)
+  expect(page.querySelectorAll("#runtime-boundaries li")).toHaveLength(3)
+  expect(page.querySelector(".ref-search input")?.getAttribute("placeholder")).toBe(
+    "Search symbols, members, or subpaths",
+  )
+  expect(page.querySelectorAll("caption .ref-safety")).toHaveLength(51)
+  const deprecated = page.querySelectorAll("#motive td [data-deprecated=true]")
+  expect(deprecated).toHaveLength(5)
+  for (const badge of deprecated)
+    expect(badge.parentElement?.textContent).toContain("@radiantops/motive-lint")
+  const pending = referencePackages[0]!.version === "0.1.2"
+  expect(page.querySelector("#explorer > p")?.textContent).toContain(
+    pending
+      ? "992 direct exports in 0.1.2, 3 unreleased"
+      : apiReferenceData.symbolCount + " direct exports",
+  )
+  const next = page.querySelectorAll("#motive td [data-deprecated=false]")
+  expect(next).toHaveLength(pending ? 3 : 0)
+  for (const badge of next) expect(badge.textContent).toBe("Next")
+  const path = "@radiantops/motive-alchemy/client"
+  expect(filterReferenceEntries({ browserSafe: true }).map((item) => item.specifier)).toContain(path)
+  expect(searchReferenceSymbols("Resource.orderedSettlement")[0]?.name).toBe("Resource.orderedSettlement")
+  expect(searchReferenceSymbols(path)[0]?.entry.specifier).toBe(path)
+  for (const pkg of apiReferenceData.packages) {
+    const section = page.getElementById(pkg.name.slice("@radiantops/".length))!
+    expect(section.querySelector("h2")?.textContent).toBe(pkg.name + " (" + pkg.version + ")")
+    const tables = section.querySelectorAll("table")
+    expect(tables).toHaveLength(pkg.subpaths.length)
+    for (const [index, entry] of pkg.subpaths.entries()) {
+      const table = tables[index]!
+      expect(table.querySelector("caption code")?.textContent).toBe(entry.specifier)
+      expect(table.querySelector("caption")?.textContent).toContain(entry.runtime)
+      const names = new Set(Array.from(table.querySelectorAll("td code"), (code) => code.textContent))
+      for (const symbol of entry.symbols) {
+        expect(names.has(symbol.name)).toBe(true)
+        for (const member of "members" in symbol ? symbol.members : [])
+          expect(names.has(member.name)).toBe(true)
+      }
+    }
+  }
 })

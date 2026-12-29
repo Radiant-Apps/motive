@@ -122,7 +122,7 @@ it("keeps authored lessons browser safe and follows every Motive chart rule", ()
   for (const file of files) {
     const text = readFileSync(join(file.parentPath, file.name), "utf8")
     expect(text).not.toMatch(
-      /["'`]node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
+      /["']node:|`node:(?!\*`)|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
     )
     expect(analyzeChartStyleSource(file.name, text)).toEqual([])
   }

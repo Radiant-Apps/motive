@@ -29,10 +29,41 @@ function environment(directory: string, path: string) {
   return environments[directory]
 }
 
+// Only production entry points belong in the browser filter. Test hosts
+// and configuration data ship with tooling, even when they have no built-ins.
+function runtimeFor(directory: string, path: string) {
+  switch (directory) {
+    case "motive-browser":
+    case "motive-layout-elkjs":
+      return "Browser"
+    case "motive-storage":
+    case "motive-cluster":
+      return "Node / Cluster"
+    case "motive-alchemy":
+      return [".", "./contracts", "./client"].includes(path) ? "Universal" : "Node / Cluster"
+    case "motive-lint":
+      return path === "./graph" ? "Universal" : "Tooling"
+    default:
+      return path === "./testing" ? "Tooling" : "Universal"
+  }
+}
+
+function targetOf(checker: ts.TypeChecker, symbol: ts.Symbol) {
+  return symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+}
+
 // Resolve stars against JavaScript only. Normal NodeNext resolution would
 // silently substitute a sibling .d.ts, including the very types we must exclude.
 function runtimeExports(entries: Map<string, string>) {
-  const options = { allowJs: true, noLib: true, noEmit: true, types: [], module: ts.ModuleKind.NodeNext }
+  // Follow both the Effect testing barrel and its re-exported namespace modules.
+  const options = {
+    allowJs: true,
+    maxNodeModuleJsDepth: 2,
+    noLib: true,
+    noEmit: true,
+    types: [],
+    module: ts.ModuleKind.NodeNext,
+  }
   const host = ts.createCompilerHost(options)
   host.fileExists = (file) => !file.endsWith(".ts") && ts.sys.fileExists(file)
   const program = ts.createProgram([...entries.values()], options, host)
@@ -41,7 +72,14 @@ function runtimeExports(entries: Map<string, string>) {
     const file = program.getSourceFile(entries.get(specifier)!)
     const module = file && checker.getSymbolAtLocation(file)
     if (!file || !module) throw Error("Build before generating the reference. Missing JS for " + specifier)
-    return new Set(checker.getExportsOfModule(module).map((symbol) => symbol.getName()))
+    const names = new Map(checker.getExportsOfModule(module).map((symbol) => [symbol.getName(), symbol]))
+    return {
+      names: new Set(names.keys()),
+      membersOf(name: string) {
+        const target = targetOf(checker, names.get(name)!)
+        return new Set(checker.getExportsOfModule(target).map((member) => member.getName()))
+      },
+    }
   }
 }
 
@@ -88,6 +126,29 @@ function symbolKind(
   return "type"
 }
 
+// The root barrel gained these aliases after the 0.1.2 tarball was published.
+const after012 = new Set(["ResourceDefinition", "ResourceHandle", "ResourceSite"])
+
+function deprecation(checker: ts.TypeChecker, symbol: ts.Symbol) {
+  const tag = [symbol, targetOf(checker, symbol)]
+    .flatMap((declaration) => declaration.getJsDocTags(checker))
+    .find((tag) => tag.name === "deprecated")
+  if (!tag) return {}
+  const text = ts.displayPartsToString(tag.text).replace(/\s+/gu, " ").trim()
+  // Prefer the replacement sentence over the history of the old API.
+  return { deprecated: text.match(/\bUse .*?(?:\.(?= |$)|$)/u)?.[0] ?? text }
+}
+
+interface ExportName {
+  name: string
+  kind: string
+  deprecated?: string
+  availableAfter?: string
+}
+function byName(a: ExportName, b: ExportName) {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+}
+
 const output = "packages/motive-site/src/lessons/wave2f/apiReferenceData.ts"
 export async function generateApiReference({ repoRoot }: { repoRoot: string }) {
   const files = new Map<string, string>()
@@ -110,11 +171,14 @@ export async function generateApiReference({ repoRoot }: { repoRoot: string }) {
           throw Error("Missing JavaScript entry for " + specifier)
         entries.set(specifier, join(dir, js))
         files.set(specifier, join(dir, types))
+        const runtime = runtimeFor(directory, key)
         return {
           specifier,
           environment: environment(directory, key),
+          runtime,
+          browserSafe: runtime === "Browser" || runtime === "Universal",
           stability: key === "./driver" || key === "./experimental" ? key.slice(2) : "public",
-          symbols: [] as { name: string; kind: string }[],
+          symbols: [] as (ExportName & { members?: ExportName[] })[],
         }
       })
     return { name, version, description, subpaths }
@@ -128,19 +192,48 @@ export async function generateApiReference({ repoRoot }: { repoRoot: string }) {
   const checker = program.getTypeChecker()
   const exportsFor = runtimeExports(entries)
   let symbolCount = 0
-  for (const path of packages.flatMap((pkg) => pkg.subpaths)) {
-    const file = program.getSourceFile(files.get(path.specifier)!)
-    const module = file && checker.getSymbolAtLocation(file)
-    if (!file || !module) throw Error("Build before generating the reference. Missing " + path.specifier)
-    const runtime = exportsFor(path.specifier)
-    const erased = typeOnlyStars(checker, file)
-    path.symbols = checker
-      .getExportsOfModule(module)
-      .map((symbol) => ({ name: symbol.getName(), kind: symbolKind(checker, symbol, runtime, erased) }))
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    symbolCount += path.symbols.length
+  let memberCount = 0
+  for (const pkg of packages) {
+    for (const path of pkg.subpaths) {
+      const file = program.getSourceFile(files.get(path.specifier)!)
+      const module = file && checker.getSymbolAtLocation(file)
+      if (!file || !module) throw Error("Build before generating the reference. Missing " + path.specifier)
+      const runtime = exportsFor(path.specifier)
+      const erased = typeOnlyStars(checker, file)
+      path.symbols = checker
+        .getExportsOfModule(module)
+        .map((symbol) => {
+          const name = symbol.getName()
+          const kind = symbolKind(checker, symbol, runtime.names, erased)
+          const info: ExportName = { name, kind, ...deprecation(checker, symbol) }
+          if (pkg.version === "0.1.2" && path.specifier === "@radiantops/motive" && after012.has(name))
+            info.availableAfter = pkg.version
+          if (kind !== "namespace") return info
+          const target = targetOf(checker, symbol)
+          const values = runtime.membersOf(name)
+          const types = typeOnlyStars(checker, target.declarations![0]!.getSourceFile())
+          const members = checker
+            .getExportsOfModule(target)
+            .map((member) => ({
+              name: member.getName(),
+              kind: symbolKind(checker, member, values, types),
+              ...deprecation(checker, member),
+            }))
+            .sort(byName)
+          memberCount += members.length
+          return { ...info, members }
+        })
+        .sort(byName)
+      symbolCount += path.symbols.length
+    }
   }
-  const data = { packageCount: packages.length, subpathCount: files.size, symbolCount, packages }
+  const data = {
+    packageCount: packages.length,
+    subpathCount: files.size,
+    symbolCount,
+    memberCount,
+    packages,
+  }
   const source =
     "// Generated by scripts/generate-api-reference.ts --write after pnpm run build.\n" +
     "export const apiReferenceData = " +

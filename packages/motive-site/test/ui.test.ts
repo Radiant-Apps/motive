@@ -190,7 +190,7 @@ it("keeps the entire browser source tree free of Node built-ins", () => {
   expect(files.map((file) => file.name)).toContain("SiteApp.ts")
   for (const file of files) {
     const path = join(file.parentPath, file.name)
-    expect(readFileSync(path, "utf8")).not.toMatch(/["'`]node:/u)
+    expect(readFileSync(path, "utf8")).not.toMatch(/["']node:|`node:(?!\*`)/u)
   }
   expect(siteStyles).not.toMatch(/transition\s*:\s*all\b/u)
   expect(deployStyles).not.toMatch(/transition\s*:\s*all\b/u)
