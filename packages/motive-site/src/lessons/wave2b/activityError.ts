@@ -22,8 +22,8 @@ export const activityError = defineLesson({
   ],
   symbols: [
     "Activity.make",
-    "Activity.Error",
-    "Activity.Defect",
+    "Charge.Error",
+    "Charge.Defect",
     "Resource.Unavailable",
     "Resource.PublicationRefused",
     "Retry.make",
