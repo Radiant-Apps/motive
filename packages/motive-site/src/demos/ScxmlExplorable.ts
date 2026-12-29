@@ -22,7 +22,7 @@ function rule({ event, winners }: Frame) {
         : "Warm has no Escalate rule. Pair can now move to Archived."
     case "Pin":
       return winners.length === 2
-        ? "Cold’s targetless rule has an empty exit set. It runs alongside Draft → Sent."
+        ? "Cold’s targetless rule has an empty exit set. It runs alongside Draft\u00A0→\u00A0Sent."
         : "Cold has already exited. Draft moves to Sent without a note or an emit."
     default:
       return "Draft and Cold are active together. Try Advance to move both regions."
@@ -72,7 +72,23 @@ function tree(h: SiteView<string>, frame: Frame) {
       h.div
         .class("cc-legend")
         .attr("aria-hidden", "true")
-        .children(h.span("● Active"), h.span("+ Entered"), h.span("× Exited")),
+        .children(h.span("● Active"), h.span("○ Inactive"), h.span("+ Entered"), h.span("× Exited")),
+    )
+}
+
+function deskRules(h: SiteView<string>) {
+  const pair = (event: string, first: string, second: string) =>
+    h.div.children(h.dt(event), h.dd(first), h.dd(second))
+  return h.div
+    .class("cc-rules")
+    .children(
+      h.strong("DeskChart rules"),
+      h.dl(
+        pair("Advance", "Draft → Ready", "Cold → Warm"),
+        pair("Leave", "Left → Sent", "Right → Archived"),
+        pair("Escalate", "Pair → Archived", "Cold → Warm"),
+        pair("Pin", "Draft\u00A0→\u00A0Sent", "Cold (targetless) increments Desk.notes and emits Pinned."),
+      ),
     )
 }
 
@@ -121,7 +137,12 @@ const Panel = Html.component({
       h.button.attrs({ type: "button", "data-command": id }).disabled(!enabled).on("click", id).children(id)
     return h.div
       .class("cc-instrument")
-      .attrs({ role: "group", "aria-label": title, "data-explorable": "parallel-conflict-lab" })
+      .attrs({
+        role: "group",
+        "aria-label": title,
+        "data-explorable": "parallel-conflict-lab",
+        "data-settled": String(frame.controls.every(({ enabled }) => !enabled)),
+      })
       .children(
         h.div.class("cc-bar").children(
           h.div.class("cc-actions").children(
@@ -132,7 +153,7 @@ const Panel = Html.component({
             .class("cc-metrics")
             .children(h.strong("Snapshot #" + frame.seq), h.span("Desk.notes: " + frame.notes)),
         ),
-        h.div.class("cc-pair").children(tree(h, frame), readout(h, frame)),
+        h.div.class("cc-pair").children(tree(h, frame), deskRules(h), readout(h, frame)),
       )
   },
 })
