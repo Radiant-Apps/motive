@@ -18,6 +18,8 @@ export interface Requester extends Identity {
   readonly key?: string
 }
 export interface Provider extends Identity {
+  /** A move changes the mount, never the address used by grants and durable operations. */
+  readonly alias?: { readonly origin: string; readonly destination: string }
   readonly id: string
   readonly mount: number
   readonly resource: Resource.Base
@@ -97,8 +99,23 @@ export function commit(
     id: JSON.stringify(startId === undefined ? parts : [...parts, startId]),
   })
 }
-export function providerId(owner: Identity, mount: Mount): string {
-  return JSON.stringify(["Provider/v1", owner.chartName, owner.instanceId, mount.id])
+export function providerId(owner: Identity, mount: Pick<Mount, "id">, book?: LedgerTable): string {
+  const id = JSON.stringify(["Provider/v1", owner.chartName, owner.instanceId, mount.id])
+  if (!book || book[id]) return id
+  for (const p of Object.values(book))
+    if (
+      p.alias?.destination === mount.id &&
+      p.chartName === owner.chartName &&
+      p.instanceId === owner.instanceId
+    )
+      return p.id
+  return id
+}
+export function matchesProvider(p: Provider, m: Mount) {
+  const alias = p.alias
+  return alias
+    ? !!alias.origin && alias.destination === m.id && p.id === providerId(p, { id: alias.origin })
+    : p.id === providerId(p, m)
 }
 /** Inspect a provider from the current snapshot. An occupied ledger keeps
  * its old scheduling rules until it reopens empty, even after a migration.
@@ -106,7 +123,7 @@ export function providerId(owner: Identity, mount: Mount): string {
 export function retainedPolicy(program: Program, provider: Provider) {
   if (!provider.open) return
   const mount = program.mounts[provider.mount]
-  if (!mount || mount.site.kind !== "Provider" || providerId(provider, mount) !== provider.id)
+  if (!mount || mount.site.kind !== "Provider" || !matchesProvider(provider, mount))
     return fail("ProviderRequired")
   const { policy, classes, exclusive } = provider.ledger
   const active = { policy, classes, exclusive }
@@ -231,7 +248,8 @@ export function bindingFor(
 ): Binding {
   const key = useKey(use)
   const index = program.bindings[mount.index]![key]
-  if (index !== undefined) return Object.freeze({ provider: providerId(owner, program.mounts[index]!) })
+  if (index !== undefined)
+    return Object.freeze({ provider: providerId(owner, program.mounts[index]!, options.book) })
   const forwarded = mount.declaration.bindings.find(([s]) => s.name === use.slot)?.[1]
   const address = forwarded?.kind === "Slot" ? useKey({ ...use, slot: forwarded.name }) : key
   const binding = options.delegations?.[address] ?? fail("ResourceRequirementsNotClosed", address)
@@ -460,7 +478,7 @@ export class Transaction {
   local(): LedgerTable {
     const table: Record<string, Provider> = {}
     for (const i of this.program.providers) {
-      const id = providerId(this.owner, this.program.mounts[i]!)
+      const id = providerId(this.owner, this.program.mounts[i]!, this.book)
       if (this.book[id]) table[id] = this.book[id]
     }
     return Object.freeze(table)
@@ -480,7 +498,7 @@ export class Transaction {
   open(mount: Mount, capacity: number, profile: unknown): void {
     const site = mount.site
     if (site.kind !== "Provider") return fail("ProviderRequired")
-    const id = providerId(this.owner, mount)
+    const id = providerId(this.owner, mount, this.book)
     const old = this.book[id]
     // An empty ledger takes this mount's policy, which a migration may have
     // changed. Its count goes on, because a store may remember the last one.
@@ -499,6 +517,7 @@ export class Transaction {
       chartName: this.owner.chartName,
       instanceId: this.owner.instanceId,
       id,
+      ...(old?.alias && { alias: old.alias }),
       mount: mount.index,
       resource: site.source,
       profile,
@@ -509,7 +528,7 @@ export class Transaction {
     })
   }
   resize(mount: Mount, capacity: number) {
-    const p = this.book[providerId(this.owner, mount)]
+    const p = this.book[providerId(this.owner, mount, this.book)]
     if (!p?.open || p.ledger.capacity === capacity) return
     if (capacity !== Infinity && (!Number.isSafeInteger(capacity) || capacity < 0)) fail("InvalidCapacity")
     let ledger = p.ledger
@@ -523,7 +542,7 @@ export class Transaction {
     this.change(p, Queue.reconcile(ledger, capacity), Object.freeze(owners))
   }
   close(mount: Mount): void {
-    const p = this.book[providerId(this.owner, mount)]
+    const p = this.book[providerId(this.owner, mount, this.book)]
     if (!p?.open) return
     const owners = { ...p.owners }
     for (const e of p.ledger.entries)

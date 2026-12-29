@@ -15,6 +15,7 @@ import {
 } from "@radiantops/motive/driver"
 import * as Original from "@radiantops/motive/internal"
 import {
+  Manifests,
   type Head,
   type MemberRow,
   type Removed,
@@ -28,6 +29,7 @@ import {
   json,
   keyOf,
   parse,
+  ProviderMountMismatch,
   reject,
   storageFailure,
   whoOf,
@@ -74,6 +76,38 @@ export function saved(registry: Reader, sources: readonly Registration[], chartN
   const source = sources.find((reg) => lineage(reg) === row.lineage_json)
   return source ? registry.with(source) : registry
 }
+// The provider can still be on its previous release when the child is
+// checked, prepared and saved. Pin by the actual owner's manifest, not the
+// child's release or the first registration that happens to have this name.
+export function delegated(
+  store: Storage,
+  registry: Registry,
+  releases: readonly Registration[],
+  delegations: WireFrame["delegations"],
+) {
+  const { db } = store
+  const { sql } = db
+  return Effect.gen(function* () {
+    if (!releases.length) return registry
+    const ids = Object.values(delegations).map(({ provider }) => ({ id: provider }))
+    if (!ids.length) return registry
+    const sources = new Map<string, Registration>()
+    const rows = yield* sql<{
+      provider_id: string
+      manifest_digest: string
+    }>`SELECT p.provider_id,h.manifest_digest
+      FROM ${db.table("provider_ledgers")} AS p JOIN ${db.table("heads")} AS h
+        ON (h.chart_name,h.instance_id)=(p.chart_name,p.instance_id)
+      WHERE p.provider_id IN (${db.rows(ids, { id: "text" })})`
+    const byDigest = new Map(releases.map((source) => [Manifests.digest(lineage(source)), source]))
+    for (const row of rows) {
+      const saved = byDigest.get(row.manifest_digest)
+      if (saved) sources.set(row.provider_id, saved)
+    }
+    return sources.size ? registry.historical(sources) : registry
+  })
+}
+
 /** Only the runner supplies a release label. A declaration can read the same
  * chart from a labelled release, but the whole stored shape must still match. */
 function matches(reg: Codecs, row: Head) {
@@ -99,8 +133,8 @@ export function load(
 ): Effect.Effect<State, Engine.StorageError | Engine.CheckpointIncompatible> {
   // A different release is expected during a rollout. Do not expose either
   // manifest or diagnose the saved data as damaged.
-  if (row.seq && !matches(reg, row))
-    return Effect.fail(
+  const mismatch = () =>
+    Effect.fail(
       new Engine.CheckpointIncompatible({
         ...whoOf(owner),
         seq: row.seq,
@@ -109,12 +143,13 @@ export function load(
         evidence: [],
       }),
     )
+  if (row.seq && !matches(reg, row)) return mismatch()
   return Effect.gen(function* () {
     const wire = row.seq ? parse<WireFrame>(row.head_json) : undefined
     const { book, revision, images } = yield* Book.read(
       store.db,
       registry,
-      Book.ids(owner, reg, wire?.delegations ?? initial),
+      Book.ids(owner, reg, wire?.delegations ?? initial, wire?.providers),
       write,
     )
     const cached = resident?.current
@@ -153,8 +188,9 @@ export function load(
     if (!wire) return { row, book, revision, images, members } satisfies State
     if (complete || reg.program.mounts.some((m) => m.mode !== "single"))
       for (const m of yield* store.members(owner)) members.set(slot(m), m)
+    const codecs = registry.providers(book)
     const frame = yield* decodeFrame(
-      registry,
+      codecs,
       reg,
       owner.instanceId,
       row.seq,
@@ -162,13 +198,15 @@ export function load(
       members.values(),
       Book.local(owner, book),
     )
-    yield* validate(registry, reg, frame)
+    yield* validate(codecs, reg, frame)
     registry.unreadable.delete(keyOf(owner))
     return { row, wire, frame, book, revision, images, members } satisfies State
   }).pipe(
     Effect.catchCause(
       (cause): Effect.Effect<never, Engine.StorageError | Engine.CheckpointIncompatible> => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(Cause.interrupt())
+        if (cause.reasons.every((r) => Cause.isDieReason(r) && r.defect instanceof ProviderMountMismatch))
+          return mismatch()
         const failed = storageFailure(owner, cause, write ? "BeforeCommit" : "Read")
         if (failed) return Effect.fail(failed)
         const error = new Engine.CheckpointIncompatible({

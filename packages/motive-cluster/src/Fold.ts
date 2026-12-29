@@ -86,12 +86,15 @@ export function evaluate<A>(
       authorize(p, claimant, use, binding, claim) {
         const target = binding.foreign
         if (!target) return false
-        const { reg: owner, source, m } = registry.provider(binding.provider)
+        const { reg: owner, source, m, who } = registry.provider(binding.provider)
         if (
           !isRegistration(owner) ||
           source !== use.source ||
-          Protocol.providerId(target, m) !== binding.provider ||
-          (p && (p.id !== binding.provider || p.mount !== m.index))
+          who.chartName !== target.chartName ||
+          who.instanceId !== target.instanceId ||
+          (p
+            ? p.id !== binding.provider || p.mount !== m.index || !Protocol.matchesProvider(p, m)
+            : Protocol.providerId(target, m) !== binding.provider)
         )
           return false
         const fn = handler(owner.ledger.authorized.get(m.index), claim ? "input" : "output")
@@ -106,7 +109,7 @@ export function evaluate<A>(
         const answer = answers.get(id)
         if (typeof answer === "boolean") return answer
         const args = Object.freeze({
-          provider: target,
+          provider: { ...who, id: binding.provider },
           consumerRoot: root,
           claimant,
           ...(claim && {

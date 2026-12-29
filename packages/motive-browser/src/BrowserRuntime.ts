@@ -126,6 +126,7 @@ import {
   rewindFrame,
   slot,
   locateProvider,
+  providerAddress,
   bindings,
   useKey,
   inputSchema,
@@ -4410,6 +4411,15 @@ export function makeBrowserRuntime(
             yield* checkRelease(read)
             const from = original(read.from, to, head.lineageJson)
             const codecs = registry.with(from)
+            // Tree preflight decodes the leaf before it sees the parent's
+            // dispositions. Explain a missing pinned mount at that boundary.
+            const { delegations } = parse<WireFrame>(head.headJson)
+            for (const { provider } of Object.values(delegations)) {
+              const [, chartName, , mountId] = providerAddress(provider)
+              const owner = registry.charts.get(chartName)
+              if (owner && !owner.program.providers.some((i) => owner.program.mounts[i]!.id === mountId))
+                return yield* BrowserMigration.unsupportedMove(read)
+            }
             const old = yield* load(store, codecs, from, head, {}, true, true)
             // Before the plan, which can cancel children that hold a lease.
             yield* checkHandlers(read, store, handlersOf(registry, target))

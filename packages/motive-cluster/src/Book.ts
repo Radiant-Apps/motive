@@ -4,13 +4,28 @@ import {
   ResourceScheduling as Scheduling,
   type Snapshot,
 } from "@radiantops/motive/driver"
-import type { Database, Target } from "@radiantops/motive-storage/internal"
+import {
+  coordinateColumns,
+  coordinates,
+  type Database,
+  type Target,
+} from "@radiantops/motive-storage/internal"
 import { convert } from "./Codec.js"
 import * as Expiry from "./Expiry.js"
-import { defined, json, parse, reject, type Codecs, type Reader, type Registry } from "./Runtime.js"
+import {
+  defined,
+  json,
+  parse,
+  providerAddress,
+  reject,
+  type Codecs,
+  type Reader,
+  type Registry,
+} from "./Runtime.js"
 
 type Provider = Protocol.Provider
 type Meta = Omit<Protocol.Ledger, "entries" | "capacity"> & {
+  alias?: Provider["alias"]
   totals?: unknown
   capacity: number | null
   open: boolean
@@ -61,13 +76,21 @@ function group<T extends { provider_id: string }>(rows: readonly T[]) {
   }
   return grouped
 }
-export function ids(who: Target, reg: Codecs, delegations: Snapshot.Facets["delegations"]) {
-  return [
-    ...new Set([
-      ...reg.program.providers.map((i) => Protocol.providerId(who, reg.program.mounts[i]!)),
-      ...Object.values(delegations).map((b) => b.provider),
-    ]),
-  ].sort()
+export function ids(
+  who: Target,
+  reg: Codecs,
+  delegations: Snapshot.Facets["delegations"],
+  saved?: Readonly<Record<string, number>>,
+) {
+  const ids = new Set(reg.program.providers.map((i) => Protocol.providerId(who, reg.program.mounts[i]!)))
+  for (const binding of Object.values(delegations)) ids.add(binding.provider)
+  // After a move the pinned revisions still name the original ledger.
+  for (const id of Object.keys(saved ?? {})) {
+    if (ids.has(id)) continue
+    const p = providerAddress(id)
+    if (p.chartName === who.chartName && p.instanceId === who.instanceId) ids.add(id)
+  }
+  return [...ids].sort()
 }
 export function local(who: Target, book: Protocol.LedgerTable) {
   return Object.freeze(
@@ -77,6 +100,36 @@ export function local(who: Target, book: Protocol.LedgerTable) {
       ),
     ),
   )
+}
+/** Only a new independent root starts with authored mount addresses. Resolve
+ * those once, before locking its full provider set in the usual ID order.
+ * Checkpoint reads then validate the chosen rows under those locks. */
+export function pin(db: Database, routes: Snapshot.Facets["delegations"]) {
+  const owners = Object.values(routes).flatMap((route) => (route.foreign ? [route.foreign] : []))
+  if (!owners.length) return Effect.succeed(routes)
+  return Effect.gen(function* () {
+    const targets = db.rows(coordinates(owners), coordinateColumns)
+    const rows = yield* db.sql<{ provider_id: string; ledger_json: string }>`SELECT provider_id,ledger_json
+      FROM ${db.table("provider_ledgers")} WHERE (chart_name,instance_id) IN (${targets})`
+    const aliases = new Map<string, string>()
+    for (const row of rows) {
+      const { alias } = parse<Meta>(row.ledger_json)
+      if (!alias) continue
+      const owner = providerAddress(row.provider_id)
+      const id = Protocol.providerId(owner, { id: alias.destination })
+      if (aliases.has(id)) return reject("InvalidProviderAlias")
+      aliases.set(id, row.provider_id)
+    }
+    if (!aliases.size) return routes
+    return Object.freeze(
+      Object.fromEntries(
+        Object.entries(routes).map(([key, binding]) => {
+          const provider = aliases.get(binding.provider)
+          return [key, provider ? { ...binding, provider } : binding]
+        }),
+      ),
+    )
+  })
 }
 interface Image {
   ledger_json: string
@@ -90,11 +143,14 @@ interface Undo {
   readonly entries: readonly (readonly [string, Entry | null])[]
   readonly retained: readonly (readonly [string, Held | null])[]
 }
-function decode(registry: Reader, id: string, image: Image) {
+function decode(registry: Reader, id: string, image: Image, current?: Provider) {
   return Effect.gen(function* () {
     const { ledger_json } = image
-    const { reg, source, who, m } = registry.provider(id)
-    const { open, profile, capacity, totals: saved, ...meta } = parse<Meta>(ledger_json)
+    const { open, profile, capacity, alias: savedAlias, totals: saved, ...meta } = parse<Meta>(ledger_json)
+    // Rewind the ledger contents, but resolve its stable ID in the reader's
+    // program. A child's migration step can predate one or more owner moves.
+    const alias = current ? current.alias : savedAlias
+    const { reg, source, who, m } = registry.provider(id, alias)
     const owners: Record<string, Protocol.Requester> = Object.create(null)
     const retention: Record<string, Protocol.Retention> = Object.create(null)
     const coordinates: Protocol.Coordinate[] = []
@@ -127,6 +183,7 @@ function decode(registry: Reader, id: string, image: Image) {
       ...who,
       id,
       mount: m.index,
+      ...(alias && { alias: Object.freeze(alias) }),
       resource: source,
       open,
       profile: yield* convert(reg, "decode", source.spec.profile, profile),
@@ -158,7 +215,7 @@ export function read(
   registry: Reader,
   providerIds: readonly string[],
   write: boolean,
-  reading?: (id: string) => void,
+  reading?: (id: string, alias: Provider["alias"]) => boolean,
 ) {
   const { sql } = db
   return Effect.gen(function* () {
@@ -189,7 +246,7 @@ export function read(
       for (const row of byId ? providerIds.map((id) => byId.get(id)) : rows) {
         if (!row) continue
         const { provider_id: id, ledger_json } = row
-        reading?.(id)
+        if (reading && !reading(id, parse<Meta>(ledger_json).alias)) continue
         const rev = yield* revisionOf(row.revision)
         const image: Image = {
           ledger_json,
@@ -205,6 +262,23 @@ export function read(
     return { book: Object.freeze(book), revision, images }
   })
 }
+// Release and abandonment can outlive the claimant, so they must also
+// resolve a move without opening that machine's checkpoint.
+export function addresses(db: Database, ids: readonly string[]) {
+  const wanted = db.rows(
+    ids.map((id) => ({ id })),
+    { id: "text" },
+  )
+  return Effect.map(
+    db.sql<{ provider_id: string; ledger_json: string }>`SELECT provider_id,ledger_json
+    FROM ${db.table("provider_ledgers")} WHERE provider_id IN (${wanted})`,
+    (rows) =>
+      Object.fromEntries(
+        rows.map(({ provider_id, ledger_json }) => [provider_id, parse<Meta>(ledger_json)]),
+      ),
+  )
+}
+
 interface Cleanup extends Target {
   readonly provider: string
   readonly payload: string
@@ -293,6 +367,7 @@ export function save(
           ...meta,
           capacity: capacity === Infinity ? null : capacity,
           open: p.open,
+          alias: p.alias,
           profile: yield* convert(reg, "encode", source.spec.profile, p.profile),
         }),
       })
@@ -477,7 +552,7 @@ export function reader(db: Database, registry: Reader, head: Images, current: Pr
               }
             }
             offsets.set(id, offset)
-            decoded.set(id, yield* decode(registry, id, image))
+            decoded.set(id, yield* decode(registry, id, image, current[id]))
           }
           result[id] = decoded.get(id)!
         }

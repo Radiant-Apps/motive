@@ -123,11 +123,15 @@ export function isLedger(value: object) {
 }
 /** Name each field. The ledger also holds what only the scheduler needs, and a
  * claim that was not saved yet holds more than its type says. */
-function address(program: Program, mount: Mount, { chartName, instanceId }: Identity): ProviderAddress {
+function address(
+  program: Program,
+  mount: Mount,
+  { chartName, instanceId, id: stable }: Identity & { readonly id?: string },
+): ProviderAddress {
   return Object.freeze({
     chartName,
     instanceId,
-    id: providerId({ chartName, instanceId }, mount),
+    id: stable ?? providerId({ chartName, instanceId }, mount),
     statePath: program.nodes[mount.owner]!.path,
     occurrence: mount.name,
   })
@@ -164,7 +168,7 @@ export function read(s: object, { snapshot, providers }: AtomicLedger) {
   if (!target || target.program !== snapshot.program) return fail("LedgerMustBelongToChart")
   const m = target.program.mounts[target.mount]!
   if (!snapshot.data[m.owner]) return Option.none()
-  const provider = providers.find((p) => p.id === providerId(snapshot, m))
+  const provider = providers.find((p) => p.id === providerId(snapshot, m, snapshot.facets.providers))
   return provider ? Option.some(project(target.program, m, provider)) : Option.none()
 }
 function token<A extends object>(map: WeakMap<object, A>, value: A) {
@@ -181,7 +185,12 @@ export function handle(chart: Chart, site: Site) {
     () => chart,
     chart.root,
     program.nodes[m.owner]!.ref,
-    (s) => project(program, m, s.facets.providers[providerId(s, m)] ?? fail("ResourceProviderUnavailable")),
+    (s) =>
+      project(
+        program,
+        m,
+        s.facets.providers[providerId(s, m, s.facets.providers)] ?? fail("ResourceProviderUnavailable"),
+      ),
   )
   selections.set(ledger, { program, mount })
   return Object.freeze({

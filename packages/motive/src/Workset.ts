@@ -392,7 +392,7 @@ export class Workset {
   }
   acknowledge(m: Mount, payload: unknown) {
     if (!isRecord(payload) || !("key" in payload)) return fail("InvalidAcknowledgement")
-    const id = Protocol.providerId(this.env, m)
+    const id = Protocol.providerId(this.env, m, this.transaction.book)
     const p = this.transaction.book[id] ?? fail("ProviderRequired", m.name)
     const arming = this.env.meta.messageId
     this.transaction.settle(

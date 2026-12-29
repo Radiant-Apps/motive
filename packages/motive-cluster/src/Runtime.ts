@@ -8,6 +8,7 @@ import {
   Identity,
   type Declaration,
   type Registration,
+  type ResourceProtocol as Protocol,
   type Mount,
 } from "@radiantops/motive/driver"
 import * as Original from "@radiantops/motive/internal"
@@ -109,12 +110,15 @@ export function handler(table: unknown, address: string) {
  * declaration cannot be activated or used as a runner registration. */
 export type Codecs = Pick<Registration, "program" | "manifest" | "context" | "decoders">
 export type Reader = Registry | Clients
+type Alias = Protocol.Provider["alias"]
+type Addresses = Readonly<Record<string, { readonly alias?: Alias }>>
 type Declared = Codecs & { readonly explicit: boolean }
 
 export class Clients {
   constructor(
     private readonly runners: Registry,
     private readonly declarations = new Map<string, Declared>(),
+    private readonly addresses?: Addresses,
   ) {}
   get unreadable() {
     return this.runners.unreadable
@@ -176,8 +180,12 @@ export class Clients {
   open(who: Target): Codecs {
     return this.declarations.get(who.chartName) ?? this.runners.open(who)
   }
-  provider(id: string) {
-    return provider(id, this)
+  providers(addresses: Addresses) {
+    return new Clients(this.runners, this.declarations, addresses)
+  }
+  provider(id: string, alias = this.addresses?.[id]?.alias) {
+    const address = providerAddress(id)
+    return provider(address, this.require(address.chartName), alias)
   }
   with(reg: Registration) {
     // Pin only the saved chart. Other charts, including foreign providers,
@@ -225,14 +233,26 @@ export class Registry extends Original.Registry {
       WHERE chart_name=${who.chartName} AND instance_id=${who.instanceId}`
     return Effect.map(read, ([row]) => this.at(who, row?.life))
   }
-  provider(id: string) {
-    return provider(id, this)
+  private readonly addresses?: Addresses
+  private readonly providerSources?: ReadonlyMap<string, Registration>
+  /** Scope the address translation to the book that this operation read. Another
+   * machine of the same chart may still use an earlier release or a different move. */
+  providers(addresses: Addresses) {
+    return this.copy({ addresses })
+  }
+  historical(sources: ReadonlyMap<string, Registration>) {
+    return this.copy({ providerSources: sources })
+  }
+  provider(id: string, alias = this.addresses?.[id]?.alias) {
+    const address = providerAddress(id)
+    return provider(
+      address,
+      this.providerSources?.get(id) ?? this.require(address.chartName, whoOf(address)),
+      alias,
+    )
   }
 }
-function provider<R extends Codecs>(
-  id: string,
-  registry: { require(name: string, who: Target): R },
-): { reg: R; m: Mount; source: Mount["uses"][number]["source"]; who: Target } {
+export function providerAddress(id: string) {
   const tuple: unknown = JSON.parse(id)
   if (
     !Array.isArray(tuple) ||
@@ -242,9 +262,19 @@ function provider<R extends Codecs>(
   )
     return reject("InvalidProviderId")
   const [, chartName, instanceId, mountId] = tuple
-  const who = { chartName: String(chartName), instanceId: String(instanceId) }
-  const reg = registry.require(who.chartName, who)
-  const m = mount(reg, mountId!)
+  return { chartName: String(chartName), instanceId: String(instanceId), mountId: String(mountId) }
+}
+/** A delegated provider can still be on a different release during a tree migration. */
+export class ProviderMountMismatch extends Error {}
+function provider<R extends Codecs>(
+  { mountId, ...who }: ReturnType<typeof providerAddress>,
+  reg: R,
+  alias: Alias,
+): { reg: R; m: Mount; source: Mount["uses"][number]["source"]; who: Target } {
+  if (alias && (alias.origin !== mountId || reg.program.mounts.some((m) => m.id === mountId)))
+    return reject("InvalidProviderAlias")
+  const m = reg.program.mounts.find((m) => m.id === (alias?.destination ?? mountId))
+  if (!m) throw new ProviderMountMismatch("UnknownProviderMount")
   if (m.site.kind !== "Provider") return reject("InvalidProviderMount")
   return { reg, m, source: m.site.source, who }
 }

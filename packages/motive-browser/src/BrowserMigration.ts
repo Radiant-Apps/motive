@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Fiber, Option, Schema } from "effect"
+import { Clock, Context, Effect, Fiber, Option, Predicate, Schema } from "effect"
 import { Migration } from "@radiantops/motive"
 import {
   Engine,
@@ -201,6 +201,16 @@ export interface Plan extends Decision {
   readonly cancelled: readonly Migration.ChildBirth[]
 }
 export type ParticipantError = MigrationError | Engine.Fault | Schema.SchemaError
+export function unsupportedMove({ target, head }: Pick<Read, "target" | "head">) {
+  return new Engine.CheckpointIncompatible({
+    ...target,
+    seq: head.seq,
+    phase: "BeforeCommit",
+    artifact:
+      "IndexedDB cannot move or rename a retained Resource provider. Keep its original state path and occurrence name.",
+    evidence: [],
+  })
+}
 export interface PreparedWrite {
   readonly write: MigrationCommit
   readonly stop: Effect.Effect<void, ParticipantError>
@@ -283,6 +293,7 @@ function publish<F extends Chart, T extends Chart, S extends Schema.Constraint, 
     const input = Migration.source({ ...decoded.source, chart: from, snapshot: decoded.snapshot })
     const options: Migration.PrepareOptions<E | ParticipantError, R> = {
       ...decoded.options,
+      allowProviderMoves: false,
       ownerEpoch: head.epoch,
       startId: head.startId,
       ...(callbacks.resolveTimer && { resolveTimer: callbacks.resolveTimer }),
@@ -290,7 +301,13 @@ function publish<F extends Chart, T extends Chart, S extends Schema.Constraint, 
         cancelChild: (request) => callbacks.cancelChild!({ ...request, epoch }),
       }),
     }
-    const decision = yield* Migration.prepare(declaration, input, options)
+    const decision = yield* Migration.prepare(declaration, input, options).pipe(
+      Effect.catchDefect((error) =>
+        Predicate.isTagged(error, "MigrationResourceProviderMoveUnsupported")
+          ? Effect.fail(unsupportedMove({ target, head }))
+          : Effect.die(error),
+      ),
+    )
     const { write, stop, wake } = yield* decoded.prepare(decision)
     // Never return to the caller between tearing down a live producer and
     // publishing the checkpoint that retires its exact delivery.

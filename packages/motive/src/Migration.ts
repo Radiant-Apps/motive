@@ -931,12 +931,39 @@ function belongsToCancelledChild(grant: ResourceGrant, cancelled: readonly Child
     (b) => sameOwner(grant.owner, b.child) || grant.ancestors?.some((a) => sameOwner(a, b.child)),
   )
 }
+// A version names behavior that schemas cannot prove. It cannot make two
+// different key, value, material or failure shapes safe to use interchangeably.
+function sameResource(a: Resource.Base, b: Resource.Base) {
+  if (a === b) return true
+  if (
+    (a.success ?? "Retain") !== (b.success ?? "Retain") ||
+    !Equal.equals(a.classification?.names, b.classification?.names)
+  )
+    return false
+  const schemas = ({ spec, scope, evidence }: Resource.Base) => [
+    spec.key,
+    spec.resource,
+    spec.material ?? spec.resource,
+    spec.profile ?? Schema.Void,
+    spec.acquisitionError ?? Schema.Never,
+    spec.preparationError ?? Schema.Never,
+    scope ?? Schema.Never,
+    evidence ?? Schema.Never,
+  ]
+  const next = schemas(b)
+  return schemas(a).every(
+    (schema, i) =>
+      schema.ast === next[i]!.ast ||
+      Protocol.same(Schema.toRepresentation(schema), Schema.toRepresentation(next[i]!)),
+  )
+}
 function checkResources<F extends Chart>(
   from: PreparedSource<F>,
   program: Program,
   dispositions: Dispositions,
   cancelled: readonly ChildBirth[],
   manifest: Manifest,
+  allowProviderMoves: boolean,
 ) {
   const providers = dispositions.resourceProviders ?? []
   const grants = dispositions.resourceGrants ?? []
@@ -952,15 +979,25 @@ function checkResources<F extends Chart>(
     "MigrationSourceResourceGrantMustBeDispositioned",
     (g) => describe(from.manifest, { mountId: g.mountId, key: grantId(g.grant) }),
   )
+  const ledgers = from.snapshot.facets.providers
+  const destinations = new Set<string>()
   for (const { provider, destination, action } of providers) {
     const old = from.snapshot.program.mounts.find((m) => m.id === provider.mountId)
     const next = program.mounts.find((m) => m.id === destination)
     const prior = from.manifest.lineage?.providers[provider.mountId]
     const contract = provider.contract ?? prior
     const named = manifest.lineage?.providers[destination]
+    const saved = Protocol.providerId(from.snapshot, { id: provider.mountId }, ledgers)
+    const original = ledgers[saved]?.alias?.origin ?? provider.mountId
+    if (!allowProviderMoves && provider.mountId !== destination)
+      fail("MigrationResourceProviderMoveUnsupported", describe(from.manifest, provider))
     if (
       action !== "Retain" ||
-      provider.mountId !== destination ||
+      destinations.has(destination) ||
+      (original !== destination && program.mounts.some((m) => m.id === original)) ||
+      (provider.mountId !== destination &&
+        original !== destination &&
+        !!ledgers[Protocol.providerId(from.snapshot, { id: destination })]) ||
       old?.site.kind !== "Provider" ||
       next?.site.kind !== "Provider" ||
       next.tag !== old.tag ||
@@ -968,21 +1005,23 @@ function checkResources<F extends Chart>(
       // Two versions must match. If one side has none, only the same Resource will do.
       (contract === undefined || named === undefined
         ? old.site.source !== next.site.source
-        : contract !== named) ||
+        : contract !== named || !sameResource(old.site.source, next.site.source)) ||
       !Equal.equals(old.options.profile, next.options.profile) ||
       old.options.exclusive !== next.options.exclusive ||
       !Equal.equals(old.options.discipline, next.options.discipline) ||
       old.site.source.expiration?.name !== next.site.source.expiration?.name
     )
       fail("MigrationResourceProviderMismatch", describe(from.manifest, provider))
+    destinations.add(destination)
   }
   for (const entry of grants) {
     if (entry.action === "Release") {
       if (!belongsToCancelledChild(entry.grant, cancelled))
         fail("MigrationResourceGrantReleaseRequiresCancelledSubtree", grantId(entry.grant.grant))
     } else if (
-      entry.destination !== entry.grant.mountId ||
-      !providers.some((r) => r.destination === entry.destination)
+      !providers.some(
+        (r) => r.provider.mountId === entry.grant.mountId && r.destination === entry.destination,
+      )
     )
       fail("MigrationResourceGrantMismatch", describe(from.manifest, entry.grant))
   }
@@ -1038,6 +1077,7 @@ function validateWork<F extends Chart>(
   geometry: Geometry,
   status: Snapshot.Status,
   choices: Dispositions["work"],
+  providers: Dispositions["resourceProviders"],
   aliases: readonly RetainedAddress[],
 ) {
   const due = new Set(from.work)
@@ -1115,12 +1155,25 @@ function validateWork<F extends Chart>(
       )
         fail("MigrationWaitingActivityMismatch", "Admission")
       for (const use of next.uses) {
-        const binding = Protocol.bindingFor(program, from.snapshot, next, use, {
-          delegations: from.snapshot.facets.delegations,
-        })
+        const provider = program.bindings[next.index]![useKey(use)]
+        const retained =
+          provider === undefined
+            ? undefined
+            : providers?.find((r) => r.destination === program.mounts[provider]!.id)
+        const binding = retained
+          ? {
+              provider: Protocol.providerId(
+                from.snapshot,
+                { id: retained.provider.mountId },
+                from.snapshot.facets.providers,
+              ),
+            }
+          : Protocol.bindingFor(program, from.snapshot, next, use, {
+              delegations: from.snapshot.facets.delegations,
+              book: from.snapshot.facets.providers,
+            })
         if (!Equal.equals(binding, work.bindings?.[useKey(use)]))
           fail("MigrationWaitingActivityMismatch", "Admission")
-        const provider = program.bindings[next.index]![useKey(use)]
         if (provider === undefined) continue
         const supplier = program.mounts[provider]!
         const capacity = supplier.options.capacity
@@ -1168,6 +1221,8 @@ export interface ChildRequest {
   readonly holders?: readonly Snapshot.Identity[]
 }
 export interface PrepareOptions<E = never, R = never> extends Options {
+  /** Drivers that cannot persist a provider address change must refuse it before cancellation. */
+  readonly allowProviderMoves?: boolean
   readonly aliases?: readonly RetainedAddress[]
   readonly manifest?: Manifest
   readonly resolveTimer?: (request: TimerRequest) => Effect.Effect<DateTime.Utc, E, R>
@@ -1176,10 +1231,7 @@ export interface PrepareOptions<E = never, R = never> extends Options {
 function transform<F extends Chart, T extends Chart, R extends Schema.Constraint, Services>(
   declaration: Declaration<F, T, R, Services>,
   input: Source<NoInfer<F>>,
-  options: Options & {
-    readonly manifest?: Manifest
-    readonly aliases?: readonly RetainedAddress[]
-  },
+  options: Options & Pick<PrepareOptions, "allowProviderMoves" | "manifest" | "aliases">,
 ) {
   return Effect.suspend(() => {
     const destination = options.manifest
@@ -1222,9 +1274,17 @@ function transform<F extends Chart, T extends Chart, R extends Schema.Constraint
         shape,
         value._tag,
         work,
+        dispositions.resourceProviders,
         options.aliases ?? [],
       )
-      checkResources(from, program, dispositions, cancelled, destination ?? program.manifest)
+      checkResources(
+        from,
+        program,
+        dispositions,
+        cancelled,
+        destination ?? program.manifest,
+        options.allowProviderMoves !== false,
+      )
       const restoration: Restoration<T> = { ...value, configuration: ordered(program, value.configuration) }
       return { from, program, restoration, shape, history, cancelled, inputs }
     })
@@ -1388,7 +1448,7 @@ function migrateLedgers<F extends Chart>(
 ): Protocol.LedgerTable {
   const next = { ...book }
   const indices = new Map(retained.map((m) => [m.ref, m.mount]))
-  const providers = new Set(from.resourceProviders.map((p) => p.mountId))
+  const providers = new Map(d.resourceProviders?.map((r) => [r.provider.mountId, r.destination]))
   const released = new Set(
     d.resourceGrants?.flatMap((entry) =>
       entry.action === "Release" ? [address(entry.grant.mountId, grantId(entry.grant.grant))] : [],
@@ -1396,7 +1456,8 @@ function migrateLedgers<F extends Chart>(
   )
   for (const provider of Object.values(from.snapshot.facets.providers)) {
     const id = from.snapshot.program.mounts[provider.mount]!.id
-    const m = program.mounts.find((mount) => mount.id === id)
+    const destination = providers.get(id) ?? id
+    const m = program.mounts.find((mount) => mount.id === destination)
     if (!providers.has(id)) {
       // An idle provider keeps its count. Give it the destination's profile, or
       // nothing could read it while it stays closed.
@@ -1442,8 +1503,11 @@ function migrateLedgers<F extends Chart>(
       entries.length === provider.ledger.entries.length
         ? provider.ledger
         : Object.freeze({ ...provider.ledger, entries: Object.freeze(entries) })
+    const { alias, ...original } = provider
+    const origin = alias?.origin ?? id
     next[provider.id] = Object.freeze({
-      ...provider,
+      ...original,
+      ...(origin !== destination && { alias: Object.freeze({ origin, destination }) }),
       ledger,
       owners: Object.freeze(owners),
       resource: m.site.source,

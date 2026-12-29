@@ -31,7 +31,7 @@ import {
   type Storage,
   type Target,
 } from "@radiantops/motive-storage/internal"
-import { aliasesOf, bindings, convert } from "./Codec.js"
+import { aliasesOf, bindings, convert, type WireFrame } from "./Codec.js"
 import { afterCommit, alone } from "./Confirm.js"
 import * as Checkpoint from "./Checkpoint.js"
 import { fold, routes, type Domain } from "./Fold.js"
@@ -349,6 +349,7 @@ function expire(
   const { provider, generation } = task
   return Effect.gen(function* () {
     const state = yield* Checkpoint.load(store, registry, act.reg, owner, row, true, {}, env.resident)
+    env = { ...env, registry: registry.providers(state.book) }
     const frame = defined(state.frame, "MissingHead")
     const p = defined(state.book[provider], "MissingExpiryProvider")
     const dutyId = Expiry.id(provider, generation)
@@ -594,13 +595,14 @@ function start(
             birth,
             bindings(reg, "decode", reg.program.requirements, parse(birth.delegations_json)),
           )
-        : routes(reg, owner)
+        : yield* Book.pin(store.db, routes(reg, owner))
     const facets = {
       ancestors: birth ? parse<Target[]>(birth.ancestors_json) : [],
       depth: birth?.depth ?? 0,
       delegations,
     }
     const state = yield* Checkpoint.load(store, registry, reg, owner, row, true, delegations)
+    env = { ...env, registry: registry.providers(state.book) }
     const s: Stimulus | undefined = cancel ? { _tag: birth ? "Cancel" : "Interrupt" } : undefined
     const d = yield* fold(env, undefined, s, input, facets, state.book, now, id, provenance)
     yield* engineStep(env, state, birth, d, s, { _tag: s?._tag ?? "Start" }, provenance, digest)
@@ -875,7 +877,7 @@ function step(
       if (registry !== env.registry)
         env = { ...env, registry, act: { ...env.act, reg: registry.require(owner.chartName, owner) } }
     }
-    const { registry, act } = env
+    const { act } = env
     const { reg } = act
     const Ended = cmd.kind === "Send" && cmd.discard ? AlreadyEnded : Engine.InstanceEnded
     const deliver = Effect.gen(function* () {
@@ -925,9 +927,27 @@ function step(
             : yield* failure(owner, "MigrationFenceActive", fence)
       }
       if (birth) {
-        yield* Book.lock(store.db, Book.ids(owner, reg, parse(birth.delegations_json)))
+        const delegations = parse<WireFrame["delegations"]>(birth.delegations_json)
+        yield* Book.lock(
+          store.db,
+          Book.ids(
+            owner,
+            reg,
+            delegations,
+            row.seq ? parse<WireFrame>(row.head_json).providers : undefined,
+          ),
+        )
         // This step ends its own children. Their locks come after those above it.
-        if (task?.kind === "Cancel") yield* Births.lockAbove(store.db, above)
+        if (task?.kind === "Cancel") {
+          yield* Births.lockAbove(store.db, above)
+          // Resolve the locked providers from the birth. A damaged head still
+          // belongs to the checkpoint reader and its diagnostics.
+          if (row.seq)
+            env = {
+              ...env,
+              registry: yield* Checkpoint.delegated(store, env.registry, env.sources, delegations),
+            }
+        }
       }
       const open =
         birth && task?.kind !== "Cancel"
@@ -1019,12 +1039,14 @@ function step(
         yield* afterCommit(store.db, warn)
         return yield* hold(env, row, accepted, id)
       }
+      const { registry } = env
       const state = yield* Checkpoint.load(store, registry, reg, owner, row, true, {}, env.resident).pipe(
         Effect.catchTag("CheckpointIncompatible", (error) =>
           accepted ? Effect.undefined : Effect.fail(error),
         ),
       )
       if (!state) return yield* hold(env, row, accepted!, id)
+      env = { ...env, registry: registry.providers(state.book) }
       if (cmd.kind === "Send" && !draining) {
         const answer = yield* queue
         if (answer) return answer
@@ -1037,7 +1059,7 @@ function step(
       else if (cmd.kind === "Fault")
         s = { _tag: "Escalate", cause: Cause.die({ _tag: "ChildWorkerFailed" }) }
       else if (cmd.kind === "Packet") {
-        s = yield* unpack(registry, reg, frame, cmd.message)
+        s = yield* unpack(env.registry, reg, frame, cmd.message)
         // The Activity may have moved since its handler started. Only the
         // machine that takes its result knows which site it reached.
         if (env.caller?.failure && s && "finish" in s)
@@ -1203,7 +1225,7 @@ function step(
       if (cmd.kind === "Interrupt") return { type: "Interrupted", seq: d.snapshot.seq } as const
       if (cmd.kind === "Send" && !cmd.discard) {
         if (!env.caller) {
-          const plan = yield* Effect.forEach(d.plan, (intent) => Reply.encode(registry, reg, intent))
+          const plan = yield* Effect.forEach(d.plan, (intent) => Reply.encode(env.registry, reg, intent))
           return { ...success(d), plan }
         }
         // Tell a caller on this runner before the commit. It can read the reply,

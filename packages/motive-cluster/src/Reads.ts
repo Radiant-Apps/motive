@@ -123,16 +123,9 @@ function restore(
   book: Protocol.LedgerTable,
 ) {
   return Effect.gen(function* () {
-    const frame = yield* decodeFrame(
-      registry,
-      reg,
-      who.instanceId,
-      seq,
-      wire,
-      members,
-      Book.local(who, book),
-    )
-    yield* validate(registry, reg, frame)
+    const codecs = registry.providers(book)
+    const frame = yield* decodeFrame(codecs, reg, who.instanceId, seq, wire, members, Book.local(who, book))
+    yield* validate(codecs, reg, frame)
     return { snapshot: frame, book }
   })
 }
@@ -340,7 +333,10 @@ export function makeReads(store: Storage, registry: Reader, watch: Watch) {
           // There can be later steps that this read did not return.
           const pools =
             follow && snapshot.seq === row.seq
-              ? yield* watch.pools(Book.ids(who, reg, snapshot.facets.delegations), state.images)
+              ? yield* watch.pools(
+                  Book.ids(who, reg, snapshot.facets.delegations, state.wire?.providers),
+                  state.images,
+                )
               : undefined
           return {
             seen,

@@ -39,6 +39,8 @@ import {
   keyOf,
   mount,
   parse,
+  providerAddress,
+  ProviderMountMismatch,
   protect,
   reject,
   tooLarge,
@@ -65,10 +67,22 @@ interface Work extends Runner {
   /** The handlers of another machine cannot be made now, so this runs later. */
   readonly unmade: () => void
 }
-function provider(env: Work, id: string) {
+function provider(env: Work, id: string, seq: number) {
   const { registry, grant } = env
   return Effect.gen(function* () {
-    const p = registry.provider(id)
+    const p = yield* Effect.try({
+      try: () => registry.provider(id),
+      catch: (error) => {
+        if (!(error instanceof ProviderMountMismatch)) throw error
+        return new Engine.CheckpointIncompatible({
+          ...env.owner,
+          seq,
+          artifact: "ManifestMismatch",
+          phase: "Read",
+          evidence: [],
+        })
+      },
+    })
     const act = yield* (yield* registry.meet(env.store.db, p.who)).makeOther(p.who, env.uses)
     if (!act) {
       env.unmade()
@@ -194,7 +208,7 @@ function activity(
           const providers = new Map<string, Activation>()
           for (const b of Object.values(work.bindings ?? {})) {
             if (providers.has(b.provider)) continue
-            const binding = yield* provider(env, b.provider)
+            const binding = yield* provider(env, b.provider, job.seq)
             const { tag } = registry.provider(b.provider).source
             const recipe = binding.resources[tag]
             if (!recipe?.prepare) {
@@ -333,7 +347,7 @@ function perform(
       if (task.kind === "Activity") return yield* activity(env, state, job, task, current, silent)
       if (task.kind === "Abandon") {
         const op = task.operation
-        const binding = yield* provider(env, op.provider)
+        const binding = yield* provider(env, op.provider, job.seq)
         const { reg, source } = registry.provider(op.provider)
         const profile = yield* convert(reg, "decode", source.spec.profile, op.profile)
         yield* Staging.owed(env, job, op)
@@ -347,7 +361,7 @@ function perform(
         }
         yield* invoke(binding.resources[source.tag], "abandon", args, binding.context)
       } else if (task.kind === "Settlement") {
-        const binding = yield* provider(env, task.provider)
+        const binding = yield* provider(env, task.provider, job.seq)
         const { source } = registry.provider(task.provider)
         const data = yield* operation(registry, task.provider, "decode", task.operation)
         const name = "disposition" in data ? "releaseGrant" : "settle"
@@ -478,7 +492,7 @@ function cohort(env: Runner, refusal?: Engine.CheckpointIncompatible) {
         const row = yield* store.head(owner, "write")
         if (!row) {
           env.stay(false)
-          return { jobs: [], refusal: undefined, redriving: false, state: undefined }
+          return { jobs: [], refusal: undefined, redriving: false, state: undefined, addresses: {} }
         }
         const closed = yield* Effect.as(open(row), false).pipe(
           Effect.catchTag("CheckpointIncompatible", () => Effect.succeed(true)),
@@ -520,7 +534,7 @@ function cohort(env: Runner, refusal?: Engine.CheckpointIncompatible) {
       const batch = { jobs, refusal: held.length && !answered ? refusal : undefined }
       const head = yield* store.head(owner)
       env.stay(head?.status === "running")
-      if (!jobs.length) return { ...batch, redriving: false, state: undefined }
+      if (!jobs.length) return { ...batch, redriving: false, state: undefined, addresses: {} }
       const row = defined(head, "MissingOwner")
       // Only the first of the line can be claimed.
       for (const { job, task } of jobs) {
@@ -531,7 +545,24 @@ function cohort(env: Runner, refusal?: Engine.CheckpointIncompatible) {
       // Refuse here, while the claim can still roll back. Each refused duty
       // would otherwise cost a stored message, and a full batch asks for more.
       const needed = jobs.some(({ task }) => needsOwner(row, owner, task))
-      return { ...batch, redriving, state: needed ? yield* open(row) : undefined }
+      const state = needed ? yield* open(row) : undefined
+      const missing = new Set<string>()
+      for (const { task } of jobs) {
+        const id =
+          task.kind === "Settlement"
+            ? task.provider
+            : task.kind === "Abandon"
+              ? task.operation.provider
+              : undefined
+        if (!id || state?.book[id]) continue
+        const { chartName, mountId } = providerAddress(id)
+        if (!env.registry.charts.get(chartName)?.program.mounts.some((m) => m.id === mountId))
+          missing.add(id)
+      }
+      const addresses = missing.size
+        ? { ...state?.book, ...(yield* Book.addresses(store.db, [...missing])) }
+        : (state?.book ?? {})
+      return { ...batch, redriving, state, addresses }
     }),
   )
 }
@@ -557,7 +588,7 @@ function readable<A, E, R>(env: Runner, claim: Effect.Effect<A, E, R>) {
 export function runDue(env: Runner, turn = new Original.Used()) {
   const { owner, store, grant, active } = env
   return Effect.gen(function* () {
-    const { jobs, redriving, refusal, state } = yield* readable(
+    const { jobs, redriving, refusal, state, addresses } = yield* readable(
       env,
       cohort(env).pipe(
         Effect.catchTag("CheckpointIncompatible", (error) => Effect.andThen(turn.open, cohort(env, error))),
@@ -566,7 +597,7 @@ export function runDue(env: Runner, turn = new Original.Used()) {
     for (const { job, task } of jobs) {
       // Work begins here. Waiting for a slot or a cleanup is already part of it.
       const used = new Original.Used()
-      const registry = env.registry.track(used).keep(owner, env.act)
+      const registry = env.registry.track(used).keep(owner, env.act).providers(addresses)
       const run = task.kind === "Activity" ? task.ref : job.id
       const previous = active.get(run)
       // Only a second delivery of the same grant stands for the first one.
