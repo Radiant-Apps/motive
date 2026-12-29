@@ -647,7 +647,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
       {
         ...work,
         title: "Pending channels without running real handlers",
-        body: "`Fetching` mounts `FetchRecord` and `Delegating` mounts `IndexerSite`. In the Simulator, neither handler nor child actually executes until you inject an outcome.",
+        body: "`Fetching` mounts `FetchRecord` and `Delegating` mounts `IndexerSite`. The Simulator leaves both pending. Inject an outcome to run the parent’s rules without running either the handler or the child.",
         focus: ["invoke(FetchRecord)", "spawn(IndexerSite)"],
         prompt: "Inspect both pending mounts before settling either.",
         expected: "`Pending channels` lists both `FetchRecord` and `IndexerSite`.",
@@ -696,7 +696,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
         heading: "What still requires an engine integration test",
         blocks: [
           paragraph(
-            "Injecting synthetic outcomes tests the parent chart's rules without executing the child chart or testing ordered child emissions and retry schedules.",
+            '`sim.reject(FetchRecord, Cause.fail("timeout"))` injects the final failure directly. Even with a `Retry` policy, the Simulator skips the live schedule. Use an engine test with a failing handler to check the attempt count and delay.',
           ),
           paragraph(
             "For `Resource.Output`, the Simulator can synthesize publication confirmations, but only a live provider test verifies actual staging, publication, and external visibility.",

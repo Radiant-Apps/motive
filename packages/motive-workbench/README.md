@@ -34,7 +34,7 @@ Give `host` a non-zero height. The diagram stays live until the Effect scope clo
 
 ## Use the whole Workbench
 
-The [browser-workbench starter](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) connects the Workbench to a real instance with saved history, live updates and simulated forks. Start from it.
+The [browser-workbench starter](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) connects the Workbench to a real instance with saved history, live updates and simulated forks.
 
 | Subpath     | Contents                                                              |
 | ----------- | --------------------------------------------------------------------- |
@@ -46,6 +46,87 @@ The [browser-workbench starter](https://github.com/Radiant-Apps/motive/tree/main
 | `Theme`     | Light and dark colors, and contrast checks                            |
 | `Contracts` | Types for the component props                                         |
 
-Label each saved step with `ReadModel.inspectStepRow(target, row)` from `@radiantops/motive-ui` where you read it. The Workbench shows nothing from a history with a step that does not name its machine. Keep the `rules` of the step too. Without them, or if they are not those of `model`, the Workbench cannot say which rules and actions ran. It then names the work that caused the step only if the step still holds that work. It still shows the work that the step saved by name, such as a timer that was running.
+## Embed a saved timeline
+
+For a small, read-only report, pass the matching machine definition, instance ID and all retained entries from `yield* client.timeline()` in ascending order. This example selects the last step. It builds the timeline counts from the full window and the inspector diff from just the last two rows.
+
+```ts
+import type { Statechart, StatechartEngine } from "@radiantops/motive"
+import { DiagramModel, ReadModel } from "@radiantops/motive-ui"
+import { Workbench, type WorkbenchInput } from "@radiantops/motive-workbench/Workbench"
+import { DateTime, Result } from "effect"
+import { HtmlServer } from "effect/ui/html"
+
+export function renderHistory(
+  chart: Statechart.AnyStatechart,
+  instanceId: string,
+  entries: readonly StatechartEngine.Row[],
+) {
+  const model = ReadModel.projectStatechart(chart)
+  const target = { chartName: chart.name, instanceId }
+  const rows = entries.map((row) => ReadModel.inspectStepRow(target, row))
+  const selected = rows.at(-1)
+  if (!selected) throw new Error("No retained steps")
+
+  const retainedStartSeq = rows[0]!.seq
+  const bounds = { model, retainedStartSeq, coherentHeadSeq: selected.seq }
+  const temporalIndex = Result.getOrThrow(ReadModel.projectTemporalIndex({ ...bounds, rows }))
+  const inspection = Result.getOrThrow(
+    ReadModel.projectInspection({
+      model,
+      selected,
+      predecessor: rows.at(-2),
+      armingRows: rows,
+      referenceTime: DateTime.makeUnsafe(selected.occurredAt),
+    }),
+  )
+  const index = Result.getOrThrow(DiagramModel.buildSemanticIndex(model))
+  const signals = Result.getOrThrow(DiagramModel.projectSelectedSignals(index, inspection.selected))
+
+  const props: WorkbenchInput = {
+    model,
+    temporalIndex,
+    inspection,
+    signals,
+    layout: null,
+    rows: rows.map((row, i) => {
+      const step = Result.getOrThrow(
+        ReadModel.projectMacrostepPosition({
+          ...bounds,
+          row,
+          predecessor: rows[i - 1],
+          selectedSeq: selected.seq,
+        }),
+      )
+      const { configuration } = Result.getOrThrow(ReadModel.projectSelectedMacrostep(row, model))
+      return {
+        seq: row.seq,
+        occurredAtMs: row.occurredAt,
+        causeKind: step.cause._tag,
+        triggerLabel: step.eventTag,
+        moved: step.outcome._tag !== "Stayed",
+        activeStateCount: configuration.length,
+        summaryText: configuration.join(" / "),
+      }
+    }),
+    totalRetainedCount: rows.length,
+    retainedStartSeq,
+    liveHeadSeq: selected.seq,
+    selectedSeq: selected.seq,
+    pinned: true,
+    availability: "Ready",
+    paintMode: "observed",
+    inspectorMode: "Diff",
+    focusedId: null,
+    anatomyId: null,
+    onCommand: () => {},
+  }
+  return HtmlServer.renderToHtml(Workbench, props)
+}
+```
+
+For memory timelines, provide `StatechartEngine.layerMemoryWith({ trace: true })` before starting the instance to record which transitions ran. Keep each row’s `rules` digest. Without a matching digest the inspector can still name work saved in the step, but cannot attribute actions to the current rules.
+
+`projectTemporalIndex` rejects gaps. Fetch all pages through the same head before rendering. For interactive selection and playback, use `bindWorkbenchChart` as in the starter. It builds the row summaries, inspection and diagram signals for each selection.
 
 The components show everything in the history you pass them. Check who may see an instance before you send its history to a browser.

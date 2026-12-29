@@ -164,6 +164,51 @@ await Effect.runPromise(assign.pipe(Effect.provide(resident)))
 
 View reads with `{ after: position }` time out after 30 seconds by default (`PositionMismatch`); override with `readAfterTimeoutMillis` on `layerResident` or `BrowserStatechartEngine.layer`. Live observations wait indefinitely.
 
+## Bundle the worker with Vite
+
+Save the shared module above as `src/desk.ts` in a Vite TypeScript app. Put `desk.worker.ts` and `main.ts` in the same folder. This version registers just the ticket machine. In the worker, pass the registration to the engine and provide IndexedDB once for all tabs.
+
+```ts
+// desk.worker.ts
+import { BrowserStatechartEngine } from "@radiantops/motive-browser"
+import { Effect, Layer } from "effect"
+import { storage, TicketChart } from "./desk.js"
+
+declare const self: SharedWorkerGlobalScope
+
+const tickets = BrowserStatechartEngine.layer(TicketChart.toLayer(), {
+  beforeReady: Effect.void,
+}).pipe(Layer.provide(storage))
+
+Effect.runFork(
+  BrowserStatechartEngine.runResident(tickets, {
+    worker: self,
+    locks: self.navigator.locks,
+  }).pipe(Effect.tapCause(Effect.logError)),
+)
+```
+
+In the page entry point, import the bundled URL. `layerResident` opens the SharedWorker with `type: "module"`. Tabs on the same origin use the same URL and worker name.
+
+```ts
+// main.ts
+/// <reference types="vite/client" />
+import { BrowserStatechartClient } from "@radiantops/motive-browser"
+import { Effect } from "effect"
+import { bindTicket } from "./desk.js"
+import workerUrl from "./desk.worker.ts?sharedworker&url"
+
+const tab = BrowserStatechartClient.layerResident({ workerUrl, workerName: "ticket-desk" })
+const open = Effect.gen(function* () {
+  const ticket = yield* bindTicket("42")
+  const started = yield* ticket.start({ subject: "Missing invoice" })
+  console.log(started.outcome)
+})
+await Effect.runPromise(open.pipe(Effect.provide(tab)))
+```
+
+Use `worker: { format: "es" }` in `vite.config.ts` for ES module output. Include `WebWorker` in the worker’s TypeScript `lib` list. Run `pnpm exec vite build` and `pnpm exec vite preview`. Open the page twice. With an empty database, the first visit logs `Started` and the second logs `AlreadyStarted` for the same ticket. Keep the tab Layer open for the lifetime of any live subscriptions.
+
 ## Handoffs, upgrades, and operations
 
 - **Worker succession:** Tabs automatically reconnect when a worker restarts. Reads, `start`, and awaited keyed sends retry safely while receipts remain intact; unkeyed sends and interrupts report `GenerationOutcomeUnknown`, and cleared site storage reports `StoreLost` so stale retries cannot duplicate commands.

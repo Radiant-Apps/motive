@@ -91,11 +91,11 @@ export const testing = defineLesson({
           rows: [
             [
               "`Simulator`",
-              "Immutable branches, virtual clocks, and injected outcomes for pure chart logic.",
+              "Branch a run and advance virtual time. A call to `sim.reject` supplies the final outcome directly, skipping the live `Retry` schedule.",
             ],
             [
               "`ModelCheck`",
-              "Every path your listed inputs allow, checked for dead ends, broken invariants, and loops that never finish.",
+              "Check bounded paths for dead ends, broken invariants, and loops. `ModelCheck` injects the child outcomes you list. Run the tree on an engine to test recursive descent and depth limits.",
             ],
             [
               "`EngineContract`",

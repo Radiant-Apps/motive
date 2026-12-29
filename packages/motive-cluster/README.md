@@ -194,4 +194,21 @@ Allow more than `shardingConfig.entityTerminationTimeout` (15 seconds default) b
 - **Resource publication & fencing:** Cancelled holders finish cleanup and `releaseGrant` before the next waiter starts; pair `CurrentGrant` with [`ProviderFence`](https://github.com/Radiant-Apps/motive/blob/main/packages/motive-storage/README.md) and monotonic [`order`](https://motive.radiantops.com/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order) for external stores.
 - **Parking & outbox redrive:** Only roots park (`StatechartOps.listParked`, `redriveParked`, `interruptParked`). Failed outbound notifications, `abandon`, `releaseGrant`, and settlements retry independently (default: 10 attempts, 200 ms to 30 s) and can be inspected via `outboxPending` and requeued via `redriveOutbox`.
 
+### What will a redrive repeat?
+
+Inspect the failed duty in `listParked`. Call `redriveParked` with the current `expectedIncidentId` and a fresh `requestId`. If the answer is `Queued`, follow `ops.disposition(target, requestId)` to the final outcome.
+
+- **Root Activity.** Repair the handler and redrive the failed Activity. If its replay commits and clears the incident, the disposition is `ReplayCommitted`.
+- **Child defect.** The child has already committed its outcome. Redrive delivers that same `ChildOutcome` to the parent. With no recovery rule the result is `StillParked`, even if you repaired the child. Give the parent an `on(Child.Defect, NeedsReview)` rule and a way to start a fresh child if appropriate.
+
+A machine can reach `Done` or `Error` while the provider still owes compensation. Check `outboxPending` for pending and exhausted settlements before treating external cleanup as complete.
+
+## Upgrade a running machine
+
+The [Account migration](https://motive.radiantops.com/docs/versioning-and-migrations/migrations#successor-registration) keeps an existing review deadline when new accounts get a longer delay.
+
+1. Recreate the old registration with `AccountV1.registration(bindingsV1, { lineage: previous })`. Keep the original release and build identifiers. Pass that registration to `layerSingle({ migrationSources: [original] })` on the same store.
+2. Register the successor with `AccountV2.register(bindingsV2, { lineage })`. Give it a distinct build and list compatible senders in `readsMessagesFrom`. Run `StatechartMigration.migrate` to convert the checkpoint.
+3. In the migration, look up each original occurrence. For `spawn(peers.Step)`, use `source.child(peers.Step)`. Looking up `source.child(StepChart)` can miss the token because the closed implementation is a different handle. For a timer, `Review.as("BalanceReview")` changes its runtime name. Retain the old token against that new occurrence to keep the original deadline.
+
 See [OPERATIONS.md](https://github.com/Radiant-Apps/motive/blob/main/packages/motive-cluster/OPERATIONS.md) for deep runbooks on rolling deployments, held events, setup failures, viewer polling, resident memory caps, and PostgreSQL message limits.
