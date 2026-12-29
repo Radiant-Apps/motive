@@ -81,7 +81,7 @@ function ladder(
             h.div
               .class("match-rest")
               .children(
-                label(h, "Remaining"),
+                label(h, syntax === ".orElse()" ? "Catches" : "Remaining"),
                 h.strong(remaining.length ? String(remaining.length) : "never"),
                 remaining.length > 0 && h.code(remaining.join(" | ")),
               ),
@@ -92,7 +92,7 @@ function ladder(
 
 const errorArms = instrument(
   "error-arms",
-  "Activity .Error: tag subtraction, Resource failures & arm order",
+  "Activity.Error: tag subtraction, Resource failures & arm order",
   "Publish.Error widens from two handler errors to six tags once Draft.Input and Archive.Output are attached. Switching Draft capacity to 0 triggers a real ResourceUnavailable (Busy) refusal on Begin; .tag() arms subtract matched tags down to .exhaustive(), while .when() predicates test the remaining union without subtracting tags before .orElse().",
   startPublisher,
   (h, { mode, draftCapacity, view }) => {
@@ -101,7 +101,7 @@ const errorArms = instrument(
     const group = (name: string, choices: typeof failures) =>
       h.div
         .class("match-group")
-        .children(label(h, name), controls(h, ...choices.map(({ id }) => button(h, id, id, running))))
+        .children(label(h, name), controls(h, ...choices.map(({ id }) => button(h, id))))
     return [
       h.div
         .class("match-options")
@@ -126,11 +126,7 @@ const errorArms = instrument(
                   h.strong(running ? "Publish · Running" : path),
                 ),
               ]
-            : controls(
-                h,
-                button(h, "Begin", "Begin", path === "Idle"),
-                h.code('Draft.acquire("draft-42")'),
-              ),
+            : controls(h, button(h, "Begin"), h.code('Draft.acquire("draft-42")')),
         ),
       ladder(h, arms, winner?.branch),
       h.div
@@ -192,7 +188,7 @@ const parallelJoin = instrument(
               controls(
                 h,
                 ...["Approve", "Reject"].map((action) =>
-                  button(h, region + "." + action, action, waiting, undefined, action + " " + region),
+                  button(h, region + "." + action, action, true, undefined, action + " " + region),
                 ),
               ),
             )
@@ -213,16 +209,12 @@ const parallelJoin = instrument(
                   label(h, "event.value"),
                   selected.types.map((t) => h.code(t)),
                 ),
-                h.div.children(h.strong(destination), h.code(JSON.stringify(fields))),
+                h.div.children(
+                  h.strong(destination),
+                  h.code(JSON.stringify(fields, null, 1).replaceAll("\n", " ")),
+                ),
               )
             : h.strong("Reviewing"),
-        ),
-      h.div
-        .class("match-note")
-        .children(
-          h.code("[Legal.Approved]"),
-          " → ",
-          h.code('OutcomeNeedsRegionPin<"Legal" | "Editorial">'),
         ),
     ]
   },

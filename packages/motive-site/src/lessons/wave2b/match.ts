@@ -8,7 +8,7 @@ export const match = defineLesson({
   examplePrefix: "match",
   deck: "Branch exhaustively on a single trigger with .tag() union subtraction, ordered .when() guards, State.done outcome tuples, and an .orElse() or .exhaustive() close.",
   summary:
-    "When to use match instead of separate guarded on() edges, how .tag() narrows unions down to .exhaustive(), why ResourceUnavailable and ResourcePublicationRefused appear on Activity .Error, and how Parallel State.done outcome tuples pin regions.",
+    "When to use match instead of separate guarded on() edges, how .tag() narrows unions down to .exhaustive(), why ResourceUnavailable and ResourcePublicationRefused appear on Activity.Error, and how Parallel State.done outcome tuples pin regions.",
   keywords: [
     "match",
     "tag subtraction",
@@ -54,28 +54,20 @@ export const match = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Separate `on(Trigger, Target).when(...)` edges and a single `on(Trigger, ({ match }) => ...)` block do not mean the same thing to the compiler or the runtime. Separate guarded edges are independent candidates: if every guard returns `false`, the state declines the trigger. For an external command, that either lets an ancestor state handle it or returns `Refused` with no snapshot commit and no sequence advance. For a required outcome channel like `Activity.Done`, `Activity.Error`, `Timer.Done`, `Child.Done`, `Child.Error`, or `State.done(...)`, separate guarded edges cannot satisfy coverage at `Statechart.make`, even if you think your predicates cover every case, because an arbitrary boolean predicate is opaque to the graph checker.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Use `on(Trigger, ({ match }) => ...)` when the current state owns the decision and must resolve every case in one ordered table. A `match` compiles all of its arms at a single rule position (`position`, with `branch: 0, 1, 2, ...` in the step trace), short-circuits on the first matching arm, and requires a closing `.exhaustive()` or `.orElse(...)` (`BranchesMustBeTotal` if left unclosed or given a second fallback). Because the block is total, `Statechart.make` accepts it as full coverage for required activity, child, timer, and completion channels, and `motive-lint` treats it as preempting any later sibling rule for the same trigger.",
+          text: "Separate `on(Trigger, Target).when(...)` edges let a state decline a trigger when every guard returns `false`, leaving an ancestor state or an enabled parallel peer to handle it, or returning `Refused` when no enabled handler exists anywhere. Use `on(Trigger, ({ match }) => ...)` when the current state owns the decision and must resolve every case in one ordered table. Because `match` must close with `.exhaustive()` or `.orElse(...)`, it short-circuits on the first winning arm and satisfies total coverage on required channels such as `Activity.Done`, `Activity.Error`, `Timer.Done`, `Child.Done`, `Child.Error`, and `State.done(...)`.",
         },
         {
           _tag: "Table",
-          headers: [
-            "Question",
-            "Separate `on(E).when(...)` edges",
-            "Single `on(E, ({ match }) => ...)` block",
-          ],
+          headers: ["Case", "Separate `on(E).when(...)` edges", "Single `on(E, ({ match }) => ...)` block"],
           rows: [
             [
               "Every condition is `false`",
-              "Falls through to an ancestor state, or returns `Refused` (no commit).",
+              "Declines the trigger: an ancestor or enabled parallel peer may still handle it, or the step returns `Refused` (no commit).",
               "Impossible: must close with `.exhaustive()` or `.orElse(...)`, always `Handled`.",
             ],
             [
               "Required channels (`Activity.Error`, `State.done`, `Timer.Done`)",
-              "Fails coverage (`WorkOutcomeNeedsHandler` / `StateCompletionNeedsHandler`) unless an unguarded fallback exists.",
+              "Cannot prove coverage unless an unguarded fallback exists.",
               "Counts as a single total handler.",
             ],
             [
@@ -90,18 +82,14 @@ export const match = defineLesson({
             ],
             [
               "Guard proof (`Guard.active(S)`)",
-              "Applies to that edge's producer and actions.",
-              "Applies only to that arm's builder; never leaks into later arms or `.orElse(...)`.",
+              "Applies only to actions chained after `.when(...)`; earlier actions and the edge's destination producer do not receive it.",
+              "Applies to that arm's builder (producer and actions) and never leaks into later arms or `.orElse(...)`.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Keep separate `on(Trigger, Target).when(...)` edges when declining a command is the intended contract, such as refusing a stale `SubmitDecision` whose `expectedRound` no longer matches without mutating state or advancing sequence. Every other multi-branch dispatch belongs in `match`. Inside a match arm, `then` can transition (`then(Target, producer)`), stay in place (`then()`), run targetless actions (`then.emit(...)`, `then.update(...)`, `then.raise(...)`, `then.send(...)`, `then.cancel(...)`, `then.restart(...)`, `then.acknowledge(...)`), or forward a failure cause untouched (`then.escalate()`). An arm cannot reopen a guard with `.when(...)` after `then(...)` (`GuardNotAllowed`).",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Eventless `always(({ match }) => ...)` follows the same first-match ordering, except it only offers `.when(...)` and `.orElse(...)` (there is no trigger payload to inspect with `.tag(...)`) and `.orElse(...)` must supply a transition target (`AlwaysNeedsTargetOrGuard`).",
+          text: "Keep separate `on(Trigger, Target).when(...)` edges when declining a command is the intended contract, such as refusing a stale `SubmitDecision` without advancing sequence. Inside a `match` arm, `then` can transition (`then(Target, producer)`), stay in place (`then()`), run targetless actions (such as `.update(...)`, `.emit(...)`, or `.raise(...)`), or forward a failure untouched (`then.escalate()`). Eventless `always(({ match }) => ...)` follows the same first-match order using `.when(...)` and a target-bearing `.orElse(...)`.",
         },
       ],
     },
@@ -115,74 +103,9 @@ export const match = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'At the type level, `Match` tracks the remaining unhandled tag union (`Remaining`). Calling `.tag("CardDeclined", ...)` narrows `event` (or `event.error` / `event.value`) inside that arm to `"CardDeclined"` and subtracts `"CardDeclined"` from `Remaining` for every later `.tag(...)`, `.when(...)`, and `.orElse(...)`. Passing a tuple of two or more distinct tags like `.tag(["Timeout", "RateLimited"], ...)` handles both in one arm and subtracts both (`DuplicateMatchTag` on repeats). Once `Remaining` reaches `never`, `.exhaustive()` becomes callable. Leave a tag unhandled and TypeScript rejects `.exhaustive()` right at the call site with `MatchMustBeExhaustive<"MissingTag">`.',
+          text: 'At the type level, `Match` tracks the remaining unhandled tag union (`Remaining`). Calling `.tag("CardDeclined", ...)` narrows `event` (or `event.error` / `event.value`) inside that arm to `"CardDeclined"` and subtracts `"CardDeclined"` from `Remaining` for every later `.tag(...)`, `.when(...)`, and `.orElse(...)`. Passing a tuple of two or more distinct tags like `.tag(["Timeout", "RateLimited"], ...)` handles both in one arm and subtracts both. Once `Remaining` reaches `never`, `.exhaustive()` becomes callable. Leave a tag unhandled and TypeScript rejects `.exhaustive()` right at the call site with `MatchMustBeExhaustive<"MissingTag">`.',
         },
-        {
-          _tag: "Code",
-          filename: "match-tag-subtraction.ts",
-          language: "ts",
-          expand: true,
-          code: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-const CardDeclined = Schema.TaggedStruct("CardDeclined", { code: Schema.String })
-const RateLimited = Schema.TaggedStruct("RateLimited", { retryAfterSec: Schema.Int })
-const BankOffline = Schema.TaggedStruct("BankOffline", { provider: Schema.String })
-
-const Charge = Activity.make("Charge", {
-  success: Schema.Struct({ receiptId: Schema.String }),
-  error: Schema.Union([CardDeclined, RateLimited, BankOffline]),
-})
-
-const rules = Rules.of<typeof Checkout>()
-
-class Checkout extends State.Compound<Checkout>()("Checkout") {
-  static states = States.make(() => [Charging, Paid, WaitingRetry, Failed])
-}
-
-class Charging extends State.Atomic<Charging>()("Charging") {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(Charge),
-    on(Charge.Done, Paid, ({ event }) => ({ receiptId: event.value.receiptId })),
-    on(Charge.Error, ({ match }) =>
-      match
-        // Narrows event.error to CardDeclined; Remaining: "RateLimited" | "BankOffline"
-        .tag("CardDeclined", (then) =>
-          then(Failed, ({ event }) => ({ reason: "declined:" + event.error.code })),
-        )
-        // Predicate sees only RateLimited | BankOffline, but does NOT subtract tags.
-        .when(
-          ({ event }) => event.error._tag === "RateLimited" && event.error.retryAfterSec <= 30,
-          (then) => then(WaitingRetry, ({ event }) => ({
-            delaySec: event.error._tag === "RateLimited" ? event.error.retryAfterSec : 30,
-          })),
-        )
-        // Remaining is still "RateLimited" | "BankOffline", so .orElse() catches long
-        // RateLimited errors and BankOffline together.
-        .orElse((then) =>
-          then(Failed, ({ event }) => ({
-            reason:
-              event.error._tag === "RateLimited"
-                ? "rate-limit-long:" + event.error.retryAfterSec
-                : "offline:" + event.error.provider,
-          })),
-        ),
-    ),
-  ])
-}
-
-class Paid extends State.Done<Paid>()("Paid", Schema.Struct({ receiptId: Schema.String })) {}
-class WaitingRetry extends State.Atomic<WaitingRetry>()("WaitingRetry", { delaySec: Schema.Int }) {}
-class Failed extends State.Atomic<Failed>()("Failed", { reason: Schema.String }) {}
-
-export const CheckoutChart = Statechart.make(Checkout)`,
-          caption:
-            '`.tag("CardDeclined", ...)` removes `"CardDeclined"` from both the `.when(...)` predicate and the `.orElse(...)` fallback. Notice that `.when(...)` never subtracts tags from `Remaining`, so `.orElse(...)` still handles both `"RateLimited"` (when `retryAfterSec > 30`) and `"BankOffline"`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Three edge cases are worth knowing up front because TypeScript and `Statechart.make` both enforce them strictly:",
-        },
+        matchExplorables.errorArms,
         {
           _tag: "List",
           items: [
@@ -199,7 +122,7 @@ export const CheckoutChart = Statechart.make(Checkout)`,
             {
               lead: "Decoded Schema AST verification:",
               detail:
-                "TypeScript is not the only checker. At assembly time, `Statechart.make` walks the decoded Schema AST for every union member and checks that `_tag` is a required string literal. With `.exhaustive()`, an optional `_tag` or an opaque `Schema.declare(...)` fails with `MatchMustBeExhaustive` (`decoded payload needs a required literal _tag on every case`), and an unrecognized label fails `UnknownMatchTag`. You can still match opaque payloads with `.when(...)` and `.orElse(...)`.",
+                "TypeScript is not the only checker. At assembly time, `Statechart.make` walks the decoded Schema AST for every union member and checks that `_tag` is a required string literal. With `.exhaustive()`, an optional `_tag` or an opaque `Schema.declare(...)` fails with `MatchMustBeExhaustive`, and an unrecognized label fails `UnknownMatchTag`. You can still match opaque payloads with `.when(...)` and `.orElse(...)`.",
             },
           ],
         },
@@ -217,7 +140,7 @@ export const CheckoutChart = Statechart.make(Checkout)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'This is the surprise every senior Effect engineer hits the first time they attach a `Resource` to an `Activity`: you write an `Activity` with `error: Schema.Union([InvalidMarkup, RateLimited])` (or with no `error` field at all), wire up `on(Publish.Error, ({ match }) => ... .exhaustive())`, and TypeScript immediately rejects `.exhaustive()` with `MatchMustBeExhaustive<"Unreadable" | "Conflict" | "ResourceUnavailable" | "ResourcePublicationRefused">`.',
+          text: 'The first time you attach a `Resource` to an `Activity`, `.exhaustive()` surprises you: you declare `error: Schema.Union([InvalidMarkup, RateLimited])` (or omit `error` altogether), wire up `on(Publish.Error, ({ match }) => ... .exhaustive())`, and TypeScript rejects `.exhaustive()` with `MatchMustBeExhaustive<"Unreadable" | "Conflict" | "ResourceUnavailable" | "ResourcePublicationRefused">`.',
         },
         {
           _tag: "Paragraph",
@@ -246,7 +169,7 @@ export const CheckoutChart = Statechart.make(Checkout)`,
           _tag: "Code",
           filename: "match-resource-errors.ts",
           language: "ts",
-          expand: true,
+          expand: false,
           code: `import { Activity, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -326,7 +249,6 @@ export const PublisherChart = Statechart.make(Publisher, { accepts: [Begin] })`,
           caption:
             "`Publish` declares only `InvalidMarkup | RateLimited`, yet `Publish.Error` carries six tags because `Draft.Input` adds `Unreadable | ResourceUnavailable` and `Archive.Output` adds `Conflict | ResourcePublicationRefused`. Every tag is accounted for before `.exhaustive()`.",
         },
-        matchExplorables.errorArms,
       ],
     },
     {
@@ -368,13 +290,14 @@ export const PublisherChart = Statechart.make(Publisher, { accepts: [Begin] })`,
         },
         {
           _tag: "Paragraph",
-          text: "Both TypeScript and `Statechart.make` guard against invalid patterns. Passing an outcome tuple to any trigger other than `State.done(...)` fails with `StateDonePatternRequired`. Claiming the same direct region twice in one tuple fails with `RegionClaimedTwice`. Pinning a leaf under the wrong region (such as `[Legal, Editorial.Approved]`) or naming a state that is not a direct `Done` or `Error` child of a direct region fails with `OutcomeMustBelongToRegion`, verified both statically and by actual constructor parent paths during assembly.",
+          text: "Both TypeScript and `Statechart.make` check outcome patterns against the enclosing `Parallel` regions so duplicate region claims or mismatched outcomes fail before runtime.",
         },
+        matchExplorables.parallelJoin,
         {
           _tag: "Code",
           filename: "match-parallel-done.ts",
           language: "ts",
-          expand: true,
+          expand: false,
           code: `import { Component, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Cause, Option, Schema } from "effect"
 
@@ -457,7 +380,6 @@ export const ReleaseGateChart = Statechart.make(ReleaseGate, {
           caption:
             "Because `Legal` and `Editorial` are placements of the same `Review` component, `[Legal.Approved]` alone is rejected with `OutcomeNeedsRegionPin`. Pinning `[[Legal, Legal.Approved], [Editorial, Editorial.Approved]]` narrows both `Exit`s to `Exit.Success<string>`, while the partial tuple `[[Legal, Legal.Rejected]]` gives `Legal` precedence when both regions reject.",
         },
-        matchExplorables.parallelJoin,
       ],
     },
     {
@@ -471,21 +393,21 @@ export const ReleaseGateChart = Statechart.make(ReleaseGate, {
             [
               "`MatchMustBeExhaustive`",
               "Type & assembly",
-              "Unhandled tags remain when calling `.exhaustive()`, or a union member lacks a required literal `_tag` in its decoded Schema AST. Handle the named tags with `.tag(...)` or close with `.orElse(...)`.",
+              "Unhandled tags remain on `.exhaustive()`, or a union member lacks a required literal `_tag` in its decoded Schema AST. Handle the named tags with `.tag(...)` or close with `.orElse(...)`.",
             ],
             [
               "`BranchesMustBeTotal`",
-              "Type & assembly",
-              "A `match` was not closed with `.exhaustive()` or `.orElse(...)`, placed a fallback before another arm, or declared a second fallback.",
+              "Assembly (TypeScript checks builder closing)",
+              "A `match` was left unclosed without `.exhaustive()` or `.orElse(...)`, placed a fallback before another arm, or declared a second fallback.",
             ],
             [
               "`DuplicateMatchTag` / `UnknownMatchTag`",
-              "Type & assembly",
-              "A tag appeared in two `.tag(...)` arms or does not belong to the trigger's decoded domain.",
+              "Assembly (TypeScript checks `AllowedLabels` / `DuplicateDeclaration`)",
+              "A tag appeared in two `.tag(...)` arms, repeated inside a tag tuple, or does not belong to the trigger's decoded domain.",
             ],
             [
               "`GuardNotAllowed`",
-              "Type & assembly",
+              "Assembly (TypeScript forbids the method)",
               "Attached `.when(...)` to a `then(...)` arm builder, combined `.tag(...)` with a guard, or guarded an `.orElse(...)` fallback.",
             ],
             [
@@ -505,7 +427,7 @@ export const ReleaseGateChart = Statechart.make(ReleaseGate, {
             ],
             [
               "`StateDonePatternRequired`",
-              "Type & assembly",
+              "Assembly (tuples); TypeScript rejects classes and tuples",
               "Passed an outcome class or tuple to `match.when(...)` on a trigger other than `State.done(...)` (including `State.error(...)`).",
             ],
           ],

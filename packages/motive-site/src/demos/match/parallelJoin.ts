@@ -139,7 +139,13 @@ function decide(state: GateState, id: string): GateState {
     return id === state.order ? state : state.votes.reduce(decide, start(id))
   }
   const vote = gates[state.order].votes.find((v) => v.id === id)
-  if (!vote) return state
+  if (!vote || state.votes.includes(id)) return state
+  const region = id.slice(0, id.indexOf(".") + 1)
+  const previous = state.votes.find((command) => command.startsWith(region))
+  if (previous) {
+    const votes = state.votes.map((command) => (command === previous ? id : command))
+    return votes.reduce(decide, start(state.order))
+  }
   const run = Result.getOrThrow(state.run.send(vote.event))
   return run.trace.at(-1)?.step?.committed ? { ...state, votes: [...state.votes, id], run } : state
 }

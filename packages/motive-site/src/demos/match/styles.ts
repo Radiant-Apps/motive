@@ -1,6 +1,12 @@
 export const styles = `@layer site-components {
  @scope ([data-lesson="events-and-transitions/match"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
-  .ms-lesson-prose {max-inline-size:60rem;}
+  .ms-lesson-intro .ms-eyebrow {display:none;}
+  .ms-lesson-prose,
+  .ms-lesson-article .ms-lesson-prose .ms-prose > section :is(.match-lab,figure,.ms-source-fold,.ms-table-scroll) {max-inline-size:60rem;}
+  .ms-lesson-article .ms-lesson-prose .ms-prose > section > :is(p,ul,ol) {max-inline-size:64ch;}
+  .ms-lesson-prose .ms-prose > section + section {border-block-start:1px solid var(--ms-hairline);padding-block-start:20px;margin-block-start:24px;}
+  .ms-lesson-prose figure .ms-code-scroll pre {inline-size:max-content;}
+  .ms-lesson-prose figure .ms-source {white-space:pre;overflow-wrap:normal;text-indent:0;padding-inline-start:0;}
   .ms-prose {container:match-page / inline-size;}
   .ms-prose > section > ul li + li {margin-block-start:1em;}
   .ms-lesson-prose .ms-inline-code {box-decoration-break:slice;}
@@ -9,14 +15,14 @@ export const styles = `@layer site-components {
   .ms-table-scroll th {background:var(--ms-well);}
   .ms-table-scroll td:first-child {font-weight:600;}
   .ms-table-scroll table {table-layout:fixed;}
-  #diagnostics-and-siblings th:nth-child(2) {width:17%;}
-  #diagnostics-and-siblings th:last-child {width:51%;}
+  #diagnostics-and-siblings th:nth-child(2) {width:24%;}
+  #diagnostics-and-siblings th:last-child {width:48%;}
   @container match-page (width < 760px) {
     .ms-table-scroll :is(table,tbody,tr,td) {display:block;}
     .ms-table-scroll thead {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);}
     .ms-table-scroll tr {padding-block:12px;border-block-start:1px solid var(--ms-border);}
     .ms-table-scroll td[data-column]:nth-child(n) {min-inline-size:0;padding:5px 0;border:0;font-size:14px;}
-    .ms-table-scroll td:first-child::before {display:none;}
+    .ms-prose .ms-table-scroll td[data-column]:first-child::before {display:none;}
     .ms-table-scroll td:not(:first-child)::before {content:attr(data-column) / "";display:block;color:var(--ms-ink-muted);font-weight:600;font-size:13px;}
   }
   .match-lab {
@@ -39,18 +45,17 @@ export const styles = `@layer site-components {
   .match-lab button:enabled:is(:hover,:focus-visible){color:var(--ms-accent);background:var(--ms-accent-subtle);border-color:var(--ms-accent);}
   .match-lab button:disabled {background:var(--ms-well);border-style:dashed;box-shadow:none;color:var(--ms-ink-muted);}
   .match-lab button:enabled[aria-pressed=true] {background:var(--ms-accent);border-color:var(--ms-accent);color:var(--ms-on-accent);}
-  .match-lab button[aria-pressed]::before {content:"✓" / "";flex:none;inline-size:12px;}
-  .match-lab button[aria-pressed=false]::before {visibility:hidden;}
+  .match-lab button[aria-pressed=true]::before {content:"✓" / "";flex:none;inline-size:12px;}
   .match-heading,.match-summary,.match-controls,.match-options,.match-barrier,.match-rest,.match-evidence {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
   .match-heading,.match-options,.match-barrier,.match-summary,.match-evidence {justify-content:space-between;}
-  .match-heading,.match-options,.match-input,.match-lane,.match-outcome,.match-note,.match-barrier {padding:14px var(--pad);}
+  .match-heading,.match-options,.match-input,.match-lane,.match-outcome,.match-barrier {padding:14px var(--pad);}
   .match-heading {flex-wrap:nowrap;gap:16px;}
   .match-heading button {flex:none;}
   .match-lab > * + *,.match-arm + .match-arm {border-block-start:1px solid var(--ms-hairline);}
   .match-options,.match-barrier {background:var(--ms-well);}
   .match-input,.match-lane,.match-outcome {display:grid;gap:12px;}
   .match-group {display:grid;gap:6px;}
-  .match-label,.match-summary span,.match-barrier span,.match-verdict,.match-note {color:var(--ms-ink-muted);font-size:13px;}
+  .match-label,.match-summary span,.match-barrier span,.match-verdict {color:var(--ms-ink-muted);font-size:13px;}
   .match-label {font-weight:600;}
   .match-arm {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:13px var(--pad);}
   .match-rule {display:flex;gap:4px 14px;flex-wrap:wrap;align-items:baseline;}

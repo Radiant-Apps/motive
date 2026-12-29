@@ -31,7 +31,9 @@ it.each(["exhaustive", "guarded"] as const)(
       expect(seq).toBe(3)
       expect(delivered?.error).toEqual(error)
       expect(Option.getOrThrow(Cause.findErrorOption(delivered!.cause))).toEqual(error)
-      expect(result.step(id)).toBe(result)
+      const repeated = result.step(id)
+      expect(repeated.view).toMatchObject({ path, seq: 5, delivered: { error } })
+      expect(repeated.trace.at(-2)!.step!.snapshot.activities[0]?.status).toBe("Running")
       const retried = result.step("Retry")
       expect(retried.view).toMatchObject({ running: true, seq: 4, winner: undefined, delivered: undefined })
       expect(retried.trace.at(-1)!.step!.snapshot.activities[0]!.ref).not.toBe(
@@ -72,6 +74,11 @@ it.each(["exhaustive", "guarded"] as const)("delivers a kernel refusal without i
     delivered: { error: failure },
     retained: true,
   })
+  const again = blocked.step("Begin")
+  expect(again).not.toBe(blocked)
+  expect(again.trace.map((t) => t.op)).toEqual(["make", "send", "Outcome"])
+  expect(again.view.delivered?.error).toEqual(failure)
+  expect(blocked.step("InvalidMarkup")).toBe(blocked)
   expect(blocked.step("lock").view.running).toBe(true)
 })
 
@@ -95,6 +102,10 @@ it.each(["Legal", "Editorial"] as const)(
         expect(half.step(votes[0]!)).toBe(half)
         expect(half.step(other).view.lanes).toEqual(half.view.lanes)
         const joined = half.step(votes[1]!)
+        const replacement = first + (votes[0]!.endsWith(".Approve") ? ".Reject" : ".Approve")
+        const replayed = joined.step(replacement)
+        expect(replayed.view).toEqual(gate.step(replacement).step(votes[1]!).view)
+        expect(replayed.trace).toHaveLength(joined.trace.length)
         const swapped = joined.step(other)
         for (const result of [joined, swapped]) {
           const legalFirst = result.order === "legal-first"
@@ -130,6 +141,15 @@ it("publishes both instruments and links only to catalog lessons", () => {
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   const panels = blocks.filter((b) => b._tag === "Explorable")
   expect(panels).toHaveLength(2)
+  expect(lesson.proseSections[1]!.blocks[2]).toBe(panels[0])
+  expect(lesson.proseSections[3]!.blocks.slice(-2)).toMatchObject([
+    panels[1],
+    { _tag: "Code", expand: false },
+  ])
+  expect(blocks.filter((b) => b._tag === "Code")).toMatchObject([
+    { filename: "match-resource-errors.ts", expand: false },
+    { filename: "match-parallel-done.ts", expand: false },
+  ])
   for (const { outcome } of panels) {
     expect(index.records.some((r) => r.body.includes(plainText(outcome)))).toBe(true)
     expect(summary).toContain(outcome)

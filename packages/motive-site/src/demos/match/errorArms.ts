@@ -182,14 +182,16 @@ function publish(state: StateOfPublisher, action: string): StateOfPublisher {
     return { ...fresh, run: Result.getOrThrow(fresh.run.reject(Publish, delivered.cause)) }
   }
   const current = run.snapshot.configuration.at(-1)
+  if (action === "Begin" && !draftCapacity && current === "InfraBlocked")
+    return publish(start(mode, 0), "Begin")
   if (action === "Begin" && current === "Idle")
     return { ...state, run: Result.getOrThrow(run.send(Begin.make({ key }))) }
-  if (action === "Retry" && draftCapacity && current !== "Publishing")
-    return { ...state, run: Result.getOrThrow(run.send(Retry.make({}))) }
+  if (!draftCapacity) return state
   const choice = failures.find((f) => f.id === action)
-  return choice && current === "Publishing"
-    ? { ...state, run: Result.getOrThrow(run.reject(Publish, Cause.fail(choice.error))) }
-    : state
+  if (!choice && action !== "Retry") return state
+  const ready = current === "Publishing" ? run : Result.getOrThrow(run.send(Retry.make({})))
+  if (choice) return { ...state, run: Result.getOrThrow(ready.reject(Publish, Cause.fail(choice.error))) }
+  return ready === run ? state : { ...state, run: ready }
 }
 function publisherView({ snapshot, trace }: { snapshot: Frame; trace: readonly Simulator.TraceEntry[] }) {
   const state = snapshot.states.at(-1)
