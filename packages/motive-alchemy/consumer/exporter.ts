@@ -51,6 +51,7 @@ export class Member extends Context.Service<Member, string>()("proof/Member") {}
 export class Inspector extends Context.Service<Inspector, string>()("proof/Inspector") {}
 export class Operator extends Context.Service<Operator, string>()("proof/Operator") {}
 export class RowAccess extends Context.Service<RowAccess, string>()("proof/RowAccess") {}
+export class IncidentAccess extends Context.Service<IncidentAccess, string>()("proof/IncidentAccess") {}
 export class Browser extends Context.Service<Browser, string>()("proof/Browser") {}
 
 function requireRole<R>(role: Effect.Effect<string, never, R>) {
@@ -65,7 +66,12 @@ export const app = MotiveAlchemy.make({
   registrations: Layer.merge(chart.toLayer(), Layer.effectDiscard(Effect.flatten(Register))),
   rpc: [MotiveAlchemy.expose(surface, { authorize: requireRole(Member) })],
   inspect: MotiveAlchemy.inspect({ authorize: requireRole(Inspector) }),
-  ops: MotiveAlchemy.ops({ authorize: requireRole(Operator), authorizeRow: requireRole(RowAccess) }),
+  ops: MotiveAlchemy.ops({
+    authorize: requireRole(Operator),
+    authorizeRow: requireRole(RowAccess),
+    redactIncident: (record, headers) =>
+      Effect.as(requireRole(IncidentAccess)(record, headers), { ...record, cause: [] }),
+  }),
   workbench: MotiveAlchemy.workbench({
     charts: [chart],
     authorize: (_, headers) =>

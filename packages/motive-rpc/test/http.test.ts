@@ -272,8 +272,40 @@ it.effect("publishes only the configured unary routes", () =>
   }),
 )
 
-it.effect("HTTP operators authorize the chart target and every outbox row", () => {
+it.effect("HTTP operators authorize reads on the routed chart and check every outbox row", () => {
   const group = ViewHttpApi.makeOps(TicketChart)
+  const target = { chartName: TicketChart.name, instanceId: "42" }
+  const incident: Engine.Incident = {
+    target,
+    incidentId: "P7",
+    origin: "Engine",
+    occurredAt: 100,
+    seq: 7,
+    ancestry: [target],
+    provenance: { _tag: "ExternalAdmission", admissionId: "digest" },
+    cause: [{ kind: "Die", index: 0 }],
+    duties: [],
+  }
+  const disposition: Engine.Disposition = {
+    target,
+    requestId: "retry",
+    incidentId: "P7",
+    seq: 8,
+    pending: [],
+    outcome: "ReplayCommitted",
+  }
+  const ops = Layer.effect(
+    Engine.StatechartOps,
+    Effect.map(Engine.StatechartOps, (service) => ({
+      ...service,
+      incident: (who, id) =>
+        Effect.succeed(id === "unknown" ? undefined : { ...incident, target: who, incidentId: id }),
+      disposition: (who, id) =>
+        id === "foreign"
+          ? Effect.fail(new Engine.ChartNotRegistered({ chartName: "private" }))
+          : Effect.succeed(id === "unknown" ? undefined : { ...disposition, target: who }),
+    })),
+  ).pipe(Layer.provide(engine("memory")))
   const seen: string[] = []
   const routes = HttpApiBuilder.layer(group.api).pipe(
     Layer.provide(
@@ -286,6 +318,10 @@ it.effect("HTTP operators authorize the chart target and every outbox row", () =
           seen.push(target.chartName + "/" + rowId)
           return rowId === "no" ? Effect.fail(new AccessDenied()) : Effect.void
         },
+        redactIncident: (record) =>
+          record.incidentId === "broken"
+            ? Effect.die(new Error("private evidence"))
+            : Effect.succeed({ ...record, cause: [] }),
       }),
     ),
   )
@@ -302,6 +338,19 @@ it.effect("HTTP operators authorize the chart target and every outbox row", () =
       baseUrl: "http://127.0.0.1:" + address.port,
     }).pipe(Effect.provide(FetchHttpClient.layer))
     expect(yield* client.listParked()).toEqual([])
+    const read = (instanceId: string, incidentId: string) =>
+      client.incident({ payload: { instanceId, incidentId } })
+    const poll = (instanceId: string, requestId: string) =>
+      client.disposition({ payload: { instanceId, requestId } })
+    expect(yield* read("42", "P7")).toEqual({ ...incident, cause: [] })
+    expect(yield* poll("42", "retry")).toEqual(disposition)
+    expect(yield* read("42", "unknown")).toBeUndefined()
+    expect(yield* poll("42", "unknown")).toBeUndefined()
+    expect(yield* Effect.flip(read("42", "broken"))).toEqual(new AccessDenied())
+    expect(yield* Effect.flip(poll("42", "foreign"))).toEqual(new AccessDenied())
+    expect(yield* Effect.flip(poll("42", "mismatched"))).toEqual(new AccessDenied())
+    expect(yield* Effect.flip(read("other", "P7"))).toBeInstanceOf(AccessDenied)
+    expect(yield* Effect.flip(poll("other", "retry"))).toBeInstanceOf(AccessDenied)
     const run = (instanceId: string) =>
       client.redriveOutbox({ payload: { instanceId, rowIds: ["yes", "no"] } })
     expect(yield* Effect.flip(run("other"))).toBeInstanceOf(AccessDenied)
@@ -309,5 +358,5 @@ it.effect("HTTP operators authorize the chart target and every outbox row", () =
     expect(yield* Effect.flip(run("42"))).toBeInstanceOf(AccessDenied)
     expect(seen).toEqual(["Ticket/yes", "Ticket/no"])
     yield* client.redriveOutbox({ payload: { instanceId: "42" } })
-  }).pipe(Effect.scoped, Effect.provide(engine("memory")), TestClock.withLive)
+  }).pipe(Effect.scoped, Effect.provide(ops), TestClock.withLive)
 })

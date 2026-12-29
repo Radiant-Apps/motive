@@ -2,7 +2,7 @@
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { ByteSize, Effect, Layer, Schema } from "effect"
 import { HttpServerRequest } from "effect/http"
-import * as Ops from "./OpsRpc.js"
+import * as OpsRpc from "./OpsRpc.js"
 import { InstanceId } from "./Protocol.js"
 import { View } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
@@ -123,20 +123,37 @@ const opsErrors = [
   conflict(Engine.ParkIncidentConflict),
   Engine.ResolveError,
 ] as const
-const parkInput = Schema.Struct({ ...Ops.park.fields, target: Schema.Struct({ instanceId: InstanceId }) })
-const outboxInput = Schema.Struct({ instanceId: InstanceId, rowIds: Ops.outbox.fields.rowIds })
+const inspectErrors = [forbidden(AccessDenied), Engine.InspectError] as const
+const dispositionInput = Schema.Struct({
+  instanceId: InstanceId,
+  requestId: Engine.Disposition.fields.requestId,
+})
+const incidentInput = Schema.Struct({
+  instanceId: InstanceId,
+  incidentId: Engine.Incident.fields.incidentId,
+})
+const parkInput = Schema.Struct({
+  ...OpsRpc.park.fields,
+  target: Schema.Struct({ instanceId: InstanceId }),
+})
+const outboxInput = Schema.Struct({ instanceId: InstanceId, rowIds: OpsRpc.outbox.fields.rowIds })
 
-/** Operator routes for a single chart. The route supplies the chart name,
- * including for error disclosure and every row authorization. */
-export function makeOps(chart: { readonly name: string }, options?: Options) {
-  const limit = bodyLimit(options)
-  const { name } = chart
-  if (!name || name === "." || name === "..") throw new TypeError("InvalidHttpApiPath")
+function opsApi(name: string) {
   const endpoints = HttpApiGroup.make("StatechartOps")
     .add(
       HttpApiEndpoint.post("listParked", "/listParked", {
         success: Schema.Array(Engine.Incident),
-        error: [forbidden(AccessDenied), Engine.InspectError],
+        error: inspectErrors,
+      }),
+      HttpApiEndpoint.post("disposition", "/disposition", {
+        payload: dispositionInput,
+        success: Schema.UndefinedOr(Engine.Disposition),
+        error: inspectErrors,
+      }),
+      HttpApiEndpoint.post("incident", "/incident", {
+        payload: incidentInput,
+        success: Schema.UndefinedOr(Engine.Incident),
+        error: inspectErrors,
       }),
       HttpApiEndpoint.post("redriveParked", "/redriveParked", {
         payload: parkInput,
@@ -154,37 +171,73 @@ export function makeOps(chart: { readonly name: string }, options?: Options) {
       }),
     )
     .prefix(`/statecharts/${encodeURIComponent(name).replaceAll("*", "%2A")}/ops`)
-  const api = HttpApi.make("MotiveOps").add(endpoints)
-  const toLayer = <R>(policy: Ops.Policy<R>) =>
-    HttpApiBuilder.group(api, "StatechartOps", (h) =>
-      Effect.map(Engine.StatechartOps, (ops) => {
-        const serve = Ops.handlers(ops, policy, "engine")
-        const park = (p: typeof parkInput.Type) => ({
-          ...p,
-          target: { chartName: name, instanceId: p.target.instanceId },
-        })
-        return h
-          .handle("listParked", ({ request }) =>
-            serve["StatechartOps/listParked"]({ chartName: name }, request),
-          )
-          .handle("redriveParked", ({ payload, request }) =>
-            serve["StatechartOps/redriveParked"](park(payload), request),
-          )
-          .handle("interruptParked", ({ payload, request }) =>
-            serve["StatechartOps/interruptParked"](park(payload), request),
-          )
-          .handle("redriveOutbox", ({ payload: { instanceId, rowIds }, request }) =>
-            serve["StatechartOps/redriveOutbox"](
-              { target: { chartName: name, instanceId }, ...(rowIds && { rowIds }) },
-              request,
-            ),
-          )
-      }),
-    ).pipe(limit)
-  return { api, toLayer }
+  return HttpApi.make("MotiveOps").add(endpoints)
+}
+
+function opsHandlers<R>(
+  api: ReturnType<typeof opsApi>,
+  name: string,
+  policy: OpsRpc.Policy<R>,
+  limit: ReturnType<typeof bodyLimit>,
+) {
+  return HttpApiBuilder.group(api, "StatechartOps", (h) =>
+    Effect.map(Engine.StatechartOps, (ops) => {
+      const serve = OpsRpc.handlers(ops, policy, "engine")
+      const park = (p: typeof parkInput.Type) => ({
+        ...p,
+        target: { chartName: name, instanceId: p.target.instanceId },
+      })
+      return h
+        .handle("listParked", ({ request }) =>
+          serve["StatechartOps/listParked"]({ chartName: name }, request),
+        )
+        .handle("disposition", ({ payload: { instanceId, requestId }, request }) =>
+          serve["StatechartOps/disposition"](
+            { target: { chartName: name, instanceId }, requestId },
+            request,
+          ),
+        )
+        .handle("incident", ({ payload: { instanceId, incidentId }, request }) =>
+          serve["StatechartOps/incident"]({ target: { chartName: name, instanceId }, incidentId }, request),
+        )
+        .handle("redriveParked", ({ payload, request }) =>
+          serve["StatechartOps/redriveParked"](park(payload), request),
+        )
+        .handle("interruptParked", ({ payload, request }) =>
+          serve["StatechartOps/interruptParked"](park(payload), request),
+        )
+        .handle("redriveOutbox", ({ payload: { instanceId, rowIds }, request }) =>
+          serve["StatechartOps/redriveOutbox"](
+            { target: { chartName: name, instanceId }, ...(rowIds && { rowIds }) },
+            request,
+          ),
+        )
+    }),
+  ).pipe(limit)
+}
+
+/** Named return types keep a host's exported group and Layer portable. */
+export declare namespace Handlers {
+  interface Ops<R> extends ReturnType<typeof opsHandlers<R>> {}
+}
+export declare namespace Group {
+  interface Ops {
+    readonly api: ReturnType<typeof opsApi>
+    toLayer<R>(policy: OpsRpc.Policy<R>): Handlers.Ops<R>
+  }
+}
+
+/** Operator routes for a single chart. The route supplies the chart name,
+ * including for error disclosure and every row authorization. */
+export function makeOps(chart: { readonly name: string }, options?: Options): Group.Ops {
+  const limit = bodyLimit(options)
+  const { name } = chart
+  if (!name || name === "." || name === "..") throw new TypeError("InvalidHttpApiPath")
+  const api = opsApi(name)
+  return { api, toLayer: (policy) => opsHandlers(api, name, policy, limit) }
 }
 export const layerOpsHttpApi = <R>(
   chart: { readonly name: string },
-  policy: Ops.Policy<R>,
+  policy: OpsRpc.Policy<R>,
   options?: Options,
 ) => makeOps(chart, options).toLayer(policy)

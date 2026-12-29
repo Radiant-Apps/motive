@@ -39,10 +39,17 @@ import { InspectRpc, OpsRpc } from "@radiantops/motive-rpc"
 import * as ViewHttpApi from "@radiantops/motive-rpc/http"
 
 export const http = ViewHttpApi.make(surface)
+export const operatorHttp = ViewHttpApi.makeOps(chart)
+export const unaryOpsHandlers = operatorHttp.toLayer({
+  authorize: () => Effect.void,
+  authorizeRow: () => Effect.void,
+  redactIncident: Effect.succeed,
+})
 export const unaryHandlers = http.toLayer({ authorize: () => Effect.void })
 export const operatorHandlers = OpsRpc.toLayer({
   authorize: () => Effect.void,
   authorizeRow: () => Effect.void,
+  redactIncident: (record) => Effect.succeed({ ...record, duties: [] }),
 })
 export class Inspection extends Context.Service<Inspection, InspectRpc.Reader>()("Inspection") {}
 export const inspectHandlers = InspectRpc.toLayer(Inspection, () => Effect.void)
@@ -65,6 +72,7 @@ export const publicGroup = group.merge(reviews.group)
 export const merged = publicGroup.merge(OpsRpc.group, InspectRpc.group)
 type Transport = RpcClient.FromGroup<typeof merged, RpcClientError.RpcClientError>
 export const bind = (rpc: Transport) => tickets.client(rpc, "42")
+export const operator = (rpc: Transport) => OpsRpc.client(rpc)
 export class Workspace {
   static readonly rpc = tickets.group
   readonly ticket

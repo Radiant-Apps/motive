@@ -158,16 +158,21 @@ export function inspect<R = never>(policy: {
   return Object.freeze({ [InspectConfigTypeId]: true as const, authorize })
 }
 
-export function ops<R = never, RowR = R>(
-  policy: Pick<OpsRpc.Policy<R>, "authorize"> & Pick<OpsRpc.Policy<RowR>, "authorizeRow">,
-): OpsExposure<R | RowR> {
+export function ops<R = never, RowR = R, RedactR = R>(
+  policy: Pick<OpsRpc.Policy<R>, "authorize"> &
+    Pick<OpsRpc.Policy<RowR>, "authorizeRow"> &
+    Pick<OpsRpc.Policy<RedactR>, "redactIncident">,
+): OpsExposure<R | RowR | RedactR> {
   const authorize = policy?.authorize
   const authorizeRow = policy?.authorizeRow
+  const redactIncident = policy?.redactIncident
   if (typeof authorize !== "function") missing("ops")
   if (typeof authorizeRow !== "function") missing("ops", "Expected an authorizeRow function")
+  if (redactIncident !== undefined && typeof redactIncident !== "function")
+    missing("ops", "Expected a redactIncident function")
   return Object.freeze({
     [OpsConfigTypeId]: true as const,
-    policy: Object.freeze({ authorize, authorizeRow }),
+    policy: Object.freeze({ authorize, authorizeRow, ...(redactIncident && { redactIncident }) }),
   })
 }
 
