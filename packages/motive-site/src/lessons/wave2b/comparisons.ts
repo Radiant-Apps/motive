@@ -1,7 +1,6 @@
 import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Option, Result, Schema } from "effect"
 import { Begin } from "./charts/always03.js"
-import { EnterCode, NewAttempt } from "./charts/match02.js"
 import { RecordSubmission, Submit } from "./charts/raise03.js"
 import {
   Disconnected,
@@ -16,39 +15,6 @@ import { send, start, type Run } from "./trials.js"
 
 // Each control runs an independent program. Keep its declarations local so
 // the Playground file always contains just the rule the reader is studying.
-export function accessFirst(): Statechart.AnyStatechart {
-  const rules = Rules.of<typeof Keypad>()
-  class Keypad extends State.Compound<Keypad>()("Keypad") {
-    static states = States.make(() => [Locked, Unlocked, Denied, Maintenance])
-  }
-  class Locked extends State.Atomic<Locked>()("Locked") {
-    static rules = rules(this, ({ on }) => [
-      on(EnterCode, ({ match }) =>
-        match
-          .when(
-            ({ event }) => event.code === "1234" || event.code === "9999",
-            (then) => then(Unlocked),
-          )
-          .when(
-            ({ event }) => event.code === "9999",
-            (then) => then(Maintenance),
-          )
-          .orElse((then) => then(Denied)),
-      ),
-    ])
-  }
-  class Unlocked extends State.Atomic<Unlocked>()("Unlocked") {
-    static rules = rules(this, ({ on }) => [on(NewAttempt, Locked)])
-  }
-  class Denied extends State.Atomic<Denied>()("Denied") {
-    static rules = rules(this, ({ on }) => [on(NewAttempt, Locked)])
-  }
-  class Maintenance extends State.Atomic<Maintenance>()("Maintenance") {
-    static rules = rules(this, ({ on }) => [on(NewAttempt, Locked)])
-  }
-  return Statechart.make(Keypad, { accepts: [EnterCode, NewAttempt] })
-}
-
 export function selfTarget(restart: boolean): { run: Run; entries: number } {
   const rules = Rules.of<typeof Connection>()
   class Connection extends State.Compound<Connection>()("Connection", {
