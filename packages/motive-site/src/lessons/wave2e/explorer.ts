@@ -71,7 +71,7 @@ export const explorer = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "In Workbench, `k`, `j`, and `Home` move through the timeline and keep your current inspector tab. Selecting a row explicitly, previewing a step, or releasing the scrubber below the live head switches to Diff. Click a state or transition to open Anatomy without moving the cursor.",
+          text: "In Workbench, `k`, `j`, and `Home` move through the timeline while keeping State, Diff, or JSON active (dismissing Lint back to the underlying view). Selecting a row explicitly, previewing a step, or releasing the scrubber below the live head switches to Diff. Click a state or transition to open Anatomy without moving the cursor.",
         },
         {
           _tag: "Paragraph",
