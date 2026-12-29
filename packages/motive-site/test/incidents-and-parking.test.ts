@@ -191,7 +191,7 @@ it("keeps both memory runners, the console CSS and the article in one route-only
   const files = await bundleBrowser({ site: join(import.meta.dirname, "../dist/client/entry.js") })
   const having = (text: string) =>
     [...files].filter(([, code]) => code.includes(text)).map(([file]) => file)
-  const chunks = having("customs gateway 502")
+  const chunks = having("CLR-901")
   expect(chunks).toEqual([expect.stringMatching(/^chunks\/incidentsAndParking-/u)])
   for (const marker of [
     "undefined rate table",

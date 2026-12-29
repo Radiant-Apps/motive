@@ -412,6 +412,9 @@ importers:
       '@radiantops/motive-lint':
         specifier: workspace:*
         version: link:../motive-lint
+      '@radiantops/motive-rpc':
+        specifier: workspace:*
+        version: link:../motive-rpc
       '@radiantops/motive-storage':
         specifier: workspace:*
         version: link:../motive-storage

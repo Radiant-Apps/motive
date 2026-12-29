@@ -232,7 +232,6 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
   "provenance-causation-and-tracing-02": ["Fire", "Inspect"],
   "provenance-causation-and-tracing-03": ["Drop", "Mute", "Check"],
   "explorer-01": ["Pin", "Advance", "Fork", "Resolve"],
-  "operations-overview-01": ["Act", "Grant", "Stale", "Act"],
   "versioning-and-migrations-overview-01": ["Unmarked", "Topology", "Field", "Decode", "Migrate"],
 }
 
