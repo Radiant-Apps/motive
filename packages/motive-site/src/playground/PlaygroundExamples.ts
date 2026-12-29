@@ -217,7 +217,7 @@ export const check = ModelCheck.explore(OrderChart, model)
 `
 
 export const sqliteHostSetup = `# In an ESM project with Node 24.12 or later
-pnpm add @radiantops/motive-alchemy@0.1.2 @radiantops/motive@0.1.2 @radiantops/motive-rpc@0.1.2 \\
+pnpm add @radiantops/motive-alchemy@0.1.3 @radiantops/motive@0.1.3 @radiantops/motive-rpc@0.1.3 \\
   effect@4.2.1 @effect/platform-node@4.2.1 @effect/sql-pg@4.2.1 @effect/sql-sqlite-node@4.2.1
 node server.ts
 

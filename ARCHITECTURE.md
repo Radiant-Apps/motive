@@ -2,7 +2,7 @@
 
 A ticket can be assigned while its caller loses the reply. After a restart, the owner still needs to know who was assigned, which reminder is due and which writes a caller can safely repeat. The chart decides what happens. The driver commits that decision and the work it creates. A View determines what a caller may see.
 
-These are the engineering contracts for Motive 0.1.2. Start with the [Ticket chart](starters/ticket-alchemy/src/ticket.ts) for an example or the [package map](README.md#packages) to find an implementation.
+These are the engineering contracts for Motive 0.1.3. Start with the [Ticket chart](starters/ticket-alchemy/src/ticket.ts) for an example or the [package map](README.md#packages) to find an implementation.
 
 ## What a chart can prove
 

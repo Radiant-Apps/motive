@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-lint",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Style and advisory checks for Motive state machines, with an Oxlint plugin and codemod CLI",
   "keywords": [
     "effect",

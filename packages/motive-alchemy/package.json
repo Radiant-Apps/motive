@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-alchemy",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Infrastructure-as-Effects deployment adapter and turnkey durable Node host for Motive state machines on Alchemy v2",
   "keywords": [
     "alchemy",

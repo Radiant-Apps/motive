@@ -2,6 +2,32 @@
 
 All notable changes to Motive are documented in this file.
 
+## 0.1.3
+
+### Core and migrations
+
+- Fixed `.tag()` narrowing for payloads with several possible tags and kept fallback cases reachable when the tag is chosen at runtime.
+- Excluded unrelated Activity failures from retry policy types and accepted mutable array inputs while still checking their elements.
+- Exported `ResourceDefinition`, `ResourceHandle` and `ResourceSite` from `@radiantops/motive` so downstream packages can emit declarations for Resource handles and sites.
+- Allowed SQL tree migrations to move or rename a retained Resource provider without losing existing grants or pending publications. Native IndexedDB still requires the provider to stay at its original mount.
+
+### Deployment and operations
+
+- Exposed `StatechartOps` through `HostServices` in `@radiantops/motive-alchemy` for registrations and `beforeServe`.
+- Changed Cluster parking logs to include only incident coordinates by default. Logging the original exception is opt-in.
+- Included `OPERATIONS.md` in the [Cluster](packages/motive-cluster/OPERATIONS.md) and [browser](packages/motive-browser/OPERATIONS.md) packages.
+
+### Workbench and diagrams
+
+- Made inspector diffs show which states handled a step and what changed. Docked the outbox beside the inspector and added simulation forks directly from retained timeline rows.
+- Added inline icons for the work each state owns, named double-ring history badges and an expanded diagram legend.
+
+### Documentation and site
+
+- Made the Getting Started finale runnable in the browser. Kept the lesson stage in view on phones and tablets and used the TypeScript syntax tree to animate matching code tokens between steps.
+- Added composable lesson layouts and rebuilt Core Concepts, Activities and `invoke`, Choose an Engine and the Resource Boundaries overview around interactive examples.
+- Added a Run & Observe hub where readers can follow one live ticket through a checkpoint, a notification, an owner query and a simulation fork.
+
 ## 0.1.2
 
 ### Core, runtime and queues

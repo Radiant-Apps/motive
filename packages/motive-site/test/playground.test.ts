@@ -775,7 +775,7 @@ describe("playground server rendering", () => {
     const program = source("alchemy-host")
     const panel = /<section[^>]* class="pg-host"[^>]*>(.*?)<\/section>/su.exec(html)?.[1]
     for (const command of [
-      "pnpm add @radiantops/motive-alchemy@0.1.2",
+      "pnpm add @radiantops/motive-alchemy@0.1.3",
       "@effect/platform-node@4.2.1",
       "@effect/sql-pg@4.2.1",
       "@effect/sql-sqlite-node@4.2.1",

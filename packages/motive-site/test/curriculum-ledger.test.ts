@@ -321,7 +321,7 @@ it.each([
 
 function documentation(text: string) {
   for (const token of [
-    "Motive 0.1.2",
+    "Motive 0.1.3",
     "Rules.of",
     "accepts:",
     "Query.option",
@@ -333,7 +333,7 @@ function documentation(text: string) {
   if (/Transitions\.make|StatechartProxy/u.test(text)) throw new Error("Obsolete API")
 }
 
-it("keeps both LLM documents on the published 0.1.2 API and canonical lesson paths", () => {
+it("keeps both LLM documents on the published 0.1.3 API and canonical lesson paths", () => {
   const { summary, full } = generateLlmsTxt(catalog)
   for (const id of programIds) expect(full).toContain("](/playground?example=" + id + ")")
   for (const lesson of catalog.lessons)

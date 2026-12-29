@@ -342,12 +342,12 @@ function curriculumIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog) {
     h.header
       .class("ms-guide-hero")
       .children(
-        h.div.class("ms-eyebrow").children("Motive 0.1.2"),
+        h.div.class("ms-eyebrow").children("Motive 0.1.3"),
         h.h1("Motive Docs"),
         h.p
           .class("ms-deck")
           .children(
-            "Interactive guides and API docs for Motive 0.1.2. Run live TypeScript state machines beside their source, and download host-runtime examples for SQLite, PostgreSQL, and Alchemy.",
+            "Interactive guides and API docs for Motive 0.1.3. Run live TypeScript state machines beside their source, and download host-runtime examples for SQLite, PostgreSQL, and Alchemy.",
           ),
         h.div
           .class("ms-guide-meta")

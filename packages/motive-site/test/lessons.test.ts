@@ -378,7 +378,7 @@ it("runs a fresh scoped call and keeps the Effect log while simulating subsequen
 
 it("lists the voice call dependencies once on the first line of the full program", () => {
   const program = catalog.getPlaygroundExample("call-12")!.sourceCode
-  const install = "// pnpm add @radiantops/motive@0.1.2 effect@4.2.1 @effect/platform-node@4.2.1"
+  const install = "// pnpm add @radiantops/motive@0.1.3 effect@4.2.1 @effect/platform-node@4.2.1"
   expect(program.split("\n")[0]).toBe(install)
   expect(program.match(/\/\/ pnpm add /gu)).toHaveLength(1)
 })
