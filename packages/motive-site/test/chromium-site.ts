@@ -744,7 +744,9 @@ async function inspectLive(ui: UI) {
   })
   await ui.click(".mw-tabs button:nth-child(3)")
   const json = await ui.soon(async () => {
-    const json = JSON.parse(await read(ui, ".mw-full"))
+    const text = await read(ui, ".mw-full")
+    assert.ok(text, "expected .mw-full JSON text")
+    const json = JSON.parse(text)
     assert.equal(json.seq, head.seq)
     assert.deepEqual(json.configuration, snapshot.configuration)
     assert.deepEqual(Object.values(json.facets), snapshot.states)

@@ -583,13 +583,16 @@ const whileChildIsBusy = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const { sql } = app.db
-    const [locked, done] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
+    const [locked, done] = [yield* Deferred.make<number>(), yield* Deferred.make<void>()]
     // A step locks its own machine first and then the ones above it.
     const step = yield* Effect.forkChild(
       sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`SELECT 1 FROM ${app.db.table("heads")} WHERE instance_id=${item.instanceId} FOR UPDATE`
-          yield* Deferred.succeed(locked, undefined)
+          const [row] = yield* sql<{
+            pid: number
+          }>`SELECT pg_backend_pid() AS pid FROM ${app.db.table("heads")}
+            WHERE chart_name=${item.chartName} AND instance_id=${item.instanceId} FOR UPDATE`
+          yield* Deferred.succeed(locked, row!.pid)
           yield* Deferred.await(done)
           // Another machine can hold this lock for a moment, but the migration
           // would keep it until it gives up waiting for the child.
@@ -598,9 +601,13 @@ const whileChildIsBusy = <A, E, R>(
         }),
       ),
     )
-    yield* Deferred.await(locked)
+    const blocker = yield* Deferred.await(locked)
     const migration = yield* Effect.forkChild(upgrade())
-    yield* until(sql`SELECT 1 FROM pg_locks WHERE NOT granted`, (rows) => rows.length > 0)
+    yield* until(
+      sql`SELECT pid FROM pg_stat_activity WHERE application_name=${app.db.prefix}
+      AND ${blocker}=ANY(pg_blocking_pids(pid)) AND query LIKE ${"%" + app.db.prefix + "_heads%FOR UPDATE OF h%"}`,
+      (rows) => rows.length > 0,
+    )
     yield* meanwhile
     yield* Deferred.succeed(done, undefined)
     yield* Fiber.join(step)

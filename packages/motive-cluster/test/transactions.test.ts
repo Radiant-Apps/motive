@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { Deferred, Effect, Layer, Option, PrimaryKey, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, PrimaryKey, Schedule, Schema } from "effect"
 import { MessageStorage } from "effect/cluster"
 import { expect, it } from "vitest"
 import { Rules, State, Statechart } from "@radiantops/motive"
@@ -85,19 +85,39 @@ it.runIf(postgres)(
         const engine = yield* Engine.StatechartEngine
         yield* counter.register()
         yield* engine.start(counter.name, "one")
-        const held = yield* Deferred.make<void>()
-        yield* Effect.forkChild(
-          db.sql.withTransaction(
+        const held = yield* Deferred.make<number>()
+        const release = yield* Deferred.make<void>()
+        const { sql } = db
+        const holder = yield* Effect.forkChild(
+          sql.withTransaction(
             Effect.gen(function* () {
-              yield* db.sql`SELECT seq FROM ${db.table("heads")} FOR SHARE`
-              yield* Deferred.succeed(held, undefined)
-              // Longer than one 250 ms lock timeout.
-              yield* Effect.sleep("600 millis")
+              const [row] = yield* sql<{
+                pid: number
+              }>`SELECT pg_backend_pid() AS pid FROM ${db.table("heads")} FOR SHARE`
+              yield* Deferred.succeed(held, row!.pid)
+              yield* Deferred.await(release)
             }),
           ),
         )
-        yield* Deferred.await(held)
+        const pid = yield* Deferred.await(held)
         yield* engine.send(counter.name, "one", Tap.make({}), { discard: true })
+        // Only the discarded Apply is in flight. See its head read block again
+        // in a new transaction after the first lock timeout.
+        const attempts = new Set<string>()
+        yield* sql<{ attempt: string }>`SELECT xact_start::text AS attempt FROM pg_stat_activity
+          WHERE application_name=${db.prefix} AND ${pid}=ANY(pg_blocking_pids(pid))
+          AND query LIKE '%manifest_digest%row_wait_heads%FOR UPDATE%'`.pipe(
+          Effect.repeat({
+            until: (rows) => {
+              for (const row of rows) attempts.add(row.attempt)
+              return attempts.size >= 2
+            },
+            schedule: Schedule.spaced("10 millis"),
+          }),
+          Effect.timeout("4 seconds"),
+        )
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(holder)
         yield* engine.send(counter.name, "one", Tap.make({}))
         const frame = yield* engine.snapshot(counter.name, "one")
         expect(Option.getOrThrow(frame.at(Counter)).count).toBe(2)

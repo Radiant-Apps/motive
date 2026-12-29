@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest"
 import {
   Cause,
   Context,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -13,7 +14,7 @@ import {
   Schema,
   Scope,
 } from "effect"
-import { RunnerAddress } from "effect/cluster"
+import { RunnerAddress, ShardId, Sharding } from "effect/cluster"
 import { Migration, Rules, State, Statechart } from "@radiantops/motive"
 import { Engine, type Registration } from "@radiantops/motive/driver"
 import {
@@ -70,20 +71,24 @@ const upgradeTruck = Migration.make({
       configuration: [new NewTruck({ visits: Option.getOrThrow(s.snapshot.at(OldTruck)).visits })],
     }),
 })
-const upgradeFleet = Migration.make({
-  from: oldFleet,
-  to: newFleet,
-  migrationId: "fleet-two",
-  rejection: Schema.Never,
-  migrate: (s) =>
-    newFleet.restore({
-      _tag: "Running",
-      configuration: [new NewFleet({ visits: Option.getOrThrow(s.snapshot.at(OldFleet)).visits })],
-      dispositions: names.map((name) =>
-        Migration.retain(Option.getOrThrow(s.child(OldTrucks, name)), NewTrucks),
+const upgradeFleet = (pause: Effect.Effect<void>) =>
+  Migration.make({
+    from: oldFleet,
+    to: newFleet,
+    migrationId: "fleet-two",
+    rejection: Schema.Never,
+    migrate: (s) =>
+      Effect.andThen(
+        pause,
+        newFleet.restore({
+          _tag: "Running",
+          configuration: [new NewFleet({ visits: Option.getOrThrow(s.snapshot.at(OldFleet)).visits })],
+          dispositions: names.map((name) =>
+            Migration.retain(Option.getOrThrow(s.child(OldTrucks, name)), NewTrucks),
+          ),
+        }),
       ),
-    }),
-})
+  })
 
 const until = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>
   read.pipe(
@@ -109,7 +114,7 @@ it.runIf(postgres)(
         /** One server of the application. Closing its scope stops it. */
         const server = (port: number, charts: readonly Registration[]) =>
           Effect.gen(function* () {
-            const scope = yield* Scope.make()
+            const scope = yield* Effect.acquireRelease(Scope.make(), Scope.close)
             const context = yield* layerSingle({
               clusterPrefix: "rolling_c",
               runnerStorage: "sql",
@@ -134,7 +139,13 @@ it.runIf(postgres)(
             )
             const engine = Context.get(context, Engine.StatechartEngine)
             for (const chart of charts) yield* engine.register(chart)
-            return { context, engine, stop: Scope.close(scope, Exit.void) }
+            const sharding = Context.get(context, Sharding.Sharding)
+            return {
+              context,
+              engine,
+              stop: Scope.close(scope, Exit.void),
+              holds: sharding.hasShardId.bind(sharding),
+            }
           })
 
         const before = yield* server(34441, old)
@@ -150,65 +161,80 @@ it.runIf(postgres)(
           ...trucks.map((row) => ({ chartName: oldTruck.name, instanceId: row.instance_id })),
         ]
 
-        // One sender for each machine. It goes on once its event is stored, and
-        // takes turns with the servers that are up.
-        let servers = [before]
-        let sending = true
-        let pause = Duration.millis(40)
+        // Give each machine an ordered stream of visits. A round ends as
+        // soon as every visit is stored, without waiting for its step.
         const accepted = fleet.map((): number[] => [])
-        const traffic = yield* Effect.forkChild(
+        const visit = (server: typeof before) =>
           Effect.forEach(
             fleet,
             (who, i) =>
               Effect.gen(function* () {
-                for (let n = 1; sending; n++) {
-                  const { engine } = servers[n % servers.length]!
-                  yield* engine.send(who.chartName, who.instanceId, Visit.make({ n }), { discard: true })
-                  accepted[i]!.push(n)
-                  yield* Effect.sleep(who === root ? "40 millis" : pause)
-                }
+                const events = accepted[i]!
+                const n = events.length + 1
+                yield* server.engine.send(who.chartName, who.instanceId, Visit.make({ n }), {
+                  discard: true,
+                })
+                events.push(n)
               }),
             { concurrency: "unbounded", discard: true },
-          ),
+          )
+        const shards = Array.from({ length: 16 }, (_, i) => ShardId.make("default", i + 1))
+        yield* until(
+          Effect.sync(() => shards.every(before.holds)),
+          Boolean,
         )
-        yield* Effect.sleep("500 millis")
+        yield* visit(before)
 
-        // The new server takes over some machines before anybody migrates them,
-        // and the old one keeps some that have been migrated.
         const after = yield* server(34442, current)
-        servers = [before, after]
-        let most = 0
         const store = storageDriver(Context.get(after.context, StatechartStorage).db)
         const { sql } = store.db
-        const held = sql`SELECT id FROM ${store.db.table("duties")} WHERE source='Held'`
-        const watch = yield* Effect.forkChild(
-          Effect.forever(
-            Effect.gen(function* () {
-              most = Math.max(most, (yield* held).length)
-              yield* Effect.sleep("50 millis")
-            }),
+        const held = sql<{
+          instance_id: string
+        }>`SELECT instance_id FROM ${store.db.table("duties")} WHERE source='Held'`
+        yield* until(
+          Effect.sync(
+            () =>
+              shards.some(before.holds) &&
+              shards.some(after.holds) &&
+              shards.every((shard) => before.holds(shard) !== after.holds(shard)),
           ),
+          Boolean,
         )
-        yield* Effect.sleep("1 second")
-        yield* SM.migrateTree({
-          declaration: upgradeFleet,
+        yield* visit(after)
+        yield* visit(before)
+
+        // Pause in the callback, with the tree fenced. Make both releases
+        // accept more work and see the fleet's visits actually held for replay.
+        const preparing = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        const migration = yield* SM.migrateTree({
+          declaration: upgradeFleet(
+            Effect.andThen(Deferred.succeed(preparing, undefined), Deferred.await(resume)),
+          ),
           rootId: root.instanceId,
           child: () => Option.some(SM.child(upgradeTruck)),
-        }).pipe(Effect.provide(after.context))
-        yield* Effect.sleep("500 millis")
-        yield* Fiber.interrupt(watch)
-        servers = [after]
-        yield* Effect.sleep("300 millis")
+        }).pipe(Effect.provide(after.context), Effect.forkChild)
+        yield* Effect.gen(function* () {
+          yield* Deferred.await(preparing).pipe(Effect.timeout("20 seconds"))
+          const atRoot = Effect.map(
+            held,
+            (rows) => rows.filter((row) => row.instance_id === root.instanceId).length,
+          )
+          const waiting = yield* atRoot
+          yield* visit(before)
+          yield* visit(after)
+          yield* until(atRoot, (count) => count >= waiting + 2)
+        }).pipe(Effect.ensuring(Deferred.succeed(resume, undefined)))
+        const result = yield* Fiber.join(migration)
+        expect(result.committed).toHaveLength(fleet.length)
+        yield* visit(before)
+        yield* visit(after)
         yield* before.stop
-        // The machines catch up while their events keep arriving. The trucks get
-        // fewer events from here on. On PostgreSQL, the steps of eight busy trucks
-        // can keep their parent waiting for as long as they overlap.
-        pause = Duration.millis(400)
-        yield* until(held, (rows) => !rows.length)
-        yield* Effect.sleep("500 millis")
-        sending = false
-        yield* Fiber.join(traffic)
-
+        yield* until(
+          Effect.sync(() => shards.every(after.holds)),
+          Boolean,
+        )
+        yield* visit(after)
         yield* until(
           sql`SELECT 1 FROM ${sql("rolling_c_messages")} WHERE processed=false AND tag='Apply'`,
           (rows) => !rows.length,
@@ -223,10 +249,7 @@ it.runIf(postgres)(
         )
         expect(applied).toEqual(accepted)
         expect(logs.filter((line) => line.includes("Dropped an accepted command"))).toEqual([])
-        // Otherwise this test has not met a migration or another release.
-        expect(most).toBeGreaterThan(0)
-        yield* after.stop
-      }),
+      }).pipe(Effect.scoped),
     ),
   90000,
 )

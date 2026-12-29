@@ -1,3 +1,4 @@
+import { AssertionError } from "node:assert"
 import { setTimeout as delay } from "node:timers/promises"
 
 /** How long a browser check waits for a page on a busy machine. A page that never gets there still fails. */
@@ -36,7 +37,7 @@ export async function until<T>(
 }
 
 /**
- * Repeat a check that only reads the page until it holds, and return its result. The page may need a
+ * Retry only the page assertions in a read-only check. The page may need a
  * moment to show what the last action did. The last failure is thrown, so it says what was there.
  */
 export async function soon<T>(check: () => Promise<T> | T, ms = patience) {
@@ -45,7 +46,11 @@ export async function soon<T>(check: () => Promise<T> | T, ms = patience) {
     try {
       return await check()
     } catch (error) {
-      if ((error instanceof Error && "fatal" in error && error.fatal) || performance.now() >= deadline)
+      if (
+        !(error instanceof AssertionError) ||
+        ("fatal" in error && Boolean(error.fatal)) ||
+        performance.now() >= deadline
+      )
         throw error
       await delay(50)
     }

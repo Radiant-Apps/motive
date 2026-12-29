@@ -1,15 +1,30 @@
 import { expect, it } from "@effect/vitest"
-import { Clock, Deferred, Effect, Fiber, Layer, Option, Schedule, Schema } from "effect"
+import {
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect"
+import { EntityId, RunnerAddress, Sharding } from "effect/cluster"
 import { Migration, Rules, State, Statechart, States } from "@radiantops/motive"
-import { Engine } from "@radiantops/motive/driver"
+import { Engine, Identity } from "@radiantops/motive/driver"
 import {
   Purge,
   StatechartMigration as SM,
   openFences,
   type Target,
+  type Reserved,
   driverStorage,
 } from "@radiantops/motive-storage/internal"
-import { database } from "../../motive-storage/test/backend.js"
+import { database, postgres } from "../../motive-storage/test/backend.js"
+import { Mailbox } from "../src/internal.js"
 import { layerSingle } from "../src/index.js"
 
 const Add = Schema.TaggedStruct("Add", {})
@@ -45,11 +60,19 @@ class Shut extends State.Done<Shut>()("Shut") {}
 const shop = Statechart.make(Shop, { accepts: [Add, Finish, Close] })
 const who = { chartName: shop.name, instanceId: "one" }
 
+const phase =
+  (name: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.timeoutOrElse(effect, {
+      duration: "8 seconds",
+      orElse: () => Effect.die(new Error("Timed out waiting for " + name)),
+    })
+
 const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, until: (value: A) => boolean) =>
   Effect.repeat(read, { until, schedule: Schedule.spaced("10 millis") })
 
 /** A shop whose job is running, and the two migrations that a test can hold in their callback. */
-const setup = (mode: "migrate" | "migrateTree") =>
+const setup = (mode: "migrate" | "migrateTree", target = who) =>
   Effect.gen(function* () {
     const engine = yield* Engine.StatechartEngine
     const store = yield* driverStorage
@@ -62,13 +85,17 @@ const setup = (mode: "migrate" | "migrateTree") =>
     }>`SELECT child_chart,child_instance FROM ${db.table("births")}`
     /** Both starts of the shop have made the same number of steps. */
     const open = Effect.gen(function* () {
-      yield* engine.start(who.chartName, who.instanceId)
-      yield* engine.send(who.chartName, who.instanceId, Add.make({}))
+      yield* engine.start(target.chartName, target.instanceId)
+      yield* engine.send(target.chartName, target.instanceId, Add.make({}))
       const [birth] = yield* children
       const child: Target = { chartName: birth!.child_chart, instanceId: birth!.child_instance }
-      yield* eventually(store.head(child), (head) => head?.status === "running")
-      yield* eventually(store.duties.list(who), (duties) => duties.length === 0)
-      return { child, head: (yield* store.head(who))! }
+      yield* eventually(store.head(child), (head) => head?.status === "running").pipe(
+        phase("the child to start"),
+      )
+      yield* eventually(store.duties.list(target), (duties) => duties.length === 0).pipe(
+        phase("the birth acknowledgement"),
+      )
+      return { child, head: (yield* store.head(target))! }
     })
     const upgrade = (choice: "keep" | "cancel", meanwhile: Effect.Effect<unknown>) => {
       const declaration = Migration.make({
@@ -95,23 +122,32 @@ const setup = (mode: "migrate" | "migrateTree") =>
           }),
       })
       return mode === "migrate"
-        ? Effect.asVoid(SM.migrate({ declaration, instanceId: who.instanceId }))
-        : Effect.asVoid(SM.migrateTree({ declaration, rootId: who.instanceId, child: SM.noChildren }))
+        ? Effect.asVoid(SM.migrate({ declaration, instanceId: target.instanceId }))
+        : Effect.asVoid(SM.migrateTree({ declaration, rootId: target.instanceId, child: SM.noChildren }))
     }
     /** Start a migration and stop inside its callback. */
     const hold = (choice: "keep" | "cancel") =>
       Effect.gen(function* () {
         const [entered, resume] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
-        const pause = Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(resume))
+        let calls = 0
+        const pause = Effect.suspend(() => {
+          calls++
+          return Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(resume))
+        })
         const fiber = yield* Effect.forkChild(Effect.result(upgrade(choice, pause)))
-        yield* Deferred.await(entered)
-        return { finish: Effect.andThen(Deferred.succeed(resume, undefined), Fiber.join(fiber)) }
+        yield* Deferred.await(entered).pipe(phase("migration preparation"))
+        return {
+          calls: () => calls,
+          finish: Effect.andThen(Deferred.succeed(resume, undefined), Fiber.join(fiber)).pipe(
+            phase("migration publication"),
+          ),
+        }
       })
     /** Somebody takes the migration for lost, ends the shop and opens a new one at its address. */
     const replace = Effect.gen(function* () {
       expect(yield* SM.recoverOrphaned({ beforeMs: (yield* Clock.currentTimeMillis) + 1 })).toHaveLength(1)
-      yield* engine.send(who.chartName, who.instanceId, Close.make({}))
-      yield* Purge.purgeEndedTree(db, who).pipe(
+      yield* engine.send(target.chartName, target.instanceId, Close.make({}))
+      yield* Purge.purgeEndedTree(db, target).pipe(
         Effect.retry({ times: 500, schedule: Schedule.spaced("10 millis") }),
       )
       return yield* open
@@ -167,27 +203,160 @@ for (const mode of ["migrate", "migrateTree"] as const) {
     )
 }
 
-for (const choice of ["keep", "cancel"] as const)
+type ShopFixture = Effect.Success<ReturnType<typeof setup>>
+
+function verify(
+  fixture: ShopFixture,
+  target: Target,
+  before: Effect.Success<ShopFixture["open"]>,
+  choice: "keep" | "cancel",
+) {
+  return Effect.gen(function* () {
+    const { store, engine } = fixture
+    const { head, child } = before
+    const { db } = store
+    const seq = head.seq + 1
+    const after = yield* store.head(target)
+    expect(after).toMatchObject({ start_id: head.start_id, seq })
+    expect(after?.epoch).toBeGreaterThan(head.epoch)
+    expect(
+      yield* db.sql`SELECT chart_name,instance_id,migration_id,source_seq,target_seq
+      FROM ${db.table("migration_receipts")}`,
+    ).toEqual([
+      {
+        chart_name: target.chartName,
+        instance_id: target.instanceId,
+        migration_id: "tidy",
+        source_seq: head.seq,
+        target_seq: seq,
+      },
+    ])
+    expect(yield* openFences(db, [target, child])).toEqual([])
+    const frame = yield* engine.snapshot(target.chartName, target.instanceId)
+    expect(frame.children.map(Identity.child)).toEqual(choice === "keep" ? [child.instanceId] : [])
+    expect((yield* store.head(child))?.status).toBe(choice === "keep" ? "running" : "cancelled")
+  })
+}
+
+for (const choice of ["keep", "cancel"] as const) {
+  const prefix = "taken_" + choice
   it.live(
+    `migrateTree prepares again after the epoch changes while planning to ${choice} a child`,
+    () =>
+      Effect.gen(function* () {
+        // A bare reservation changes the epoch without installing a grant. Shut
+        // down the owner first so a live Perform cannot race it and restart.
+        const before = yield* Effect.gen(function* () {
+          const fixture = yield* setup("migrateTree")
+          const started = yield* fixture.open
+          const { sql } = fixture.store.db
+          yield* eventually(
+            sql`SELECT 1 FROM ${sql(prefix + "_c_messages")} WHERE processed=false`,
+            (rows) => !rows.length,
+          ).pipe(phase("the original mailbox to drain"))
+          return started
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(layerSingle({ clusterPrefix: prefix + "_c" }), { local: true }),
+        )
+        const installed: Reserved[] = []
+        yield* Effect.gen(function* () {
+          const fixture = yield* setup("migrateTree")
+          const pending = yield* fixture.hold(choice)
+          expect(installed).toEqual([])
+          const changed = yield* fixture.store.reserve(who)
+          expect(changed.epoch).toBe(before.head.epoch + 1)
+          expect(yield* pending.finish).toMatchObject({ _tag: "Success" })
+          expect(pending.calls()).toBe(2)
+          yield* verify(fixture, who, before, choice)
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerSingle({
+              clusterPrefix: prefix + "_c",
+              onGrant: (grant) =>
+                Effect.sync(() => {
+                  if (grant.chartName === shop.name) installed.push(grant)
+                }),
+            }),
+            { local: true },
+          ),
+        )
+      }).pipe(Effect.provide(database({ prefix }))),
+    30000,
+  )
+
+  it.runIf(postgres)(
     `migrateTree goes on after another runner takes over the machine whose child it will ${choice}`,
     () =>
-      run(
-        "taken_" + choice,
-        Effect.gen(function* () {
-          const { store, open, upgrade } = yield* setup("migrateTree")
-          const { child, head } = yield* open
-          let moved = false
-          const move = Effect.suspend(() => {
-            if (moved) return Effect.void
-            moved = true
-            return Effect.orDie(store.reserve(who))
-          })
-          yield* upgrade(choice, move)
-          const after = yield* store.head(who)
-          expect(after?.seq).toBeGreaterThan(head.seq)
-          expect(after?.epoch).toBeGreaterThan(head.epoch)
-          expect((yield* store.head(child))?.status).toBe(choice === "keep" ? "running" : "cancelled")
-        }),
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const prefix = "handoff_" + choice
+            const server = (port: number) =>
+              Effect.gen(function* () {
+                const scope = yield* Effect.acquireRelease(Scope.make(), Scope.close)
+                const grants: Reserved[] = []
+                const context = yield* layerSingle({
+                  clusterPrefix: prefix + "_c",
+                  runnerStorage: "sql",
+                  shardingConfig: {
+                    runnerAddress: Option.some(RunnerAddress.make("localhost", port)),
+                    refreshAssignmentsInterval: "100 millis",
+                  },
+                  onGrant: (grant) =>
+                    Effect.sync(() => {
+                      grants.push(grant)
+                    }),
+                }).pipe(Layer.provideMerge(database({ prefix })), Layer.buildWithScope(scope))
+                const sharding = Context.get(context, Sharding.Sharding)
+                return {
+                  context,
+                  grants,
+                  stop: Scope.close(scope, Exit.void),
+                  holds: (id: string) =>
+                    sharding.hasShardId(sharding.getShardId(EntityId.make(id), "default")),
+                }
+              })
+            const next = yield* server(34511)
+            const owner = yield* server(34512)
+            const ids = Array.from({ length: 40 }, (_, n) => "shop-" + n)
+            const id = yield* eventually(
+              Effect.sync(() => ids.find((id) => owner.holds(id) && !next.holds(id))),
+              (id) => !!id,
+            ).pipe(phase("the first owner to acquire a shard"))
+            const target = { chartName: shop.name, instanceId: id! }
+            const first = yield* setup("migrateTree", target).pipe(Effect.provideContext(owner.context))
+            const second = yield* setup("migrateTree", target).pipe(Effect.provideContext(next.context))
+            const before = yield* first.open.pipe(phase("the shop and child to open"))
+            const original = { ...target, epoch: before.head.epoch, startId: before.head.start_id }
+            expect(owner.grants).toContainEqual(original)
+            const pending = yield* second.hold(choice).pipe(Effect.provideContext(next.context))
+            yield* owner.stop.pipe(phase("the first owner to shut down"))
+            yield* eventually(
+              Effect.sync(() => next.holds(id!)),
+              Boolean,
+            ).pipe(phase("the shard handoff"))
+            yield* Context.get(next.context, Mailbox).wake(target)
+            const successor = yield* eventually(
+              Effect.sync(() =>
+                next.grants.find(
+                  (grant) => grant.chartName === target.chartName && grant.instanceId === target.instanceId,
+                ),
+              ),
+              Boolean,
+            ).pipe(phase("the successor to install its grant"))
+            expect(successor).toEqual({ ...original, epoch: original.epoch + 1 })
+            expect(yield* second.store.head(target)).toMatchObject({
+              epoch: successor!.epoch,
+              seq: before.head.seq,
+            })
+            expect(yield* pending.finish).toMatchObject({ _tag: "Success" })
+            expect(pending.calls()).toBe(2)
+            yield* verify(second, target, before, choice)
+          }),
+        ),
       ),
-    20000,
+    45000,
   )
+}

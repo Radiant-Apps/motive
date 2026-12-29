@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Logger, Schema } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Logger, Schedule, Schema } from "effect"
 import { SqlError } from "effect/sql"
 import { Migration, State, Statechart } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
@@ -83,17 +83,50 @@ const started = Effect.gen(function* () {
     db,
     rename: (from: string, to: string) =>
       sql`ALTER TABLE ${table(from)} RENAME TO ${table(to)}`.pipe(Effect.orDie, Effect.asVoid),
-    /** Another transaction locks a table for three seconds, longer than one statement and its repeats wait. */
+    /** Acquire on demand from a separate connection, after the fence is open. */
     lock: (name: string) =>
       Effect.gen(function* () {
-        const locked = yield* Deferred.make<void>()
-        yield* sql`LOCK TABLE ${table(name)} IN EXCLUSIVE MODE`.pipe(
-          Effect.andThen(Deferred.succeed(locked, undefined)),
-          Effect.andThen(Effect.sleep("3 seconds")),
-          sql.withTransaction,
-          Effect.forkDetach,
+        const start = yield* Deferred.make<void>()
+        const locked = yield* Deferred.make<number>()
+        const release = yield* Deferred.make<void>()
+        const holder = yield* Effect.forkChild(
+          Deferred.await(start).pipe(
+            Effect.andThen(
+              sql.withTransaction(
+                Effect.gen(function* () {
+                  yield* sql`LOCK TABLE ${table(name)} IN EXCLUSIVE MODE`
+                  const [row] = yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`
+                  yield* Deferred.succeed(locked, row!.pid)
+                  yield* Deferred.await(release)
+                }),
+              ),
+            ),
+          ),
         )
-        yield* Deferred.await(locked)
+        const acquire = Effect.andThen(Deferred.succeed(start, undefined), Deferred.await(locked))
+        const blocked = Effect.gen(function* () {
+          const pid = yield* Deferred.await(locked)
+          const attempts = new Set<string>()
+          // Five attempts exhaust one database transaction's retry budget. The
+          // next blocked UPDATE witnesses a retry by migration cleanup itself.
+          yield* sql<{ attempt: string }>`SELECT xact_start::text AS attempt FROM pg_stat_activity
+            WHERE application_name=${db.prefix} AND ${pid}=ANY(pg_blocking_pids(pid))
+            AND query LIKE ${"UPDATE %" + db.prefix + "_" + name + "%"}`.pipe(
+            Effect.repeat({
+              until: (rows) => {
+                for (const row of rows) attempts.add(row.attempt)
+                return attempts.size > 5
+              },
+              schedule: Schedule.spaced("10 millis"),
+            }),
+            Effect.timeout("8 seconds"),
+          )
+        })
+        return {
+          acquire: Effect.asVoid(acquire),
+          blocked,
+          unlock: Effect.andThen(Deferred.succeed(release, undefined), Fiber.join(holder)),
+        }
       }),
   }
 })
@@ -287,12 +320,14 @@ describe.each(["migrate", "migrateTree"] as const)("%s", (name) => {
       return Effect.gen(function* () {
         logs.length = 0
         const { db } = yield* started
-        const other = new DatabaseSync(filename)
+        const other = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(filename)),
+          (db) => Effect.sync(() => db.close()),
+        )
         const busy = Effect.sync(() => other.exec("BEGIN IMMEDIATE"))
         const error = yield* Effect.flip(run(Effect.andThen(busy, Effect.fail(new Refused()))))
         expect(error).toBeInstanceOf(Refused)
         other.exec("ROLLBACK")
-        other.close()
         expect(yield* openFences(db, [target])).toHaveLength(1)
         expect(logs).toHaveLength(1)
       }).pipe(
@@ -320,9 +355,13 @@ describe.each(["migrate", "migrateTree"] as const)("%s", (name) => {
       () =>
         Effect.gen(function* () {
           const { db, lock } = yield* started
-          const error = yield* Effect.flip(
-            run(Effect.andThen(lock("migration_fences"), Effect.fail(new Refused()))),
+          const { acquire, blocked, unlock } = yield* lock("migration_fences")
+          const migration = yield* Effect.forkChild(
+            run(Effect.andThen(acquire, Effect.fail(new Refused()))),
           )
+          yield* blocked
+          yield* unlock
+          const error = yield* Effect.flip(Fiber.join(migration))
           expect(error).toBeInstanceOf(Refused)
           expect(yield* openFences(db, [target])).toEqual([])
           expect(yield* run(Effect.void)).toMatchObject({ _tag: "Migrated" })
@@ -335,11 +374,12 @@ describe.each(["migrate", "migrateTree"] as const)("%s", (name) => {
       () =>
         Effect.gen(function* () {
           const { lock } = yield* started
-          expect(yield* Effect.flip(run(lock("migration_receipts")))).toMatchObject({
+          const { acquire, unlock } = yield* lock("migration_receipts")
+          expect(yield* Effect.flip(run(acquire))).toMatchObject({
             _tag: "StorageError",
             operation: "SQL/LockTimeoutError",
           })
-          yield* Effect.sleep("3 seconds")
+          yield* unlock
           expect(yield* run(Effect.void)).toMatchObject({ _tag: "Migrated" })
         }).pipe(Effect.provide(layer("commit_lock"))),
       15_000,
@@ -378,8 +418,8 @@ describe.each(["migrate", "migrateTree"] as const)("%s", (name) => {
                 wire.text = text
                 const first = yield* Effect.forkChild(migration)
                 const drop = yield* Effect.timeout(Deferred.await(lost), "5 seconds").pipe(Effect.orDie)
-                const seen = yield* during
-                drop()
+                const seen = yield* Effect.ensuring(during, Effect.sync(drop))
+                expect(wire.cuts).toBe(1)
                 return [yield* Fiber.await(first), seen] as const
               }),
           }).pipe(

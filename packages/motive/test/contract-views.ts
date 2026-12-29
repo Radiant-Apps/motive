@@ -158,12 +158,27 @@ export function views<E>(layer: EngineFactory<E>) {
         const ticket = yield* open
         const engine = yield* Engine.StatechartEngine
         const access: number[] = []
+        const projected: string[] = []
+        const visible = Schema.String.pipe(
+          Schema.decodeTo(Schema.String, {
+            decode: SchemaGetter.passthrough(),
+            encode: SchemaGetter.transform((value: string) => {
+              projected.push("encode")
+              return value
+            }),
+          }),
+        )
         const Denied = Schema.TaggedStruct("Denied", { at: Schema.FiniteFromString })
         const surface = View.make(TicketChart).withView(
           "public",
-          TicketChart.select(Query.of<string>("visible")),
+          TicketChart.select(
+            Query.map(Query.of("visible"), (value) => {
+              projected.push("select")
+              return value
+            }),
+          ),
           {
-            schema: Schema.String,
+            schema: visible,
             error: Denied,
             authorize: ({ id, position }) =>
               Effect.suspend(() => {
@@ -196,6 +211,7 @@ export function views<E>(layer: EngineFactory<E>) {
           "private name",
         )
         expect(access).toEqual([1, 2, 2, 2])
+        expect(projected).toEqual(["select", "encode"])
         expect(yield* Effect.flip(engine.readView({ ...surface }, id, "public"))).toBeInstanceOf(
           Engine.UnknownView,
         )

@@ -1,8 +1,10 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Exit, Option, Schema } from "effect"
+import { Cause, Effect, Exit, Option, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import {
   Activity,
   Query,
+  Resource,
   Rules,
   Simulator,
   State,
@@ -66,15 +68,23 @@ it("same-macrostep re-entry keeps only pass 2 sends and its own Activity identit
     expect(forge(2, m.ordinal)).toBe(m.ref)
     expect(forge(1, m.ordinal)).not.toBe(m.ref)
     expect(forge(2, m.ordinal + 1)).not.toBe(m.ref)
-    expect(
-      Kernel.step(d.snapshot.program, d.snapshot, {
-        ...m,
-        ref: forge(1, m.ordinal),
-        _tag: "ChildOutcome",
-        through: 0,
-        exit: Exit.succeed(undefined),
-      }).outcome,
-    ).toBe("Stale")
+    const deliver = (ref: string) =>
+      Kernel.step(
+        d.snapshot.program,
+        d.snapshot,
+        m === d.snapshot.children[0]
+          ? { ...m, ref, _tag: "ChildOutcome", through: 0, exit: Exit.die("child failed") }
+          : {
+              ...m,
+              ref,
+              _tag: "Progress",
+              packet: { _tag: "Begin", ref, attempt: m.attempt, epoch: 1, delivery: 1 },
+            },
+        { ownerEpoch: 1 },
+      )
+    expect(deliver(forge(1, m.ordinal)).outcome).toBe("Stale")
+    expect(deliver(forge(2, m.ordinal + 1)).outcome).toBe("Stale")
+    expect(deliver(m.ref).outcome).toBe("Handled")
   }
 })
 it.effect("a newborn child receives exactly the surviving entry message", () =>
@@ -316,3 +326,129 @@ it("limits the combined number of keyed members without committing partial birth
     Kernel.boot(p, undefined, { maximumDynamicOccurrencesPerInstance: 3 }).snapshot.activities,
   ).toHaveLength(1)
 })
+
+it.effect("batch Done keeps each keyed Exit, including the full Cause of a handled defect", () =>
+  Effect.gen(function* () {
+    const Check = Activity.make("Check", { success: Schema.Int, error: Schema.String }).batch("Checks")
+    const keys = ["", "__proto__", "z"]
+    const record = Schema.Record(Schema.String, Schema.Exit(Schema.Int, Schema.String, Schema.Defect()))
+    class Review extends State.Atomic<Review>()("Review", {
+      results: Schema.Array(record).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+    }) {
+      static rules = Rules.of<typeof Review>()(this, ({ invoke, on }) => [
+        invoke(Check, () => keys),
+        on(Check.MemberDefect),
+        on(Check.Done).update(Review, ({ state, event }) => ({ results: [...state.results, event.value] })),
+      ])
+    }
+    const start = yield* Simulator.make(Statechart.make(Review))
+    const defect = Cause.combine(Cause.fail("context"), Cause.die("broken"))
+    const failed = ok(start.reject(Check, defect, { key: "z" }))
+    const refused = ok(failed.reject(Check, Cause.fail("declined"), { key: "__proto__" }))
+    expect(Option.getOrThrow(refused.snapshot.at(Review)).results).toEqual([])
+    const done = ok(refused.resolve(Check, 42, { key: "" }))
+    const { results } = Option.getOrThrow(done.snapshot.at(Review))
+    expect(results).toHaveLength(1)
+    expect(Object.keys(results[0]!)).toEqual(keys)
+    expect(results[0]).toEqual({
+      "": Exit.succeed(42),
+      ["__proto__"]: Exit.fail("declined"),
+      z: Exit.failCause(defect),
+    })
+  }),
+)
+
+it.effect("exceeding the shared family limit leaves running work and its grants intact", () =>
+  Effect.gen(function* () {
+    const Add = Schema.TaggedStruct("Add", {})
+    const Remove = Schema.TaggedStruct("Remove", {})
+    const Pool = Resource.make("Pool", { key: Schema.String, resource: Schema.String })
+    const Hold = Activity.make("Hold", {
+      input: Schema.Struct({ permit: Pool.Input }),
+      success: Schema.Never,
+    }).each("Holds")
+    const Kids = receiver.each("Kids")
+    const Alarms = Timer.relative("Alarm").each("Alarms")
+    class Team extends State.Atomic<Team>()("Team", {
+      keys: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(["a", "b"]))),
+    }) {
+      static rules = Rules.of<typeof Team>()(this, ({ provide, invoke, arm, spawn, on }) => [
+        provide(Pool),
+        spawn(Kids, ({ state }) => state.keys.map((key) => [key, { pass: 1 }] as const)),
+        invoke(Hold, ({ state }) => state.keys.map((key) => [key, { permit: Pool.acquire(key) }] as const)),
+        on(Hold.MemberError),
+        arm(Alarms, ({ state }) => state.keys),
+        on(Add).update(Team, ({ state }) => ({ keys: [...state.keys, "c"] })),
+        on(Remove).update(Team, () => ({ keys: ["a"] })),
+      ])
+    }
+    const team = Statechart.make(Team, { accepts: [Add, Remove] })
+    const engine = yield* Engine.StatechartEngine
+    const started: string[] = []
+    const released: string[] = []
+    const provider = Pool.toLayer(
+      Pool.of({
+        acquire: ({ key }) => Effect.succeed(key),
+        release: () => Effect.void,
+        releaseGrant: ({ key }) =>
+          Effect.sync(() => {
+            released.push(key)
+          }),
+      }),
+    )
+    yield* receiver.register()
+    yield* team
+      .register({
+        activities: {
+          Hold: ({ input }) =>
+            Effect.andThen(
+              Effect.sync(() => started.push(input.permit)),
+              Effect.never,
+            ),
+        },
+        timers: { Alarm: () => 60000 },
+      })
+      .pipe(Effect.provide(provider))
+    const handle = (yield* team.client)(Statechart.id("team"))
+    yield* handle.start()
+    const read = Effect.gen(function* () {
+      const { providers } = yield* engine.resourceLedger(team.name, handle.id)
+      const frame = yield* handle.snapshot
+      return {
+        seq: frame.seq,
+        diary: (yield* handle.timeline()).entries,
+        grants: providers[0]!.ledger.entries,
+        work: [frame.children, frame.activities, frame.timers].map((members) =>
+          members.map(({ key, ref, status, deadline }) => ({ key, ref, status, deadline })),
+        ),
+      }
+    })
+    yield* TestClock.adjust(0)
+    const before = yield* read
+    expect(before.grants.map((g) => [g.key, g.status])).toEqual([
+      ["a", "Granted"],
+      ["b", "Granted"],
+    ])
+    expect(before.diary).toHaveLength(before.seq)
+    for (const members of before.work) expect(members.map((m) => m.key)).toEqual(["a", "b"])
+    expect(yield* Effect.flip(handle.send.Add())).toMatchObject({
+      _tag: "StepDefect",
+      law: "DynamicOccurrenceLimitExceeded",
+    })
+    yield* TestClock.adjust(0)
+    expect(yield* read).toEqual(before)
+    expect(started.toSorted()).toEqual(["a", "b"])
+    expect(released).toEqual([])
+    yield* handle.send.Remove()
+    expect((yield* handle.send.Add()).outcome).toBe("Handled")
+    yield* TestClock.adjust(0)
+    const after = yield* read
+    for (const [i, members] of after.work.entries()) {
+      expect(members.map((m) => m.key)).toEqual(["a", "c"])
+      expect(members[0]).toEqual(before.work[i]![0])
+    }
+    expect(after.grants.map((g) => g.key)).toEqual(["a", "c"])
+    expect(started.toSorted()).toEqual(["a", "b", "c"])
+    expect(released).toEqual(["b"])
+  }).pipe(Effect.provide(Engine.layerMemoryWith({ maximumDynamicOccurrencesPerInstance: 6 }))),
+)
