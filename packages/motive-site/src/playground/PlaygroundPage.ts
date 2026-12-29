@@ -1067,9 +1067,15 @@ export function PlaygroundSimulator<Msg>(
         !(live?.pinned && !live.fork) &&
         snapshot.status !== "Invalid" &&
         h.div.class("pg-events").children(
-          snapshot.trace.length === 1 &&
-            !dirty &&
-            h.p.class("pg-summary").children(renderInline(h, example.summary)),
+          live?.fork && snapshot.runningWork.length > 0
+            ? h.p
+                .class("pg-summary")
+                .children(
+                  "This fork simulates Activities and child charts without accepting results. Return to Live discards the fork. You can supply results only for work still pending on live.",
+                )
+            : snapshot.trace.length === 1 &&
+                !dirty &&
+                h.p.class("pg-summary").children(renderInline(h, example.summary)),
           snapshot.acceptedEvents.length > 0 && h.h3("Send event"),
           snapshot.acceptedEvents.map((event) => eventForm(h, event, busy, !!live?.fork)),
           !live?.fork && snapshot.runningWork.map((work) => workForm(h, work, busy)),
@@ -1081,19 +1087,15 @@ export function PlaygroundSimulator<Msg>(
               .children("Prepare v2"),
           !snapshot.acceptedEvents.length &&
             !snapshot.runningTimers.length &&
-            (snapshot.runningWork.length
-              ? live?.fork &&
-                h.p(
-                  "Forks cannot supply Activity or child chart results. Choose Return to Live to continue in the original simulation.",
-                )
-              : !snapshot.hasTimers &&
-                h.p(
-                  snapshot.status === "Done"
-                    ? "Complete. Restart to try another path."
-                    : snapshot.trace.length === 1
-                      ? "This example shows the initial state only. Choose another example to send events."
-                      : "No further actions here. Restart or choose another example.",
-                )),
+            !snapshot.runningWork.length &&
+            !snapshot.hasTimers &&
+            h.p(
+              snapshot.status === "Done"
+                ? "Complete. Restart to try another path."
+                : snapshot.trace.length === 1
+                  ? "This example shows the initial state only. Choose another example to send events."
+                  : "No further actions here. Restart or choose another example.",
+            ),
           snapshot.runningTimers.map((timer) =>
             h.div
               .key(timer.ref)

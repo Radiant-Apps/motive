@@ -15,21 +15,30 @@ export type WorkbenchScenarioId = typeof WorkbenchScenarioId.Type
 export const sectionIdSchema = Schema.Literals(curriculum.map(({ id }) => id))
 export type SectionId = typeof sectionIdSchema.Type
 
-export const SiteRoute = Route.union({
-  Home: Route.make("/"),
-  DocsIndex: Route.make("/docs"),
-  DocsSection: Route.make("/docs/:section", { params: { section: sectionIdSchema } }),
-  DocsLesson: Route.make("/docs/:section/:slug", {
-    params: { section: sectionIdSchema, slug: Schema.String },
-  }),
-  Playground: Route.make("/playground", {
-    search: { example: Schema.optionalKey(Schema.String) },
-  }),
-  Workbench: Route.make("/workbench", {
-    search: { scenario: Schema.optionalKey(WorkbenchScenarioId) },
-  }),
-  NotFound: Route.make("/*"),
-})
+export const walkthroughs: Route.Redirect = {
+  _tag: "Redirect",
+  path: "/walkthroughs",
+  to: () => SiteRoute.DocsLesson({ params: { section: "recipes", slug: "build-a-machine" } }),
+}
+
+export const SiteRoute = Route.union(
+  {
+    Home: Route.make("/"),
+    DocsIndex: Route.make("/docs"),
+    DocsSection: Route.make("/docs/:section", { params: { section: sectionIdSchema } }),
+    DocsLesson: Route.make("/docs/:section/:slug", {
+      params: { section: sectionIdSchema, slug: Schema.String },
+    }),
+    Playground: Route.make("/playground", {
+      search: { example: Schema.optionalKey(Schema.String) },
+    }),
+    Workbench: Route.make("/workbench", {
+      search: { scenario: Schema.optionalKey(WorkbenchScenarioId) },
+    }),
+    NotFound: Route.make("/*"),
+  },
+  walkthroughs,
+)
 export type SiteRoute = typeof SiteRoute.Type
 
 export interface SourceHighlightRange {
@@ -153,7 +162,15 @@ export interface LessonBeatTraceEntry {
   readonly activePaths: ReadonlyArray<string>
 }
 
+export interface LessonLogEntry {
+  readonly timestamp: string
+  readonly level: string
+  readonly fiberId: number
+  readonly message: readonly unknown[]
+}
+
 export interface LessonBeatSnapshot {
+  readonly logs?: readonly LessonLogEntry[]
   readonly seq: number
   readonly activePaths: ReadonlyArray<string>
   readonly actions: ReadonlyArray<LessonBeatAction>

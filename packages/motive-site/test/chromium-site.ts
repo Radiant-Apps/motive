@@ -3766,6 +3766,36 @@ async function checkCallMonitor(ui: UI) {
   return levels
 }
 
+async function checkCallProgram(ui: UI) {
+  const log = '[role="log"][aria-label="Effect log"]'
+  const status = '.ms-lesson-status [role="status"]'
+  async function run() {
+    await ui.click('[data-action="run"]')
+    return ui.soon(async () => {
+      assert.equal(await read(ui, status), "Step #2 · Handled")
+      assert.equal(await ui.evaluate(all(log + " time") + ".length"), 1)
+      assert.match(await read(ui, log + " time"), /^\d{2}:\d{2}:\d{2}\.\d{3} UTC$/)
+      assert.equal(await read(ui, log + " code"), '["","Idle"] Handled ["","Connected","Connected.Live"]')
+      const fiber = await read(ui, log + " span")
+      assert.match(fiber, /^INFO · Fiber #\d+$/)
+      return fiber
+    })
+  }
+  const first = await run()
+  await ui.click('[data-action="Mute"]')
+  await ui.soon(async () => {
+    assert.equal(await read(ui, status), "Step #3 · Handled")
+    assert.equal(await ui.evaluate(get(".ms-call") + ".dataset.level"), "Muted")
+    assert.equal(await read(ui, log + " span"), first)
+  })
+  assert.notEqual(await run(), first)
+  await ui.click(".ms-lesson-status .ms-reset")
+  await ui.soon(async () => {
+    assert.equal(await read(ui, ".ms-lesson-seq"), "#1")
+    assert.equal(await read(ui, log), "Run the program to see the Effect log.")
+  })
+}
+
 async function checkCall(ui: UI) {
   const stages = []
   const selected = ".ms-lesson-beats [data-selected=true]"
@@ -3850,6 +3880,7 @@ async function checkCall(ui: UI) {
       })
       await ui.click(".ms-lesson-tabs button:first-child")
     }
+    if (n === 12) await checkCallProgram(ui)
     stages.push({ id, program, monitor, title: await read(ui, selected + " h2") })
   }
   await ui.soon(async () => {
@@ -4487,7 +4518,10 @@ async function crawl(ui: UI, chrome: Chrome, manifest: Manifest, routes: string[
   for (const path of routes) {
     await chrome.navigate(path)
     await ui.soon(async () => {
-      assert.equal(await ui.evaluate("location.pathname"), path)
+      if (path === "/walkthroughs") {
+        assert.equal(await ui.evaluate("location.pathname"), "/docs/recipes/build-a-machine")
+        assert.equal(await ui.evaluate(get("main") + "?.dataset.lesson"), "recipes/build-a-machine")
+      } else assert.equal(await ui.evaluate("location.pathname"), path)
       assert(await ui.evaluate('!!document.querySelector("main") && !!document.title'))
     })
     if (path === "/workbench") await ready(ui, "incident", "incident-42-v1", 5, { allowTimers: true })

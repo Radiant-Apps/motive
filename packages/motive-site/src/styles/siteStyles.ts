@@ -755,6 +755,26 @@ ${machineStyles}
       }
     }
     .ms-lesson-actions button:enabled:active { transform: translateY(1px); }
+    .ms-lesson-actions button[data-action="run"]:not(:hover) {
+      background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
+    }
+    .ms-lesson-actions {
+      & [data-action="Paint"] { --paint: #245dc9; }
+      & [data-action="Paint-amber"] { --paint: #d78b18; }
+      & [data-action="Paint-sage"] { --paint: #6e986d; }
+      & [data-action^="Paint"]::before {
+        content: ""; display: inline-block; inline-size: .8em; block-size: .8em;
+        margin-inline-end: .5em; border-radius: 50%; background: var(--paint);
+      }
+    }
+    .ms-program-output {
+      padding: 9px 14px; color: var(--ms-ink-muted); background: var(--ms-well);
+      border-block-end: 1px solid var(--ms-hairline); font: 480 12px/1.5 var(--ms-mono);
+      font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+    }
+    .ms-program-output > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; }
+    .ms-program-output strong { color: var(--ms-accent); }
+    .ms-program-output code { flex-basis: 100%; color: var(--ms-ink); }
     .ms-lesson-status { margin-inline-start: auto; color: var(--ms-ink-muted); font: 450 12px/1.4 var(--ms-mono); gap: 10px; }
     .ms-lesson-badge {
       display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: var(--ms-key);
@@ -1036,7 +1056,7 @@ ${machineStyles}
     .ms-prose li + li { margin-block-start: .6em; }
     .ms-prose li::marker { color: var(--ms-ink-muted); }
     .ms-prose :is(td,th) { padding: 10px 8px; }
-    .ms-prose td a { display: inline-block; min-block-size: 24px; padding-block: 3px; }
+    .ms-prose td a { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; min-block-size: 24px; padding-block: 3px; }
     .ms-prose figcaption { color: var(--ms-ink-muted); font-size: 13px; }
     .ms-prose .ms-code-frame { text-wrap: wrap; }
     .ms-callout {
@@ -1059,6 +1079,12 @@ ${machineStyles}
       .ms-table-scroll :is(th,td):first-child { min-width: 10.2em; }
       .ms-table-scroll :is(th,td):nth-child(2) { min-width: 7.7em; }
       .ms-table-scroll :is(th,td):last-child { min-width: 3.6em; }
+      #scale .ms-table-scroll {
+        & table { table-layout: fixed; }
+        & :is(th,td) { min-width: 0; }
+        & th:first-child { width: 26%; }
+        & th:nth-child(2) { width: 36%; }
+      }
     }
     .ms-prose figure .ms-code-frame { margin-block: 0 8px; }
     .ms-prose figure { margin-block: 1.5em; }

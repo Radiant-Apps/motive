@@ -152,6 +152,7 @@ export const program = Effect.gen(function* () {
   const sent = yield* call.send.Connect()
   const after = yield* call.snapshot
   yield* Effect.log(before.configuration, sent.outcome, after.configuration)
+  return { before, sent, after }
 })
 
 const live = CallLive.pipe(Layer.provideMerge(StatechartEngine.layerMemory))

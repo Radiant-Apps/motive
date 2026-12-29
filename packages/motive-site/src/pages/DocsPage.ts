@@ -32,8 +32,17 @@ export interface DocsProps<Msg> {
 }
 
 function tableCell<Msg>(h: SiteView<Msg>, cell: string) {
-  const link = /^\[([^\]]+)\]\((\/docs\/[\w/-]+#[\w-]+)\)$/u.exec(cell)
-  return h.td(link ? h.a.attr("href", link[2]!).children(link[1]!) : renderInline(h, cell))
+  // Keep code spans literal. A cell may mix prose with several guide links.
+  const parts: Array<string | View.Content<Msg>> = []
+  const tokens = /`[^`\n]+`|\[([^\]\n]+)\]\((\/(?!\/)[\w/?=&.#-]+|https:\/\/github\.com\/[\w/.-]+)\)/gu
+  let start = 0
+  for (const match of cell.matchAll(tokens)) {
+    parts.push(cell.slice(start, match.index))
+    if (match[2]) parts.push(h.a.attr("href", match[2]).children(match[1]!))
+    else parts.push(...renderInline(h, match[0]))
+    start = match.index + match[0].length
+  }
+  return h.td(...parts, cell.slice(start))
 }
 
 function blockView<Msg>(

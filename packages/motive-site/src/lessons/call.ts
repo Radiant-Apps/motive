@@ -1,5 +1,6 @@
-import type { Statechart } from "@radiantops/motive"
-import type { LessonBeatSnapshot } from "../contracts.js"
+import { Simulator, type Statechart } from "@radiantops/motive"
+import { Effect, Logger, Result } from "effect"
+import type { LessonBeatSnapshot, LessonBeatTraceEntry, LessonLogEntry } from "../contracts.js"
 import { defineLesson, excerpt } from "./authoring.js"
 import { CallChart as smallest } from "./charts/call01.js"
 import { CallChart as compound } from "./charts/call02.js"
@@ -9,7 +10,8 @@ import { CallChart as withMute } from "./charts/call05.js"
 import { CallChart as repeated } from "./charts/call06.js"
 import { CallChart as nested } from "./charts/call07.js"
 import { CallChart } from "./charts/call08.js"
-import { observed, switches } from "./runtime.js"
+import { main } from "./charts/callProgram.js"
+import { action, evidence, experiment, observed, readout, switches } from "./runtime.js"
 import { sources } from "./sources/call.js"
 
 function note(snapshot: LessonBeatSnapshot) {
@@ -29,6 +31,78 @@ function note(snapshot: LessonBeatSnapshot) {
 function model(chart: Statechart.AnyStatechart, source: string, ...focus: string[]) {
   return { chart, createRuntime: switches(chart, "standup-call", "Connect"), source, focus }
 }
+
+interface ProgramRun {
+  readonly run: Simulator.Simulator
+  readonly trace: readonly LessonBeatTraceEntry[]
+  readonly logs: readonly LessonLogEntry[]
+}
+
+// Each click runs the displayed Effect in a fresh scope. Only the snapshots
+// outlive the engine. Manual events continue from the final frame in Simulator.
+function runProgram(): ProgramRun {
+  const logs: LessonLogEntry[] = []
+  const logger = Logger.make<unknown, void>(({ date, fiber, logLevel, message }) => {
+    logs.push({
+      timestamp: date.toISOString(),
+      level: logLevel.toUpperCase(),
+      fiberId: fiber.id,
+      message: Array.isArray(message) ? message : [message],
+    })
+  })
+  const { before, sent, after } = Effect.runSync(main.pipe(Effect.provide(Logger.layer([logger]))))
+  return {
+    run: Effect.runSync(Simulator.fromSnapshot(CallChart, after)),
+    logs,
+    trace: [
+      {
+        trigger: "Start",
+        outcome: "Step",
+        seq: before.seq,
+        activePaths: before.configuration,
+        summary: before.instanceId,
+      },
+      {
+        trigger: "Connect",
+        outcome: sent.outcome === "NotStarted" ? "Unhandled" : sent.outcome,
+        seq: after.seq,
+        activePaths: after.configuration,
+        summary: after.instanceId,
+      },
+    ],
+  }
+}
+
+const finale = experiment<ProgramRun>(
+  () => ({
+    run: Effect.runSync(Simulator.make(CallChart, { name: "standup-call" })),
+    trace: [],
+    logs: [],
+  }),
+  ({ run, trace, logs }) => {
+    const { snapshot } = run
+    const view = evidence(
+      run,
+      [
+        action("run", "Run program", "preset"),
+        ...snapshot.program.manifest.accepts.map((tag) => action(tag)),
+      ],
+      [
+        readout("Instance", snapshot.instanceId),
+        readout("Status", snapshot._tag),
+        readout("snapshot.configuration", JSON.stringify(snapshot.configuration)),
+      ],
+    )
+    return { ...view, logs, trace: [...trace, ...view.trace] }
+  },
+  (state, id) =>
+    id === "run"
+      ? runProgram()
+      : {
+          ...state,
+          run: Result.getOrThrow(state.run.send({ _tag: id })),
+        },
+)
 
 // Steps 9–12 use one compiled chart and successive excerpts of its actual
 // program. The host import exists only in the final editable display source.
@@ -57,6 +131,7 @@ function registration(step: number, ...focus: string[]) {
   const program = install + imports + "\n\n" + source
   return {
     ...model(CallChart, step === 9 || step === 10 ? program : source, ...focus),
+    ...(host && { createRuntime: finale }),
     program,
     mode: host ? ("host" as const) : ("browser" as const),
   }
@@ -205,7 +280,7 @@ export const call = defineLesson({
       ...registration(12, "Layer.provideMerge", "Effect.provide", "NodeRuntime.runMain"),
       title: "Run the program in Node",
       body: "Provide `StatechartEngine.layerMemory`, wrap the run in `Effect.scoped`, and execute it with `NodeRuntime.runMain`. Closing the scope shuts down the engine cleanly.",
-      note: "Open step 12 in Playground to download the complete Node program and run it locally.",
+      note: "Press `Run program` to run the same Effect here with a fresh memory engine. After the scope closes, try `Mute` in a simulation of the last snapshot.",
     },
   ],
   proseSections: [
