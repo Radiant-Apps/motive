@@ -193,6 +193,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 !lesson.opening &&
                   lesson.id !== "events-and-transitions/match" &&
                   lesson.id !== "state-modeling/chart-and-instance" &&
+                  lesson.id !== "time/timer-done" &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&

@@ -47,13 +47,7 @@ function retired(run: Run) {
   })?.step?.snapshot.timers[0]?.ref
 }
 
-export function singleTimer(
-  model: Session,
-  site: Timer.Timer,
-  duration: number,
-  steps: number[],
-  inspectDone = false,
-) {
+export function singleTimer(model: Session, site: Timer.Timer, duration: number, steps: number[]) {
   const chart = model.SessionChart
   const createRuntime = experiment(
     () => start(chart, { [site.tag]: duration }),
@@ -62,8 +56,7 @@ export function singleTimer(
       const previous = retired(run)
       const waiting = run.snapshot.configuration.includes("Waiting")
       const last = run.trace.at(-1)!
-      const fired = run.trace.some((row) => row.op === "advance" && row.step?.committed)
-      const redelivery = inspectDone || model.Complete || model.RestartDeadline
+      const redelivery = model.Complete || model.RestartDeadline
       return evidence(
         run,
         [
@@ -72,16 +65,7 @@ export function singleTimer(
           ...(model.Complete ? [action("Complete", "Complete", "send", waiting)] : []),
           ...(model.RestartDeadline ? [action("RestartDeadline", "Restart timer", "send", waiting)] : []),
           ...(model.CancelDeadline ? [action("CancelDeadline", "Cancel timer", "send", !!current)] : []),
-          ...(redelivery
-            ? [
-                action(
-                  "retired",
-                  inspectDone ? "Redeliver retired ref" : "Fire retired ref",
-                  "preset",
-                  !!previous,
-                ),
-              ]
-            : []),
+          ...(redelivery ? [action("retired", "Fire retired ref", "preset", !!previous)] : []),
         ],
         [
           ...clock(run),
@@ -91,9 +75,6 @@ export function singleTimer(
                 readout("Current ref", current ? refEnd(current.ref) : "None"),
                 readout("Retired ref", previous ? refEnd(previous) : "None"),
               ]
-            : []),
-          ...(inspectDone
-            ? [readout("IdleDeadline.Done payload", fired ? "void (undefined)" : "Not fired")]
             : []),
           readout("Last outcome", last.reason ? last.outcome + " · " + last.reason : last.outcome),
         ],

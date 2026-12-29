@@ -368,9 +368,6 @@ const guides: Readonly<Record<string, string>> = {
   "timer-inputs-01": "Send BeginWaiting and advance 1600 ms to reach the deadline.",
   "timer-inputs-02":
     "Send BeginWaiting with 1200 ms, then ChangeDelay with 2400 ms. Check the remaining time before and after RestartDeadline.",
-  "timer-done-01":
-    "Send BeginWaiting and advance 1300 ms. Check that the step number changes while Waiting stays active.",
-  "timer-done-02": "Send BeginWaiting and advance 1300 ms. Check that Expired is active.",
   "named-timer-occurrences-01": "Send BeginWaiting and advance 1400 ms to fire Deadline.",
   "named-timer-occurrences-02":
     "Send BeginWaiting with reminderMs set to 800 and expirationMs to 1900. Advance 800 ms, check which timer remains and advance to the next deadline.",

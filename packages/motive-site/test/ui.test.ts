@@ -683,6 +683,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
       lesson.opening ||
         lesson.id === "events-and-transitions/match" ||
         lesson.id === "state-modeling/chart-and-instance" ||
+        lesson.id === "time/timer-done" ||
         lesson.id === "operations/incidents-and-parking" ||
         lesson.id === "observability/overview" ||
         lesson.id === "observability/inspect-an-instance" ||
