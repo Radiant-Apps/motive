@@ -60,10 +60,9 @@ it("keeps source and preview rules tied to the declaring state's edge across wra
     for (const tab of ["Topology", "Source"]) {
       if (tab === "Source") click(".ms-lesson-preview button")
       await expect.poll(() => get(".ms-lesson-panel").dataset.panel).toBe(tab)
-      const rules = Array.from(host.querySelectorAll("motive-code-morph [data-brush-target]")).filter(
+      const rules = Array.from(host.querySelectorAll(".ms-source-rows [data-brush-target]")).filter(
         (node) =>
-          node.textContent === "HangUp" &&
-          node.previousElementSibling?.previousElementSibling?.textContent === "on",
+          node.textContent === "HangUp" && node.parentElement?.textContent?.includes("on(HangUp, Idle)"),
       )
       expect(rules.map((rule) => rule.textContent)).toEqual(owners.map(() => "HangUp"))
       for (const owner of owners) {
@@ -72,9 +71,7 @@ it("keeps source and preview rules tied to the declaring state's edge across wra
         expect(token.tabIndex).toBe(0)
         token.focus()
         await expect.poll(() => token.hasAttribute("data-brushed")).toBe(true)
-        expect(get('[data-line="' + token.dataset.sourceLine + '"]')?.hasAttribute("data-brushed")).toBe(
-          true,
-        )
+        expect(token.closest("[data-line]")?.hasAttribute("data-brushed")).toBe(true)
         token.blur()
         await expect.poll(() => token.hasAttribute("data-brushed")).toBe(false)
         token.dispatchEvent(new PointerEvent("pointerenter"))

@@ -833,10 +833,48 @@ function sourceLines(
       const id = matches.length === 1 ? matches[0]?.id.value : targets?.get(token.text)
       return { ...token, id }
     })
-    return { ...row, items }
+    // Keep one native text flow for selection and assistive technology.
+    // Only the identifiers which respond to brushing need their own span.
+    const content: (View.Content<Message> | string)[] = []
+    let cursor = 0
+    for (const { column, text, id, key } of items) {
+      if (!id) continue
+      if (cursor < column) content.push(row.text.slice(cursor, column))
+      content.push(
+        h.span
+          .key(key)
+          .class("ms-brush-token")
+          .attrs({
+            tabindex: "0",
+            "data-brush-key": key,
+            "data-brush-target": id,
+            "data-brushed": hovered === id ? "" : undefined,
+          })
+          // At the leading edge of a focusable span Chromium places the
+          // caret in the preceding text node, then cancels drag selection.
+          // Let the native press place its caret before restoring tab focus.
+          .on("mousedown", ({ button }) => {
+            if (button !== 0) return
+            const token = document.querySelector<HTMLElement>('[data-brush-key="' + key + '"]')
+            if (!token) return
+            token.removeAttribute("tabindex")
+            requestAnimationFrame(() => {
+              token.tabIndex = 0
+            })
+          })
+          .on("click", { _tag: "Brush", id })
+          .on("pointerenter", { _tag: "Brush", id })
+          .on("pointerleave", { _tag: "Brush", id: null })
+          .on("focus", { _tag: "Brush", id })
+          .on("blur", { _tag: "Brush", id: null })
+          .children(text),
+      )
+      cursor = column + text.length
+    }
+    if (cursor < row.text.length) content.push(row.text.slice(cursor))
+    return { ...row, items, content }
   })
-  // Every token is a direct sibling. Grouping by row would replace a node
-  // whenever an edit moved it to a different line.
+  // Only the paint layer is flat. Tokens can cross rows without remounting.
   return scrollRegion(h, beat.playgroundExampleId)
     .attrs({
       class: "ms-code-scroll",
@@ -849,7 +887,7 @@ function sourceLines(
       h.pre(
         h.code.style({ "--ms-digits": String(digits) }).children(
           h.span.class("ms-source-rows").children(
-            rows.map(({ line, items, changed, highlighted, text, fold, collapsed }) =>
+            rows.map(({ line, items, changed, highlighted, content, fold, collapsed }) =>
               h.span
                 .key(String(line))
                 .class("ms-code-line")
@@ -865,7 +903,7 @@ function sourceLines(
                     .class("ms-line-number")
                     .attr("aria-hidden", "true")
                     .children(changed && h.span("+"), String(line)),
-                  h.span.class("ms-source").children(text || h.br),
+                  h.span.class("ms-source").children(content.length ? content : h.br),
                   fold &&
                     h.button
                       .class("ms-import-fold")
@@ -879,40 +917,31 @@ function sourceLines(
                 ),
             ),
           ),
-          morphCanvas(h, beat.playgroundExampleId + "/" + expanded.join(",")).children(
-            rows.flatMap(({ line, items }, row) =>
-              items.map(({ text, kind, id, column, key, entering, after }, i) => {
-                const token = h.span
-                  .key(key)
-                  .attrs({
-                    "data-token": kind,
-                    "data-source-key": key,
-                    "data-source-line": String(line),
-                    "data-entering": entering ? "" : undefined,
-                  })
-                  .style({
-                    "--position": "translate(" + column + "ch," + row + "lh)",
-                    ...(entering && {
-                      "--source-highlight-before": (i === 0 ? column : 0) + "ch",
-                      "--source-highlight-after": after + "ch",
-                    }),
-                  })
-                if (!id) return token.attr("aria-hidden", "true").children(text)
-                return token
-                  .class("ms-brush-token")
-                  .attrs({
-                    tabindex: "0",
-                    "data-brush-target": id,
-                    "data-brushed": hovered === id ? "" : undefined,
-                  })
-                  .on("pointerenter", { _tag: "Brush", id })
-                  .on("pointerleave", { _tag: "Brush", id: null })
-                  .on("focus", { _tag: "Brush", id })
-                  .on("blur", { _tag: "Brush", id: null })
-                  .children(text)
-              }),
+          morphCanvas(h, beat.playgroundExampleId + "/" + expanded.join(","))
+            .attr("aria-hidden", "true")
+            .children(
+              rows.flatMap(({ line, items }, row) =>
+                items.map(({ text, kind, id, column, key, entering, after }, i) => {
+                  return h.span
+                    .key(key)
+                    .attrs({
+                      "data-token": kind,
+                      "data-source-key": key,
+                      "data-source-line": String(line),
+                      "data-entering": entering ? "" : undefined,
+                      "data-brushed": hovered === id ? "" : undefined,
+                    })
+                    .style({
+                      "--position": "translate(" + column + "ch," + row + "lh)",
+                      ...(entering && {
+                        "--source-highlight-before": (i === 0 ? column : 0) + "ch",
+                        "--source-highlight-after": after + "ch",
+                      }),
+                    })
+                    .children(text)
+                }),
+              ),
             ),
-          ),
         ),
       ),
     )

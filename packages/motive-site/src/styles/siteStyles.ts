@@ -856,10 +856,12 @@ ${machineStyles}
       grid-template-columns: var(--source-gutter) 1fr; column-gap: 0; padding-inline: 0 12px;
       border-inline-start: 0; block-size: 1lh;
     }
+    /* Scroll to the same row before the custom element upgrades as on later beats. */
+    [data-long-preview] [data-reveal] { scroll-initial-target: nearest; }
     .ms-lesson-source .ms-source-rows [data-highlight] { box-shadow: inset 2px 0 var(--ms-accent); }
     .ms-lesson-source .ms-source-rows .ms-line-number { width: auto; margin-inline: 4px 9px; }
     .ms-source-rows .ms-source { color: transparent; forced-color-adjust: none; }
-    .ms-source-rows .ms-source::selection { color: transparent; background: var(--ms-accent-soft); }
+    .ms-source-rows :is(.ms-source, .ms-brush-token)::selection { color: transparent; background: var(--ms-accent-soft); }
     .ms-lesson-source button.ms-import-fold {
       position: absolute; left: 0; padding: 0; min-block-size: 24px; inline-size: 24px; user-select: none;
       margin-top: -2px; font: 600 18px/1 var(--ms-mono); background: var(--ms-code-bg);
@@ -884,21 +886,24 @@ ${machineStyles}
       left: calc(-1 * var(--source-highlight-before)); right: calc(-1 * var(--source-highlight-after));
       background: color-mix(in oklch, var(--ms-ok) 10%, transparent);
     }
-    .ms-brush-token { cursor: crosshair; pointer-events: auto; }
+    .ms-brush-token { cursor: text; }
     .ms-brush-token:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 1px; }
-    motive-code-morph .ms-brush-token[data-brushed] {
+    motive-code-morph [data-token][data-brushed] {
       background: var(--ms-accent); color: var(--ms-on-accent); border-radius: 2px;
     }
-    motive-code-morph .ms-brush-token[data-brushed]::before { display:none; }
+    motive-code-morph [data-token][data-brushed]::before { display:none; }
     @media (forced-colors: active) {
       motive-code-morph [data-entering] { text-decoration: underline; }
-      .ms-source-rows .ms-source::selection { background: Highlight; }
+      .ms-source-rows :is(.ms-source, .ms-brush-token)::selection { background: Highlight; }
       .ms-call { --ms-well: Canvas; --ms-hairline: GrayText; --ms-border: CanvasText; color: CanvasText; }
       .ms-call svg { forced-color-adjust: none; }
       .ms-call[data-level="Live"] svg { color: Highlight; }
       .ms-call[data-level="Muted"] .ms-call-slash { color: CanvasText; }
       .ms-call-action:enabled { border-color: ButtonText; }
-      .ms-brush-token[data-brushed], .ms-brush-token:focus-visible { outline: 2px solid Highlight; }
+      motive-code-morph [data-token][data-brushed] {
+        forced-color-adjust: none; background-color: Highlight; color: HighlightText;
+      }
+      .ms-brush-token:focus-visible { outline: 2px solid Highlight; }
     }
     .ms-lesson-preview { display: none; }
     @media (width >= 1024px) {

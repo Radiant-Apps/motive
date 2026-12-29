@@ -251,11 +251,14 @@ async function chromium(directory: string, url: string, { clock = false } = {}) 
       ms,
       () => saw(expression, evaluate),
     )
-  async function navigate(path?: string) {
+  async function loadDocument(path?: string) {
     const loaded = once(loads, sessionId)
     if (path === undefined) await send("Page.reload", { ignoreCache: true })
     else await send("Page.navigate", { url: url + path })
     await watch("the load of " + (path ?? "the same page"), bounded("document load", loaded, 60_000))
+  }
+  async function navigate(path?: string) {
+    await loadDocument(path)
     await wait('document.documentElement?.dataset.hydrated === "true"')
   }
   const worker = () => soon(readWorker)
@@ -285,7 +288,19 @@ async function chromium(directory: string, url: string, { clock = false } = {}) 
     assert.deepEqual(locks, ["motive-site-workbench"])
     return { url: workers[0]!.url, databases, locks }
   }
-  return { version, call, send, evaluate, wait, exceptions, dedicated, navigate, worker, shutdown }
+  return {
+    version,
+    call,
+    send,
+    evaluate,
+    wait,
+    exceptions,
+    dedicated,
+    loadDocument,
+    navigate,
+    worker,
+    shutdown,
+  }
 }
 
 /** The name of each script, stylesheet and data file in this build, by the name without its hash. */
@@ -1231,7 +1246,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     .filter(pageElement)
     .filter(
       (el) =>
-        !el.matches("style,script,option,.ms-source-rows .ms-source") &&
+        !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
         ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) ||
           el.matches("input,select,textarea")),
     )
@@ -3636,6 +3651,117 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
   await ui.click(".ms-lesson .ms-copy")
   await ui.wait("!!window.copied")
   assert.equal(await ui.evaluate("window.copied"), selection)
+  const position = () =>
+    ui.evaluate(`(() => {
+    const pane = document.querySelector(".ms-lesson-source .ms-code-scroll")
+    const row = pane.querySelector("[data-reveal]")
+    return { line: Number(row?.dataset.line), top: pane.scrollTop,
+      inset: row?.getBoundingClientRect().top - pane.getBoundingClientRect().top,
+      padding: parseFloat(getComputedStyle(pane).paddingTop) }
+  })()`)
+  await scrollToBeat(ui, "#beat-2")
+  await ui.settleLesson()
+  const later = await position()
+  await scrollToBeat(ui, "#beat-1")
+  await ui.settleLesson()
+  const earlier = await position()
+  assert.equal(earlier.line, 10)
+  assert(earlier.inset >= 0 && earlier.inset <= earlier.padding + 1, JSON.stringify(earlier))
+  assert(later.top > earlier.top, JSON.stringify({ later, earlier }))
+}
+
+async function checkLongPreview(ui: UI, chrome: Chrome) {
+  const path = "/docs/side-effects/activity-error"
+  const visible = () =>
+    ui.evaluate(`(() => {
+    const pane = document.querySelector("[data-long-preview]")
+    const {top, bottom} = pane.getBoundingClientRect()
+    return [...pane.querySelectorAll("[data-line]")].filter(row => {
+      const rect = row.getBoundingClientRect()
+      return rect.top >= top && rect.bottom <= bottom
+    }).map(row => Number(row.dataset.line))
+  })()`)
+  await ui.send("Emulation.setScriptExecutionDisabled", { value: true })
+  try {
+    await chrome.loadDocument(path)
+  } finally {
+    await ui.send("Emulation.setScriptExecutionDisabled", { value: false })
+  }
+  await ui.evaluate("document.fonts.ready.then(() => true)")
+  await ui.frames()
+  assert.notEqual(await ui.evaluate("document.documentElement.dataset.hydrated"), "true")
+  const initial = await visible()
+  assert.deepEqual(initial, [23, 24, 25, 26, 27, 28, 29, 30, 31])
+  await chrome.navigate(path)
+  await ui.settleLesson()
+  assert.deepEqual(await visible(), initial)
+}
+
+async function checkSourceAccess(ui: UI) {
+  const token = ".ms-source-rows [data-brush-target]"
+  const canvas = get("motive-code-morph")
+  assert.equal(await ui.evaluate(canvas + '.getAttribute("aria-hidden")'), "true")
+  assert(
+    await ui.evaluate(`[${canvas}, ...${canvas}.querySelectorAll("*")].every(el =>
+    el.tabIndex < 0 && getComputedStyle(el).pointerEvents === "none")`),
+  )
+  const { nodes } = await ui.send("Accessibility.getFullAXTree")
+  const region = nodes.find((n) => n.role?.value === "region" && n.name?.value === "Source excerpt")
+  assert(region)
+  const tree = new Map(nodes.map((n) => [n.nodeId, n]))
+  function text(node: Protocol.Accessibility.AXNode): string {
+    if (!node.ignored && node.role?.value === "StaticText") return node.name?.value
+    return (node.childIds ?? []).map((id) => text(tree.get(id)!)).join("")
+  }
+  const expected = await ui.evaluate(
+    all(".ms-source-rows .ms-source") + '.map(el => el.textContent).join("")',
+  )
+  assert.match(expected, /class Call extends/)
+  assert.equal(text(region).replaceAll(/\s/gu, ""), expected.replaceAll(/\s/gu, ""))
+
+  // Begin inside a brushable identifier and drag past its inline boundary.
+  const box = await ui.rect(token)
+  const start = { x: box.left + 1, y: box.top + box.height / 2 }
+  const selected = "Call extends State"
+  const end = { x: box.left + (box.width * selected.length) / 4, y: start.y }
+  await ui.mouse("mouseMoved", start)
+  await ui.wait(get(token) + '.hasAttribute("data-brushed")')
+  await ui.mouse("mousePressed", start)
+  await ui.mouse("mouseMoved", end, true)
+  await ui.mouse("mouseReleased", end)
+  assert.equal(await ui.evaluate("getSelection().toString()"), selected)
+  await ui.evaluate("getSelection().removeAllRanges(); document.activeElement.blur()")
+  await ui.mouse("mouseMoved", { x: 1, y: 1 })
+  await ui.send("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "forced-colors", value: "active" },
+      { name: "prefers-reduced-motion", value: "reduce" },
+    ],
+  })
+  await ui.evaluate(get(".ms-lesson-preview .ms-code-scroll") + ".focus({preventScroll:true})")
+  await ui.key("Tab")
+  await ui.wait(
+    get(token) +
+      ' === document.activeElement && !!document.querySelector("motive-code-morph [data-brushed]")',
+  )
+  await ui.capture("forced", 1440, 900)
+  const paint = await ui.evaluate(`(() => {
+    const node = document.querySelector("motive-code-morph [data-brushed]")
+    const style = getComputedStyle(node)
+    return { text: node.textContent, adjust: style.forcedColorAdjust,
+      ink: style.color, background: style.backgroundColor,
+      outline: getComputedStyle(document.activeElement).outlineWidth,
+      decoration: getComputedStyle(document.querySelector("motive-code-morph [data-entering]")).textDecorationLine }
+  })()`)
+  assert.equal(paint.text, "Call")
+  assert.equal(paint.adjust, "none")
+  assert.notEqual(paint.ink, paint.background)
+  assert(parseFloat(paint.outline) >= 2)
+  assert.match(paint.decoration, /underline/)
+  await ui.evaluate("document.activeElement.blur()")
+  await ui.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "dark" }],
+  })
 }
 
 async function checkScrollytelling(ui: UI, chrome: Chrome) {
@@ -3671,7 +3797,8 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
         cancelAnimationFrame(id)
         return { text: node.textContent, retained: node.isConnected &&
           canvas.querySelector('[data-source-key="' + key + '"]') === node,
-          frames: frames.size, animations, diagramMorph, target: node.dataset.brushTarget }
+          frames: frames.size, animations, diagramMorph,
+          target: document.querySelector('[data-brush-key="' + key + '"]')?.dataset.brushTarget }
       }
     })()`)
   const finish = async (reduced = false) => {
@@ -3692,6 +3819,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
     return stats.textContrast
   }
   await ui.viewport(1440, 900, "light")
+  await checkLongPreview(ui, chrome)
   await checkImportFold(ui, chrome)
   await chrome.navigate("/docs/state-modeling/atomic-states")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
@@ -3730,6 +3858,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   const generic = await finish()
   assert(generic.animations > 0)
   const darkContrast = await contrast()
+  await checkSourceAccess(ui)
   await scroll(3)
   await ui.click('[data-action="Connect"]')
   await scroll(6)
@@ -3748,7 +3877,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   assert.equal(consolidated.target, "transition:Connected#0")
   assert(consolidated.diagramMorph, JSON.stringify(consolidated))
   await checkCallRules(ui, 8)
-  const lifted = 'motive-code-morph [data-brush-target="transition:Connected#0"]'
+  const lifted = '.ms-source-rows [data-brush-target="transition:Connected#0"]'
   const pos = await ui.rect(lifted)
   await ui.mouse("mouseMoved", { x: pos.left + pos.width / 2, y: pos.top + pos.height / 2 })
   await ui.wait(
@@ -3758,7 +3887,9 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   await ui.wait("!" + get(lifted) + '.hasAttribute("data-brushed")')
   // Reverse an unfinished lift. The first frame after the patch starts
   // at the actual painted point, even though the owner's row has changed.
-  await ui.evaluate("window.lifted = " + get(lifted) + "; true")
+  const key = await ui.evaluate(get(lifted) + ".dataset.brushKey")
+  const visual = get('motive-code-morph [data-source-key="' + key + '"]')
+  await ui.evaluate("window.lifted = " + visual + "; true")
   await scroll(7)
   const reversal = await ui.evaluate(`new Promise(resolve => {
     const node = window.lifted
@@ -3768,7 +3899,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
       observer.disconnect()
       requestAnimationFrame(() => {
         const after = node.getBoundingClientRect()
-        resolve({ moving, retained: node === ${get(lifted)},
+        resolve({ moving, retained: node === ${visual},
           jump: Math.hypot(after.x - before.x, after.y - before.y) })
       })
     })
@@ -3887,7 +4018,7 @@ async function checkCallRules(ui: UI, n: number) {
   })
   for (const owner of owners) {
     const id = "transition:" + owner + "#0"
-    const token = get('motive-code-morph [data-brush-target="' + id + '"]')
+    const token = get('.ms-source-rows [data-brush-target="' + id + '"]')
     const route = get('.ms-lesson-drawing [data-route="' + id + '"]')
     const anchor = get('.ms-lesson-drawing [data-anchor="' + id + '"]')
     await ui.evaluate(token + ".focus({preventScroll:true})")

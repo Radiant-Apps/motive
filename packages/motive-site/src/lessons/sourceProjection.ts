@@ -49,7 +49,7 @@ export function projectSource(
     range.start = raw.findIndex((line) => line.startsWith("export class Connected "))
     range.end = raw.findIndex((line) => line.startsWith("export class Muted ")) + 3
   }
-  const reveal = wrapping
+  const requested = wrapping
     ? raw.findIndex((line) => line.startsWith("export class Idle ")) + 1
     : Math.max(1, (frame.highlightLines[0]?.startLine ?? 1) - 3)
   const long = preview && range.end - range.start > 9 && !wrapping
@@ -121,5 +121,8 @@ export function projectSource(
       })
     if (text.startsWith("}") || (declaration && text.endsWith("{}"))) owner = undefined
   }
+  // A collapsed import can swallow the requested context line. Choose
+  // the next displayed row so a previous beat's scroll position never wins.
+  const reveal = lines.find(({ line }) => line >= requested)?.line ?? lines.at(-1)?.line
   return { lines, long, reveal, digits: String(raw.length).length }
 }
