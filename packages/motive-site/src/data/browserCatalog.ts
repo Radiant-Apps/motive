@@ -212,8 +212,11 @@ export function createBrowserCatalog() {
       lessons.set(id, publication.lesson)
       for (const example of publication.examples) examples.set(example.id, example)
       if (extraPrograms.some((item) => item.lessonId === id)) {
-        const { wave2eExtraExamples } = await import("../lessons/wave2e/index.js")
-        for (const example of wave2eExtraExamples) examples.set(example.id, example)
+        const programs =
+          id === "side-effects/activities-and-invoke"
+            ? (await import("../lessons/activities.js")).activityExamples
+            : (await import("../lessons/wave2e/index.js")).wave2eExtraExamples
+        for (const example of programs) examples.set(example.id, example)
       }
       pending.delete(id)
     })

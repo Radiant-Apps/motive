@@ -1342,6 +1342,13 @@ function viewportSlice<const T>(sizes: readonly T[]) {
   return sizes.filter((_, i) => i % 2 === Number(shard) - 1)
 }
 
+async function checkFlightRecorder(ui: UI) {
+  await ui.wait(get('[data-explorable="flight"] [data-command="submit"]:enabled') + " !== null")
+  assert.equal(await ui.evaluate(all("[data-explorable]") + ".length"), 3)
+  assert.equal(await ui.evaluate(all(".ms-lesson-panel, .ms-exercises") + ".length"), 0)
+  assert.equal(await ui.evaluate(get('[data-explorable="flight"] a') + ".search"), "?example=review-01")
+}
+
 async function visual(
   ui: UI,
   width: number,
@@ -1376,7 +1383,8 @@ async function visual(
     await ui.frames()
   }
   if (chart) await checkDiagramFit(ui, ".site-workbench")
-  if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
+  if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
+  else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
   if (
     width >= 1280 &&
@@ -2703,7 +2711,7 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/start/crash-course", ["crash-course", 5]],
   ["/docs/state-modeling/atomic-states", ["atomic-states", 4]],
   ["/docs/events-and-transitions/guards", ["guards", 3]],
-  ["/docs/side-effects/activities-and-invoke", ["activities", 2]],
+  ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
   ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
   ["/docs/versioning-and-migrations/migrations", ["migrations", 3]],
@@ -2930,7 +2938,7 @@ async function checkDecline(ui: UI, reason: string) {
 
 async function checkActivities(ui: UI) {
   const samples = [
-    ["review-02", "resolve", ".pg-inspect", "Accepted"],
+    ["review-02", "resolve", ".pg-inspect", "Charged"],
     ["checkout-04", "resolve", ".pg-running", "Done"],
     ["checkout-04", "reject", ".pg-running", "Error"],
     ["draft-03", "resolve", ".pg-inspect", "revision-1"],
@@ -4695,7 +4703,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
     await ui.soon(async () => {
       assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.lesson"), path.slice(6))
       assert.equal(await ui.evaluate(all("[data-select-beat]") + ".length"), count)
-      assert(await ui.evaluate(all(".ms-exercises li") + ".length > 0"))
+      assert.equal(await ui.evaluate(all(".ms-exercises li") + ".length > 0"), count > 0)
       assert((await ui.evaluate(get(".ms-lesson-sidebar [aria-current=page]") + ".pathname")) === path)
     })
     if (["persistence", "migrations", "deployment"].includes(name)) {
@@ -4712,6 +4720,12 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         bottom: current.bottom,
         scroll: await ui.evaluate(get(".ms-lesson-sidebar") + ".scrollTop"),
       }
+    }
+    if (name === "activities") {
+      await checkFlightRecorder(ui)
+      assert((await ui.rect('[data-explorable="flight"]')).bottom <= 900)
+      await cover(ui, name)
+      continue
     }
     diagrams[name] = await checkDiagramFit(ui, ".ms-lesson-drawing")
     zoom[name] = await ui.evaluate(get(".ms-lesson-drawing [data-camera]") + ".getScreenCTM().a")

@@ -3,7 +3,9 @@
   "printWidth": 108,
   "overrides": [
     {
-      "files": ["packages/motive-site/src/lessons/charts/{checkout,approval}.ts"],
+      "files": [
+        "packages/motive-site/src/lessons/charts/{checkout,approval,orderChart,chargeSimulation}.ts"
+      ],
       "options": { "printWidth": 76 }
     },
     {

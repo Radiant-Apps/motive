@@ -4,7 +4,7 @@ import { checkout } from "./checkout.js"
 import { atomic } from "./atomic.js"
 import { queries } from "./queries.js"
 import { guards } from "./guards.js"
-import { activities } from "./activities.js"
+import { activities, activityExamples } from "./activities.js"
 import { resources } from "./resources.js"
 import { persistence } from "./persistence.js"
 import { migrations } from "./migrations.js"
@@ -47,9 +47,10 @@ const ordered = curriculum.flatMap(({ pages }) =>
   }),
 )
 export const lessons = ordered.map((item) => item.lesson)
+export const extraExamples = [...wave2eExtraExamples, ...activityExamples]
 export const playgroundExamples = [
   ...builtInPlaygroundExamples,
-  ...wave2eExtraExamples,
+  ...extraExamples,
   ...ordered.flatMap((publication) => publication.examples),
 ]
 const examples = new Map(playgroundExamples.map((example) => [example.id, example]))

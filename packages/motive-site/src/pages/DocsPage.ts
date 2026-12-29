@@ -385,7 +385,8 @@ function sectionIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog, section: Curr
                       .attr("href", lessonUrl(lesson))
                       .children(
                         h.h2(lesson.title),
-                        h.span.class("ms-guide-count").children(count(lesson.beats.length, "step")),
+                        lesson.beats.length > 0 &&
+                          h.span.class("ms-guide-count").children(count(lesson.beats.length, "step")),
                         arrow(h),
                         h.p(renderInline(h, lesson.summary || lesson.deck)),
                       )

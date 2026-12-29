@@ -75,9 +75,10 @@ const featured = new Set([
   "/workbench?scenario=ticket",
 ])
 
-// These constructors recur throughout complete listings. Prefer the first
-// explanation of each constructor when that page is in the active catalog.
+// These identifiers recur throughout lessons. Prefer the first
+// explanation of each when that page is in the active catalog.
 const introductions = new Map([
+  ["workoutcomeneedshandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ["query.option", "/docs/data-and-queries/query-option#beat-2"],
   ["releasegrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
   ["statechart.make", "/docs/state-modeling/chart-and-instance#beat-1"],
