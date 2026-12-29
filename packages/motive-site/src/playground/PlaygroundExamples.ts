@@ -438,12 +438,6 @@ const hostGuides: Readonly<Record<string, string>> = {
     "Inspect the read-only SQL query for a Fulfillment checkpoint. Edit the target ID and typecheck the reader.",
   "committed-inspection-and-provenance-02":
     "Trace the SQL outbox cursor through seq and actionIndex. Remove the second field to see why TypeScript requires both.",
-  "incidents-and-parking-01":
-    "Download the program to see how a failed Check Activity parks the order. Find the incident ID in listParked for a later redriveParked request.",
-  "incidents-and-parking-02":
-    "Inspect how the host looks up an incident and a prior request separately. Edit the request ID and typecheck the lookup.",
-  "incidents-and-parking-03":
-    "Copy the redriveOutbox call that retries exhausted Pick and Label notifications while the order stays parked. Follow redriveParked to the Check result.",
   "build-a-machine-02":
     "Inspect the scoped memory engine that starts ticket-42. Edit the ticket ID and typecheck the startup code.",
   "views-and-rpc-02":

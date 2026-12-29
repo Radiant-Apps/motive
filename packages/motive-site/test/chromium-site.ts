@@ -478,14 +478,24 @@ function driver({ send, evaluate: ask, wait }: Chrome) {
         (a.pending || a.playState === "running") && a.effect?.getTiming().iterations !== Infinity &&
         a.animationName !== "motive-wire-flow")`)
   }
-  async function capture(name: string, width?: number, height?: number, directory = screenshots) {
+  async function capture(
+    name: string,
+    width?: number,
+    height?: number,
+    directory = screenshots,
+    clip?: Protocol.Page.Viewport,
+  ) {
     const failure = name.startsWith("failure-")
     if (name !== "scrolly-source" && !failure && (await evaluate('!!document.querySelector(".ms-lesson")')))
       await settleLesson()
     // Still wait for lesson layout and run all the viewport checks in visual().
     if (!failure && process.argv[2]?.startsWith("pages-") && process.env.MOTIVE_CAPTURE_PAGES !== "1")
       return false
-    const { data } = await send("Page.captureScreenshot", { format: "png", fromSurface: true })
+    const { data } = await send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      ...(clip && { clip, captureBeyondViewport: true }),
+    })
     const png = Buffer.from(data, "base64")
     if (width !== undefined)
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], "PNG dimensions")
@@ -6222,7 +6232,308 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
   ui: UI
   reopen: () => Promise<Site>
 }
+async function checkIncidents(ui: UI, chrome: Chrome) {
+  const samples = []
+  const path = "/docs/operations/incidents-and-parking"
+  const bench = '[data-explorable="supervision"]'
+  const consolePanel = '[data-explorable="recovery"]'
+  for (const [width, height] of [
+    [1440, 900],
+    [768, 1024],
+    [390, 844],
+    [320, 844],
+  ] as const) {
+    for (const theme of themes) {
+      await ui.viewport(width, height, theme, 2)
+      await chrome.navigate(path)
+      await ui.wait(get(bench) + "?.checkVisibility() && " + get(consolePanel) + "?.checkVisibility()")
+      await ui.wait(get(consolePanel) + ".getAttribute('aria-busy') === 'false'")
+      assert.equal(
+        await ui.evaluate(get('[data-command="summary"]') + ".getAttribute('aria-pressed')"),
+        "true",
+      )
+      const original = await read(ui, ".ip-summary .ip-id")
+      assert.match(original, /^incident-[0-9a-f-]{36}$/u)
+      assert.equal(await read(ui, '[data-command="current"] .ip-id'), original)
+      assert.match(
+        await read(ui, ".ip-summary"),
+        /origin: Activity.*seq\s#1.*Die.*Payload-free Evidence.*duties.*Outcome.*Failed/su,
+      )
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.frames()
+      const clicks: string[] = []
+      const pictures: string[] = []
+      const overflow: number[] = []
+      let minWidth = Infinity
+      let minHeight = Infinity
+      const check = async () => {
+        await ui.frames()
+        const excess = await ui.evaluate(
+          "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+        )
+        const targets = await ui.evaluate(`(() => {
+          const controls = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[tabindex="0"]')]
+            .filter(el => el.checkVisibility({visibilityProperty:true}))
+          const boxes = controls.map(el => el.getBoundingClientRect())
+          return {
+            width: Math.min(...boxes.map(r => r.width)),
+            height: Math.min(...boxes.map(r => r.height)),
+            small: controls.filter((_, i) => boxes[i].width < 24 || boxes[i].height < 24)
+              .map(el => el.outerHTML.slice(0, 140))
+          }
+        })()`)
+        assert.deepEqual(targets.small, [])
+        minWidth = Math.min(minWidth, targets.width)
+        minHeight = Math.min(minHeight, targets.height)
+        overflow.push(excess)
+        assert.equal(excess, 0, [width, theme, clicks.at(-1)].join(" "))
+        assert.deepEqual(chrome.exceptions, [])
+        assert.equal(await ui.evaluate(get(".ip-instrument [role=alert]") + "?.textContent || ''"), "")
+      }
+      // Keep the actual viewport for short states. Include the entire region
+      // when mobile stacking, long source or expanded evidence extends below it.
+      const capture = async (name: string, selector?: string) => {
+        const file = [width + "x" + height, theme, name].join("-")
+        const region = selector && (await ui.evaluate(get(selector) + ".getBoundingClientRect().toJSON()"))
+        if (width === 1440 && selector === consolePanel && !name.includes("archive"))
+          assert(region.height + 110 <= height, name + " exceeds viewport: " + region.height)
+        if (region && region.height + 110 > height) {
+          const y = Math.max(0, Math.floor(region.top + (await ui.evaluate("scrollY"))) - 12)
+          const extent = Math.ceil(region.height) + (y ? 24 : 0)
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await check()
+          await ui.capture(file, 2 * width, 2 * extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        } else {
+          if (selector)
+            await ui.evaluate(get(selector) + ".scrollIntoView({behavior:'instant',block:'center'})")
+          await check()
+          await ui.capture(file, 2 * width, 2 * height)
+        }
+        pictures.push(file + ".png")
+      }
+      const click = async (parent: string, action: string) => {
+        const selector = parent + ' [data-command="' + action + '"]'
+        assert.equal(await ui.evaluate(get(selector) + ".getAttribute('aria-disabled')"), null, action)
+        await press(ui, selector)
+        clicks.push(action)
+        await ui.frames()
+        await ui.wait(get(parent) + ".getAttribute('aria-busy') === 'false'")
+        await check()
+        assert.equal(
+          await ui.evaluate("document.activeElement === " + get(selector)),
+          true,
+          action + " lost focus",
+        )
+      }
+      const trigger = (action: string) => click(bench, action)
+      const operate = (action: string) => click(consolePanel, action)
+      const status = async (name: string) => assert.equal(await read(ui, ".ip-result summary"), name)
+      const token = () => ui.evaluate(get(".ip-inspect .ip-id") + ".title")
+      const archive = async (id: string) => {
+        await operate("incident")
+        assert.equal(await read(ui, ".ip-lookup"), "ops.incident(target, archivedId) → Archived")
+        assert.equal(await token(), id)
+        await operate("raw")
+        assert.equal(await ui.evaluate(get(".ip-summary")), null)
+        const json = ".ip-record .ip-diagnostic"
+        assert.equal(JSON.parse(await read(ui, json)).incidentId, id)
+        assert(
+          await ui.evaluate(
+            "((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto' && el.clientHeight <= 22 * parseFloat(getComputedStyle(document.documentElement).fontSize))(" +
+              get(json) +
+              ")",
+          ),
+        )
+      }
+      const expand = async (selector: string, name?: string) => {
+        await press(ui, selector + " summary")
+        await check()
+        assert(await ui.evaluate(get(selector) + ".open"))
+        if (name === "code-interrupt-parked" && width >= 768)
+          assert(
+            await ui.evaluate(
+              "((el) => el.scrollWidth <= el.clientWidth)(" + get(selector + " .ms-code-scroll") + ")",
+            ),
+          )
+        if (name) await capture(name, selector)
+        await press(ui, selector + " summary")
+        await check()
+      }
+      assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), theme)
+      await capture("01-introduction")
+      const minTarget = await ui.evaluate(
+        'Math.min(...Array.from(document.querySelectorAll(".ip-instrument button"), b => b.getBoundingClientRect().height))',
+      )
+      assert(minTarget >= 38)
+      await ui.soon(async () => {
+        assert.equal(
+          await ui.evaluate(
+            all(".ms-lesson-prose .ms-code-scroll pre") +
+              ".every(el=>{const style=getComputedStyle(el);return style.whiteSpace==='pre' && style.overflowX==='auto' && style.fontVariantLigatures==='none'})",
+          ),
+          true,
+        )
+      })
+      assert.equal(await ui.evaluate(all(".ms-source-fold:not([open])") + ".length"), 4)
+      assert.equal(await ui.evaluate(all("#operator-gotchas li") + ".length"), 4)
+      assert.match(await read(ui, consolePanel + " + .ms-callout"), /Cluster vs. Memory/u)
+      const outcomes = all('#operator-recovery td[data-column="Outcome"] code')
+      assert.equal(
+        await ui.evaluate(
+          outcomes + ".find(el => el.textContent === 'ReplayCommitted').getClientRects().length",
+        ),
+        1,
+      )
+      await capture("01-full-page", "body")
+      for (const id of [
+        "three-failure-paths",
+        "only-roots-park",
+        "what-parking-blocks-and-holds",
+        "operator-recovery",
+        "sanitizing-boundaries",
+        "operator-gotchas",
+      ])
+        await capture("section-" + id, "#" + id)
+      await capture("05-default", consolePanel)
+      await expand("#only-roots-park .ms-source-fold", "code-order-supervision")
+      await capture("02-ready", bench)
+      await trigger("decline")
+      assert.match(await read(ui, ".ip-readout"), /Address rejected.*LabelFailed/su)
+      await capture("02-declined", bench)
+      await trigger("Reset")
+      await trigger("emit")
+      assert.match(await read(ui, ".ip-readout"), /Running.*Exhausted/su)
+      await capture("02-exhausted", bench)
+      await trigger("die")
+      assert.match(await read(ui, ".ip-readout"), /NeedsReview.*Escalated \(Child\).*incident-/su)
+      await capture("03-supervised", bench)
+      await trigger("omits")
+      await trigger("die")
+      assert.match(await read(ui, ".ip-readout"), /Fulfilling.*Parked.*origin: "Child"/su)
+      await capture("04-parked", bench)
+      await trigger("handles")
+      await trigger("Reset")
+      await expand("#operator-recovery .ms-source-fold", "code-operator-recovery")
+      await expand("#operator-recovery .ms-source-fold:last-of-type", "code-interrupt-parked")
+      const redrive = get('[data-command="redrive"]')
+      const activeFill = await ui.evaluate("getComputedStyle(" + redrive + ").backgroundColor")
+      const resolved = async () => {
+        assert.equal(await ui.evaluate(redrive + ".getAttribute('aria-disabled')"), "true")
+        assert.notEqual(await ui.evaluate("getComputedStyle(" + redrive + ").backgroundColor"), activeFill)
+        assert.equal(await ui.evaluate("getComputedStyle(" + redrive + ").cursor"), "not-allowed")
+        assert.match(await read(ui, ".ip-record"), /Archived incident.*duties \(recorded at park\)/su)
+      }
+      for (const command of ["fix", "queue"]) {
+        const control = get('[data-command="' + command + '"]')
+        assert(
+          await ui.evaluate(
+            "((button) => {const range = document.createRange(); range.selectNodeContents(button.firstChild); return range.getClientRects().length === 1 && button.scrollWidth <= button.clientWidth})(" +
+              control +
+              ")",
+          ),
+          command + " wraps at " + width,
+        )
+      }
+      await operate("snapshot")
+      await status("client.snapshot → InstanceParked")
+      await capture("05-snapshot", consolePanel)
+      assert.equal(await token(), original)
+      await expand(".ip-result details")
+      await operate("send")
+      await status('client.send.AddNote({ text: "rush" }) → InstanceParked')
+      await capture("05-fence", consolePanel)
+      await operate("timeline")
+      await status("client.timeline() → 1 retained row")
+      await capture("05-timeline", consolePanel)
+      await expand(".ip-result details")
+      await operate("incident")
+      assert.equal(await read(ui, ".ip-lookup"), "ops.incident(target, selectedId) → Active")
+      await capture("05-incident", consolePanel)
+      await operate("queue")
+      await operate("queue")
+      await operate("stale")
+      await operate("redrive")
+      await status("ParkIncidentConflict")
+      assert.equal(await token(), original)
+      await capture("06-conflict", consolePanel)
+      await operate("current")
+      await operate("redrive")
+      await status("StillParked")
+      assert.notEqual(await token(), original)
+      assert.equal(await ui.evaluate(get('[data-command="stale"] .ip-id') + ".title"), original)
+      assert.match(await read(ui, ".ip-held"), /rush.*signature.*Queued behind park/su)
+      await capture("07-held", consolePanel)
+      await operate("stale")
+      await archive(original)
+      await capture("07-rotated-archive", consolePanel)
+      await operate("summary")
+      await operate("current")
+      const current = await token()
+      assert.notEqual(current, original)
+      await operate("fix")
+      await operate("redrive")
+      await status("ReplayCommitted")
+      assert.match(await read(ui, ".ip-held"), /Drained in order/u)
+      assert.match(await read(ui, ".ip-timeline"), /VerifyCustoms.Defect.*ReadyToShip/su)
+      assert.equal(await read(ui, ".ip-notes .ip-diagnostic"), '["rush","signature"]')
+      await resolved()
+      await capture("08-recovered", consolePanel)
+      await archive(current)
+      await capture("08-archive", consolePanel)
+      await operate("summary")
+      await operate("snapshot")
+      await status("client.snapshot → ReadyToShip (seq #5)")
+      await operate("send")
+      await status('client.send.AddNote({ text: "rush" }) → Handled')
+      await operate("Reset")
+      await operate("redrive")
+      await operate("interrupt")
+      await status("Interrupted")
+      assert.match(await read(ui, ".ip-held"), /Dropped on interrupt/u)
+      await resolved()
+      await capture("09-interrupted", consolePanel)
+      await archive(await token())
+      await capture("09-archive", consolePanel)
+      await operate("summary")
+      await operate("snapshot")
+      await status("client.snapshot → Interrupted (seq #2)")
+      await operate("timeline")
+      await status("client.timeline() → 2 retained rows")
+      await operate("Reset")
+      await expand("#sanitizing-boundaries .ms-source-fold", "code-sanitized-activity")
+      // Include links inside the mobile drawer and the collapsed page outline.
+      await ui.evaluate(
+        all(".ms-lesson-drawer, .ms-on-page, .ms-upcoming") + ".forEach(el => el.open = true)",
+      )
+      await check()
+      samples.push({
+        width,
+        height,
+        theme,
+        dpr: 2,
+        minTarget,
+        pageMinTarget: [minWidth, minHeight],
+        initialIncidentId: original,
+        clicks,
+        pictures,
+        maxOverflow: Math.max(...overflow),
+        checks: overflow.length,
+      })
+    }
+  }
+  return { samples, exceptions: chrome.exceptions }
+}
+
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async incidents({ ui, chrome }) {
+    return checkIncidents(ui, chrome)
+  },
   async machine({ ui, chrome }) {
     await checkPressLeaves(ui, chrome)
     return { machine: await checkMachine(ui, chrome) }

@@ -1,5 +1,4 @@
 import { sources as migrationSources } from "../sources/migrations.js"
-import { sources } from "./sources.js"
 
 export const migrationCommit = `import { Engine } from "@radiantops/motive/driver"
 import { ClusterStatechartEngine } from "@radiantops/motive-cluster"
@@ -110,72 +109,3 @@ export const inspectAll =
   projections +
   `export const read = report.pipe(Effect.provide(inspection))
 `
-
-const park = `import { Engine } from "@radiantops/motive/driver"
-import { ClusterStatechartEngine } from "@radiantops/motive-cluster"
-import { StatechartInspect, StatechartStorage } from "@radiantops/motive-storage"
-import { Layer, Schedule } from "effect"
-${sources.fulfillment}
-${projections}
-const lab = Effect.gen(function* () {
-  let repaired = false
-  const attempt = () => repaired ? Effect.void : Effect.die(new Error("synthetic failure"))
-  yield* FulfillmentChart.register({
-    emits: { Pick: attempt, Label: attempt },
-    activities: { Check: attempt },
-  }, { redelivery: { maxAttempts: 1 } })
-  const client = (yield* FulfillmentChart.client)(Statechart.id(target.instanceId))
-  yield* client.start()
-  const ops = yield* Engine.StatechartOps
-  const [current] = yield* ops.listParked(target.chartName).pipe(
-    Effect.repeat({
-      until: rows => rows[0]?.duties.some(d => d.state === "Failed") === true,
-      schedule: Schedule.spaced(10),
-    }),
-  )
-  if (!current) throw new Error("Expected a parked order")
-`
-const diagnose = `  const incident = yield* ops.incident(target, current.incidentId)
-  const prior = yield* ops.disposition(target, "check-again")
-  const inspection = StatechartInspect.layerWith({ prefix: "orders" })
-  const rows = yield* report.pipe(Effect.provide(inspection), Effect.repeat({
-    until: r => r.pending[0]?.status === "exhausted" && r.more?.[0]?.status === "exhausted",
-    schedule: Schedule.spaced(10),
-  }))
-  const blocked = yield* Effect.flip(client.snapshot)
-`
-const resolve = `  repaired = true
-  const expectedIncidentId = current.incidentId
-  const [pick] = rows.pending
-  const [label] = rows.more ?? []
-  yield* ops.redriveOutbox(target.chartName, target.instanceId, [pick!.id, label!.id])
-  const outstanding = yield* report.pipe(Effect.provide(inspection), Effect.repeat({
-    until: r => !r.pending.length,
-    schedule: Schedule.spaced(10),
-  }))
-  const conflict = yield* Effect.flip(ops.redriveParked({
-    target, expectedIncidentId: "older", requestId: "stale",
-  }))
-  const requestId = "check-again"
-  const queued = yield* ops.redriveParked({ target, expectedIncidentId, requestId })
-  const settled = yield* ops.disposition(target, requestId).pipe(
-    Effect.repeat({ until: d => !!d && d.outcome !== "Queued", schedule: Schedule.spaced(10) }),
-  )
-  const frame = yield* client.snapshot
-  const remaining = yield* ops.listParked(target.chartName)
-  return { current, incident, prior, rows, blocked: blocked._tag, outstanding,
-    conflict: conflict._tag, queued, settled, remaining, active: frame.configuration }
-`
-const run = `})
-const storage = StatechartStorage.layerSqlite(
-  { filename: ":memory:" }, { prefix: "orders" },
-)
-const host = ClusterStatechartEngine.layerSingle().pipe(Layer.provideMerge(storage))
-const result = await Effect.runPromise(
-  lab.pipe(Effect.provide(host), Effect.timeout("20 seconds")),
-)
-console.log(JSON.stringify(result))
-`
-export const list = park + "  return current\n" + run
-export const details = park + diagnose + "  return { incident, prior, rows, blocked: blocked._tag }\n" + run
-export const repair = park + diagnose + resolve + run
