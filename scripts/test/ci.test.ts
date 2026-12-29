@@ -7,7 +7,7 @@ import { expect, it, onTestFinished } from "vitest"
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8")
 
 // Execute the same shell gates as the workflow, including the failed-diff path.
-it("only skips Alchemy mutations on unrelated pull requests", () => {
+it("only selects site checks for a nonempty, entirely site-local pull request", () => {
   const script = /id: changes\n[\s\S]*?run: \|\n([\s\S]*?)\n\n/u.exec(ci)![1]!
   const cwd = mkdtempSync(join(tmpdir(), "motive-changes-"))
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
@@ -17,83 +17,166 @@ it("only skips Alchemy mutations on unrelated pull requests", () => {
       ["-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false", ...args],
       { cwd },
     )
-  const output = join(cwd, "outputs")
-  const decide = (event: string, ref = "branch") => {
-    writeFileSync(output, "")
-    execFileSync("bash", ["-e", "-c", script], {
-      cwd,
-      stdio: "pipe",
-      env: { ...process.env, GITHUB_OUTPUT: output, GITHUB_EVENT_NAME: event, GITHUB_REF_TYPE: ref },
-    })
-    return readFileSync(output, "utf8").trim().split("\n")
-  }
-  git("init", "--quiet")
-  git("commit", "--quiet", "--allow-empty", "-m", "base")
-  expect(decide("pull_request")).toContain("alchemy=true")
-  for (const path of [
-    "packages/motive-site/test/page.ts",
-    ...[
-      "motive",
-      "motive-alchemy",
-      "motive-storage",
-      "motive-cluster",
-      "motive-rpc",
-      "motive-browser",
-      "motive-ui",
-    ].map((name) => "packages/" + name + "/src/index.ts"),
-    "scripts/verify-release.ts",
-    ".github/workflows/release.yml",
-    "pnpm-lock.yaml",
-  ]) {
+      .toString()
+      .trim()
+  const commit = (path: string) => {
     mkdirSync(dirname(join(cwd, path)), { recursive: true })
     writeFileSync(join(cwd, path), "change")
     git("add", path)
     git("commit", "--quiet", "-m", path)
-    expect(decide("pull_request")).toContain(
-      path.includes("motive-site") ? "alchemy=false" : "alchemy=true",
+  }
+  const output = join(cwd, "outputs")
+  const decide = (base: string, event = "pull_request", release = false, ref = "branch") => {
+    writeFileSync(output, "")
+    execFileSync("bash", ["-e", "-c", script], {
+      cwd,
+      stdio: "pipe",
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: output,
+        GITHUB_EVENT_NAME: event,
+        GITHUB_REF_TYPE: ref,
+        RUNNER_TEMP: cwd,
+        BASE_SHA: base,
+        RELEASE: String(release),
+      },
+    })
+    return Object.fromEntries(
+      readFileSync(output, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.split("=")),
     )
   }
-  git("commit", "--quiet", "--allow-empty", "-m", "no changes")
-  for (const event of ["push", "schedule", "workflow_dispatch"])
-    expect(decide(event)).toContain("alchemy=true")
-  expect(decide("push", "tag")).toContain("alchemy=true")
+  const all = { site_only: "false", alchemy: "true", cluster: "true" }
+  const unrelated = { site_only: "false", alchemy: "false", cluster: "false" }
+  git("init", "--quiet")
+  commit("README.md")
+  const base = git("rev-parse", "HEAD")
+  expect(decide(base)).toEqual(all)
+  for (const dir of ["src", "test", "scripts", "public"]) {
+    commit("packages/motive-site/" + dir + "/nested/page\nname.ts")
+    expect(decide(base)).toEqual({ ...unrelated, site_only: "true" })
+  }
+  expect(decide("")).toEqual(all)
+  expect(decide("bad-revision")).toEqual(all)
+  expect(decide(base, "pull_request", true)).toEqual(all)
+  expect(decide(base, "push")).toEqual({ ...all, cluster: "false" })
+  expect(decide(base, "push", true, "tag")).toEqual(all)
+  expect(decide(base, "push", false, "tag")).toEqual(all)
+  for (const event of ["workflow_call", "workflow_dispatch", "schedule"])
+    expect(decide(base, event)).toEqual(all)
+
+  // A rename into the site also deletes a file outside it.
+  git("mv", "README.md", "packages/motive-site/src/README.md")
+  git("commit", "--quiet", "-m", "move")
+  expect(decide(base)).toEqual(unrelated)
+  const alchemy = { ...unrelated, alchemy: "true" }
+  for (const [path, expected] of [
+    ["README.md", unrelated],
+    ["CHANGELOG.md", alchemy],
+    ["packages/motive-site/package.json", unrelated],
+    ["packages/motive-site/src-other/page.ts", unrelated],
+    ["packages/motive-site/deploy/plan.ts", unrelated],
+    ["packages/motive/src/index.ts", all],
+    ["packages/motive-storage/src/index.ts", all],
+    ["packages/motive-cluster/src/index.ts", all],
+    ["packages/motive-alchemy/src/index.ts", alchemy],
+    ["packages/motive-rpc/src/index.ts", alchemy],
+    ["packages/motive-browser/src/index.ts", alchemy],
+    ["packages/motive-ui/src/index.ts", alchemy],
+    ["starters/browser-workbench/src/page.ts", alchemy],
+    ["scripts/verify-release.ts", alchemy],
+    [".github/workflows/release.yml", alchemy],
+    [".github/workflows/ci.yml", all],
+    ["pnpm-lock.yaml", all],
+  ] as const) {
+    const before = git("rev-parse", "HEAD")
+    commit(path)
+    expect({ path, result: decide(before) }).toEqual({ path, result: expected })
+  }
+  const mixed = git("rev-parse", "HEAD")
+  commit("package.json")
+  commit("packages/motive-site/src/page.ts")
+  expect(decide(mixed)).toEqual(all)
 })
 
-it("rejects failed, cancelled and missing checks, including required proofs that were skipped", () => {
+it("accepts skips only when the corresponding site, path or event condition allows them", () => {
   const complete = ci.slice(ci.indexOf("\n  complete:"))
   const script = complete.split("run: |\n")[1]!
   const required = [...complete.matchAll(/(\w+): \$\{\{ needs\.[\w-]+\.result \}\}/gu)].map((m) => m[1]!)
-  expect(required).toEqual(
-    expect.arrayContaining(["ALCHEMY_FALSIFY", "CLUSTER_FALSIFY", "SITE_BUILD_MACOS"]),
-  )
+  const full = [
+    "TEST_SQLITE",
+    "TEST_POSTGRES",
+    "RELEASE_VERIFY",
+    "ALCHEMY_FALSIFY",
+    "CORE_FALSIFY",
+    "UI_FALSIFY",
+    "CLUSTER_FALSIFY",
+    "DOCKER_REPLACEMENT",
+  ]
+  const always = [
+    "CHANGES",
+    "QUALITY",
+    "SITE_BUILD",
+    "SITE_BUILD_MACOS",
+    "TEST_SITE",
+    "CHROMIUM",
+    "CHROMIUM_MACHINE",
+  ]
+  expect(new Set(required)).toEqual(new Set([...full, ...always]))
   const check = (env: Record<string, string>) =>
     spawnSync("bash", ["-c", script], {
       env: {
         ...process.env,
         ...Object.fromEntries(required.map((key) => [key, "success"])),
         GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_REF_TYPE: "branch",
         ALCHEMY_REQUIRED: "true",
         CLUSTER_REQUIRED: "true",
+        SITE_ONLY: "false",
+        RELEASE: "false",
         ...env,
       },
     }).status
-  expect(check({})).toBe(0)
-  for (const key of required)
-    for (const value of ["failure", "cancelled", "", "skipped"]) {
-      if (key === "DOCKER_REPLACEMENT" && value === "skipped") continue
-      expect({ key, value, exit: check({ [key]: value }) }).toEqual({ key, value, exit: 1 })
-    }
-  for (const proof of ["CLUSTER", "ALCHEMY"]) {
-    const result = proof + "_FALSIFY"
-    const flag = proof + "_REQUIRED"
-    expect(check({ [flag]: "false", [result]: "skipped" })).toBe(0)
-    expect(check({ [flag]: "false", [result]: "failure" })).toBe(1)
-    expect(check({ [flag]: "", [result]: "skipped" })).toBe(1)
+  const site = {
+    SITE_ONLY: "true",
+    ALCHEMY_REQUIRED: "false",
+    CLUSTER_REQUIRED: "false",
+    ...Object.fromEntries(full.map((key) => [key, "skipped"])),
   }
-  for (const event of ["push", "schedule", "workflow_dispatch"])
-    expect(check({ GITHUB_EVENT_NAME: event, ALCHEMY_REQUIRED: "false", ALCHEMY_FALSIFY: "skipped" })).toBe(
-      1,
-    )
+  expect(check({})).toBe(0)
+  expect(check({ GITHUB_EVENT_NAME: "push", RELEASE: "true" })).toBe(0)
   expect(check({ DOCKER_REPLACEMENT: "skipped" })).toBe(0)
-  expect(check({ GITHUB_EVENT_NAME: "push", DOCKER_REPLACEMENT: "skipped" })).toBe(1)
+  for (const event of ["push", "workflow_dispatch"])
+    expect(check({ GITHUB_EVENT_NAME: event, DOCKER_REPLACEMENT: "skipped" })).toBe(1)
+  for (const proof of ["ALCHEMY", "CLUSTER"]) {
+    const flag = proof + "_REQUIRED"
+    const skip = { [flag]: "false", [proof + "_FALSIFY"]: "skipped" }
+    expect(check(skip)).toBe(0)
+    expect(check({ ...skip, [flag]: "true" })).toBe(1)
+    expect(check({ ...skip, [flag]: "" })).toBe(1)
+    expect(check({ ...skip, RELEASE: "true" })).toBe(1)
+    expect(check({ ...skip, GITHUB_EVENT_NAME: "workflow_dispatch" })).toBe(1)
+    expect(check({ ...skip, GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag" })).toBe(1)
+    expect(check({ ...skip, GITHUB_EVENT_NAME: "push" })).toBe(proof === "CLUSTER" ? 0 : 1)
+    expect(check({ ...site, [flag]: "true" })).toBe(1)
+  }
+  expect(check(site)).toBe(0)
+  expect(check({ ...site, RELEASE: "true" })).toBe(1)
+  for (const event of ["push", "workflow_dispatch", "workflow_call"])
+    expect(check({ ...site, GITHUB_EVENT_NAME: event })).toBe(1)
+  for (const flag of ["", "false", "invalid"]) expect(check({ ...site, SITE_ONLY: flag })).toBe(1)
+  for (const key of required) {
+    for (const value of ["failure", "cancelled", "", "skipped"]) {
+      const allowed = value === "skipped" && full.includes(key)
+      const onPush = check({ GITHUB_EVENT_NAME: "push", [key]: value })
+      expect({ key, value, exit: onPush }).toEqual({ key, value, exit: 1 })
+      expect({ key, value, exit: check({ ...site, [key]: value }) }).toEqual({
+        key,
+        value,
+        exit: allowed ? 0 : 1,
+      })
+    }
+  }
 })
