@@ -1031,6 +1031,33 @@ async function expandImports(host: ParentNode) {
   }
 }
 
+it("adopts both dynamic families labs without a stepper and copies every inline example", async () => {
+  const item = lesson("multiplicity/dynamic-families")
+  const { host, get, click } = await mount(item)
+  expect(host.querySelector(".ms-lesson, .ms-exercises")).toBeNull()
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(2)
+  expect(get(".df-count").textContent).toBe("Mounted 2 · Running 2 · Settled 0")
+  expect(get(".df-armed").dataset.key).toBe("r-0@12000")
+  const gamma = '[data-command="ToggleKey:gamma"]'
+  expect(get(gamma).getAttribute("role")).toBe("switch")
+  expect(get(gamma).getAttribute("aria-checked")).toBe("false")
+  expect(get(".df-receipt").textContent).toContain("12s left (t = 12s)")
+  click(gamma)
+  await expect.poll(() => get(".df-count").textContent).toBe("Mounted 3 · Running 3 · Settled 0")
+  expect(get(gamma).getAttribute("aria-checked")).toBe("true")
+  expect(get(".df-read:last-child pre").textContent).toBe("Option.some(3 members)")
+  click('[data-command="AddUrgent"]')
+  await expect.poll(() => get(".df-armed").dataset.key).toBe("urgent-1@4000")
+  expect(get(".df-count").textContent).toBe("Mounted 3 · Running 3 · Settled 0")
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
+  const code = item.proseSections.flatMap(({ blocks }) => blocks.filter((block) => block._tag === "Code"))
+  for (const [i, block] of code.entries()) {
+    host.querySelectorAll<HTMLButtonElement>(".ms-prose .ms-copy")[i]!.click()
+    await expect.poll(() => write.mock.calls.length).toBe(i + 1)
+    expect(write).toHaveBeenLastCalledWith(block.code)
+  }
+})
+
 it.each(catalog.lessons.filter((item) => item.beats.length))(
   "shows and copies each complete $title program with its excerpt markings",
   async (item) => {

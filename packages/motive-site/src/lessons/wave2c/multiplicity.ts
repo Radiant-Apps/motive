@@ -8,8 +8,6 @@ import * as named01 from "./charts/named01.js"
 import * as named02 from "./charts/named02.js"
 import * as fixed01 from "./charts/fixed01.js"
 import * as fixed02 from "./charts/fixed02.js"
-import * as dynamic01 from "./charts/dynamic01.js"
-import * as dynamic02 from "./charts/dynamic02.js"
 import * as identity01 from "./charts/identity01.js"
 import * as identity02 from "./charts/identity02.js"
 import * as identity03 from "./charts/identity03.js"
@@ -150,71 +148,6 @@ const batch = demonstration(
     }
   }),
 )
-
-function documents(m: typeof dynamic01 | typeof dynamic02) {
-  return demonstration(
-    m.WorkspaceChart,
-    lab(m.WorkspaceChart, (run) => {
-      let previous = "∅"
-      const capture = () => {
-        previous = roster(run.frame.activities)
-      }
-      const open = (keys: readonly string[]) => {
-        capture()
-        run.accept(run.sim.send(m.OpenDocuments.make({ keys })))
-      }
-      return () => {
-        const state = Option.getOrThrow(run.frame.at(m.Watching))
-        const desired = state.desired
-        const pending = outstanding(run)
-        return {
-          rows: [
-            readout("Desired", list(desired)),
-            readout("Previous roster", previous),
-            readout("Mounted", roster(run.frame.activities)),
-            readout("Outstanding", roster(pending)),
-            ...("events" in state ? [readout("Lifecycle", state.events.join(" → ") || "—")] : []),
-          ],
-          controls: [
-            control("open", "Open changelog", !desired.includes("changelog"), () =>
-              open([...desired, "changelog"]),
-            ),
-            control("close", "Close guide", desired.includes("guide"), () =>
-              open(desired.filter((key) => key !== "guide")),
-            ),
-            control(
-              "both",
-              "Open guide and spec",
-              !desired.includes("guide") || !desired.includes("spec"),
-              () => open([...new Set([...desired, "guide", "spec"])]),
-            ),
-            control("clear", "Close all", !!desired.length, () => open([])),
-            control(
-              "finish",
-              "Finish all watchers",
-              !!pending.length,
-              () => {
-                capture()
-                for (const { key } of pending)
-                  run.accept(run.sim.resolve(m.Watchers, undefined, { key: key! }), "Finish " + key)
-              },
-              "resolve",
-            ),
-            ...("StartEmpty" in m
-              ? [
-                  control("empty", "Start Watching empty", true, () => {
-                    capture()
-                    run.accept(run.sim.send(m.Stop.make({})))
-                    run.accept(run.sim.send(m.StartEmpty.make({})))
-                  }),
-                ]
-              : []),
-          ],
-        }
-      }
-    }),
-  )
-}
 
 function identity(m: typeof identity01 | typeof identity02 | typeof identity03) {
   return demonstration(
@@ -536,8 +469,6 @@ export const multiplicity = {
   named02: artwork(named02),
   fixed01: singles,
   fixed02: batch,
-  dynamic01: documents(dynamic01),
-  dynamic02: documents(dynamic02),
   identity01: identity(identity01),
   identity02: identity(identity02),
   identity03: identity(identity03),

@@ -1,14 +1,7 @@
-import { Simulator } from "@radiantops/motive"
-import { Effect, Option, Result } from "effect"
+import { Effect, Result } from "effect"
 import { expect, it } from "vitest"
 import { reservedEventPrefixes } from "../../motive/src/Event.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
-import {
-  OpenDocuments,
-  Watching,
-  Watchers,
-  WorkspaceChart,
-} from "../src/lessons/wave2c/charts/dynamic02.js"
 import { fork, start } from "../src/lessons/wave2f/charts/deadline.js"
 
 const catalog = createSiteCatalog()
@@ -77,28 +70,15 @@ it("names the actual controls and every reserved event prefix", () => {
 
 it("separates membership and running counts, alias diagnostics and retained refs", () => {
   const id = "multiplicity/dynamic-families"
-  const watchers = Effect.runSync(Simulator.make(WorkspaceChart))
-  const pair = Result.getOrThrow(watchers.send(OpenDocuments.make({ keys: ["guide", "changelog"] })))
-  const oneRunning = Result.getOrThrow(pair.resolve(Watchers, undefined, { key: "changelog" }))
-  const settled = Result.getOrThrow(oneRunning.send(OpenDocuments.make({ keys: ["changelog"] })))
-  expect(Option.getOrThrow(settled.snapshot.at(Watching)).events.slice(-2)).toEqual([
-    "MemberRemoved guide",
-    "Settled",
-  ])
-  const empty = Result.getOrThrow(settled.send(OpenDocuments.make({ keys: [] })))
-  expect(Option.getOrThrow(empty.snapshot.at(Watching)).events.slice(-2)).toEqual([
-    "MemberRemoved changelog",
-    "Empty",
-  ])
-  const removed = Result.getOrThrow(watchers.send(OpenDocuments.make({ keys: [] })))
-  expect(Option.getOrThrow(removed.snapshot.at(Watching)).events.slice(-3)).toEqual([
-    "MemberRemoved guide",
-    "Settled",
-    "Empty",
-  ])
-  expect(prose(id)).toContain("settled members still mounted `MemberRemoved` → `Settled`.")
-  expect(prose(id)).toContain("removed while running `MemberRemoved` → `Settled` → `Empty`.")
-  expect(prose(id)).toContain("removed after settling `MemberRemoved` → `Empty`.")
+  expect(prose(id)).toContain(
+    "Last running member removed while settled keys remain `MemberRemoved`, then `Settled`",
+  )
+  expect(prose(id)).toContain(
+    "Only mounted member removed while still running `MemberRemoved`, then `Settled`, then `Empty`",
+  )
+  expect(prose(id)).toContain(
+    "Only mounted member removed after already settling `MemberRemoved`, then `Empty`",
+  )
   expect(prose("multiplicity/named-occurrences")).toMatch(
     /InvalidOccurrenceName.*compile time.*OccurrenceNameReserved.*runtime/u,
   )
