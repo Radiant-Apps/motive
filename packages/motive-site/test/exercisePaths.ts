@@ -213,13 +213,6 @@ export const wave2dPaths = {
 } as const
 
 export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
-  "run-and-observe-overview-01": [
-    "Assign",
-    "Note",
-    "Constrained View",
-    "Retained evidence",
-    "Simulator branch",
-  ],
   "engines-01": ["Publish", "Process crash"],
   "engines-02": ["Publish", "Process crash"],
   "engines-03": ["Publish", "Tab reload"],

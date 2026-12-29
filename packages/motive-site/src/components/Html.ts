@@ -78,7 +78,7 @@ export function renderInline<Msg>(h: SiteView<Msg>, text: string, wrapMembers = 
       // Break qualified names without inserting invisible characters into copied code.
       const content =
         wrapMembers && code.includes(".")
-          ? code.split(/(?<=\.)/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
+          ? code.split(/(?<=\.)(?=[A-Za-z_$])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
           : code
       parts.push(h.code.class("ms-inline-code").children(content))
     } else if (strong) {
