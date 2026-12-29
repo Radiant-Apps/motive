@@ -194,6 +194,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&
+                  lesson.id !== "side-effects/activity-done" &&
                   lesson.id !== "understand/determinism-canonical-ir-and-identity" &&
                   !isAtlas &&
                   (layout !== "hub" || section.title !== lesson.title) &&

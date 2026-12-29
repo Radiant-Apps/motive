@@ -53,7 +53,6 @@ export const proofs: Record<string, readonly string[]> = {
   update: ["reverse"],
   raise: ["Submit"],
   emit: ["bound", "redeliver"],
-  "activity-done": ["approved-99"],
   "activity-error": ["limited"],
   "timers-and-arm": ["BeginWaiting", "800", "Complete", "1000", "retired"],
   "timer-inputs": ["short", "ChangeDelay"],
