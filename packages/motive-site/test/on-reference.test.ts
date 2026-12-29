@@ -46,7 +46,7 @@ it("distinguishes a retained parent update from fresh self-entry", () => {
     after: 3,
     exits: [],
     entries: [],
-    winner: { source: "Open", form: "Targetless on(E)" },
+    winner: { source: "Open", form: "Targetless on(E)", status: "matched" },
   })
   expect(ping.snapshot.states[0]).toMatchObject({ _tag: "Vault", pings: 1 })
   expect(ping.snapshot.states[1]).toBe(open.snapshot.states[1])
@@ -89,12 +89,17 @@ it("enters both inspection regions and excludes Unlock even when its guard decli
     exits: ["Sealed"],
     entries: ["Inspecting", "DoorCheck", "SensorCheck"],
     winner: { form: "Parallel multi-target pair list" },
+    rules: [{ status: undefined }, { status: undefined }],
   })
   const refused = sendVault(audit, "Unlock")
   expect(refused.snapshot).toBe(audit.snapshot)
   expect(inspectVault(refused)).toMatchObject({
     outcome: "Refused",
     declined: true,
+    rules: [
+      { code: "on(Unlock).when(() => false)", status: "declined" },
+      { code: "on(AllVaultEvents, Sealed).except([Unlock], …)", status: "excluded" },
+    ],
     before: 2,
     after: 2,
     winner: undefined,
@@ -199,6 +204,8 @@ it("renders Sealed before hydration and publishes the lab, headings and diagnost
   expect(page.failures).toEqual([])
   expect(page.html).toContain('data-explorable="on"')
   expect(page.html).toContain(">Sealed<")
+  expect(page.html).toContain("<h3>Rules on <code>Sealed</code></h3>")
+  expect(page.html).not.toContain("data-primary=")
   expect(page.html).toContain("on(Unlock, Open, …)")
   expect(page.html).not.toMatch(/class="ms-eyebrow"|\*\*|—/u)
   const browser = createBrowserCatalog()
@@ -207,6 +214,12 @@ it("renders Sealed before hydration and publishes the lab, headings and diagnost
   const { records } = buildSearchIndex(catalog)
   const { summary, full } = generateLlmsTxt(catalog)
   expect(lesson.proseSections).toHaveLength(7)
+  const signatures = lesson.proseSections
+    .flatMap((section) => section.blocks)
+    .find((block) => block._tag === "Code")!
+  expect(signatures.code).toContain("export const ExtendedVaultChart")
+  expect(signatures.code).toContain("on(AllVaultEvents, Sealed).except([Unlock]")
+  expect(signatures.code.split("\n").filter((line) => line.length > 82)).toEqual([])
   for (const section of lesson.proseSections) {
     const href = path + "#" + section.id
     const record = records.find((item) => item.href === href)!

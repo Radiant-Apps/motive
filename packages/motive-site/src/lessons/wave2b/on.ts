@@ -59,6 +59,7 @@ export const on = defineLesson({
     "ReentryMustTargetSourceOrDescendant",
     "ReenterOnce",
     "GuardMayAppearOnce",
+    "UseActiveOrInactive",
     "StateCannotBeEvent",
     "AcceptedEventMustBelongToChart",
     "ListenerMustHaveSource",
@@ -74,15 +75,11 @@ export const on = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Bind `Rules.of<typeof Root>()` to `rules` once. Attach `static rules = rules(this, ({ on }) => [...])` to an atomic, compound or parallel state. Each rule has `this` as its source.",
+          text: "On the source state, declare `static rules = rules(this, ({ on }) => [...])`. For example, `on(Unlock, Open, makeOpen)` enters `Open` with data from `makeOpen`.",
         },
         {
           _tag: "Paragraph",
-          text: "For each active leaf in document order, Motive walks up to the first enabled rule, trying rules in written order. If none handles the command, the send returns `Refused` and the sequence stays put.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Declare public commands in `Statechart.make(Root, { accepts: [...] })`. Listeners omitted from `accepts` stay private. Use `.raise(...)` or an Activity’s declared `sends` to reach them.",
+          text: "From each active leaf in document order, Motive walks up to the first enabled rule in written order. If none applies, the send returns `Refused` and the sequence stays put.",
         },
       ],
     },
@@ -98,7 +95,7 @@ export const on = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The lab runs `Simulator.make(VaultChart)`. Send `Audit` from `Sealed` to enter both inspection regions. Try `Unlock`, then `Ping`. Only the second command matches the complement.",
+          text: "The lab runs `Simulator.make(VaultChart)`. In `Open`, compare the exits and entries for `Ping` and `Unlock`. In `Inspecting`, `Unlock` fails its guard and `Ping` matches the complement.",
         },
       ],
     },
@@ -112,14 +109,28 @@ export const on = defineLesson({
         },
         {
           _tag: "Paragraph",
+          text: "Bind `Rules.of<typeof Root>()` to `rules` once per state machine. Declare public commands in `Statechart.make(Root, { accepts: [...] })`. Use `.raise(...)` or an Activity’s declared `sends` to reach private listeners.",
+        },
+        {
+          _tag: "Paragraph",
           text: "A trigger can also be a completion like `State.done(S)` or `State.error(S)`, a scoped defect via `State.defect(S)`, a work outcome like `Reminder.Done` or a child emission like `Child.emits.Progress`. These channels come from the state machine itself and stay out of `accepts`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`on-signatures.ts` extends the lab’s `Vault` with a badge guard, an `Audit` decision using `match`, history and `Schema.TaggedUnion` quick actions. It adds the new commands to `AllVaultEvents` and exports `ExtendedVaultChart`.",
         },
         {
           _tag: "Code",
           filename: "on-signatures.ts",
           language: "ts",
           expand: false,
-          code: `import { HistoryDefault, Rules, State, Statechart, States } from "@radiantops/motive"
+          code: `import {
+  HistoryDefault,
+  Rules,
+  State,
+  Statechart,
+  States,
+} from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
 const Unlock = Schema.TaggedStruct("Unlock", { badge: Schema.NonEmptyString })
@@ -133,7 +144,7 @@ const Resume = Schema.TaggedStruct("Resume", {})
 const QuickAction = Schema.TaggedUnion({ ResetPings: {}, Touch: {} })
 
 // Schema.Union (members, no .cases) triggers the .except(...) complement builder.
-const AllEvents = Schema.Union([
+const AllVaultEvents = Schema.Union([
   Unlock,
   Ping,
   Audit,
@@ -153,7 +164,9 @@ export class Vault extends State.Compound<Vault>()("Vault", {
 }
 
 export class Sealed extends State.Atomic<Sealed>()("Sealed", {
-  note: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("initial"))),
+  note: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed("initial")),
+  ),
 }) {
   static rules = rules(this, ({ on }) => [
     // 1. Open requires a badge. Supply it with a positional producer.
@@ -186,7 +199,7 @@ export class Open extends State.Atomic<Open>()("Open", {
   unlocks: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(1))),
 }) {
   static rules = rules(this, ({ on }) => [
-    // 5. Targetless: stays in Open, keeps badge and unlocks, updates ancestor Vault.
+    // 5. Targetless Ping updates Vault and keeps Open’s badge and unlocks.
     on(Ping).update(Vault, ({ target }) => ({ pings: target.pings + 1 })),
 
     // 6. Handle both cases of a Schema.TaggedUnion without .except(...).
@@ -234,7 +247,7 @@ export class Inspecting extends State.Parallel<Inspecting>()("Inspecting", {
     on(Unlock).when(() => false),
 
     // 10. The producer sees the remaining events after .except(...).
-    on(AllEvents, Sealed).except([Unlock], ({ event }) => ({
+    on(AllVaultEvents, Sealed).except([Unlock], ({ event }) => ({
       note: "complement:" + event._tag,
     })),
   ])
@@ -251,9 +264,10 @@ export class LastActive extends State.DeepHistory()("LastActive") {
   static default = HistoryDefault.make(this, () => Sealed)
 }
 
-export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
-          caption:
-            "This extended vault adds a badge guard, quick actions, history and an audit decision in Open.",
+export const ExtendedVaultChart = Statechart.make(Vault, {
+  accepts: AllVaultEvents,
+})`,
+          caption: "In Open, only the lead inspector can start an audit. Other inspectors seal the vault.",
         },
         {
           _tag: "Table",
@@ -261,14 +275,14 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
           rows: [
             [
               "`on(E)`",
-              "Stops ancestor lookup on this path. The rule exits and enters nothing. Fields, child states and timers stay intact unless an action changes them.",
+              "Stops ancestor lookup on this path. The rule itself exits and enters nothing. A rule in another parallel region can still exit both regions.",
               "Forbidden (no target). Use `.update(S, ...)` to patch active state fields.",
               "[Targetless on](/docs/events-and-transitions/targetless-on)",
             ],
             [
               "`on(E, Target)`",
               "Enters the target path and its defaults. Self-targets and moves from a compound state to its descendants retain the source.",
-              "Omitted only when every newly entered state is default-constructible or void.",
+              "Omit if no entered state needs input. A non-void terminal result still needs a producer in TypeScript.",
               "[Internal Descendant Transitions](/docs/events-and-transitions/internal-descendant-transitions)",
             ],
             [
@@ -286,13 +300,13 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
             [
               "`on(E, [A, B], [[Parent, p], [A, a], [B, b]])`",
               "Enters two or more orthogonal targets together. Other parallel regions enter by default.",
-              "Use pairs for entry data. Omit the list if all entries have defaults.",
+              "Use pairs for entry data. Omit the list if no entered state needs input.",
               "[Parallel States](/docs/state-modeling/parallel-states)",
             ],
             [
               "`on(E, History)`",
               "Restores recorded data and states when available. Otherwise the history default supplies the fallback path and actions.",
-              "Never passed on `on(...)`. Supply fallback data on `HistoryDefault.make(...)`.",
+              "Supply pairs for any newly entered ancestors that need input, including the history owner. Give the fallback target its data in `HistoryDefault.make(...)`.",
               "[Deep History](/docs/completion-and-history/deep-history)",
             ],
             [
@@ -323,11 +337,11 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
         },
         {
           _tag: "Paragraph",
-          text: "For an external transition, Motive exits active states below the nearest compound state strictly above the source and all targets. If there is no such state, the root exits too. A composite self-target can reset its children even when it retains the source. A targetless rule leaves the children in place.",
+          text: "For an external transition, Motive exits active states below the nearest compound state strictly above the source and all targets. If there is no such state, the root exits too. A composite self-target can reset its children even when it retains the source. A targetless rule causes no exits of its own.",
         },
         {
           _tag: "Paragraph",
-          text: "In parallel regions, several rules can handle the same event. A shared ancestor rule runs once. If two rules exit overlapping sets of states, the descendant source wins. Otherwise, among conflicting peers the earlier region wins.",
+          text: "In parallel regions, a targetless rule can run alongside a transition that exits both regions. A shared ancestor rule runs once. If two rules exit overlapping sets of states, the descendant source wins. Otherwise, among conflicting peers the earlier region wins.",
         },
       ],
     },
@@ -337,7 +351,7 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive computes entry data after exit and transition actions, before any entry action. A producer can be a callback `({ state, event, meta }) => input`, a `Query`, a `Query.fn` or a callback returning a `Query`. A positional producer must justify strict reads from the source configuration. In a `match.when` arm it can also use the guard’s proof.",
+          text: "Explicit entry producers run after exit and transition actions, before any entry action. A child’s constructor defaults run when Motive installs that child, after the parent’s entry actions. A producer can be a callback `({ state, event, meta }) => input`, a `Query`, a `Query.fn` or a callback returning a `Query`. A positional producer must justify strict reads from the source configuration. In a `match.when` arm it can also use the guard’s proof.",
         },
         {
           _tag: "List",
@@ -350,7 +364,12 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
             {
               lead: "Optional input.",
               detail:
-                "Omit the producer when every entered state is default-constructible. This includes empty states, fields with `Schema.optionalKey` or `Schema.withConstructorDefault`, and void terminal states. You can supply data to override defaults.",
+                "Ordinary states need no producer if every field is optional (`Schema.optionalKey`) or has a constructor default (`Schema.withConstructorDefault`). You can override defaults with a producer. Void terminals need no input.",
+            },
+            {
+              lead: "Terminal payloads.",
+              detail:
+                "For a non-void result, supply a producer even if the schema has a constructor default. A `State.Done` with a defaulted `Schema.String` result can be constructed at runtime, but omitting its producer gives `EnteredStatesNeedProducers` in TypeScript.",
             },
             {
               lead: "Exact shape.",
@@ -370,7 +389,7 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
             {
               lead: "History.",
               detail:
-                "`State.ShallowHistory` and `State.DeepHistory` never become active. Use `on(E, LastWorking)` and put fallback construction on `HistoryDefault.make(this, () => Fallback, produce)`.",
+                "`State.ShallowHistory` and `State.DeepHistory` never become active. If entering the history owner `Working` requires data, use `on(Resume, LastWorking, [[Working, makeWorking]])`. With no saved record, `HistoryDefault.make(this, () => Fallback, produce)` supplies the fallback target’s data.",
             },
           ],
         },
@@ -426,7 +445,12 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
             {
               lead: "`.when(guard)`",
               detail:
-                "Use one boolean callback, Query, Query-returning callback or structural guard. Combine `Guard.active`, `Guard.inactive` and `Guard.done` with `Guard.and`, `Guard.or` or `Guard.not`. Place the guard before actions that rely on its proof. A false guard lets the next rule try, then ancestors. See [Guards](/docs/events-and-transitions/guards).",
+                "Pass a boolean callback, a boolean `Query`, a callback returning one or a structural guard. Place the guard before actions that rely on its proof. A false guard lets the next rule try, then ancestors.",
+            },
+            {
+              lead: "Combining guards.",
+              detail:
+                "`Guard.and` and `Guard.or` take at least two structural guards or boolean `Query` values. TypeScript rejects plain callbacks here. To negate `Guard.active(S)`, use `Guard.inactive(S)` and vice versa. Wrapping either in `Guard.not` gives `UseActiveOrInactive`. You can negate `Guard.done(S)` with `Guard.not`. See [Guards](/docs/events-and-transitions/guards).",
             },
             {
               lead: "`.reenter()`",
@@ -457,7 +481,7 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
             [
               "`EnteredStatesNeedProducers`",
               "TypeScript",
-              "Transition enters one or more states with required fields and no producer supplies them.",
+              "A producer is missing for a required field or a non-void terminal payload.",
               "Pass a single producer for the target or a pair list covering every entered state that needs input.",
             ],
             [
@@ -560,7 +584,13 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
               "`GuardMayAppearOnce`",
               "TypeScript, declaration, compilation",
               "A rule chains more than one `.when(...)`.",
-              "Combine predicates with `Guard.and` / `Guard.or` or switch to `on(E, ({ match }) => ...)`.",
+              "Combine structural guards or boolean `Query` values with `Guard.and` or `Guard.or`. Combine plain predicates inside one callback.",
+            ],
+            [
+              "`UseActiveOrInactive`",
+              "TypeScript, declaration",
+              "`Guard.not(Guard.active(S))` or `Guard.not(Guard.inactive(S))`.",
+              "Use `Guard.inactive(S)` for the first case and `Guard.active(S)` for the second.",
             ],
             [
               "`StateCannotBeEvent`",
@@ -571,7 +601,7 @@ export const VaultChart = Statechart.make(Vault, { accepts: AllEvents })`,
             [
               "`TargetMustBelongToChart`",
               "TypeScript",
-              "Target state is not mounted in `Root`'s `States.make` tree.",
+              "Target state is not mounted in `Root`’s `States.make` tree.",
               "Mount the state in `States.make` or target an existing state. Assembly reports `ReferenceMustBelongToChart`.",
             ],
             [

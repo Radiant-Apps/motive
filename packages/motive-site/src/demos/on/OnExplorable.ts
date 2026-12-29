@@ -5,6 +5,7 @@ import { inspectVault, sendVault, startVault } from "./vaultChart.js"
 import { styles } from "./styles.js"
 
 const title = "on(...) Dispatch & Producer Lab"
+const labels = { matched: "Matched", declined: "Guard false", excluded: "Excluded" }
 
 class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>("VaultCursor")({}) {
   current = startVault()
@@ -31,15 +32,17 @@ const Panel = Html.component({
       .class("on-lab")
       .attrs({ role: "group", "aria-label": title, "data-explorable": "on" })
       .children(
+        h.div
+          .class("on-tour")
+          .children(
+            h.span("Try Ping → Unlock → Ping → Unlock."),
+            h.span("Then Reset → Audit → Unlock → Ping."),
+          ),
         h.div.class("on-controls").children(
           frame.controls.map(({ id, payload }) =>
             h.button
               .key(id)
-              .attrs({
-                type: "button",
-                "data-command": id,
-                "data-primary": id === (command ?? "Unlock") ? "" : undefined,
-              })
+              .attrs({ type: "button", "data-command": id })
               .on("click", id)
               .children(id, payload && h.small(payload)),
           ),
@@ -55,26 +58,17 @@ const Panel = Html.component({
               h.div.key(tag).attr("data-depth", String(depth)).children(h.strong(tag), h.code(fields)),
             ),
           ),
-          h.div
-            .class("on-rules")
-            .children(
-              h.table.children(
-                h.caption("Rules on ", h.code(frame.rules[0]!.source)),
-                h.tbody(
-                  frame.rules.map(({ code, selected }) =>
-                    h.tr
-                      .key(code)
-                      .children(
-                        h.td(
-                          h.div
-                            .attr("data-winner", selected ? "" : undefined)
-                            .children(h.code(code), selected && h.strong("Matched")),
-                        ),
-                      ),
-                  ),
-                ),
+          h.div.class("on-rules").children(
+            h.h3("Rules on ", h.code(frame.rules[0]!.source)),
+            h.ul(
+              frame.rules.map(({ code, status }) =>
+                h.li
+                  .key(code)
+                  .attr("data-status", status)
+                  .children(h.code(code), status && h.strong(labels[status])),
               ),
             ),
+          ),
         ),
         h.div
           .class("on-step")
@@ -92,10 +86,10 @@ const Panel = Html.component({
                 refused && h.span("No enabled rule on active states"),
               ),
             winner &&
-              !frame.rules.some((rule) => rule.selected) &&
+              !frame.rules.some((rule) => rule.status === "matched") &&
               h.div
                 .class("on-match")
-                .children("Matched on ", h.strong(winner.source), " ", h.code(winner.code)),
+                .children("Matched on ", h.strong(winner.source), ": ", h.code(winner.code)),
             refused &&
               h.div
                 .class("on-reason")
@@ -111,9 +105,7 @@ const Panel = Html.component({
                     h.span("Exited ", h.code(frame.exits.join(", ") || "none")),
                     h.span("Entered ", h.code(frame.entries.join(", ") || "none")),
                   )
-              : h.div(
-                  "Try Ping while Sealed. Then send Unlock, Ping and Unlock again. Compare the exits and entries.",
-                ),
+              : h.div("Sealed listens for Unlock and Audit. What happens if you send Ping?"),
           ),
       )
   },

@@ -112,11 +112,17 @@ export function inspectVault(run: Run) {
   const declined =
     command === "Unlock" && step?.outcome === "Refused" && active.some((node) => node.ref === Inspecting)
 
+  function ruleStatus(e: NonNullable<typeof edge>): "matched" | "declined" | "excluded" | undefined {
+    if (e === edge) return "matched"
+    if (declined && nodes[e.source]!.ref === Inspecting) return e.guards.length ? "declined" : "excluded"
+    return undefined
+  }
+
   function describe(e: NonNullable<typeof edge>) {
     const owner = nodes[e.source]!
     const triggers = e.triggers.map((key) => key.slice(2))
     const targets = e.targets.map(tag)
-    const base = { source: owner.tag, selected: e === edge }
+    const base = { source: owner.tag, status: ruleStatus(e) }
     if (e.guards.length) return { ...base, code: "on(Unlock).when(() => false)", form: "Guarded sibling" }
     if (owner.ref === Inspecting)
       return {
