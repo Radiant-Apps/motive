@@ -120,7 +120,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["components/parameterization-safety-and-identity", 4],
   ["run-and-observe/overview", 1, "run-and-observe-overview"],
   ["run-and-observe/engines", 3],
-  ["run-and-observe/choose-an-engine", 1],
+  ["run-and-observe/choose-an-engine", 0],
   ["run-and-observe/persistence-and-recovery", 2, "approval"],
   ["run-and-observe/client-reads-and-timeline", 3],
   ["run-and-observe/selections-and-perspectives", 3],
@@ -173,6 +173,7 @@ const programIds = [
   "migration-commit-01",
   "review-01",
   "review-02",
+  "choose-an-engine-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
   ),

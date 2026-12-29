@@ -260,6 +260,7 @@
                 "effect/ui/Router#static",
                 "effect/ui/Router#subscription",
                 "effect/ui/Subscription#Subscription",
+                "effect/ui/Subscription#make",
                 "effect/ui/UiAtom#Family",
                 "effect/ui/UiAtom#Shared",
                 "effect/ui/UiAtom#family",

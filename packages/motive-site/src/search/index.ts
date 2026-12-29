@@ -45,7 +45,7 @@ export type SearchEntry = typeof Entry.Type
 export function plainText(text: string) {
   return text
     .replace(/!?\[([^\]\n]+)\]\([^\n)]*\)/gu, "$1")
-    .replace(/(?:^|\s)(?:#{1,6}|[-*+]|\d+\.)\s+/gu, " ")
+    .replace(/^(?:#{1,6}|[-*+]|\d+\.)\s+/gmu, " ")
     .replace(/[`*]|__|~~/gu, "")
     .replace(/\s+/gu, " ")
     .trim()

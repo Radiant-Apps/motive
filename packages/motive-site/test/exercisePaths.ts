@@ -224,7 +224,6 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
   "engines-01": ["Publish", "Process crash"],
   "engines-02": ["Publish", "Process crash"],
   "engines-03": ["Publish", "Tab reload"],
-  "choose-an-engine-01": ["Publish", "Cluster", "Shard handoff"],
   "client-reads-and-timeline-01": ["Read", "Assign", "Start", "Resolve"],
   "client-reads-and-timeline-02": ["Note"],
   "client-reads-and-timeline-03": ["Page", "Page", "Note", "Confirm"],

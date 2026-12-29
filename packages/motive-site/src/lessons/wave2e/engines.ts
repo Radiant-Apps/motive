@@ -22,7 +22,7 @@ const lifetimes = {
   },
 }
 type Engine = keyof typeof lifetimes
-export function documents(engine: Engine, compare = false) {
+export function documents(engine: Engine) {
   return experiment(
     () => ({ sim: Effect.runSync(Simulator.make(DocumentChart)), engine, failure: 0 }),
     ({ sim, engine, failure }) => {
@@ -37,13 +37,6 @@ export function documents(engine: Engine, compare = false) {
         sim,
         [
           { ...action("Publish", "Publish edition 1", "send", !intent), group: "Action" },
-          ...(compare
-            ? Object.keys(lifetimes).map((key) => ({
-                ...action(key, key, "preset"),
-                group: "Engine",
-                active: key === engine,
-              }))
-            : []),
           ...failures.map((name, index) => ({
             ...action(name, name, "preset"),
             group: "Failure mode",
@@ -76,7 +69,6 @@ export function documents(engine: Engine, compare = false) {
     (s, id) => {
       if (id === "Publish")
         return { ...s, sim: Result.getOrThrow(s.sim.send(new Publish({ request: "guide-1", edition: 1 }))) }
-      if (Object.hasOwn(lifetimes, id)) return { ...s, engine: id as Engine }
       return { ...s, failure: failures.indexOf(id) }
     },
   )

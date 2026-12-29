@@ -40,6 +40,27 @@ function render(path: string, polarity: "light" | "dark" = "light") {
 }
 
 describe("static routes", () => {
+  it("renders both engine experiments before hydration, with simulated storage labeled", async () => {
+    const html = await render("/docs/run-and-observe/choose-an-engine")
+    expect(html).toContain('data-explorable="split-the-app"')
+    expect(html).toContain("The network, stores, runners and index are simulated.")
+    expect(html).toContain('data-explorable="cut-the-wire"')
+    expect(html).toContain("Connection dropped. Outcome unknown.")
+    expect(html).toContain("Published #2")
+    expect(html).toContain("BrowserStatechartClient.<wbr>layerResident")
+    expect(html).toContain("ClusterStatechartEngine.<wbr>layerSingle")
+    expect(html).not.toContain("Run clock")
+    expect(html).toContain("Format menu: Closed")
+    expect(html).toContain("Thread · Empty #1")
+    expect(html).toContain('data-column="Worker + IndexedDB"')
+    expect(html).toContain('data-column="Cluster + SQLite"')
+    expect(html).toContain('data-column="Cluster + Postgres"')
+    expect(html).toContain('href="/playground?example=choose-an-engine-01"')
+    expect(html).not.toContain('class="ms-lesson-stage"')
+    expect(html).not.toContain('data-command="fenced"')
+    expect(html).not.toContain("Select the engine and failure mode")
+  })
+
   it("tells every page the names of its own build's files", async () => {
     const html = await render("/")
     const files = /<html[^>]* data-files="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&quot;", '"')

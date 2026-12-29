@@ -6,6 +6,7 @@ import { queries } from "./queries.js"
 import { guards } from "./guards.js"
 import { activities, activityExamples } from "./activities.js"
 import { resources } from "./resources.js"
+import { chooseAnEngine } from "./chooseAnEngine.js"
 import { persistence } from "./persistence.js"
 import { migrations } from "./migrations.js"
 import { modelChecking } from "./modelChecking.js"
@@ -26,6 +27,7 @@ const publications = [
   guards,
   activities,
   resources,
+  chooseAnEngine,
   persistence,
   modelChecking,
   migrations,
@@ -47,11 +49,16 @@ const ordered = curriculum.flatMap(({ pages }) =>
   }),
 )
 export const lessons = ordered.map((item) => item.lesson)
-export const extraExamples = [...wave2eExtraExamples, ...activityExamples]
+const programs = ordered.flatMap((publication) => publication.examples)
+export const extraExamples = [
+  ...wave2eExtraExamples,
+  ...activityExamples,
+  ...programs.filter((example) => !example.beatId),
+]
 export const playgroundExamples = [
   ...builtInPlaygroundExamples,
   ...extraExamples,
-  ...ordered.flatMap((publication) => publication.examples),
+  ...programs.filter((example) => example.beatId),
 ]
 const examples = new Map(playgroundExamples.map((example) => [example.id, example]))
 
