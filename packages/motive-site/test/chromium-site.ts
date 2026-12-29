@@ -548,7 +548,9 @@ function driver({ send, evaluate: ask, wait }: Chrome) {
       ...(key === "Enter" && { windowsVirtualKeyCode: 13 }),
       ...(key === "End" && { windowsVirtualKeyCode: 35 }),
       ...(key === "ArrowLeft" && { windowsVirtualKeyCode: 37 }),
+      ...(key === "ArrowUp" && { windowsVirtualKeyCode: 38 }),
       ...(key === "ArrowRight" && { windowsVirtualKeyCode: 39 }),
+      ...(key === "ArrowDown" && { windowsVirtualKeyCode: 40 }),
       ...(key === "Home" && { windowsVirtualKeyCode: 36 }),
       ...(key === "k" && { windowsVirtualKeyCode: 75 }),
     }
@@ -3525,6 +3527,82 @@ async function persistenceFold(ui: UI) {
   })
 }
 
+async function checkBeatTab(ui: UI) {
+  const heading = get('[data-select-beat="beat-3"]')
+  assert(await ui.evaluate("document.activeElement === " + heading))
+  assert.deepEqual(
+    await ui.evaluate(
+      all("[data-select-beat]") + ".filter(el => el.tabIndex === 0).map(el => el.dataset.selectBeat)",
+    ),
+    ["beat-3"],
+  )
+  await ui.key("Tab")
+  await ui.settleLesson()
+  assert(await ui.evaluate('document.activeElement.matches(".ms-lesson-tabs [aria-selected=true]")'))
+  assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), "beat-3")
+  assert.equal(await ui.evaluate("location.hash"), "#beat-3")
+  await ui.key("Tab", 8)
+  await ui.wait("document.activeElement === " + heading)
+}
+
+async function checkStackedReading(ui: UI, chrome: Chrome) {
+  for (const [width, height] of [
+    [390, 844],
+    [568, 320],
+  ] as const) {
+    await ui.viewport(width, height, "light", 2)
+    await chrome.navigate("/docs/start/getting-started")
+    await ui.wait(get(".ms-lesson-drawing [data-camera]") + " != null")
+    await ui.evaluate(get('[data-select-beat="beat-1"]') + ".focus({preventScroll:true})")
+    for (const [key, n] of [
+      ["End", 12],
+      ["Home", 1],
+      ["ArrowDown", 2],
+      ["ArrowDown", 3],
+      ["ArrowUp", 2],
+      ["ArrowDown", 3],
+    ] as const) {
+      await ui.key(key)
+      await ui.wait(
+        `document.activeElement.dataset.selectBeat === "beat-${n}" && location.hash === "#beat-${n}"`,
+      )
+    }
+    await ui.settleLesson()
+    const header = await ui.rect(".ms-header")
+    const stage = await ui.rect(".ms-lesson-stage")
+    const progress = await ui.rect(".ms-lesson-progress")
+    assert(Math.abs(progress.top - (height === 320 ? header.bottom : stage.bottom)) < 1)
+    assert(height - progress.bottom >= 200)
+    assert(Math.abs((await ui.rect("#beat-3")).top - progress.bottom) < 1)
+    await checkBeatTab(ui)
+    await ui.evaluate(get("#beat-4") + '.scrollIntoView({block:"start",behavior:"instant"})')
+    await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-4"')
+    await ui.capture("reading-" + width, width * 2, height * 2)
+    if (height > 500) {
+      // A focused tab in the pinned stage must not block scrolling back to the first step.
+      await ui.evaluate(get('.ms-lesson-tabs [aria-selected="true"]') + ".focus()")
+      await ui.evaluate("window.scrollTo(0, 0)")
+      await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-1"')
+    }
+  }
+
+  // A single step has no progress bar, but its diagram must still let the page scroll.
+  await ui.viewport(390, 844, "light")
+  await chrome.navigate("/docs/recipes/nested-routing")
+  await ui.wait(get(".ms-lesson-drawing [data-camera]") + " != null")
+  await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
+  await ui.settleLesson()
+  const drawing = await ui.rect(".ms-lesson-drawing [data-stage]")
+  const x = drawing.left + drawing.width / 2
+  const y = drawing.top + 24
+  assert(
+    await ui.evaluate(`!!document.elementFromPoint(${x},${y})?.closest(".ms-lesson-drawing [data-stage]")`),
+  )
+  const before = await ui.evaluate("scrollY")
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -80 })
+  await ui.wait("scrollY < " + before)
+}
+
 async function checkScrollytelling(ui: UI, chrome: Chrome) {
   const viewport = ".ms-lesson-drawing motive-diagram-viewport"
   const selected = (n: number) =>
@@ -3644,6 +3722,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   await ui.soon(async () => {
     assert.deepEqual(await ui.evaluate("window.beatChanges"), ["beat-3"])
   })
+  await checkBeatTab(ui)
   await ui.key("ArrowRight")
   await landed(4)
   await ui.soon(async () => {
@@ -4020,15 +4099,20 @@ async function checkMobileEvidence(
   await ui.wait(more + "?.checkVisibility()")
   await ui.evaluate("document.fonts.ready.then(() => true)")
   await ui.frames()
-  // Put the actual control a third of the way down the viewport, with the tabs offscreen.
-  await ui.evaluate(`scrollBy(0, ${more}.getBoundingClientRect().top - innerHeight / 3)`)
+  await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
+  await ui.evaluate(`{ const panel = ${get(".ms-lesson-panel")}; panel.scrollTop = panel.scrollHeight }`)
   await ui.frames()
   const { x, y, extra } = await ui.soon(async () => {
     const button = await ui.rect(".ms-more-reads")
     const x = button.left + button.width / 2
     const y = button.top + button.height / 2
     const extra = Number((await read(ui, ".ms-more-reads")).match(/^\+(\d+)/)[1])
-    assert(extra > 0 && (await ui.rect(".ms-lesson-tabs")).bottom < 0)
+    const header = await ui.rect(".ms-header")
+    const tabs = await ui.rect(".ms-lesson-tabs")
+    const panel = await ui.rect(".ms-lesson-panel")
+    assert(extra > 0)
+    assert(tabs.top >= header.bottom && tabs.bottom <= panel.top)
+    assert(button.top >= panel.top && button.bottom <= panel.bottom)
     assert(await ui.evaluate(`document.elementFromPoint(${x},${y}) === ${more}`))
     return { x, y, extra }
   })
@@ -5887,6 +5971,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   },
   async lessons({ ui, chrome }) {
     const scrollytelling = await checkScrollytelling(ui, chrome)
+    await checkStackedReading(ui, chrome)
     await ui.viewport(1440, 900, "dark")
     await chrome.navigate("/workbench")
     await ready(ui, "incident", "incident-42-v1", 5)
