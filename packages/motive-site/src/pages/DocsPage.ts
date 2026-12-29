@@ -137,6 +137,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
   const current = lessons.findIndex((item) => item.id === lesson.id)
   const previous = lessons[current - 1]
   const next = current >= 0 && lessons[current + 1]
+  const isAtlas = lesson.id === "understand/laws"
   const companion = lesson.companionScenario
   const workbench = companion === "migration" ? "incident" : companion
   function renderProse<M>(view: SiteView<M>) {
@@ -153,7 +154,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
           .key(section.id)
           .attr("id", section.id)
           .children(
-            section.heading && view.h2(section.heading),
+            section.heading && !(isAtlas && section.id === "atlas") && view.h2(section.heading),
             section.blocks.map((block, i) =>
               blockView(
                 view,
@@ -191,6 +192,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 !lesson.opening &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
+                  !isAtlas &&
                   (layout !== "hub" || section.title !== lesson.title) &&
                   h.div.class("ms-eyebrow").children(section.title),
                 h.h1(lesson.title),

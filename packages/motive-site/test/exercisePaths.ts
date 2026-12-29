@@ -256,7 +256,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
     ["expire", "resolve"],
     ["fork", "resolve"],
   ],
-  laws: [["Rush"]],
+  laws: [],
   "scxml-conformance": [["Advance"], ["Leave"]],
   recipes: [["change", "late"]],
   reference: [],

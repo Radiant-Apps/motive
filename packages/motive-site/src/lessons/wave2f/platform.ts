@@ -7,7 +7,6 @@ import { topology } from "./state-topology-and-history.js"
 import { completion } from "./completion-and-terminal-lifecycle.js"
 import { identity } from "./determinism-canonical-ir-and-identity.js"
 import { testing } from "./testing-simulation-and-conformance.js"
-import { laws } from "./laws.js"
 import { scxml } from "./scxml-conformance.js"
 import { recipes } from "./overview.js"
 import { gallery } from "./build-a-machine.js"
@@ -17,22 +16,29 @@ import { viewsAndRpc } from "./views-and-rpc.js"
 import { effectUi } from "./effect-ui.js"
 import { lint } from "./lint.js"
 
-export const platformLessons: readonly PublishedLesson[] = [
-  introduction,
-  macrostep,
-  publication,
-  events,
-  topology,
-  completion,
-  identity,
-  testing,
-  laws,
-  scxml,
-  recipes,
-  gallery,
-  routing,
-  reference,
-  viewsAndRpc,
-  effectUi,
-  lint,
-]
+// Only the static catalog supplies lessons with their own browser chunks.
+export function platformLessons(extras?: {
+  readonly honestComparison: PublishedLesson
+  readonly laws: PublishedLesson
+}): readonly PublishedLesson[] {
+  return [
+    introduction,
+    ...(extras ? [extras.honestComparison] : []),
+    macrostep,
+    publication,
+    events,
+    topology,
+    completion,
+    identity,
+    testing,
+    ...(extras ? [extras.laws] : []),
+    scxml,
+    recipes,
+    gallery,
+    routing,
+    reference,
+    viewsAndRpc,
+    effectUi,
+    lint,
+  ]
+}
