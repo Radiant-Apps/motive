@@ -133,7 +133,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "versioning-and-migrations/overview": runtime,
   "understand/concepts": async () => (await import("../lessons/wave2f/concepts.js")).concepts,
   "understand/introduction": platform,
-  "understand/honest-comparison": platform,
+  "understand/honest-comparison": async () =>
+    (await import("../lessons/wave2f/honest-comparison.js")).honestComparison,
   "understand/macrostep": platform,
   "understand/macrosteps-and-atomic-publication": platform,
   "understand/events-selection-and-refusal": platform,

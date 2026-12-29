@@ -63,6 +63,7 @@ export interface Explorable {
 
 export type DocBlock =
   | Explorable
+  | { readonly _tag: "Subheading"; readonly text: string }
   | { readonly _tag: "Paragraph"; readonly text: string }
   | {
       readonly _tag: "Code"
@@ -236,6 +237,7 @@ export interface LessonExercise {
 }
 
 export interface LessonDefinition extends CurriculumPageRef {
+  readonly opening?: readonly string[]
   readonly pageLayout?: "story" | "hub" | "explorer" | "reference"
   readonly sectionId: SectionId
   readonly deck: string

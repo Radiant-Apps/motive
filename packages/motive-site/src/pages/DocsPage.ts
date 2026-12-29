@@ -37,6 +37,8 @@ function blockView<Msg>(
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   switch (block._tag) {
+    case "Subheading":
+      return h.h3(renderInline(h, block.text))
     case "Paragraph":
       return h.p(renderInline(h, block.text, wrapMembers))
     case "Code":
@@ -95,8 +97,8 @@ function blockView<Msg>(
       return (block.ordered ? h.ol : h.ul).children(
         block.items.map((item) =>
           h.li(
-            h.strong(renderInline(h, item.lead, overview)),
-            " ",
+            item.lead && h.strong(renderInline(h, item.lead, overview)),
+            item.lead && " ",
             renderInline(h, item.detail, wrapMembers),
           ),
         ),
@@ -141,6 +143,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
         : undefined,
     ]
     const sections = view.div.class("ms-prose").children(
+      lesson.opening?.map((text) => view.p(renderInline(view, text))),
       lesson.proseSections.map((section) =>
         view.section
           .key(section.id)
@@ -181,7 +184,8 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
             .class("ms-lesson-intro")
             .children(
               h.header.children(
-                (layout !== "hub" || section.title !== lesson.title) &&
+                !lesson.opening &&
+                  (layout !== "hub" || section.title !== lesson.title) &&
                   h.div.class("ms-eyebrow").children(section.title),
                 h.h1(lesson.title),
                 h.p.class("ms-deck").children(renderInline(h, lesson.deck)),

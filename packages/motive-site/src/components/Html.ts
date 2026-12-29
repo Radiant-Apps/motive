@@ -70,8 +70,10 @@ export function scrollRegion<Msg>(h: SiteView<Msg>, selection: string) {
 export function renderInline<Msg>(h: SiteView<Msg>, text: string, wrapMembers = false) {
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
-  for (const match of text.matchAll(/`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)|\*\*([^*`\n]+)\*\*/gu)) {
-    const [raw, code, label, href, strong] = match
+  for (const match of text.matchAll(
+    /`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)|\*\*([^*`\n]+)\*\*|\*([^*`\n]+)\*/gu,
+  )) {
+    const [raw, code, label, href, strong, emphasis] = match
     if (match.index > start) parts.push(text.slice(start, match.index))
     start = match.index + raw.length
     if (code) {
@@ -83,6 +85,8 @@ export function renderInline<Msg>(h: SiteView<Msg>, text: string, wrapMembers = 
       parts.push(h.code.class("ms-inline-code").children(content))
     } else if (strong) {
       parts.push(h.strong(strong))
+    } else if (emphasis) {
+      parts.push(h.em(emphasis))
     } else if (href && label && safeLink(href)) {
       parts.push(
         h.a.attrs({ href, rel: href.startsWith("/") ? undefined : "noopener noreferrer" }).children(label),

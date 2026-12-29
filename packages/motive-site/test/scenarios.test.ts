@@ -92,7 +92,7 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(section.blocks.length).toBeGreaterThan(0)
       for (const block of section.blocks) {
         const text =
-          block._tag === "Paragraph" || block._tag === "Callout"
+          "text" in block
             ? block.text
             : block._tag === "Code"
               ? block.code
@@ -114,11 +114,7 @@ it("publishes verified lesson companions and the complete deployment reference",
   const deploymentText = deployment.proseSections
     .flatMap((section) =>
       section.blocks.map((block) =>
-        block._tag === "Paragraph" || block._tag === "Callout"
-          ? block.text
-          : block._tag === "Code"
-            ? block.code
-            : "",
+        "text" in block ? block.text : block._tag === "Code" ? block.code : "",
       ),
     )
     .join("\n")

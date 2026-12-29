@@ -87,6 +87,29 @@ export function fresh(kind: string) {
   console.log(kind, path)
   return path
 }
+export function coreWorkspace(dir: string, pkg = "motive") {
+  const workspace = directory(join(dir, "workspace"))
+  for (const path of new Set([
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    // pnpm checks every workspace patch even when its package is absent.
+    "patches",
+    "tsconfig.base.json",
+    "tsconfig.json",
+    "vitest.config.ts",
+    "packages/motive",
+    "packages/" + pkg,
+  ])) {
+    cpSync(join(root, "../..", path), join(workspace, path), {
+      recursive: true,
+      filter: (file) =>
+        !["node_modules", "dist"].includes(basename(file)) && !file.endsWith(".tsbuildinfo"),
+    })
+  }
+  execute(workspace, ["pnpm", "install", "--prefer-offline", "--frozen-lockfile"], join(dir, "install.log"))
+  return workspace
+}
 export function copyFiles(folder: string, target: string, pattern: RegExp) {
   directory(target)
   for (const file of readdirSync(folder))
