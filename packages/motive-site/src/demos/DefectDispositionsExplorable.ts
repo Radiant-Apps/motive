@@ -94,7 +94,11 @@ function listeners(h: SiteView<string>, policy: Policy, reading?: Reading) {
         h.li
           .attr("data-miss", snapshot === "InstanceParked" ? "true" : undefined)
           .children("No matching defect rule for Index"),
-      rule("Publishing", 'Publish.Error · .when("forward") → then.escalate()', snapshot === "Escalated"),
+      rule(
+        "Publishing",
+        'Publish.Error · event.error === "forward" → then.escalate()',
+        snapshot === "Escalated",
+      ),
       rule("Publishing", "Publish.Error · .orElse(…) → Blocked", path === "Blocked"),
     )
 }
