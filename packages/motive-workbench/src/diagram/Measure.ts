@@ -1,9 +1,10 @@
 import * as DiagramModel from "@radiantops/motive-ui/DiagramModel"
 import * as Layout from "@radiantops/motive-ui/Layout"
-import type * as ReadModel from "@radiantops/motive-ui/ReadModel"
+import * as ReadModel from "@radiantops/motive-ui/ReadModel"
 import * as TransitionLabel from "@radiantops/motive-ui/TransitionLabel"
 import * as Result from "effect/Result"
 import type { Viewport } from "./Camera.js"
+import { glyphPitch, ownership } from "./Ownership.js"
 import { routeId } from "./RouteId.js"
 
 export interface DiagramEdge {
@@ -92,6 +93,7 @@ export function diagramAnatomy(model: ReadModel.StatechartReadModel): DiagramAna
       state.kind,
       state.containmentRole,
       state.anatomy.history,
+      ownership(state),
     ]
   })
   for (const transition of index.transitionsInDocumentOrder)
@@ -101,6 +103,15 @@ export function diagramAnatomy(model: ReadModel.StatechartReadModel): DiagramAna
     edge.kind,
     edge.label,
     edge.targets.map((t) => t.value),
+    // A scene retains its transition facts. Identical paths can represent
+    // different branch boundaries, source lifetimes or targetless outcomes.
+    edge.fact &&
+      (edge.fact.alternatives ?? [edge.fact]).map((arm) => [
+        arm.kind,
+        arm.reentry,
+        ReadModel.movementOf(arm),
+        arm.targets.length,
+      ]),
   ])
   return { index, edges, signature: JSON.stringify([model.chartName, states, routes]) }
 }
@@ -153,7 +164,7 @@ function metricsFor(viewport: Viewport) {
     narrow,
     phone,
     route: phone ? 2.3 : scale,
-    routeHeight: portrait ? 36 : phone ? 30 : narrow ? 26 : 24,
+    routeHeight: portrait ? 36 : phone ? 30 : 24,
     routePadding: portrait ? 70 : 24,
     historyPadding: phone && portrait ? 60 : 0,
     leaf: phone ? (portrait ? 2.1 : 2.35) : scale,
@@ -188,7 +199,8 @@ function nodeWidth(state: ReadModel.StateFact, title: number, metrics: Metrics) 
   const leaf = Math.ceil(title * metrics.leaf * (narrow ? 1 : 1.08))
   switch (state.kind) {
     case "History":
-      return 40
+      // Include both rings and the gap to the name, even for a one-letter bookmark.
+      return (narrow && portrait ? 74 : 52) + Math.ceil(title * (metrics.phone ? 1.6 : narrow ? 1.2 : 1))
     case "Done":
     case "Error":
       return Math.max(148, leaf + (portrait && !narrow ? 104 : 88))
@@ -269,6 +281,8 @@ export function measureAnatomy(
     const headerText = Math.ceil(title * metrics.header)
     let width = nodeWidth(state, title, metrics)
     if (nested && narrow) width = Math.max(width, headerText + 90)
+    const strip = Math.ceil(ownership(state).length * glyphPitch * (narrow ? 1.5 : 1))
+    width += strip
     const titleBand = (narrow && portrait) || (metrics.phone && stays.length > 0) ? 34 : 26
     if (state.kind !== "History") {
       // ELK starts the title four units into the 32-unit top inset. Its
@@ -278,7 +292,7 @@ export function measureAnatomy(
           id: labelId(stateId),
           ownerId: stateId,
           size: size(
-            nested && narrow ? headerText + 12 : title + 8,
+            (nested && narrow ? headerText + 12 : title + 8) + strip,
             nested ? (narrow ? 28 : 22) : titleBand,
           ),
         }),
@@ -321,7 +335,7 @@ export function measureAnatomy(
       } else {
         const label = edgeLabel(stay, metrics, stateId)
         // The visit count occupies the far end of the dock's final row.
-        width = Math.max(width, label.size.width + (portrait ? 60 : 40))
+        width = Math.max(width, label.size.width + (portrait ? 60 : narrow && !metrics.phone ? 32 : 40))
         labels.push(label)
       }
     }
@@ -330,7 +344,7 @@ export function measureAnatomy(
       state.kind === "History"
         ? narrow && portrait
           ? 64
-          : 40
+          : 38
         : stays.length && !nested
           ? Math.max(body, titleBand + 12 + (metrics.routeHeight + 8) * stays.length)
           : body

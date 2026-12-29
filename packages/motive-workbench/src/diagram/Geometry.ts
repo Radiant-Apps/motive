@@ -2,6 +2,7 @@ import { semanticId } from "@radiantops/motive-ui/DiagramModel"
 import * as Layout from "@radiantops/motive-ui/Layout"
 import type * as ReadModel from "@radiantops/motive-ui/ReadModel"
 import type { Point } from "./Camera.js"
+import { glyphPitch, ownership } from "./Ownership.js"
 import { routeId } from "./RouteId.js"
 import { initialId, labelId, reentryId, type DiagramAnatomy, type DiagramEdge } from "./Measure.js"
 
@@ -259,7 +260,8 @@ function dockHeaderStays(
   if (!state.children.length) return { header: [], stays: stateStays }
   const baseHeader = headerRuns(bounds, routes)
   if (!stateStays.length) return { header: baseHeader, stays: stateStays }
-  const titleNeed = Math.max(48, state.identity.id.length * 10 + 30)
+  const titleNeed =
+    Math.max(48, state.identity.id.length * 10 + 30) + ownership(state).length * glyphPitch * 1.5
   const markerSlot = 40
   const dockedBoxes: Array<readonly [number, number]> = []
   let rightEdge = bounds.x + bounds.width - 10 - markerSlot
