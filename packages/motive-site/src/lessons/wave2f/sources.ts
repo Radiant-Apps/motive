@@ -838,7 +838,8 @@ export const color = (snapshot: Snapshot.Frame) => {
 }`,
   shed05: `import { Simulator, type Snapshot, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Option, Schema } from "effect"
-export const Paint = Schema.TaggedStruct("Paint", { color: Schema.NonEmptyString })
+export const PaintColor = Schema.Literals(["cobalt", "amber", "sage"])
+export const Paint = Schema.TaggedStruct("Paint", { color: PaintColor })
 const rules = Rules.of<typeof Bikeshed>()
 export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
   color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
@@ -856,7 +857,8 @@ export const pair = Effect.gen(function* () {
 export const color = (snapshot: Snapshot.Frame) => Option.getOrThrow(snapshot.at(Bikeshed)).color`,
   shed06: `import { Simulator, type Snapshot, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Option, Schema, Result } from "effect"
-export const Paint = Schema.TaggedStruct("Paint", { color: Schema.NonEmptyString })
+export const PaintColor = Schema.Literals(["cobalt", "amber", "sage"])
+export const Paint = Schema.TaggedStruct("Paint", { color: PaintColor })
 const rules = Rules.of<typeof Bikeshed>()
 export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
   color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),

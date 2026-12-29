@@ -384,8 +384,8 @@ describe("Playground presentation", () => {
     return { ...session(example.sourceCode), render, window }
   }
 
-  it.each(["ports-03", "expiration-and-acknowledgement-01"])(
-    "explains why a fork waiting only for work has no outcome controls in %s",
+  it.each(["ports-03", "expiration-and-acknowledgement-01", "review-02"])(
+    "explains simulated work in forks even alongside other controls in %s",
     async (id) => {
       const { step, initial, render, window } = simulatorPage(id)
       try {
@@ -393,8 +393,12 @@ describe("Playground presentation", () => {
         expect(branch.fork?.runningWork).toHaveLength(id === "ports-03" ? 2 : 1)
         expect(branch.fork?.runningTimers).toEqual([])
         expect(branch.fork?.hasTimers).toBe(id === "expiration-and-acknowledgement-01")
-        const explanation = "Forks cannot supply Activity or child chart results"
-        expect((await render(branch)).querySelector(".pg-events")?.textContent).toContain(explanation)
+        expect(Boolean(branch.fork?.acceptedEvents.length)).toBe(id === "review-02")
+        const explanation = "This fork simulates Activities and child charts"
+        const panel = (await render(branch)).querySelector(".pg-events")
+        expect(panel?.textContent).toContain(explanation)
+        expect(panel?.querySelectorAll(".pg-summary")).toHaveLength(1)
+        expect(panel?.querySelector(".pg-work")).toBeNull()
         expect((await render(initial)).querySelector(".pg-events")?.textContent).not.toContain(explanation)
       } finally {
         await window.happyDOM.close()

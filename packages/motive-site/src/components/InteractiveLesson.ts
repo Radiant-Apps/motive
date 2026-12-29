@@ -973,6 +973,27 @@ function stage(
         (snapshot.actions.length > 0
           ? transport(h, snapshot, false)
           : hasInteractiveBeats && transport(h, snapshot, true)),
+      snapshot?.logs &&
+        h.div
+          .class("ms-program-output")
+          .attrs({ role: "log", "aria-label": "Effect log" })
+          .children(
+            snapshot.logs.length === 0 && h.span("Run the program to see the Effect log."),
+            snapshot.logs.map(({ timestamp, level, fiberId, message }) =>
+              h.div
+                .key(String(fiberId))
+                .children(
+                  h.strong("Effect log"),
+                  h.time.attr("datetime", timestamp).children(timestamp.slice(11, 23) + " UTC"),
+                  h.span(level + " · Fiber #" + fiberId),
+                  h.code(
+                    message
+                      .map((part) => (typeof part === "string" ? part : JSON.stringify(part)))
+                      .join(" "),
+                  ),
+                ),
+            ),
+          ),
       h.div
         .key("lesson-panel")
         .class("ms-lesson-panel")

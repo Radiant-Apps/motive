@@ -341,6 +341,34 @@ it("grows the voice call from six lines to twelve focused excerpts with a runnab
   expect(beat(call, 12).sourceCode).toContain("NodeRuntime.runMain")
 })
 
+it("runs a fresh scoped call and keeps the Effect log while simulating subsequent events", () => {
+  const run = runtime(call, 12)
+  const preview = run.snapshot()
+  expect(preview.logs).toEqual([])
+  const live = run.dispatch("run")
+  expect(live.logs).toEqual([
+    {
+      level: "INFO",
+      timestamp: expect.stringMatching(/^\d{4}-.*Z$/u),
+      fiberId: expect.any(Number),
+      message: [["", "Idle"], "Handled", ["", "Connected", "Connected.Live"]],
+    },
+  ])
+  expect(live.trace).toMatchObject([
+    { seq: 1, activePaths: ["", "Idle"] },
+    { seq: 2, trigger: "Connect", outcome: "Handled", activePaths: ["", "Connected", "Connected.Live"] },
+  ])
+  expect(run.dispatch("Mute")).toMatchObject({
+    seq: 3,
+    logs: live.logs,
+    activePaths: ["", "Connected", "Connected.Muted"],
+  })
+  const next = run.dispatch("run")
+  expect(next.trace).toEqual(live.trace)
+  expect(next.logs?.[0]?.fiberId).not.toEqual(live.logs?.[0]?.fiberId)
+  expect(run.reset()).toEqual(preview)
+})
+
 it("lists the voice call dependencies once on the first line of the full program", () => {
   const program = catalog.getPlaygroundExample("call-12")!.sourceCode
   const install = "// pnpm add @radiantops/motive@0.1.2 effect@4.2.1 @effect/platform-node@4.2.1"

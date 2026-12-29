@@ -87,13 +87,18 @@ function paint<E>(m: {
   pair: Effect.Effect<{ east: Simulator.Simulator; west: Simulator.Simulator; saved: Snapshot.Frame }, E>
   color: typeof five.color
   Paint: typeof five.Paint
+  PaintColor: typeof five.PaintColor
 }) {
+  const paints = m.PaintColor.literals.map((color) => ({
+    color,
+    id: color === "cobalt" ? "Paint" : "Paint-" + color,
+  }))
   return experiment(
     () => Effect.runSync(m.pair),
     ({ east, west, saved }) =>
       evidence(
         east,
-        [action("Paint", "Paint east cobalt")],
+        paints.map(({ id, color }) => action(id, "Paint east " + color)),
         [
           readout("Saved east", m.color(saved) + " #" + saved.seq),
           readout("East now", m.color(east.snapshot) + " #" + east.snapshot.seq),
@@ -101,7 +106,10 @@ function paint<E>(m: {
           readout("Status", east.snapshot._tag),
         ],
       ),
-    (state) => ({ ...state, east: Result.getOrThrow(state.east.send(m.Paint.make({ color: "cobalt" }))) }),
+    (state, id) => {
+      const { color } = paints.find((paint) => paint.id === id)!
+      return { ...state, east: Result.getOrThrow(state.east.send(m.Paint.make({ color }))) }
+    },
   )
 }
 export const introduction = defineLesson({
@@ -153,14 +161,14 @@ export const introduction = defineLesson({
     },
     {
       title: "Accept a typed Paint event",
-      body: "Click `Paint east cobalt`. `on(Paint)` handles the event and increments `east` to `#2`, but without `.update()` the `color` field stays `pine`.",
+      body: "Try two colors. Each time, `on(Paint)` handles the event and advances the sequence number on `east`. Without `.update()`, the color stays `pine`.",
       ...demonstration(five.ShedChart, paint(five)),
       source: sources.shed05,
       focus: ["on(Paint)", "accepts: [Paint]"],
     },
     {
       title: "Patch state data with .update()",
-      body: "Click `Paint east cobalt`. `.update(Bikeshed, ...)` writes `cobalt` at `#2` while leaving `Saved east` (`#1`) and `West` (`#1`) unchanged at `pine`.",
+      body: "Repaint `east` a few times. Each `.update(Bikeshed, ...)` writes the color you chose. Compare `East now` with `Saved east` and `West`, both still `pine` at `#1`.",
       ...demonstration(six.ShedChart, paint(six)),
       source: sources.shed06,
       focus: [".update(Bikeshed"],
@@ -185,12 +193,12 @@ export const introduction = defineLesson({
   exercises: [
     {
       beatId: "beat-6",
-      prompt: "Click `Paint east cobalt` once.",
-      expected: "`East now` is `cobalt #2`, while `Saved east` and `West` remain `pine #1`.",
+      prompt: "Paint `east` any color.",
+      expected: "`East now` shows your color at `#2`, while `Saved east` and `West` remain `pine #1`.",
       check: (s) =>
         valueOf(s, "Saved east") === "pine #1" &&
         valueOf(s, "West") === "pine #1" &&
-        valueOf(s, "East now") === "cobalt #2",
+        six.PaintColor.literals.some((color) => valueOf(s, "East now") === color + " #2"),
     },
   ],
 })
