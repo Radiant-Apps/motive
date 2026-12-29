@@ -295,8 +295,6 @@ describe("playground declarations", () => {
     ["timers-and-arm-03", {}, [1600]],
     ["timer-inputs-01", {}, [1600]],
     ["timer-inputs-02", { milliseconds: 1250 }, [1250]],
-    ["timer-done-01", {}, [1300]],
-    ["timer-done-02", {}, [1300]],
     ["named-timer-occurrences-01", {}, [1400]],
     ["named-timer-occurrences-02", { reminderMs: 800, expirationMs: 1700 }, [800, 1700]],
     ["restart-and-cancel-01", {}, [1600]],

@@ -99,19 +99,6 @@ describe("Playground instructions", () => {
     expect(send("RestartDeadline").runningTimers).toMatchObject([{ remaining: 1600, deadline: 3200 }])
   })
 
-  it.each([
-    ["timer-done-01", "Waiting"],
-    ["timer-done-02", "Expired"],
-  ])("delivers %s exactly once", (id, state) => {
-    const { send, advance } = session(source(id))
-    const waiting = send("BeginWaiting")
-    expect(advance(1300)).toMatchObject({
-      activePaths: ["", state],
-      seq: waiting.seq + 1,
-      runningTimers: [],
-    })
-  })
-
   it("rejects invalid durations on either branch without changing the clock", () => {
     const { step, run, advance } = session(source("timers-and-arm-02"))
     expect(advance(0).now).toBe(0)

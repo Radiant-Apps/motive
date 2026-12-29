@@ -75,7 +75,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["side-effects/activity-error", 2],
   ["time/timers-and-arm", 3],
   ["time/timer-inputs", 2],
-  ["time/timer-done", 2],
+  ["time/timer-done", 0],
   ["time/named-timer-occurrences", 2],
   ["time/restart-and-cancel", 2],
   ["child-charts/child-charts-and-spawn", 3],
@@ -214,7 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(263)
+  expect(programIds).toHaveLength(261)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {

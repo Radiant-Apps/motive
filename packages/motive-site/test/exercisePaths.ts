@@ -50,7 +50,6 @@ export const proofs: Record<string, readonly string[]> = {
   "activity-error": ["limited"],
   "timers-and-arm": ["BeginWaiting", "800", "Complete", "1000", "retired"],
   "timer-inputs": ["short", "ChangeDelay"],
-  "timer-done": ["BeginWaiting", "1300", "retired"],
   "named-timer-occurrences": ["swap", "800"],
   "restart-and-cancel": ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
 }

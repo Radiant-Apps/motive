@@ -37,7 +37,7 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
-const references = ["match", "activity-done"]
+const references = ["match", "activity-done", "timer-done"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug)) return []
@@ -64,9 +64,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(38)
+  expect(examples).toHaveLength(36)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(38)
+  expect(Object.keys(sources)).toHaveLength(36)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -452,31 +452,6 @@ it("captures timer input once, then rereads the policy on explicit restart", () 
   expect(run.dispatch("1200").activePaths).toContain("Waiting")
   expect(valueOf(run.dispatch("RestartDeadline"), "Resolved deadline")).toBe("3600 ms")
   expect(run.dispatch("2400").activePaths).toContain("Expired")
-})
-
-it("spends a void Done exactly once with or without a target", () => {
-  for (const [id, target] of [
-    ["timer-done-01", "Waiting"],
-    ["timer-done-02", "Expired"],
-  ] as const) {
-    const run = runtime(id)
-    const waiting = run.dispatch("BeginWaiting")
-    const fired = run.dispatch("1300")
-    expect(valueOf(waiting, "Resolved deadline")).toBe("1300 ms")
-    expect(fired.seq).toBe(waiting.seq + 1)
-    expect(fired.activePaths).toContain(target)
-    expect(valueOf(fired, "Mounted timers")).toBe("0")
-    expect(valueOf(fired, "IdleDeadline.Done payload")).toBe("void (undefined)")
-    expect(valueOf(fired, "Retired ref")).toBe(valueOf(waiting, "Current ref"))
-    const duplicate = run.dispatch("retired")
-    expect(duplicate.activePaths).toEqual(fired.activePaths)
-    expect(duplicate.trace.at(-1)).toMatchObject({
-      trigger: "fireTimer",
-      outcome: "Stale",
-      summary: "NotArmed",
-      seq: fired.seq,
-    })
-  }
 })
 
 it("shares the Deadline binding while the two named occurrences race independently", () => {
