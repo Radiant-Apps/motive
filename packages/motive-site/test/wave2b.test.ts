@@ -39,6 +39,7 @@ const lessonIds = [
 const triples = ["always", "update", "raise", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
+  if (slug === "match") return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -59,17 +60,19 @@ function play(id: string, ...actions: string[]) {
 it("publishes each checked module verbatim under its frozen Playground ID", () => {
   expect(wave2bLessons).toHaveLength(19)
   expect(wave2bLessons.map((item) => item.lesson.id)).toEqual(lessonIds)
-  expect(wave2bLessons.map((item) => item.lesson.slug)).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(42)
+  expect(
+    wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
+  ).toEqual(Object.keys(proofs))
+  expect(examples).toHaveLength(40)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(42)
+  expect(Object.keys(sources)).toHaveLength(40)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
       .sort(),
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
-    const count = triples.includes(lesson.slug) ? 3 : 2
+    const count = lesson.slug === "match" ? 0 : triples.includes(lesson.slug) ? 3 : 2
     expect(programs).toHaveLength(count)
     expect(lesson.beats).toHaveLength(count)
     for (const [index, beat] of lesson.beats.entries()) {
@@ -175,7 +178,7 @@ it("proves each exercise through its controls and forgets the result on reset", 
     "activity-error": "unavailable",
   }
   for (const { lesson } of wave2bLessons) {
-    expect(lesson.exercises.length).toBeGreaterThan(0)
+    expect(lesson.exercises.length > 0).toBe(lesson.slug !== "match")
     for (const exercise of lesson.exercises) {
       const owner = lesson.beats.find((beat) => beat.id === exercise.beatId)
       if (!exercise.check || !owner?.createRuntime) throw new Error(lesson.id)
@@ -224,21 +227,6 @@ it("selects only the active listener and first eligible branch", () => {
       .trace.slice(1)
       .map((row) => row.outcome),
   ).toEqual(["Handled", "Refused"])
-  expect(play("match-01", "0000").trace.at(-1)?.outcome).toBe("Refused")
-  expect(play("match-01", "0000", "1234").activePaths).toContain("Unlocked")
-  const keypad = runtime("match-02")
-  expect(keypad.dispatch("0000").trace.at(-1)).toMatchObject({
-    outcome: "Handled",
-    activePaths: ["", "Denied"],
-  })
-  keypad.dispatch("NewAttempt")
-  expect(keypad.dispatch("9999").activePaths).toContain("Maintenance")
-  const swapped = keypad.dispatch("swap")
-  expect(swapped.activePaths).toContain("Unlocked")
-  expect(issues(destinationOf(swapped.trace.at(-1))!)).toEqual([])
-  keypad.dispatch("NewAttempt")
-  expect(keypad.dispatch("1234").activePaths).toContain("Unlocked")
-  expect(keypad.dispatch("swap").activePaths).toContain("Unlocked")
 })
 
 it("separates a refusal, a targetless receipt, a self-target and reentry", () => {

@@ -1890,3 +1890,24 @@ it("adopts both incident instruments and replaces only the engine being reset", 
   await expect.poll(() => get(".ip-held").textContent).toContain("[]")
   expect(get(".ip-timeline").children).toHaveLength(1)
 })
+
+it("mounts independent match instruments and replays the last outcome in the new order", async () => {
+  const { get, click } = await mount(lesson("events-and-transitions/match"))
+  const publisher = '[data-explorable="match-error-arms"] '
+  const gate = '[data-explorable="match-parallel-join"] '
+  const send = (panel: string, action: string) => click(panel + '[data-command="' + action + '"]')
+  const outcome = (panel: string) => get(panel + ".match-outcome").textContent
+  send(publisher, "RateLimited 10s")
+  await expect.poll(() => outcome(publisher)).toContain("ManualReview")
+  send(publisher, "guarded")
+  await expect.poll(() => outcome(publisher)).toContain("RetryReady")
+  send(gate, "Legal.Reject")
+  await expect.poll(() => get(gate + ".match-barrier").textContent).toContain("1 / 2 settled")
+  send(gate, "Editorial.Reject")
+  await expect.poll(() => outcome(gate)).toContain("LegalHold")
+  send(gate, "editorial-first")
+  await expect.poll(() => outcome(gate)).toContain("EditorialRework")
+  send(publisher, "Reset")
+  await expect.poll(() => outcome(publisher)).toContain("Publishing")
+  expect(outcome(gate)).toContain("EditorialRework")
+})
