@@ -145,7 +145,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "understand/events-selection-and-refusal": platform,
   "understand/state-topology-and-history": platform,
   "understand/completion-and-terminal-lifecycle": platform,
-  "understand/determinism-canonical-ir-and-identity": platform,
+  "understand/determinism-canonical-ir-and-identity": async () =>
+    (await import("../lessons/wave2f/determinism-canonical-ir-and-identity.js")).identity,
   "understand/testing-simulation-and-conformance": platform,
   "understand/laws": async () => (await import("../lessons/wave2f/laws.js")).laws,
   "understand/scxml-conformance": platform,

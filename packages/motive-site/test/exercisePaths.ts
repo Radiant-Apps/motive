@@ -246,7 +246,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
     ["legal", "editorial"],
     ["deliver", "retry", "deliver"],
   ],
-  "determinism-canonical-ir-and-identity": [["Legal/Approve"]],
+  "determinism-canonical-ir-and-identity": [],
   "testing-simulation-and-conformance": [
     ["expire", "resolve"],
     ["fork", "resolve"],
