@@ -1071,7 +1071,7 @@ export function PlaygroundSimulator<Msg>(
             ? h.p
                 .class("pg-summary")
                 .children(
-                  "This fork simulates Activities and child charts without running their handlers. Choose Return to Live to supply results in the original simulation.",
+                  "This fork simulates Activities and child charts without accepting results. Return to Live discards the fork. You can supply results only for work still pending on live.",
                 )
             : snapshot.trace.length === 1 &&
                 !dirty &&
