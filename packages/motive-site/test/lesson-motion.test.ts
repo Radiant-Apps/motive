@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { format } from "oxfmt"
+import { encodeSource, sourceFiles, sourceIdentities } from "../scripts/source-identities.ts"
+import { decodeSource } from "../src/lessons/sourceTokens.js"
+import { projectSource } from "../src/lessons/sourceProjection.js"
+import { createSiteCatalog } from "../src/data/catalog.js"
 import { LessonReading, readingIndex } from "../src/components/LessonReading.js"
-import { matchLines } from "../src/components/SourceMorph.js"
+import { control, weights } from "../src/components/SourceMorph.js"
 import { sources } from "../src/lessons/sources/call.js"
 
 it("clamps before and after the story and switches at the reading line in both directions", () => {
@@ -192,52 +197,140 @@ for (const scrollend of [true, false])
     })
   })
 
-it("tracks duplicate code in order without anchoring blank or punctuation-only rows", () => {
-  const from = ["const a = 1", "  return a", "}", "class Stop {}", "return a", "const old = 0", "", "])"]
-  const to = ["class Stop {}", "const a = 2", "return a  ", "}", "return a", " ", "])"]
-  expect(matchLines(from, to)).toEqual({
-    matches: [3, undefined, 1, undefined, 4, undefined, undefined],
-    removed: [5, 0],
-    crossfade: false,
-  })
-  expect(matchLines(to, from).matches).toEqual([
-    undefined,
-    2,
-    undefined,
-    0,
-    4,
-    undefined,
-    undefined,
-    undefined,
-  ])
-  expect(matchLines([], to).removed).toEqual([])
-})
-
-it("crossfades unless at least two lines and 30% of the incoming code survive", () => {
-  const lines = Array.from({ length: 10 }, (_, i) => "const value = " + i)
-  const braces = ["", "}", "{", "])"]
-  expect(matchLines(braces, braces).crossfade).toBe(true)
-  expect(matchLines(lines, lines.slice(0, 1)).crossfade).toBe(true)
-  expect(matchLines(lines.slice(0, 2), lines).crossfade).toBe(true)
-  expect(matchLines(lines, lines.slice(0, 2)).crossfade).toBe(false)
-  expect(matchLines(lines.slice(0, 3), [...lines, ...braces]).crossfade).toBe(false)
-})
-
-it("keeps the call rule owners in motion when wrapping and consolidating in either direction", () => {
-  const flat = sources.call06.split("\n")
-  const wrapped = sources.call07.split("\n")
-  const consolidated = sources.call08.split("\n")
-  for (const [before, after] of [
-    [flat, wrapped],
-    [wrapped, consolidated],
-    [consolidated, wrapped],
-    [wrapped, flat],
-  ] as const) {
-    const { matches, crossfade } = matchLines(before, after)
-    expect(crossfade).toBe(false)
-    for (const name of ["Live", "Muted"]) {
-      const owner = after.findIndex((line) => line.startsWith("export class " + name + " "))
-      expect(before[matches[owner]!]).toBe(after[owner])
-    }
+const catalog = createSiteCatalog()
+it("ships exactly the parser output for every lesson including complete programs behind excerpts", async () => {
+  for (const [id, source] of sourceFiles(catalog)) {
+    const path = "../src/lessons/identities/" + id + ".ts"
+    const result = await format(path, source, { semi: false, printWidth: 108 })
+    expect(result.errors).toEqual([])
+    await expect(result.code).toMatchFileSnapshot(path)
   }
+})
+
+it("covers every non-whitespace character and shares keys between previews and programs", () => {
+  for (const lesson of catalog.lessons)
+    for (const beat of lesson.beats) {
+      const id = beat.playgroundExampleId
+      const source = catalog.getPlaygroundExample(id)!.sourceCode
+      const { tokens, folds } = decodeSource(source, catalog.sourceIdentities[id]!)
+      expect(new Set(tokens.map((t) => t.key)).size).toBe(tokens.length)
+      expect(
+        tokens
+          .map((t) => source.slice(t.start, t.end))
+          .join("")
+          .replaceAll(/\s/gu, ""),
+      ).toBe(source.replaceAll(/\s/gu, ""))
+      const keys = folds.map((f) => f.key)
+      const lookup = new Map(tokens.map((token) => [token.key, source.slice(token.start, token.end)]))
+      for (const preview of [true, false]) {
+        for (const row of projectSource(catalog, beat, preview, keys).lines) {
+          const painted = row.items.map((t) => t.text).join("")
+          expect(painted.replaceAll(/\s/gu, "")).toBe(row.text.replaceAll(/\s/gu, ""))
+          for (const item of row.items)
+            if (!lookup.get(item.key.split("-")[0]!)?.includes(item.text))
+              throw new Error(id + " lost source identity for " + item.text)
+        }
+      }
+    }
+})
+
+function keys(source: string, text: string, occurrence = 0) {
+  let start = -1
+  for (let i = 0; i <= occurrence; i++) start = source.indexOf(text, start + 1)
+  expect(start).toBeGreaterThanOrEqual(0)
+  return sourceIdentities(source)
+    .tokens.filter((t) => t.start >= start && t.end <= start + text.length)
+    .map((t) => t.key)
+}
+
+it("slides the original generic, call and braces past an intra-line edit", () => {
+  const { call01: a, call02: b } = sources
+  for (const text of [
+    "export class Call extends State.",
+    '<Call>()("Call") {',
+    "Statechart.make(Call)",
+    "Statechart",
+  ])
+    expect(keys(a, text)).toEqual(keys(b, text))
+  expect(keys(a, "Atomic")).not.toEqual(keys(b, "Compound"))
+  const before = "class A { run(){ return f(this, x) } }"
+  const after = "class A { more = 2; run(){ return f(this,\n  y, x) } }"
+  expect(keys(before, "f(this")).toEqual(keys(after, "f(this"))
+  expect(keys(before, "x")).toEqual(keys(after, "x"))
+})
+
+it("retains both owners through wrapping and moves the first complete HangUp to the parent", () => {
+  const { call06: a, call07: b, call08: c } = sources
+  for (const text of ["export class Live", "export class Muted", "on(Mute, Muted)", "on(Unmute, Live)"]) {
+    expect(keys(a, text)).toEqual(keys(b, text))
+    expect(keys(b, text)).toEqual(keys(c, text))
+  }
+  const rule = "on(HangUp, Idle)"
+  expect(keys(b, rule)).toHaveLength(6)
+  expect(keys(a, rule)).toEqual(keys(b, rule))
+  expect(keys(a, rule, 1)).toEqual(keys(b, rule, 1))
+  expect(keys(b, rule)).toEqual(keys(c, rule))
+  expect(keys(b, rule, 1)).not.toEqual(keys(c, rule))
+})
+
+it("keeps comments, ignores brackets inside literals, and pairs six depths including generics", () => {
+  const source = '/** docs */\n// note\nf<T>([({ a: [[")"]] })]) /* more\n lines */'
+  const { tokens } = sourceIdentities(source)
+  expect(tokens.filter((t) => t.kind === "comment").map((t) => source.slice(t.start, t.end))).toEqual([
+    "/** docs */",
+    "// note",
+    "/* more\n lines */",
+  ])
+  expect(keys(source, "// note")).toEqual(keys("const b = 4\n" + source, "// note"))
+  expect(tokens.filter((t) => t.kind.startsWith("bracket")).map((t) => t.kind)).toEqual(
+    [1, 1, 1, 2, 3, 4, 5, 6, 6, 5, 4, 3, 2, 1].map((n) => "bracket-" + n),
+  )
+})
+
+it("reveals the next visible source row when a fold hides the context line", () => {
+  const beat = catalog.getLesson("start/crash-course")!.beats[0]!
+  const collapsed = projectSource(catalog, beat, false, [])
+  expect(collapsed.reveal).toBe(10)
+  const expanded = projectSource(catalog, beat, false, [collapsed.lines[0]!.fold!.key])
+  expect(expanded.reveal).toBe(9)
+})
+
+it("retains a folded import and highlights new specifiers behind its placeholder", () => {
+  const lesson = catalog.getLesson("start/getting-started")!
+  const ids = new Map<string, number>()
+  const make = (id: string, names: string) => ({
+    ...lesson.beats[0]!,
+    playgroundExampleId: id,
+    sourceCode: "import {\n  " + names + '\n} from "example"\nconst x = 1',
+  })
+  const a = make("a", "Foo,")
+  const b = make("b", "Bar, Foo,")
+  const local = {
+    ...catalog,
+    sourceIdentities: { a: encodeSource(a.sourceCode, ids), b: encodeSource(b.sourceCode, ids) },
+  }
+  const first = projectSource(local, a, false, []).lines[0]!
+  const next = projectSource(local, b, false, [], a).lines
+  expect(next[0]!.text).toBe('import { … } from "example"')
+  expect(next[0]!.fold?.key).toBe(first.fold?.key)
+  expect(next[0]!.items.find((t) => t.text === "…")?.entering).toBe(true)
+  expect(next[1]!.line).toBe(4)
+  expect(
+    projectSource(local, b, false, [first.fold!.key], a).lines[1]!.items.find((t) => t.text === "Foo")
+      ?.entering,
+  ).toBe(false)
+})
+
+it("retargets from the current position and velocity and finishes at rest", () => {
+  for (const elapsed of [10, 100, 220, 380, 650]) {
+    const { a, b, da, db } = weights(elapsed)
+    const x = 100 * a + control(100) * b
+    const v = 100 * da + control(100) * db
+    const offset = x - 280
+    const first = weights(0)
+    expect(offset * first.a + control(offset, v) * first.b + 280).toBeCloseTo(x, 8)
+    expect(offset * first.da + control(offset, v) * first.db).toBeCloseTo(v, 8)
+  }
+  expect(weights(680).da).toBeCloseTo(0)
+  expect(weights(680).db).toBeCloseTo(0)
 })

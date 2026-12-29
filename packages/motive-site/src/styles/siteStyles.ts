@@ -629,14 +629,14 @@ ${machineStyles}
       border-inline-start: 2px solid; padding-inline-start: 7px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .ms-source [data-token="keyword"] { color: var(--ms-syn-keyword); font-weight: 590; }
-    .ms-source [data-token="type"] { color: var(--ms-syn-type); }
-    .ms-source [data-token="string"] { color: var(--ms-syn-string); }
-    .ms-source [data-token="number"] { color: var(--ms-syn-number); }
-    .ms-source [data-token="comment"] { color: var(--ms-syn-comment); font-style: italic; }
-    .ms-source [data-token="punct"] { color: var(--ms-syn-punct); }
-    .ms-source [data-token="operator"] { color: var(--ms-syn-operator); }
-    .ms-source [data-token="fn"] { color: var(--ms-syn-fn); }
+    :is(.ms-source,motive-code-morph) [data-token="keyword"] { color: var(--ms-syn-keyword); font-weight: 590; }
+    :is(.ms-source,motive-code-morph) [data-token="type"] { color: var(--ms-syn-type); }
+    :is(.ms-source,motive-code-morph) [data-token="string"] { color: var(--ms-syn-string); }
+    :is(.ms-source,motive-code-morph) [data-token="number"] { color: var(--ms-syn-number); }
+    :is(.ms-source,motive-code-morph) [data-token="comment"] { color: var(--ms-syn-comment); font-style: italic; }
+    :is(.ms-source,motive-code-morph) [data-token="punct"] { color: var(--ms-syn-punct); }
+    :is(.ms-source,motive-code-morph) [data-token="operator"] { color: var(--ms-syn-operator); }
+    :is(.ms-source,motive-code-morph) [data-token="fn"] { color: var(--ms-syn-fn); }
     @container ms-code (max-width: 560px) {
       .ms-copy span { display: none; }
       .ms-copy { padding-inline: 7px; }
@@ -846,30 +846,64 @@ ${machineStyles}
         display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px; font-size: 11px;
       }
     }
-    motive-code-morph { position: relative; overflow: clip; }
-    [data-morph-rule] { display: inline-block; vertical-align: top; background: var(--ms-warn-soft); }
-    .ms-lesson-source:has([data-morph-state="consolidated"]) [data-morph-rule] { background: var(--ms-ok-soft); }
     .ms-lesson-source > [data-morph-state] { align-self: flex-start; margin: 4px 8px; }
-    [data-code-exit-ghost] {
-      position: absolute; z-index: 1; pointer-events: none; user-select: none; white-space: pre;
-      font: 400 13px/20px var(--ms-mono); font-variant-ligatures: none; tab-size: 2;
+    .ms-lesson-source code {
+      --source-gutter: calc(26px + (var(--ms-digits) + 1.5) * 1ch);
+      display: block; position: relative; font-kerning: none;
     }
-    .ms-rule-ghost { background: var(--ms-warn-soft); color: var(--ms-warn); }
-    @container ms-stage (min-width: 510px) {
-      .ms-lesson-preview [data-code-exit-ghost] { font-size: 12px; }
+    .ms-lesson-source .ms-source-rows { display: block; }
+    .ms-lesson-source .ms-source-rows .ms-code-line {
+      grid-template-columns: var(--source-gutter) 1fr; column-gap: 0; padding-inline: 0 12px;
+      border-inline-start: 0; block-size: 1lh;
     }
-    .ms-brush-token { cursor: crosshair; }
+    /* Scroll to the same row before the custom element upgrades as on later beats. */
+    [data-long-preview] [data-reveal] { scroll-initial-target: nearest; }
+    .ms-lesson-source .ms-source-rows [data-highlight] { box-shadow: inset 2px 0 var(--ms-accent); }
+    .ms-lesson-source .ms-source-rows .ms-line-number { width: auto; margin-inline: 4px 9px; }
+    .ms-source-rows .ms-source { color: transparent; forced-color-adjust: none; }
+    .ms-source-rows :is(.ms-source, .ms-brush-token)::selection { color: transparent; background: var(--ms-accent-soft); }
+    .ms-lesson-source button.ms-import-fold {
+      position: absolute; left: 0; padding: 0; min-block-size: 24px; inline-size: 24px; user-select: none;
+      margin-top: -2px; font: 600 18px/1 var(--ms-mono); background: var(--ms-code-bg);
+      color: var(--ms-ink); z-index: 2;
+    }
+    .ms-import-fold[aria-expanded=true] span { transform: rotate(90deg); }
+    motive-code-morph {
+      position: absolute; inset: 0 0 0 var(--source-gutter); user-select: none;
+      pointer-events: none; white-space: pre;
+    }
+    /* In-flight glyphs must not grow the scroll range of a shorter excerpt. */
+    motive-code-morph[data-gliding] { overflow: clip; overflow-clip-margin: 4px; }
+    motive-code-morph > span { position: absolute; top: 0; left: 0; transform: var(--position); }
+    motive-code-morph [data-token="bracket-1"] { color: var(--ms-syn-operator); }
+    motive-code-morph [data-token="bracket-2"] { color: var(--ms-syn-type); }
+    motive-code-morph [data-token="bracket-3"] { color: var(--ms-syn-number); }
+    motive-code-morph [data-token="bracket-4"] { color: var(--ms-syn-keyword); }
+    motive-code-morph [data-token="bracket-5"] { color: var(--ms-syn-string); }
+    motive-code-morph [data-token="bracket-6"] { color: var(--ms-syn-fn); }
+    motive-code-morph [data-entering]::before {
+      content: ""; position: absolute; z-index: -1; inset-block: 0;
+      left: calc(-1 * var(--source-highlight-before)); right: calc(-1 * var(--source-highlight-after));
+      background: color-mix(in oklch, var(--ms-ok) 10%, transparent);
+    }
+    .ms-brush-token { cursor: text; }
     .ms-brush-token:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 1px; }
-    .ms-source .ms-brush-token[data-brushed] {
+    motive-code-morph [data-token][data-brushed] {
       background: var(--ms-accent); color: var(--ms-on-accent); border-radius: 2px;
     }
+    motive-code-morph [data-token][data-brushed]::before { display:none; }
     @media (forced-colors: active) {
+      motive-code-morph [data-entering] { text-decoration: underline; }
+      .ms-source-rows :is(.ms-source, .ms-brush-token)::selection { background: Highlight; }
       .ms-call { --ms-well: Canvas; --ms-hairline: GrayText; --ms-border: CanvasText; color: CanvasText; }
       .ms-call svg { forced-color-adjust: none; }
       .ms-call[data-level="Live"] svg { color: Highlight; }
       .ms-call[data-level="Muted"] .ms-call-slash { color: CanvasText; }
       .ms-call-action:enabled { border-color: ButtonText; }
-      .ms-brush-token[data-brushed], .ms-brush-token:focus-visible { outline: 2px solid Highlight; }
+      motive-code-morph [data-token][data-brushed] {
+        forced-color-adjust: none; background-color: Highlight; color: HighlightText;
+      }
+      .ms-brush-token:focus-visible { outline: 2px solid Highlight; }
     }
     .ms-lesson-preview { display: none; }
     @media (width >= 1024px) {
@@ -1003,7 +1037,7 @@ ${machineStyles}
       display: flex; justify-content: space-between; inline-size: calc(1.5ch + var(--ms-digits) * 1ch);
     }
     .ms-lesson-source .ms-line-number:not(:has(span)) { justify-content: flex-end; }
-    .ms-code-line[data-changed] { background: var(--ms-ok-soft); }
+    .ms-source-rows .ms-code-line[data-changed] { background: transparent; }
     .ms-code-line[data-changed] .ms-line-number span { color: var(--ms-ok); font-weight: 700; }
     .ms-code-line[data-changed][data-highlight] { border-inline-start-width: 3px; }
     @container ms-stage (width < 472px) {

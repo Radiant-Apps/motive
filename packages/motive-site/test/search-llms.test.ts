@@ -15,6 +15,7 @@ import {
   type LessonDefinition,
   type SiteCatalog,
 } from "../src/contracts.js"
+import { encodeSource } from "../scripts/source-identities.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { generateLlmsTxt } from "../src/llms/generate.js"
 import { SiteApp, type SiteAppProps } from "../src/pages/SiteApp.js"
@@ -160,12 +161,15 @@ const example = {
   summary: "Inspect a selected owner.",
   filename: "owner.ts",
   mode: "browser",
-  sourceCode: "const query = Query.option(Assigned)",
+  sourceCode: [...lesson.beats.map((beat) => beat.sourceCode), "const query = Query.option(Assigned)"].join(
+    "\n",
+  ),
 } as const
 
 function rich(): SiteCatalog {
   return {
     ...createSiteCatalog(),
+    sourceIdentities: { [example.id]: encodeSource(example.sourceCode, new Map()) },
     curriculum,
     lessons: [lesson],
     getLesson: (id) => (id === lesson.id ? lesson : undefined),

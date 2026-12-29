@@ -1,3 +1,4 @@
+import { load } from "../lessons/identities/load.js"
 import type { LessonDefinition, PlaygroundExample, SiteCatalog, SiteRoute } from "../contracts.js"
 import type { PublishedLesson } from "../lessons/authoring.js"
 import { curriculum } from "../lessons/curriculum.js"
@@ -158,6 +159,8 @@ export function createBrowserCatalog() {
     builtInPlaygroundExamples.map((item) => [item.id, item]),
   )
   for (const item of extraPrograms) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
+  const sourceIdentities: Record<string, string> = {}
+  let lessonView: SiteCatalog["lessonView"]
   const lessons = new Map<string, LessonDefinition>()
   const pending = new Map<string, () => Promise<void>>()
   for (const { id, title, sectionId, slug, sections, examples: menu } of outline) {
@@ -198,7 +201,13 @@ export function createBrowserCatalog() {
       }),
     })
     pending.set(id, async () => {
-      const publication = await loaders[id](id)
+      const [publication, view, data] = await Promise.all([
+        loaders[id](id),
+        import("../components/InteractiveLesson.js"),
+        load[sectionId](),
+      ])
+      lessonView = view
+      Object.assign(sourceIdentities, data.default)
       if (publication.lesson.id !== id) throw new Error("Lesson manifest mismatch for " + id)
       lessons.set(id, publication.lesson)
       for (const example of publication.examples) examples.set(example.id, example)
@@ -210,6 +219,10 @@ export function createBrowserCatalog() {
     })
   }
   const catalog: SiteCatalog = {
+    get lessonView() {
+      return lessonView
+    },
+    sourceIdentities,
     curriculum,
     get lessons() {
       return Array.from(lessons.values())
