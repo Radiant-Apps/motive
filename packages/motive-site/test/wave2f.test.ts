@@ -998,7 +998,7 @@ it("shows exact identifiers and authoritative destinations in the full palette",
   const catalog = createSiteCatalog()
   const index = buildSearchIndex(catalog)
   const expected = [
-    ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
+    ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional"],
     ["Port.make", "/docs/child-charts/ports#beat-1"],
     ["View.make", "/docs/views-and-rpc/overview#beat-1"],
     ["Statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],

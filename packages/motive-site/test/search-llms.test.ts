@@ -234,18 +234,18 @@ describe("catalog search", () => {
     expect(hits[0]).toMatchObject({
       group: "Docs",
       detail: "Typestate Queries · Docs",
-      href: path + "#beat-2",
+      href: path + "#strict-vs-optional",
     })
     const excerpt = hits[0]!.excerpt.map(({ text }) => text).join("")
-    expect(excerpt).toContain("Query.option(Collecting)")
-    expect(excerpt).toMatch(/^Step 02 · Move the anchor up to Packing/u)
+    expect(excerpt).toContain("Query.option(Assigned)")
+    expect(excerpt).toContain("requires proof")
     expect(hits.filter((item) => item.group === "Playground").map((item) => item.href)).toEqual([
       "/playground?example=strict-read",
     ])
-    expect(searchSite(catalog, "playground Query.option")[0]?.href).toBe("/playground?example=packing-02")
+    expect(searchSite(catalog, "playground Query.option")[0]?.href).toBe("/playground?example=strict-read")
     expect(searchSite(catalog, "call").some((item) => item.href === "/playground?example=call")).toBe(true)
-    expect(searchSite(catalog, "Anchor at the parent and read the child optionally")[0]?.href).toBe(
-      path + "#beat-2",
+    expect(searchSite(catalog, "Why Selection.option returns Option<Option<A>>")[0]?.href).toBe(
+      path + "#nested-option",
     )
     const call = searchSite(catalog, "playground call")
     expect(call.filter(({ href }) => href.includes("example=call"))).toHaveLength(1)

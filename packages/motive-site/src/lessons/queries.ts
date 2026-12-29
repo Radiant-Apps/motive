@@ -1,265 +1,111 @@
+import { examples, queryOptionExplorable } from "../demos/QueryOptionExplorable.js"
 import { exhibits } from "../scenarios/exhibits.js"
-import { Selection, Simulator } from "@radiantops/motive"
-import { Effect, Option, Result } from "effect"
-import { defineLesson, excerpt } from "./authoring.js"
-import { Finish, PackingListChart, Ship, items, packingItems } from "./charts/packing.js"
-import { action, evidence, experiment, readout, valueOf } from "./runtime.js"
-import { sources } from "./sources/queries.js"
-
-function show<A>(option: Option.Option<A>, format: (a: A) => string): string {
-  return Option.isSome(option) ? "Some(" + format(option.value) + ")" : "None"
-}
-
-const createRuntime = experiment(
-  () => Effect.runSync(Simulator.make(PackingListChart)),
-  (run) => {
-    const strict = Selection.option(items, run.snapshot)
-    const nested = Selection.option(packingItems, run.snapshot)
-    return evidence(
-      run,
-      [action("Finish"), action("Ship")],
-      [
-        readout(
-          "Selection.option(items, snapshot)",
-          show(strict, (a) => JSON.stringify(a)),
-        ),
-        readout(
-          "Selection.option(packingItems, snapshot)",
-          show(nested, (value) => show(value, (a) => JSON.stringify(a))),
-          "active",
-        ),
-        readout("Packing perspective", nested._tag),
-      ],
-    )
-  },
-  (run, id) => Result.getOrThrow(run.send(id === "Finish" ? Finish.make({}) : Ship.make({}))),
-)
-const program = sources.packing
-const shared = { runtimeKey: "packing", program, chart: PackingListChart, createRuntime }
+import { defineLesson } from "./authoring.js"
 
 export const queries = defineLesson({
   id: "data-and-queries/query-option",
   title: "Typestate Queries",
-  examplePrefix: "packing",
+  pageLayout: "reference",
+  examplePrefix: "query-option",
   companionScenario: "ticket",
-  deck: "Read state fields safely by anchoring queries to the state that holds them or using Query.option for optional branches.",
+  deck: "Read active states strictly and use `Query.option` for branches that come and go.",
   summary:
-    "Compare a strict selection at Collecting with an optional selection at its parent Packing state.",
-  keywords: ["Collecting", "PackingList", "Ready", "presence", "ancestor", "sibling", "strict read"],
-  symbols: ["Query.gen", "Query.option", "Selection.option", "chart.at"],
-  diagnostics: ["StrictReadMustBeProvablyActive"],
-  beats: [
-    {
-      ...shared,
-      source: excerpt(program, "import", "export const packingItems"),
-      focus: [".at(Collecting)", "yield* Collecting"],
-      title: "Anchor a strict read at Collecting",
-      body: "Inside `at(Collecting)`, `yield* Collecting` is guaranteed to exist. Send `Finish` to move to `Ready`: because `Collecting` is no longer active, the selection returns `None`.",
-    },
-    {
-      ...shared,
-      source: program,
-      focus: [".at(Packing)", "Query.option(Collecting)", "Option.map"],
-      title: "Anchor at the parent and read the child optionally",
-      body: "Move the anchor up to `Packing` and read `Query.option(Collecting)`. While collecting you get `Some(Some(items))`; `Finish` gives `Some(None)` (still packing, no longer collecting); `Ship` leaves `Packing` and returns `None`.",
-      note: "The inner `Option` tells you whether `Collecting` is active; the outer `Option` tells you whether `Packing` itself is active.",
-    },
+    "When to read states strictly versus optionally, why Selection.option returns Option<Option<A>>, why Query.option rejects composed queries with InvalidQuerySubject, and how Query.option behaves in entry actions and Interrupted snapshots with Query.each.",
+  keywords: [
+    "typestate",
+    "strict read",
+    "optional read",
+    "Query.option",
+    "Query.optionEach",
+    "Selection.option",
+    "Option<Option<A>>",
+    "InvalidQuerySubject",
+    "StrictReadMustBeProvablyActive",
+    "StrictEachReadRequiresMountedSite",
+    "entry",
+    "Interrupted",
   ],
+  symbols: [
+    "Query.gen",
+    "Query.option",
+    "Query.optionEach",
+    "Query.each",
+    "Query.substate",
+    "Query.substates",
+    "Query.compound",
+    "Query.parallel",
+    "Selection.option",
+    "Guard.active",
+    "Guard.and",
+    "chart.at",
+    "chart.when",
+  ],
+  diagnostics: [
+    "StrictReadMustBeProvablyActive",
+    "InvalidQuerySubject",
+    "StrictEachReadRequiresMountedSite",
+    "StrictReadRequiresActiveState",
+    "ReadMustBelongToChart",
+    "HierarchyReadRequiresExpectedStateKind",
+    "GuardMustProveActiveState",
+  ],
+  beats: [],
+  exercises: [],
   proseSections: [
     {
-      id: "illegal-sibling-read",
-      heading: "Why a strict sibling read fails",
+      id: "strict-vs-optional",
+      heading: "Strict reads vs. Query.option",
       blocks: [
+        {
+          _tag: "Paragraph",
+          text: "At `Working`, `Query.option(Assigned)` can return `None`. Inside `Query.gen`, `yield* Assigned` requires proof. Replay the ticket to compare both reads.",
+        },
+        {
+          _tag: "Explorable",
+          ...queryOptionExplorable,
+          outcome:
+            'In TicketChart, Selection.option returns Some(None) in Unassigned, Some(Some("Sam")) in Assigned, and None in Paused or Resolved. Resume restores the assignee. A strict read of Paused at Assigned fails with StrictReadMustBeProvablyActive<"Paused", "perspective">.',
+        },
+        {
+          _tag: "Subheading",
+          text: "What the anchor proves",
+        },
+        {
+          _tag: "Paragraph",
+          text: "TypeScript computes which states must be active from the state tree. Start at the anchor from `chart.at(S)`, the rule’s owning state or a `Guard.active(S)` proof. Walk up through every ancestor, then down through every mandatory child. A `State.Parallel` guarantees all its regions. A `State.Compound` guarantees its only child. Stop when there’s a choice.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'In `TicketChart`, anchoring at `Assigned` proves `Assigned`, `Working` and `Ticket`. Both `(yield* Ticket).ticketId` and `(yield* Assigned).assignee` typecheck without null checks. A strict read of `(yield* Paused).reason` fails at `.select(...)` with `StrictReadMustBeProvablyActive<"Paused", "perspective">`. Inside a rule or guard, the second argument names `"rule"` or `"guard"`.',
+        },
         {
           _tag: "Code",
           language: "ts",
-          filename: "illegal-read.ts",
-          code: `PackingListChart.at(Ready).select(
-  Query.gen(function* () {
-    return (yield* Collecting).items
-  }),
-)`,
-          caption: "Invalid on purpose: Ready and Collecting are mutually exclusive siblings.",
-        },
-        {
-          _tag: "Callout",
-          tone: "warning",
-          title: "StrictReadMustBeProvablyActive",
-          text: "Being in `Ready` guarantees `Collecting` is inactive. Anchor a strict read at `Collecting`, or anchor at `Packing` and read `Collecting` with `Query.option`.",
-        },
-      ],
-    },
-    {
-      id: "state-owns-data-and-work",
-      heading: "Applying state-scoped fields to a ticket",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "An unassigned ticket has no assignee, so put `assignee` on `Assigned` rather than making it nullable at the root. It exists while `Assigned` is active and is cleared on exit. Each state class works as an Effect `Schema`, a constructor, a `Query` target, and a scope for activities and timers.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "`State.Compound` activates one child at a time, starting with the first entry in `States.make`. Here `Ticket` starts in `Working`, which starts in `Unassigned`. Binding rules with `Rules.of` lets TypeScript typecheck every state read right where you write it.",
-        },
-        {
-          _tag: "Code",
           filename: "ticket.ts",
-          language: "ts",
-          caption: "A complete Motive ticket lifecycle with deep history and a locally checked selection.",
           code: exhibits.ticket,
-        },
-        {
-          _tag: "Callout",
-          tone: "guarantee",
-          title: "Public events are opt-in",
-          text: "If you omit `accepts` in `Statechart.make`, external callers cannot send any commands. Internal rules can still raise private events; only events listed in `accepts` are exposed publicly.",
-        },
-      ],
-    },
-    {
-      id: "run-in-memory-and-simulator",
-      heading: "Start an instance, send commands, and read selections",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Start ticket 42 on the memory engine. A command can commit a step (`Handled`), find no enabled rule (`Refused`), or reach an instance that still needs an explicit start (`NotStarted`). A refused command leaves the sequence unchanged.",
+          caption: "Working owns Unassigned and Assigned. Paused and Resolved are siblings of Working.",
         },
         {
           _tag: "Code",
-          filename: "run-ticket.ts",
           language: "ts",
-          caption:
-            "After `Assign`, the `banner` selection can read the ticket ID and Ada’s name. Pause and resume to see when the name returns.",
-          code: `import {
-  Statechart,
-  StatechartEngine,
-} from "@radiantops/motive"
-import { Effect, Layer } from "effect"
-import { TicketChart, banner } from "./ticket.js"
-
-const Live = TicketChart.toLayer().pipe(
-  Layer.provideMerge(StatechartEngine.layerMemory),
-)
-
-export const program = Effect.gen(function* () {
-  const ticket = (yield* TicketChart.client)(
-    Statechart.id("42"),
-  )
-  yield* ticket.start({ ticketId: "42" })
-
-  yield* ticket.send.Assign({ assignee: "Ada Chen" })
-  // Option.some({ id: "42", who: "Ada Chen" })
-  const assigned = yield* ticket.read(banner)
-
-  yield* ticket.send.Pause({
-    reason: "Waiting on customer",
-  })
-  // Option.none()
-  const paused = yield* ticket.read(banner)
-
-  yield* ticket.send.Resume()
-  // Option.some({ id: "42", who: "Ada Chen" })
-  const resumed = yield* ticket.read(banner)
-
-  yield* ticket.send.Resolve({
-    summary: "Fixed root cause",
-  })
-  return { assigned, paused, resumed }
-}).pipe(Effect.provide(Live))`,
-        },
-        {
-          _tag: "Paragraph",
-          text: "Use `Simulator.make` to try commands without starting handlers. Each successful send gives you a new simulator and its trace. Try another command on an earlier simulator to explore a different outcome. `Selection.option` tells you whether the banner is present at each step.",
-        },
-        {
-          _tag: "Code",
-          filename: "ticket.test.ts",
-          language: "ts",
-          code: `import { Selection, Simulator } from "@radiantops/motive"
-import { Effect, Option, Result } from "effect"
-import {
-  Assign,
-  Pause,
-  Resume,
-  TicketChart,
-  banner,
-} from "./ticket.js"
-
-export const replay = Effect.gen(function* () {
-  const s0 = yield* Simulator.make(TicketChart, {
-    input: { ticketId: "42" },
-  })
-  const s1 = Result.getOrThrow(
-    s0.send(Assign.make({ assignee: "Ada Chen" })),
-  )
-  const s2 = Result.getOrThrow(
-    s1.send(
-      Pause.make({ reason: "Waiting on customer" }),
-    ),
-  )
-  const s3 = Result.getOrThrow(s2.send(Resume.make({})))
-
-  return {
-    // Option.none()
-    whilePaused: Selection.option(banner, s2.snapshot),
-    afterResume: Option.getOrThrow(
-      Selection.option(banner, s3.snapshot),
-    ),
-  }
-})`,
-        },
-      ],
-    },
-    {
-      id: "local-compile-time-proofs",
-      heading: "Compile-time state guarantees",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Inside a `Query`, `yield* Assigned` is a strict read. At `TicketChart.at(Assigned)` you can also read `Working` and `Ticket` because both ancestors must be active. A `State.Parallel` guarantees its regions. A `State.Compound` guarantees a child only when there’s no choice.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Try reading `Paused` from `Assigned`. TypeScript reports `StrictReadMustBeProvablyActive` at `select`, naming the state and phase. Use `Query.option(Paused)` to accept absence or move the selection to `TicketChart.at(Paused)`.",
-        },
-        {
-          _tag: "Code",
           filename: "proof-error.ts",
-          language: "ts",
-          caption:
-            "The commented selection tries to read `Paused` while `Assigned` is active. Both alternatives below compile.",
-          code: `import { Query } from "@radiantops/motive"
-import {
-  Assigned, Paused, Ticket, TicketChart,
-} from "./ticket.js"
+          code: `import { Guard, Query } from "@radiantops/motive"
+import { Assigned, Paused, Ticket, TicketChart } from "./ticket.js"
 
 // StrictReadMustBeProvablyActive<"Paused", "perspective">
-// export const illegal = TicketChart.at(Assigned).select(
-//   Query.gen(function* () {
-//     return (yield* Paused).reason
-//   }),
-// )
+// export const illegal = ${examples.rejected.replaceAll("\n", "\n// ")}
 
 // Valid: Assigned implies Working and Ticket are active.
-export const assignedSummary = TicketChart.at(
-  Assigned,
-).select(
+export const assignedBanner = ${examples.assignedBanner}
+
+// Fix 1: keep the anchor at Assigned and make the sibling read optional.
+export const optionalReason = TicketChart.at(Assigned).select(
   Query.gen(function* () {
-    const id = (yield* Ticket).ticketId
-    return id + " → " + (yield* Assigned).assignee
+    return yield* Query.option(Paused) // Always None at this anchor
   }),
 )
 
-// Remedy 1: make the read explicitly optional
-export const optionalReason = TicketChart.at(
-  Assigned,
-).select(
-  Query.gen(function* () {
-    return yield* Query.option(Paused) // Option<Paused>
-  }),
-)
-
-// Remedy 2: anchor the perspective at Paused itself
+// Fix 2: move the anchor to Paused so reason is guaranteed.
 export const pausedBanner = TicketChart.at(Paused).select(
   Query.gen(function* () {
     return {
@@ -267,75 +113,15 @@ export const pausedBanner = TicketChart.at(Paused).select(
       reason: (yield* Paused).reason,
     }
   }),
-)`,
-        },
-      ],
-    },
-    {
-      id: "hierarchy-and-guards",
-      heading: "Hierarchy helpers and guarded selections",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "A `Query` reads one snapshot or one step in progress. It runs synchronously. Use the hierarchy helpers to keep exhaustive matches checked as the chart grows.",
-        },
-        {
-          _tag: "Table",
-          headers: ["Query helper", "Required kind", "Return shape"],
-          rows: [
-            [
-              "`yield* StateClass`",
-              "Any active state",
-              "Decoded state instance with its fields and methods",
-            ],
-            [
-              "`yield* Query.option(StateClass)`",
-              "Any state in chart",
-              "`Option<StateInstance>` with `None` when inactive",
-            ],
-            [
-              "`yield* Query.substate(Compound)`",
-              "Active Compound",
-              "Discriminated union of direct non-History children",
-            ],
-            [
-              "`yield* Query.substates(Parallel)`",
-              "Active Parallel",
-              "Record mapping each direct region tag to its instance",
-            ],
-            [
-              "`yield* Query.compound(Compound)`",
-              "Active Compound",
-              "`{ state, substate }` pairs the parent and active child",
-            ],
-            [
-              "`yield* Query.parallel(Parallel)`",
-              "Active Parallel",
-              "`{ state, substates }` pairs the parent and all regions",
-            ],
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "`Guard.and(Guard.active(Assigned), isAda)` runs left to right. Inside `isAda` and the guarded actions you can read `Assigned` strictly. Reverse the operands and that proof disappears.",
-        },
-        {
-          _tag: "Code",
-          filename: "guards.ts",
-          language: "ts",
-          code: `import { Guard, Query } from "@radiantops/motive"
-import {
-  Assigned,
-  Ticket,
-  TicketChart,
-} from "./ticket.js"
+)
 
-const isAda = Query.gen(function* () {
-  return (yield* Assigned).assignee === "Ada Chen"
+// Fix 3: establish presence with Guard.and left to right.
+const isSam = Query.gen(function* () {
+  return (yield* Assigned).assignee === "Sam"
 })
 
-export const adaOnly = TicketChart.when(
-  Guard.and(Guard.active(Assigned), isAda),
+export const samAssigned = TicketChart.when(
+  Guard.and(Guard.active(Assigned), isSam),
 ).select(
   Query.gen(function* () {
     return {
@@ -344,82 +130,324 @@ export const adaOnly = TicketChart.when(
     }
   }),
 )`,
+          caption:
+            "Uncomment `illegal` to trigger `StrictReadMustBeProvablyActive`. At Assigned, an optional read of Paused always yields None. Anchor at Paused if you need its reason.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`Guard.and` carries proofs left to right. In `Guard.and(Guard.active(Assigned), isSam)`, the first clause lets `isSam` read `Assigned` strictly. Reversing the operands removes that proof. `Guard.or` retains only proofs common to every branch. Neither `Guard.inactive(...)` nor `Guard.not(...)` proves presence. Passing a guard that proves no active state to `chart.when(...)` fails with `GuardMustProveActiveState`.",
         },
       ],
     },
     {
-      id: "component-placements-and-brands",
-      heading: "Reusable components and distinct state brands",
+      id: "nested-option",
+      heading: "Why Selection.option returns Option<Option<A>>",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'A parallel review desk needs two copies of the same `Review` subtree. Define it once with `Component.make`, then place it with `Review.as<Legal>()("Legal")` and `Review.as<Editorial>()("Editorial")`. Each copy gets its own event addresses, so `Legal.events.Approve` leaves `Editorial.Waiting` alone.',
+          text: "`Selection.option(selection, snapshot)` checks whether the selection's anchor state (and any `when` guard) is active on `snapshot`. If the anchor is inactive, `Selection.option` returns outer `Option.none()` immediately without executing the query. If the anchor is active, it runs the query and wraps whatever the query returns in outer `Option.some(...)`.",
         },
         {
           _tag: "Paragraph",
-          text: "For separately declared states with the same tag and fields, use the second type argument of `State.Atomic` to give each a distinct identity. Without it, `Statechart.make` can report `StateMountsAtMostOnce` before either state is read.",
+          text: "Flattening the result would collapse two different facts into one `None`. Anchor at `Working` and read the assignee optionally. In `Option<Option<string>>`, the outer `Option` answers whether `Working` is active. The inner `Option` answers whether `Assigned` is active inside `Working`. `client.read(selection)` and `client.observe(selection)` preserve both layers.",
+        },
+        {
+          _tag: "Table",
+          headers: ["Selection.option result", "Active path", "Working", "Assigned", "What to render"],
+          rows: [
+            [
+              '`Some(Some("Sam"))`',
+              "Ticket → Working → Assigned",
+              "Active",
+              "Active",
+              "Show Sam in the working panel.",
+            ],
+            [
+              "`Some(None)`",
+              "Ticket → Working → Unassigned",
+              "Active",
+              "Inactive",
+              "Keep the panel and show an unassigned placeholder.",
+            ],
+            [
+              "`None`",
+              "Ticket → Paused or Ticket → Resolved",
+              "Inactive",
+              "Not evaluated",
+              "Unmount the working panel.",
+            ],
+          ],
+        },
+        {
+          _tag: "Paragraph",
+          text: 'The same split shows up in `workingHeader`. At `TicketChart.at(Working)`, read the ancestor `Ticket` strictly and the child `Assigned` optionally. In `Unassigned` you get `Some({ id: "42", assignee: None })`.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "If the component only renders while assigned, `TicketChart.at(Assigned)` proves that `Assigned` is active. You can then replace `Query.option(Assigned)` and its mapping with `(yield* Assigned).assignee`, as `assignedBanner` does. That strict read removes the inner `Option`.",
         },
         {
           _tag: "Code",
-          filename: "desk-component.ts",
           language: "ts",
-          code: `import {
-  Component,
-  Rules,
-  State,
-  States,
-} from "@radiantops/motive"
-import { Schema } from "effect"
+          filename: "nested-option.ts",
+          code: `import { Query } from "@radiantops/motive"
+import { Option } from "effect"
+import { Assigned, Ticket, TicketChart, Working } from "./ticket.js"
 
-export const Review = Component.make(({ namespace }) => {
-  const e = namespace(
-    Schema.Union([
-      Schema.TaggedStruct("Approve", {}),
-      Schema.TaggedStruct("Recorded", {}),
-      Schema.TaggedStruct("Reset", {}),
-    ]),
-  )
-  const review = Rules.of<typeof Review>()
+// Selection.option returns Option<Option<string>>:
+//   Some(Some("Sam")) in Assigned
+//   Some(None)        in Unassigned
+//   None              in Paused or Resolved
+export const optionalAssignee = ${examples.optionalAssignee}
 
-  class Review extends State.Compound<Review>()(
-    "Review",
-  ) {
-    static states = States.make(() => [Waiting, Approved])
-    static rules = review(this, ({ on }) => [
-      on(e.Reset, Waiting),
-    ])
-  }
-
-  class Waiting extends State.Atomic<Waiting>()(
-    "Waiting",
-  ) {
-    static rules = review(this, ({ on }) => [
-      on(e.Approve).raise(e.Recorded, () => ({})),
-      on(e.Recorded, Approved),
-    ])
-  }
-
-  class Approved extends State.Done<Approved>()(
-    "Approved",
-  ) {}
-  return Review
-})`,
+// Strict ancestor and optional child.
+export const workingHeader = ${examples.workingHeader}`,
+          caption: "Outer None means Working exited. Inner None means Working is active without Assigned.",
         },
       ],
     },
-  ],
-  exercises: [
     {
-      beatId: "beat-2",
-      prompt: "Stay inside Packing after leaving Collecting.",
-      expected: "The `Packing` selection returns `Some(None)`.",
-      check: (s) => valueOf(s, "Selection.option(packingItems, snapshot)") === "Some(None)",
+      id: "why-not-composed-queries",
+      heading: "Why Query.option rejects composed queries",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "`Query.option(...)` needs one identifiable subject. A generator can read multiple states and run arbitrary JavaScript. If the whole generator returned `None` on failure, you couldn’t tell which state was absent or whether the code had a bug.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "TypeScript rejects the generator below because it returns a composed `Query.Of` instead of a single-subject `Query.Reference`. At runtime, Motive rejects composed queries from `Query.gen`, `Query.map`, `Query.flatMap`, `Query.zip`, `Query.all` and `Query.of` with `InvalidQuerySubject`. Even a shallow copy of `Query.substate(Working)` loses its identity.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "To make a derived value optional, wrap each optional subject with `Query.option(...)` inside the query and map over the resulting `Option` (or pass `Query.option(Assigned)` directly into `Query.map`).",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "composed-query.ts",
+          code: `import { Query } from "@radiantops/motive"
+import { Option } from "effect"
+import { Assigned, Ticket, TicketChart, Working } from "./ticket.js"
+
+// Wrong: Query.gen returns Query.Of, not a single-subject Reference.
+// TypeScript rejects it, and bypassing types throws InvalidQuerySubject.
+// const bad = Query.option(
+//   Query.gen(function* () {
+//     return \`\${(yield* Ticket).ticketId}:\${(yield* Assigned).assignee}\`
+//   }),
+// )
+
+// Right: wrap the optional subject itself, then compose with Option.map.
+export const ticketSummary = TicketChart.at(Working).select(
+  Query.gen(function* () {
+    const id = (yield* Ticket).ticketId
+    const assigned = yield* Query.option(Assigned)
+    return Option.map(assigned, (state) => \`\${id}:\${state.assignee}\`)
+  }),
+)
+
+// Single-subject hierarchy reads are References and can be wrapped directly.
+export const optionalWorkSubstate = TicketChart.select(
+  Query.option(Query.substate(Working)),
+)`,
+          caption:
+            "Keep `Query.option` on the subject and transform the resulting `Option` inside `Query.gen` or `Query.map`.",
+        },
+        {
+          _tag: "Table",
+          headers: ["Optional read", "Subject", "Value inside Query.gen"],
+          rows: [
+            ["`Query.option(Assigned)`", "State class", "`Option<Assigned>`"],
+            [
+              "`Query.option(Query.substate(Working))`",
+              "Compound child",
+              "`Option<Unassigned | Assigned>`",
+            ],
+            [
+              "`Query.option(Query.compound(Working))`",
+              "Compound and child",
+              "`Option<{ state: Working; substate: Unassigned | Assigned }>`",
+            ],
+            [
+              "`Query.option(Query.substates(Reviewing))`",
+              "Parallel regions",
+              "An `Option` of a record keyed by region tag",
+            ],
+            [
+              "`Query.option(Query.parallel(Reviewing))`",
+              "Parallel and regions",
+              "An `Option` of `{ state, substates }`",
+            ],
+            [
+              "`Query.option(Kids)`",
+              "Mounted `.each` or `.batch` family",
+              "An `Option` of a record keyed by member key",
+            ],
+            ["`Query.option(Self.depth)`", "Recursive group depth", "`Option<number>`"],
+          ],
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "Foreign state.",
+              detail:
+                "Both strict and optional reads check chart membership. `Query.option(ForeignState)` can fail at `.select` with `ReadMustBelongToChart`. Evaluating that read with `Query.evaluateSnapshot` throws `ReferenceMustBelongToChart`.",
+            },
+            {
+              lead: "Wrong state kind.",
+              detail:
+                "`Query.substate(Assigned)` on an atomic state and `Query.parallel(Working)` on a compound state fail typechecking. Optional evaluation still throws `HierarchyReadRequiresExpectedStateKind` even if the state is inactive.",
+            },
+            {
+              lead: "Recursive depth.",
+              detail:
+                "`Query.option(Self.depth)` converts only `ContractDepthRequiresRecursiveGroup` to `Option.none()`. Root depth remains `Option.some(0)`. Other errors propagate.",
+            },
+          ],
+        },
+      ],
     },
     {
-      beatId: "beat-2",
-      prompt: "Leave Packing altogether.",
-      expected: "The ancestor selection now reads `None`.",
-      check: (s) => valueOf(s, "Selection.option(packingItems, snapshot)") === "None",
+      id: "entry-and-interrupted-families",
+      heading: "Entry actions and Interrupted snapshots",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "An entry action can run before another region enters, and an `Interrupted` snapshot can retain a state after its child family has stopped.",
+        },
+        {
+          _tag: "Subheading",
+          text: "Parallel entry order",
+        },
+        {
+          _tag: "Paragraph",
+          text: "In a settled snapshot, a `State.Parallel` guarantees every region is active. During entry, Motive installs regions in the tuple order declared in `States.make(() => [Left, Right])`. When `Left` runs its `entry()` at birth, `Right` has yet to enter. A strict `(yield* Right).mark` passes the type check and throws `StrictReadRequiresActiveState`. Reversing the tuple works. With the original order, `Query.option(Right)` returns `Option.none()`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'On re-entry, `Right` patches `{ mark: "departing" }` in `exit()`. When `Left` transitions with `on(Reset, Both)`, exit runs before entry. The optional read in `Left` now sees the departing value. The new `Right` will say `"fresh"` once it enters. In `entry()`, reserve strict reads for the state itself and already-entered ancestors.',
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "entry-parallel.ts",
+          code: `import {
+  Query, Rules, Selection, Simulator, State, Statechart, States,
+} from "@radiantops/motive"
+import { Effect, Option, Result, Schema } from "effect"
+
+const Reset = Schema.TaggedStruct("Reset", {})
+const fresh = Schema.String.pipe(
+  Schema.withConstructorDefault(Effect.succeed("fresh")),
+)
+const rules = Rules.of<typeof Both>()
+
+class Both extends State.Parallel<Both>()("Both") {
+  static states = States.make(() => [Left, Right])
+}
+
+class Left extends State.Atomic<Left>()("Left", { mark: fresh }) {
+  static rules = rules(this, ({ entry, on }) => [
+    entry().update(
+      Left,
+      Query.map(Query.option(Right), (right) => ({
+        mark: Option.isSome(right) ? right.value.mark : "none",
+      })),
+    ),
+    on(Reset, Both),
+  ])
+}
+
+class Right extends State.Atomic<Right>()("Right", { mark: fresh }) {
+  static rules = rules(this, ({ exit }) => [
+    exit().update(Right, () => ({ mark: "departing" })),
+  ])
+}
+
+const chart = Statechart.make(Both, { accepts: [Reset] })
+const pair = chart.select(
+  Query.gen(function* () {
+    return [(yield* Left).mark, (yield* Right).mark] as const
+  }),
+)
+
+const s0 = Effect.runSync(Simulator.make(chart))
+// At birth: Right was not installed yet during Left's entry -> ["none", "fresh"]
+export const atBirth = Selection.option(pair, s0.snapshot)
+
+const s1 = Result.getOrThrow(s0.send(Reset.make({})))
+// Left saw the exit patch on reset -> ["departing", "fresh"]
+export const afterReset = Selection.option(pair, s1.snapshot)`,
+          caption: 'The pair is `["none", "fresh"]` at birth and `["departing", "fresh"]` after Reset.',
+        },
+        {
+          _tag: "Subheading",
+          text: "Family reads after interruption",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Interrupting a running instance can leave the root state’s data in the `Interrupted` snapshot after its child family has been torn down. The root selection still passes its anchor check. Running `chart.select(Query.each(Kids))` against that snapshot throws `StrictEachReadRequiresMountedSite`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Use `Query.option(Kids)`, `Query.optionEach(Kids)` or `Query.option(Query.each(Kids))` when a selection can outlive the mount. At the root, a mounted family with members gives `Some(Some({ alpha: { ref, exit } }))`. A mounted empty family gives `Some(Some({}))`. After teardown you get `Some(None)`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "interrupted-family.ts",
+          code: `import {
+  Query, Rules, Selection, Simulator, State, Statechart,
+} from "@radiantops/motive"
+import { Effect, Result } from "effect"
+
+class Kid extends State.Atomic<Kid>()("Kid") {}
+const Kids = Statechart.make(Kid).each("Kids")
+const Empty = Statechart.make(Kid).each("Empty")
+
+const rules = Rules.of<typeof Home>()
+class Home extends State.Atomic<Home>()("Home") {
+  static rules = rules(this, ({ spawn }) => [
+    spawn(Kids, () => ["alpha"]),
+    spawn(Empty, () => []),
+  ])
+}
+
+const HomeChart = Statechart.make(Home)
+const strictKids = HomeChart.select(Query.each(Kids))
+const optionalFamilies = HomeChart.select(
+  Query.all({
+    kids: Query.option(Kids),
+    empty: Query.optionEach(Empty),
+  }),
+)
+
+const running = Effect.runSync(Simulator.make(HomeChart))
+// Running: strictKids -> Some({ alpha: ... })
+// optionalFamilies -> Some({ kids: Some({ alpha: ... }), empty: Some({}) })
+export const whileRunning = {
+  strict: Selection.option(strictKids, running.snapshot),
+  optional: Selection.option(optionalFamilies, running.snapshot),
+}
+
+const interrupted = Result.getOrThrow(running.interrupt())
+// Interrupted: Selection.option(strictKids, interrupted.snapshot)
+//   throws StrictEachReadRequiresMountedSite ("Kids")!
+// optionalFamilies -> Some({ kids: None, empty: None })
+export const afterInterrupt = Selection.option(
+  optionalFamilies,
+  interrupted.snapshot,
+)`,
+          caption:
+            "Root presence survives interrupt. Both optional reads distinguish an empty family from an absent one.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "See [Queries](/docs/data-and-queries/queries) and [Composing Queries](/docs/data-and-queries/composing-queries) for combinators, [Dynamic Family Views](/docs/multiplicity/dynamic-family-views) for family projections, and [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) for `client.observe` and `awaitPresent`. Open the live chart in the [Playground](/playground?example=ticket) or try the strict-read counterexample in [Optional reads](/playground?example=strict-read).",
+        },
+      ],
     },
   ],
 })

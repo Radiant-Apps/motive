@@ -1395,6 +1395,7 @@ async function visual(
   }
   if (chart) await checkDiagramFit(ui, ".site-workbench")
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
+  else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
   if (
@@ -2724,7 +2725,7 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
   ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
-  ["/docs/data-and-queries/query-option", ["queries", 2]],
+  ["/docs/data-and-queries/query-option", ["queries", 0]],
   ["/docs/deployment/overview", ["deployment", 3]],
 ])
 
@@ -4249,7 +4250,7 @@ async function checkSearch(ui: UI, chrome: Chrome) {
   await ui.key("k", 4)
   await ui.wait('document.activeElement?.matches(".ms-palette[open] [role=combobox]")')
   await ui.send("Input.insertText", { text: "Query.option" })
-  const target = "/docs/data-and-queries/query-option#beat-2"
+  const target = "/docs/data-and-queries/query-option#strict-vs-optional"
   const result = '.ms-palette [role=option][data-href="' + target + '"]'
   await ui.wait(get(result + " .ms-palette-excerpt mark") + '?.textContent === "Query.option"')
   await ui.wait(
@@ -4259,15 +4260,15 @@ async function checkSearch(ui: UI, chrome: Chrome) {
     const detail = await read(ui, result + " .ms-palette-detail")
     const excerpt = await read(ui, result + " .ms-palette-excerpt")
     assert.equal(detail, "Typestate Queries · Docs")
-    assert.match(excerpt, /^Step 02 · Move the anchor up to Packing/)
+    assert.match(excerpt, /requires proof/)
     assert.equal(
       await ui.evaluate(
         all(".ms-palette [role=option]") +
-          '.filter(el=>el.textContent.includes("Anchor at the parent and read the child optionally")).length',
+          '.filter(el=>el.textContent.includes("Strict reads vs. Query.option")).length',
       ),
       1,
     )
-    assert.match(excerpt, /read Query\.option\(Collecting\)/)
+    assert.match(excerpt, /Query\.option\(Assigned\)/)
     assert.doesNotMatch(excerpt, /`|import |export |yield\*/)
     assert.equal(await ui.evaluate(get(".ms-palette [role=option]") + ".dataset.href"), target)
     return { detail, excerpt }
@@ -4279,19 +4280,34 @@ async function checkSearch(ui: UI, chrome: Chrome) {
   await photo(ui, "search-modal")
   await ui.click(result)
   await ui.wait('location.pathname + location.hash === "' + target + '"')
-  await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-2"')
+  await ui.wait(get("#strict-vs-optional [data-explorable=absence-lab]") + " !== null")
   const loaded = await ui.soon(async () => {
     const loaded = await ui.evaluate(lessonRequests)
     assert.equal(loaded.length, 1)
     assert.match(loaded[0], /\/queries-/)
     return loaded
   })
+  // The reference has no beat cursor. Exercise search/history on the
+  // two-step Persistence lesson, including same-page replacement.
+  const beatTarget = "/docs/run-and-observe/persistence-and-recovery#beat-2"
+  async function searchBeat() {
+    await ui.key("k", 4)
+    await ui.wait('document.activeElement?.matches(".ms-palette[open] [role=combobox]")')
+    await ui.send("Input.insertText", { text: "Crash after commit, before delivery" })
+    const hit = '.ms-palette [role=option][data-href="' + beatTarget + '"]'
+    await ui.wait(get(hit) + '?.getAttribute("aria-selected") === "true"')
+    await ui.key("Enter")
+  }
+  await searchBeat()
   const entries: { step: string; beat: string; index: number; key: string }[] = []
   async function entry(step: string, beat: string) {
     await ui.wait(`location.hash === "#${beat}" && ${get(".ms-lesson")}?.dataset.beat === "${beat}"`)
     await ui.frames()
     const state = await ui.soon(async () => {
-      assert.equal(await ui.evaluate("location.pathname + location.hash"), target.replace("beat-2", beat))
+      assert.equal(
+        await ui.evaluate("location.pathname + location.hash"),
+        beatTarget.replace("beat-2", beat),
+      )
       assert.equal(await ui.evaluate(get('[aria-current="step"]') + ".dataset.selectBeat"), beat)
       const state = await ui.evaluate(`({
       index: history.state["effect/ui"].index, key: history.state["effect/ui/scroll"]
@@ -4309,11 +4325,7 @@ async function checkSearch(ui: UI, chrome: Chrome) {
   await ui.soon(async () => {
     assert.equal(await ui.evaluate("history.length"), length)
   })
-  await ui.key("k", 4)
-  await ui.wait('document.activeElement?.matches(".ms-palette[open] [role=combobox]")')
-  await ui.send("Input.insertText", { text: "Query.option" })
-  await ui.wait(get(result) + '?.getAttribute("aria-selected") === "true"')
-  await ui.key("Enter")
+  await searchBeat()
   const second = await entry("search again", "beat-2")
   assert.equal(second.index, first.index + 1)
   assert.notEqual(second.key, first.key)
@@ -4330,10 +4342,10 @@ async function checkSearch(ui: UI, chrome: Chrome) {
   await ui.click(".ms-lesson-sidebar .ms-on-page summary")
   await ui.click('.ms-lesson-sidebar .ms-outline a[href="#beat-1"]')
   assert.equal((await entry("outline", "beat-1")).index, second.index + 1)
-  await ui.click('.ms-lesson-sidebar .ms-outline a[href="#illegal-sibling-read"]')
-  await ui.wait('location.hash === "#illegal-sibling-read"')
+  await ui.click('.ms-lesson-sidebar .ms-outline a[href="#keeping-the-head"]')
+  await ui.wait('location.hash === "#keeping-the-head"')
   await ui.soon(async () => {
-    const prose = await ui.rect("#illegal-sibling-read")
+    const prose = await ui.rect("#keeping-the-head")
     assert(prose.top >= (await ui.rect(".ms-header")).bottom && prose.top < 900)
     assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), "beat-1")
   })
@@ -4513,9 +4525,9 @@ async function checkWorkbenchFocus(ui: UI, chrome: Chrome) {
 async function checkLessonHistory(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "dark")
   const entries: { move: string; url: string; beat: string; selected: string; link: string }[] = []
-  for (const [path, prefix, step, action] of [
-    ["/docs/start/getting-started", "call", 6, "Connect"],
-    ["/docs/data-and-queries/query-option", "packing", 2, "Finish"],
+  for (const [path, prefix, step, action, event] of [
+    ["/docs/start/getting-started", "call", 6, "Connect", "Connect"],
+    ["/docs/run-and-observe/persistence-and-recovery", "approval", 2, "after", "Approve"],
   ] as const) {
     async function check(move: string, index: number) {
       const hash = index === 1 ? "" : "#beat-" + index
@@ -4565,7 +4577,7 @@ async function checkLessonHistory(ui: UI, chrome: Chrome) {
     })
     await ui.click(".ms-lesson-tabs button:last-child")
     await ui.soon(async () => {
-      assert.equal(await read(ui, ".ms-lesson-trace li:last-child code"), action)
+      assert.equal(await read(ui, ".ms-lesson-trace li:last-child code"), event)
       assert.equal(await read(ui, ".ms-lesson-trace li:last-child [data-outcome]"), "Handled")
     })
     await ui.evaluate("history.back()")
@@ -4758,6 +4770,24 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         scroll: await ui.evaluate(get(".ms-lesson-sidebar") + ".scrollTop"),
       }
     }
+    if (name === "queries") {
+      const lab = '[data-explorable="absence-lab"]'
+      assert((await ui.rect(lab)).bottom <= 900)
+      await cover(ui, name)
+      const result = lab + ' [data-read="optionalAssignee"] code'
+      for (const [step, expected] of [
+        ["Start", "Some(None)"],
+        ["Assign", 'Some(Some("Sam"))'],
+        ["Pause", "None"],
+        ["Resume", 'Some(Some("Sam"))'],
+        ["Resolve", "None"],
+        ["Assign", 'Some(Some("Sam"))'],
+      ] as const) {
+        await ui.click(lab + ' [data-command="' + step + '"]')
+        await ui.soon(async () => assert.equal(await read(ui, result), expected))
+      }
+      continue
+    }
     if (name === "activities") {
       await checkFlightRecorder(ui)
       assert((await ui.rect('[data-explorable="flight"]')).bottom <= 900)
@@ -4815,7 +4845,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       }
       await ui.viewport(1440, 900, "dark")
     }
-    if (name === "queries") {
+    if (name === "persistence") {
       await ui.evaluate(get("[data-next]") + ".focus()")
       await ui.key("ArrowRight")
       await ui.wait('document.activeElement.matches("[data-select-beat=beat-2]")')
@@ -6000,7 +6030,7 @@ async function playgroundProof(ui: UI, chrome: Chrome, width: number, height: nu
 async function exactSearch(ui: UI, chrome: Chrome, width: number, height: number) {
   const hits: Record<string, { rank: number; badge: string; target: string }> = {}
   for (const [query, target, name, theme] of [
-    ["Query.option", "/docs/data-and-queries/query-option#beat-2", "query-option", "dark"],
+    ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional", "query-option", "dark"],
     ["Port.make", "/docs/child-charts/ports#beat-1", "port-make", "dark"],
     ["View.make", "/docs/views-and-rpc/overview#beat-1", "view-make", "light"],
   ] as const) {
@@ -6022,7 +6052,9 @@ async function exactSearch(ui: UI, chrome: Chrome, width: number, height: number
     await photo(ui, "search-" + name, width, height, theme)
     await ui.key("Enter")
     await ui.wait("location.pathname+location.hash===" + JSON.stringify(target))
-    await ui.wait(get(".ms-lesson") + "?.dataset.beat===" + JSON.stringify(target.split("#")[1]))
+    if (name === "query-option")
+      await ui.wait(get("#strict-vs-optional [data-explorable=absence-lab]") + " !== null")
+    else await ui.wait(get(".ms-lesson") + "?.dataset.beat===" + JSON.stringify(target.split("#")[1]))
     hits[query] = { rank: 1, badge: "API", target }
   }
   return hits
