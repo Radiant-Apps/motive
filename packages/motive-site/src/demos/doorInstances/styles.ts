@@ -4,6 +4,7 @@ export const styles = `@layer site-components {
     .ms-lesson-article .ms-lesson-prose .ms-prose :is(.di-panel,.ms-table-scroll,figure,.ms-source-fold) { max-inline-size: 60rem; }
     .ms-lesson-article .ms-prose .ms-callout { max-inline-size: 70ch; }
     .ms-lesson-article .ms-prose .ms-inline-code { box-decoration-break: slice; overflow-wrap: normal; padding-inline: .16em; font-variant-ligatures: none; }
+    .ms-prose :is(p,li) a { display: inline-block; min-block-size: 24px; }
     .ms-lesson-article .ms-prose h2 { line-height: 1.2; text-wrap: balance; }
     .ms-lesson-article .ms-prose > section + section { margin-block-start: 26px; }
     .ms-lesson-article .ms-prose #chart-definition > :is(p,.ms-source-fold) { margin-block: 12px; }
