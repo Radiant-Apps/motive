@@ -37,7 +37,7 @@ const workspace = join(import.meta.dirname, "../../..")
 const examples = [...wave2eLessons.flatMap((p) => p.examples), ...wave2eExtraExamples]
 import { wave2ePaths as paths } from "./exercisePaths.js"
 
-it("covers the fifteen grouped Wave 2E pages in curriculum order", () => {
+it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
   const pages = curriculum
     .filter((s) =>
       ["run-and-observe", "observability", "operations", "versioning-and-migrations"].includes(s.id),
@@ -45,14 +45,18 @@ it("covers the fifteen grouped Wave 2E pages in curriculum order", () => {
     .flatMap((s) =>
       s.pages.filter(
         (p) =>
-          !["choose-an-engine", "persistence-and-recovery", "model-checking", "migrations"].includes(
-            p.slug,
-          ),
+          ![
+            "choose-an-engine",
+            "persistence-and-recovery",
+            "model-checking",
+            "migrations",
+            "incidents-and-parking",
+          ].includes(p.slug),
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
   expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([
-    0, 3, 3, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1, 3, 1,
+    0, 3, 3, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1, 1,
   ])
   expect(examples.map((e) => e.id)).toEqual([
     ...Object.keys(paths),
@@ -64,9 +68,6 @@ it("covers the fifteen grouped Wave 2E pages in curriculum order", () => {
     "engines-03",
     "committed-inspection-and-provenance-01",
     "committed-inspection-and-provenance-02",
-    "incidents-and-parking-01",
-    "incidents-and-parking-02",
-    "incidents-and-parking-03",
     "recovery-readiness-01",
     "migration-commit-01",
   ])
@@ -80,7 +81,7 @@ it("covers the fifteen grouped Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(34)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(31)
   expect(examples.filter((e) => e.mode === "browser")).toHaveLength(25)
 })
 it("quotes every chart file verbatim", async () => {
@@ -371,41 +372,6 @@ it("migration-commit-01 commits a SQLite participant once and rereads its origin
   expect(report.confirmed).toEqual(report.receipt)
 }, 35000)
 
-it("redrives real SQLite notifications independently of the root incident", () => {
-  const example = examples.find((e) => e.id === "incidents-and-parking-03")!
-  const report = execute(example.filename, example.sourceCode)
-  const { current, incident, rows, outstanding, queued, settled } = report
-  expect(current).toMatchObject({
-    target: { chartName: "Fulfillment", instanceId: "42" },
-    seq: 1,
-    origin: "Activity",
-    cause: [{ kind: "Die", index: 0 }],
-    duties: [{ kind: "Activity", state: "Failed" }],
-  })
-  expect(incident).toEqual(current)
-  expect(JSON.stringify(incident)).not.toContain("synthetic failure")
-  expect(report.blocked).toBe("InstanceParked")
-  expect(rows).toMatchObject({
-    head: { status: "parked", seq: 1, incidentId: { _tag: "Some", value: current.incidentId } },
-    steps: [{ seq: 1 }],
-    pending: [{ destination: "Pick", status: "exhausted", failures: 1 }],
-    more: [{ destination: "Label", status: "exhausted", failures: 1 }],
-    fleet: [{ instanceId: "42", incidentId: { _tag: "Some", value: current.incidentId } }],
-    journal: [{ seq: 1, incidentId: current.incidentId }],
-  })
-  expect(JSON.stringify(rows.head.head)).toContain("Processing")
-  expect(outstanding.head).toMatchObject({
-    status: "parked",
-    incidentId: { _tag: "Some", value: current.incidentId },
-  })
-  expect(outstanding.pending).toEqual([])
-  expect(report.conflict).toBe("ParkIncidentConflict")
-  expect(queued.outcome).toBe("Queued")
-  expect(settled).toMatchObject({ outcome: "ReplayCommitted", pending: [] })
-  expect(report.remaining).toEqual([])
-  expect(report.active).toContain("Processing")
-}, 35000)
-
 it("commits the same Account migration and retries through the IndexedDB participant", async () => {
   const browserRequire = createRequire(new URL("../../motive-browser/package.json", import.meta.url))
   const { IDBFactory } = browserRequire("fake-indexeddb") as { IDBFactory: new () => IDBFactory }
@@ -508,7 +474,7 @@ it("forks from the pin, withholds a diff without the predecessor and rejoins the
   expect(valueOf(run.snapshot(), "Fork")).toBe("—")
 })
 
-it("keeps target authority, incident identity and outstanding payments separate", () => {
+it("keeps target authority and incident identity separate", () => {
   const triage = experimentFor("operations-overview-01")
   expect(valueOf(triage.dispatch("Act"), "Result")).toBe("AccessDenied")
   triage.dispatch("Grant")
@@ -518,10 +484,6 @@ it("keeps target authority, incident identity and outstanding payments separate"
   expect(valueOf(triage.dispatch("Act"), "Result")).toBe("Queue a duty repair")
   triage.dispatch("Retire")
   expect(valueOf(triage.dispatch("Act"), "Result")).toBe("TreeInstanceStillRunning")
-  const run = experimentFor("incidents-and-parking-03")
-  expect(valueOf(run.dispatch("Outbox"), "Instance status")).toBe("Parked · P7")
-  expect(valueOf(run.dispatch("Stale"), "Disposition")).toBe("ParkIncidentConflict")
-  expect(valueOf(run.dispatch("Interrupt"), "Exhausted")).toBe("None")
 })
 
 it("compares real state identities and directional message contracts", () => {

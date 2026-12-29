@@ -67,7 +67,11 @@ export function scrollRegion<Msg>(h: SiteView<Msg>, selection: string) {
 
 /** Keep unmatched or unsafe markup literal. Code spans take precedence over
  * links, and Effect UI escapes both the label and the attribute value. */
-export function renderInline<Msg>(h: SiteView<Msg>, text: string, wrapMembers = false) {
+export function renderInline<Msg>(
+  h: SiteView<Msg>,
+  text: string,
+  wrapMembers = false,
+): Array<string | View.Content<Msg>> {
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
   for (const match of text.matchAll(

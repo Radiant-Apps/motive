@@ -50,7 +50,7 @@ function blockView<Msg>(
           block.caption && h.figcaption(renderInline(h, block.caption)),
         )
       const lines = block.code.split("\n").length
-      if (block.expand || lines <= 20 || !block.filename) return figure
+      if (!block.filename || (block.expand ?? lines <= 20)) return figure
       return h.details
         .class("ms-source-fold")
         .key(key)
@@ -185,6 +185,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
             .children(
               h.header.children(
                 !lesson.opening &&
+                  lesson.id !== "operations/incidents-and-parking" &&
                   (layout !== "hub" || section.title !== lesson.title) &&
                   h.div.class("ms-eyebrow").children(section.title),
                 h.h1(lesson.title),

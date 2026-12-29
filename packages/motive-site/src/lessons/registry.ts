@@ -10,6 +10,7 @@ import { chooseAnEngine } from "./chooseAnEngine.js"
 import { persistence } from "./persistence.js"
 import { migrations } from "./migrations.js"
 import { modelChecking } from "./modelChecking.js"
+import { incidentsAndParking } from "./operations/incidentsAndParking.js"
 import { deployment } from "./deployment.js"
 import { curriculum } from "./curriculum.js"
 import { wave2aLessons } from "./wave2a/index.js"
@@ -34,6 +35,7 @@ const publications = [
   modelChecking,
   migrations,
   deployment,
+  incidentsAndParking,
   ...wave2aLessons,
   ...wave2bLessons,
   ...wave2cLessons,
