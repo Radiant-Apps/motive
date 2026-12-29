@@ -55,32 +55,32 @@ export const gallery = defineLesson({
           rows: [
             [
               "Single decision",
-              "Switch (`Core Concepts`), Bikeshed (`Introduction`), or Order (`Atomic Publication`)",
+              "Switch in [Core Concepts](/docs/understand/concepts), Bikeshed in [Introduction](/docs/understand/introduction), or Order in [Atomic Publication](/docs/understand/macrosteps-and-atomic-publication)",
               "Targetless `.update()`, state transitions, and atomic fold rollback.",
             ],
             [
               "Single instance",
-              "Ticket (`Typestate Queries` & Playground)",
+              "Ticket in [Typestate Queries](/docs/data-and-queries/query-option) and the [Playground](/playground?example=ticket)",
               "Pausing and restoring an assignee with `DeepHistory`.",
             ],
             [
               "Parallel & crash recovery",
-              "Review Desk (`Deployment`) and durable recovery (`Persistence & Recovery`)",
+              "Review Desk in [Deployment](/docs/deployment/overview) and Order in [Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery)",
               "Repeated Component placements, outbox deduplication, and crash recovery.",
             ],
             [
               "Schema upgrades",
-              "Live upgrades (`Migrations`)",
+              "Live upgrades in [Migrations](/docs/versioning-and-migrations/migrations)",
               "Fenced leaf-first upgrades that preserve active deadlines.",
             ],
             [
               "Multi-tab browser",
-              "`starters/browser-workbench`",
+              "[starters/browser-workbench](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench)",
               "Resident `SharedWorker` + IndexedDB with isolated simulation forks.",
             ],
             [
               "Multi-client server",
-              "`starters/ticket-alchemy`",
+              "[starters/ticket-alchemy](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy)",
               "Node host with `ticket.sqlite` and authorized WebSocket `View` clients.",
             ],
           ],

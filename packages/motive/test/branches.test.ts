@@ -1,6 +1,16 @@
 import { expect, it } from "vitest"
-import { Effect, Result, Schema } from "effect"
-import { Guard, Query, Rules, Simulator, State, Statechart, States, check } from "@radiantops/motive"
+import { Cause, Effect, Result, Schema } from "effect"
+import {
+  Activity,
+  Guard,
+  Query,
+  Rules,
+  Simulator,
+  State,
+  Statechart,
+  States,
+  check,
+} from "@radiantops/motive"
 
 const Ask = Schema.TaggedStruct("Ask", { allowed: Schema.Boolean })
 const Authorized = Schema.TaggedStruct("Authorized", { who: Schema.String })
@@ -90,4 +100,33 @@ it("lowers eventless matches to ordered always arms", () => {
   const chart = Statechart.make(Automatic)
   expect(Effect.runSync(Simulator.make(chart)).snapshot.configuration).toEqual(["", "After"])
   expect(check(chart).hasAlways).toBe(true)
+})
+
+it("narrows a single error struct whose tag has several possible values", () => {
+  const Fault = Schema.Struct({ _tag: Schema.Literals(["Offline", "Declined"]), code: Schema.Int })
+  const Charge = Activity.make("Charge", { success: Schema.Never, error: Fault })
+  const rules = Rules.of<typeof Checkout>()
+  class Checkout extends State.Compound<Checkout>()("Checkout") {
+    static states = States.make(() => [Paying, Failed])
+  }
+  class Paying extends State.Atomic<Paying>()("Paying") {
+    static rules = rules(this, ({ invoke, on }) => [
+      invoke(Charge),
+      on(Charge.Error, ({ match }) =>
+        match
+          .tag("Declined", (then) => then(Failed, ({ event }) => event.error.code))
+          .when(
+            ({ event }) => event.error._tag === "Offline" && event.error.code > 0,
+            (then) => then(Failed, ({ event }) => -event.error.code),
+          )
+          .orElse((then) => then(Failed, ({ event }) => event.error.code)),
+      ),
+    ])
+  }
+  class Failed extends State.Done<Failed>()("Failed", Schema.Int) {}
+  const s = Effect.runSync(Simulator.make(Statechart.make(Checkout)))
+  const reject = (fault: typeof Fault.Type) => Result.getOrThrow(s.reject(Charge, Cause.fail(fault)))
+  expect(reject({ _tag: "Declined", code: 1 }).snapshot.value).toBe(1)
+  expect(reject({ _tag: "Offline", code: 2 }).snapshot.value).toBe(-2)
+  expect(reject({ _tag: "Offline", code: 0 }).snapshot.value).toBe(0)
 })

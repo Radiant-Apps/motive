@@ -79,7 +79,17 @@ export class WorkerStartFailed extends Engine.GenerationProtocolFailure.extend<W
 )({
   reason: Schema.Literal("WorkerStartFailed"),
   detail: Schema.optionalKey(Schema.String),
-}) {}
+}) {
+  override get message(): string {
+    return this.detail ? `The worker could not start (${this.detail}).` : "The worker could not start."
+  }
+}
+
+class StreamCapacityExceeded extends Engine.RequestCapacityExceeded {
+  override get message(): string {
+    return `This tab reached its open stream limit (${this.capacity}). Close a stream before opening another.`
+  }
+}
 
 type Failure = Engine.GenerationProtocolFailure
 // The worker is ending when `retiring`. When `lost`, only this connection is.
@@ -518,6 +528,8 @@ function bridge(
                 stop(c, "lost")
                 continue
               }
+              if (message.streamLimit && fault instanceof Engine.RequestCapacityExceeded)
+                return yield* reject(allowed(errors, new StreamCapacityExceeded(fault), c.generation))
               return yield* reject(fault)
             }
             if (!guard(message.frame)) return yield* bad(c, "Malformed stream frame")

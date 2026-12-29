@@ -193,6 +193,14 @@ To avoid the wait, send new events only after the machines are migrated.
 
 The schema of an event must always give the same answer for the same data. A filter that compares a date with the current time can accept an event when it is sent and refuse it later. The runner cannot tell that from an event of another release, so the machine waits until somebody changes the schema or interrupts the machine. A schema must also not stop its own fiber with `Fiber.interrupt`. While such an event is the first in line, Activities that the machine still owes do not start again after a restart.
 
+### When a machine parks
+
+After a new incident commits, the default parking log gives `chartName`, `instanceId`, `seq`, `incidentId` and `origin`. Use those IDs to read the incident through the authorized `StatechartOps/incident` endpoint. The log omits the original exception and stack. For diagnostics in a protected environment, `logParkedCauses: true` on the Cluster engine restores the original error logs where the runner has the cause.
+
+**Sanitize failures at the tool or Activity handler boundary, before throwing or calling `Effect.die`.** Replace vendor errors containing credentials, request bodies or private text with a safe error code. Keep the original out of nested causes and error fields too. Other logs, including failures during retries and child execution, can still contain exception text.
+
+Cluster can persist the original Activity defect in a transport message (`<clusterPrefix>_messages.payload`, typically `statechart_cluster_messages.payload`). The incident journal retains evidence such as the kinds of failure and the duties involved. Protect both stores and their backups. The RPC policy's `redactIncident` controls what operators can read through RPC and HTTP. It cannot change stored messages, incident rows or logs.
+
 ### Failed steps and incompatible checkpoints
 
 A timer firing is work the machine already owes. If its step interrupts itself while the runner works through held events, the timer keeps its place. If it interrupts itself again in its own turn, the machine parks. Fix the binding, call `redriveParked` for that incident and check `disposition`. Later events wait for recovery.

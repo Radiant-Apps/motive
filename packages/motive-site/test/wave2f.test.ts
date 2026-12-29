@@ -174,6 +174,38 @@ it("keeps memory scopes isolated and repeats a start without publishing", () => 
   expect(Effect.runSync(rehearsal).outcome).toBe("Started")
 })
 
+it.each(["introduction-05", "introduction-06"])("repaints only east in %s", (id) => {
+  const run = runtime(id)
+  const actions = run.snapshot().actions
+  expect(actions.map((a) => a.label)).toEqual(["Paint east cobalt", "Paint east amber", "Paint east sage"])
+  for (const [i, paint] of actions.entries()) {
+    const current = run.dispatch(paint.id)
+    const color = id === "introduction-05" ? "pine" : paint.label.split(" ").at(-1)
+    expect(valueOf(current, "East now")).toBe(color + " #" + (i + 2))
+    expect(valueOf(current, "Saved east")).toBe("pine #1")
+    expect(valueOf(current, "West")).toBe("pine #1")
+  }
+  expect(valueOf(run.reset(), "East now")).toBe("pine #1")
+})
+
+it("routes walkthroughs to the gallery with links to published guides and both starters", async () => {
+  const catalog = createSiteCatalog()
+  const initialRoute = Option.getOrThrow(SiteRoute.parse("/walkthroughs"))
+  expect(SiteRoute.printPath(initialRoute)).toBe("/docs/recipes/build-a-machine")
+  const page = await Effect.runPromise(HtmlServer.renderToHtml(SiteApp, { catalog, initialRoute }))
+  expect(page.failures).toEqual([])
+  const dom = new DOMParser().parseFromString(page.html, "text/html")
+  const links = Array.from(dom.querySelectorAll("#scale td a"), (a) => a.getAttribute("href")!)
+  expect(links).toHaveLength(10)
+  for (const href of links.filter((path) => path.startsWith("/docs/"))) {
+    expect(catalog.getLesson(href.slice(6))).toBeDefined()
+  }
+  expect(links).toContain("/playground?example=ticket")
+  for (const starter of ["browser-workbench", "ticket-alchemy"]) {
+    expect(links).toContain("https://github.com/Radiant-Apps/motive/tree/main/starters/" + starter)
+  }
+})
+
 it("distinguishes the explicit return path and deep history", () => {
   for (const id of ["honest-comparison-01", "honest-comparison-02"]) {
     const run = runtime(id)

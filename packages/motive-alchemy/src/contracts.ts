@@ -164,7 +164,11 @@ export type MigrationSource<R = never> =
   | Effect.Effect<Registration, Engine.InvalidRegistrable, R>
 
 /** What the host supplies to an application, once it has read `migrationSources`. */
-export type HostServices = Engine.StatechartEngine | StatechartStorage | StatechartInspect
+export type HostServices =
+  | Engine.StatechartEngine
+  | Engine.StatechartOps
+  | StatechartStorage
+  | StatechartInspect
 
 export interface AppDefinition<
   RegE = never,

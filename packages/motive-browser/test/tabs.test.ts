@@ -31,7 +31,7 @@ const id = "counter"
 type Options = Partial<Parameters<typeof BrowserStatechartEngine.runResident>[1]>
 
 /** One browser profile. Every worker and tab shares its locks and database. */
-function makeProfile() {
+function makeProfile(namespace = "main") {
   const locks = makeLocks()
   const opened = new Set<IDBDatabase>()
   const indexedDB = new IDBFactory()
@@ -41,7 +41,7 @@ function makeProfile() {
     request.addEventListener("success", () => opened.add(request.result))
     return request
   }
-  const storage = { database: "tabs", namespace: "main", indexedDB }
+  const storage = { database: "tabs", namespace, indexedDB }
   const boot = (
     options: Options = {},
     before: (start: number) => Effect.Effect<void, Engine.GenerationProtocolFailure, Scope.Scope> = () =>
@@ -291,6 +291,21 @@ it.effect("the default lock follows the database and namespace across worker suc
     worker.kill()
     expect(yield* value(page.read)).toBe(1)
     expect(locks.held(name)).toBe(true)
+  }),
+)
+
+it.effect("a tab sees the IndexedDB startup failure in the error message and detail", () =>
+  Effect.gen(function* () {
+    const { boot, tab } = makeProfile("")
+    const page = yield* tab((yield* boot()).open)
+    const error = yield* value(Effect.flip(page.start))
+    expect(error).toBeInstanceOf(BrowserStatechartClient.WorkerStartFailed)
+    expect(error).toMatchObject({
+      _tag: "GenerationProtocolFailure",
+      reason: "WorkerStartFailed",
+      detail: "InvalidNamespace",
+      message: "The worker could not start (InvalidNamespace).",
+    })
   }),
 )
 

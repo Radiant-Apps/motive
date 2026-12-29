@@ -201,7 +201,7 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   const { getStaticRoutes, renderCrawlFiles, renderSiteDocument } = await import("../dist/server/render.js")
   const { buildSearchIndex } = await import("../dist/search/index.js")
   const { generateLlmsTxt } = await import("../dist/llms/generate.js")
-  const { SiteRoute } = await import("../dist/contracts.js")
+  const { SiteRoute, walkthroughs } = await import("../dist/contracts.js")
   const { createSiteCatalog } = await import("../dist/data/catalog.js")
   const { SiteApp: app, siteShellStyles: extraCss } = await import("../dist/pages/SiteApp.js")
   const { makeWorkbenchSlotRenderer } = await import("../dist/workbench/LiveWorkbench.js")
@@ -209,7 +209,8 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   // The homepage quotes TypeScript. Nothing is written if it would misquote it.
   checkTypeChecks(typeChecks)
   const catalog = createSiteCatalog()
-  const routes = getStaticRoutes(catalog)
+  // Serve the gallery on direct visits too. Its canonical URL stays in /docs.
+  const routes = [...getStaticRoutes(catalog), walkthroughs.path]
   const index = buildSearchIndex(catalog)
   const { summary, full } = generateLlmsTxt(catalog)
   const lookdev = process.env.MOTIVE_SITE_LOOKDEV === "1"
@@ -271,7 +272,9 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
         .filter((path) => path !== "/404")
         .map((path) => {
           const parsed = SiteRoute.parse(path)
-          return parsed._tag === "Some" ? (canonicalRoutePath(parsed.value) ?? path) : path
+          return parsed._tag === "Some"
+            ? (canonicalRoutePath(parsed.value) ?? SiteRoute.printPath(parsed.value))
+            : path
         }),
     ),
   ]

@@ -50,10 +50,12 @@ import type { Active, Failure, Runner } from "./Transport.js"
 /** Log a failure that the machine has not logged. The work was stopped before the
  * machine answered, or the machine never learned that its commit was saved. An
  * answer in this process always comes after the machine's own entry. */
-function untold(failure: Failure) {
+function untold(env: Runner, failure: Failure) {
   return Effect.suspend(() => {
     if (failure.told) return Effect.void
     failure.told = true
+    // The incident may have committed even though its confirmation never arrived.
+    if (!env.logParkedCauses) return Park.logCoordinates(Original.outcomes.unanswered, env.owner)
     return Effect.asVoid(Original.report(failure.cause, Original.outcomes.unanswered, failure.where))
   })
 }
@@ -166,14 +168,14 @@ function activity(
                 // when this duty is parked or tried again. Nothing does that once
                 // the machine has stopped.
                 if (failure && !failure.told) {
-                  if (!current() || Cause.hasInterruptsOnly(reply.cause)) yield* untold(failure)
+                  if (!current() || Cause.hasInterruptsOnly(reply.cause)) yield* untold(env, failure)
                   else
                     for (const reason of reply.cause.reasons)
                       if (Cause.isFailReason(reason)) Original.withOriginal(reason.error, failure.cause)
                 }
                 return yield* Effect.failCause(reply.cause)
               }
-              if (failure) yield* untold(failure)
+              if (failure) yield* untold(env, failure)
               const { answer, decision } = reply.value
               if (decision) return decision
               // A lost confirmation can be resolved by resubmitting the
@@ -817,7 +819,9 @@ export function runDue(env: Runner, turn = new Original.Used()) {
                 )
                 .pipe(
                   Effect.onExit((exit) =>
-                    Exit.isSuccess(exit) || Cause.hasInterrupts(exit.cause) ? untold(failure) : Effect.void,
+                    Exit.isSuccess(exit) || Cause.hasInterrupts(exit.cause)
+                      ? untold(env, failure)
+                      : Effect.void,
                   ),
                   Effect.catch((e) =>
                     e._tag === "CheckpointIncompatible"

@@ -14,6 +14,7 @@ import {
   Schema,
   Stream,
   Struct,
+  SubscriptionRef,
 } from "effect"
 import type { MacrostepSummaryRow, ManualSendRequest, WorkbenchProps } from "../Contracts.js"
 import type { EventSchemas, SendEvent } from "../Controls.js"
@@ -42,6 +43,7 @@ export interface WorkbenchInput extends Omit<WorkbenchProps, "onSend" | "onForkS
   readonly live?: LiveSummary
   readonly comparison?: ForkComparison
   readonly forkEvents?: readonly ReadModel.AcceptedEventFact[]
+  readonly forkError?: string
 }
 
 const root = W.chart.select()
@@ -151,6 +153,7 @@ function leafLabels(paths: readonly string[]) {
 function describe(outcome: ReadModel.StepOutcome, label: (path: string) => string) {
   switch (outcome._tag) {
     case "Stayed":
+      if (outcome.sources?.length) return `${outcome.sources.map(label).join(" + ")} · stayed`
       return Option.isSome(outcome.stateLeaf) ? label(outcome.stateLeaf.value) : "Stayed"
     case "Moved":
       return `${label(outcome.sourceLeaf)} → ${label(outcome.targetLeaf)}`
@@ -685,13 +688,30 @@ export function bindWorkbenchChart(client: WorkbenchClient, source: Source, opti
       }
       return offer({ command: next }, next._tag)
     }
+    // A failed open leaves fork.current unchanged. Publish its notice
+    // independently so the host can keep showing the existing simulation.
+    const refusal = yield* SubscriptionRef.make<{ seq: number; message: string } | null>(null)
+    const clearRefusal = Effect.gen(function* () {
+      if (yield* SubscriptionRef.get(refusal)) yield* SubscriptionRef.set(refusal, null)
+    })
     const bindings: WorkbenchBindings = {
       ...hooks,
       onCommand: command,
       ...(fork && {
-        onForkAtStep: (seq: number) => submit(fork.open(seq), "ForkAtStep"),
+        onForkAtStep: (seq: number) =>
+          submit(
+            Effect.andThen(clearRefusal, fork.open(seq)).pipe(
+              Effect.tapError((error) =>
+                SubscriptionRef.set(refusal, {
+                  seq,
+                  message: `Cannot fork #${seq}. ${error.reason}`,
+                }),
+              ),
+            ),
+            "ForkAtStep",
+          ),
         onForkSend: forkSubmit(fork),
-        onCloseFork: (id: string) => submit(fork.close(id), "CloseFork"),
+        onCloseFork: (id: string) => submit(Effect.andThen(fork.close(id), clearRefusal), "CloseFork"),
       }),
     }
     const liveFrame = (branch: ForkSession | null) => (branch ? fork?.source.live() : undefined)
@@ -760,16 +780,25 @@ export function bindWorkbenchChart(client: WorkbenchClient, source: Source, opti
         else reportedProblem = undefined
         return page.view
       })
+    const withRefusal = (
+      view: WorkbenchInput,
+      notice: { seq: number; message: string } | null,
+    ): WorkbenchInput =>
+      notice?.seq === view.selectedSeq && !view.unavailable ? { ...view, forkError: notice.message } : view
     const read = Effect.gen(function* () {
       const frame = yield* client.snapshot
-      return yield* show(frame, fork ? yield* fork.current : null)
+      const view = yield* show(frame, fork ? yield* fork.current : null)
+      return withRefusal(view, yield* SubscriptionRef.get(refusal))
     })
     const frames = fork
       ? Stream.zipLatest(client.changes, fork.changes)
       : Stream.map(client.changes, (frame) => [frame, null] satisfies [WorkbenchFrame, null])
-    const changes = frames.pipe(
+    const views = frames.pipe(
       Stream.filterMapEffect(([frame, branch]) => Effect.result(show(frame, branch))),
     )
+    const changes = fork
+      ? Stream.zipLatestWith(views, SubscriptionRef.changes(refusal), withRefusal)
+      : views
     return { read, changes, dispatch, onCommand: command, project }
   })
 }

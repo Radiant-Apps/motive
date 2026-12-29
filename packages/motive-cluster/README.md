@@ -211,4 +211,4 @@ The [Account migration](https://motive.radiantops.com/docs/versioning-and-migrat
 2. Register the successor with `AccountV2.register(bindingsV2, { lineage })`. Give it a distinct build and list compatible senders in `readsMessagesFrom`. Run `StatechartMigration.migrate` to convert the checkpoint.
 3. In the migration, look up each original occurrence. For `spawn(peers.Step)`, use `source.child(peers.Step)`. Looking up `source.child(StepChart)` can miss the token because the closed implementation is a different handle. For a timer, `Review.as("BalanceReview")` changes its runtime name. Retain the old token against that new occurrence to keep the original deadline.
 
-See [OPERATIONS.md](https://github.com/Radiant-Apps/motive/blob/main/packages/motive-cluster/OPERATIONS.md) for deep runbooks on rolling deployments, held events, setup failures, viewer polling, resident memory caps, and PostgreSQL message limits.
+See [OPERATIONS.md](./OPERATIONS.md) in the installed package for incident logging, rolling deployments, held events, setup failures, viewer polling, resident memory caps, and PostgreSQL message limits.

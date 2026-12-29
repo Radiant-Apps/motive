@@ -650,6 +650,9 @@ describe("repeat site build", () => {
     expect(manifest.assets.map(({ file }) => file)).toEqual(
       expect.arrayContaining(["robots.txt", "sitemap.xml"]),
     )
+    const gallery = await readFile(join(outDir, "walkthroughs/index.html"), "utf8")
+    expect(gallery).toContain(`<link rel="canonical" href="${origin}/docs/recipes/build-a-machine">`)
+    expect(gallery).toContain('data-lesson="recipes/build-a-machine"')
     const sectionHtml = await readFile(join(outDir, "docs/start/index.html"), "utf8")
     expect(sectionHtml).toContain(`<link rel="canonical" href="${origin}/docs/start/getting-started">`)
     expect(sectionHtml).toContain(`<meta property="og:url" content="${origin}/docs/start/getting-started">`)

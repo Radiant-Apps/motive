@@ -1933,13 +1933,16 @@ it.effect("a full inbox still accepts stream cancellation and returns refused re
     a.cancel("queued")
     expect(yield* a.next("StreamEnd")).toMatchObject({
       streamId: "extra",
+      streamLimit: true,
       error: { _tag: "RequestCapacityExceeded", capacity: 1 },
     })
     expect(yield* b.response(refused)).toMatchObject({
       ok: false,
       error: { _tag: "RequestCapacityExceeded", capacity: 2 },
     })
-    expect(yield* b.next("StreamEnd")).toMatchObject({ streamId: "full", error: { capacity: 2 } })
+    const full = yield* b.next("StreamEnd")
+    expect(full).toMatchObject({ streamId: "full", error: { capacity: 2 } })
+    expect(full).not.toHaveProperty("streamLimit")
     expect(yield* a.response(first)).toMatchObject({ ok: true })
     yield* b.request(snapshot)
     for (const page of [a, b]) {

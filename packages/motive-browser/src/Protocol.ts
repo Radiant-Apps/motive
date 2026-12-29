@@ -154,6 +154,7 @@ const worker = Schema.Union([
     kind: Schema.Literal("StreamEnd"),
     streamId: id,
     error: optional(Schema.Unknown),
+    streamLimit: optional(Schema.Literal(true)),
   }),
   Schema.Struct({ ...header, kind: Schema.Literal("Retiring") }),
   Schema.Struct({ ...header, kind: Schema.Literal("HeartbeatAck") }),

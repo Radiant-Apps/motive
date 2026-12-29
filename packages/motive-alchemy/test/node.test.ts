@@ -14,6 +14,7 @@ import {
   Rules,
   State,
   Statechart,
+  StatechartEngine,
   States,
   Timer,
   View,
@@ -367,6 +368,32 @@ function upgradeStatus(url: string, origin?: string) {
       }),
   )
 }
+
+it.effect(backend + " / supplies the same operator service during registration and before serving", () =>
+  Effect.gen(function* () {
+    const { config } = yield* storage
+    let registered: Engine.Ops | undefined
+    const app = App.make({
+      ...example,
+      registrations: Layer.merge(
+        desk.toLayer(),
+        Layer.effectDiscard(
+          Effect.gen(function* () {
+            registered = yield* StatechartEngine.StatechartOps
+          }),
+        ),
+      ),
+      beforeServe: Effect.gen(function* () {
+        const ops = yield* StatechartEngine.StatechartOps
+        expect(ops).toBe(registered)
+        expect(yield* ops.listParked(desk.name)).toEqual([])
+      }),
+    })
+    const boot = Node.serve(app, { host, port: 0, storage: config })
+    expectTypeOf<Effect.Services<typeof boot>>().toEqualTypeOf<Scope.Scope>()
+    expect(yield* (yield* boot).ready).toBe(true)
+  }).pipe(Effect.scoped, TestClock.withLive),
+)
 
 it.effect(backend + " / checks the WebSocket Origin before the direct host upgrades", () =>
   Effect.gen(function* () {

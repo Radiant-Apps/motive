@@ -441,8 +441,45 @@ async function inspectLive(ui: UI) {
     await ui.evaluate(all(".mw-tree .mw-link") + ".map(node => node.textContent)"),
     snapshot.states.map((state) => state._tag),
   )
+  const outbox = ".mw-main > .mw-diary + .mw-outbox"
+  assert(await ui.evaluate(get(outbox) + ".checkVisibility()"))
+  assert.deepEqual(await ui.evaluate(all(outbox + " [data-status]") + ".map(el => el.dataset.status)"), [
+    "pending",
+    "delivering",
+    "refused",
+    "exhausted",
+    "delivered",
+  ])
+  // Constrain the real list so this fixture overflows on every platform.
+  const list = get(outbox + " .mw-list")
+  await ui.evaluate(`${list}.style.maxBlockSize = '60px'; ${list}.focus()`)
+  assert(
+    await ui.evaluate(`document.activeElement === ${list} && ${list}.scrollHeight > ${list}.clientHeight`),
+  )
+  for (const [key, windowsVirtualKeyCode] of [
+    ["End", 35],
+    ["Home", 36],
+    ["ArrowDown", 40],
+    ["ArrowUp", 38],
+  ] as const) {
+    const params = { key, code: key, windowsVirtualKeyCode }
+    await ui.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params })
+    await ui.send("Input.dispatchKeyEvent", { type: "keyUp", ...params })
+    if (key === "End") await ui.wait(`${list}.scrollTop + ${list}.clientHeight >= ${list}.scrollHeight - 1`)
+    if (key === "Home") await ui.wait(`${list}.scrollTop === 0`)
+    await ui.frames()
+    await position(ui, 5, 5, false)
+  }
+  await ui.evaluate(`${list}.blur(); ${list}.style.removeProperty("max-block-size")`)
   const state = await read(ui, ".mw-now")
-  for (const text of ["Snapshot #5", "INC-42", "Ada Chen", "Latency recovered", "Review", "Armed #2"])
+  for (const text of [
+    "Snapshot #5",
+    "INC-42",
+    "Ada Chen",
+    "Latency recovered",
+    "Active.SLA · Review",
+    "Armed #2",
+  ])
     assert(state.includes(text), text)
   assert.match(await read(ui, ".mw-countdown"), /^\d+m \d+s remaining$/)
   assert.match(await ui.evaluate(get(".mw-countdown") + ".title"), /^[1-9]\d+ ms$/)
@@ -512,6 +549,14 @@ async function navigate(ui: UI) {
   for (const [key, seq] of keys) {
     await ui.key(key)
     await position(ui, seq, 5, key !== "End")
+    if (seq === 1) {
+      await ui.click(".mw-fork-here")
+      await ui.wait("!!" + get(".mw-fork"))
+      assert.equal((await ui.evaluate("proof.branch()")).baseSeq, 1)
+      await ui.click('.mw-fork [aria-label="Close fork"]')
+      await ui.wait("!" + get(".mw-fork"))
+      await ui.evaluate(get(".mw-diary") + ".focus()")
+    }
   }
   await ui.click(".mw-tabs button:first-child")
   const diff = await scrub(ui)
@@ -627,7 +672,33 @@ async function liveSend(ui: UI) {
   assert.equal(await ui.evaluate(get(".mw-controls") + ".hidden"), true)
   await ui.key("End")
   await position(ui, 6, 6, false)
+  assert.equal(await read(ui, '[data-seq="6"] .mw-outcome'), "Monitoring · stayed")
   return { live: head.seq, pinned: 2, event: "Annotate", statuses }
+}
+
+async function inspectChange(ui: UI) {
+  await ui.click(".mw-tabs button:nth-child(2)")
+  const change = ".mw-step [data-change=Changed]"
+  await ui.wait("!!" + get(change))
+  assert.equal(await read(ui, change), `Monitoring.note: "Latency recovered" → "${note}"`)
+  for (const width of [1440, 320]) {
+    const height = width === 320 ? 700 : 960
+    for (const theme of ["light", "dark"]) {
+      await ui.viewport(width, height, theme)
+      if (width === 320) {
+        assert.equal(await ui.evaluate(get(".mw-main > .mw-outbox") + ".checkVisibility()"), false)
+        await ui.click(".mw-pane-switch button:last-child")
+      }
+      await ui.evaluate(get(change) + '.scrollIntoView({block:"center",behavior:"instant"})')
+      await ui.frames()
+      const row = await ui.rect(change)
+      assert(row.left >= 0 && row.right <= width && row.bottom <= height)
+      assert(await ui.evaluate(get(change) + ".scrollWidth <= " + get(change) + ".clientWidth"))
+      await ui.capture(`workbench-${width}x${height}-${theme}-diff`, width, height)
+    }
+  }
+  await ui.viewport(1440, 900, "light")
+  await ui.click(".mw-tabs button:first-child")
 }
 
 // A live update removes the button that opened Anatomy.
@@ -970,7 +1041,7 @@ async function visual(ui: UI, width: number, height: number, polarity: string, s
     `(${measure.toString()})(${contrastRatio.toString()})`,
   )
   const name = "workbench-" + width + "x" + height + "-" + polarity
-  if (width !== 320 && dpr === 1) await ui.capture(name, width, height)
+  if (dpr === 1) await ui.capture(name + "-" + state.toLowerCase(), width, height)
   const evidence = JSON.stringify(stats)
   assert.deepEqual(
     [stats.width, stats.height, stats.polarity, stats.state],
@@ -1089,6 +1160,7 @@ async function prove(directory: string) {
     for (const polarity of ["light", "dark"]) layouts.push(await visual(ui, 1440, 900, polarity, "Fork"))
     const contrast = await vision(ui)
     const live = await liveSend(ui)
+    await inspectChange(ui)
     const hits = await stability(ui)
     await ui.key("End")
     const escape = await lostOpener(ui)
