@@ -386,9 +386,6 @@ const guides: Readonly<Record<string, string>> = {
   "targetless-on-01": "Send StartStream and check which state listens for Heartbeat in the source.",
   "targetless-on-02":
     "Send StartStream and two Heartbeat events. Check the step number and the Keepalive timer.",
-  "activity-error-01":
-    "Reject ReviewOrder and inspect NeedsReview. Restart and try resolving the activity instead.",
-  "activity-error-02": "Reject ReviewOrder with a reason and compare it with the reason on NeedsReview.",
   "macrostep-02": "Send Drain and look for MicrostepLimitExceeded. Check that Ready stays active.",
   "state-topology-and-history-01": "Send Pause, then Deep. Check which state the editor restores.",
   "model-checking-01":

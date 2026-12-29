@@ -1852,6 +1852,55 @@ it("indexes each retry lab and its outcome at the section that hosts it", () => 
   }
 })
 
+it("adopts the Activity.Error reference and holds the error until the retry runs", async () => {
+  const browser = createBrowserCatalog()
+  const item = lesson("side-effects/activity-error")
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "side-effects", slug: "activity-error" } }),
+  )!()
+  expect(browser.catalog.getLesson(item.id)).toBe(item)
+  expect(browser.catalog.sourceIdentities).toEqual({})
+  const { host, get, click } = await mount(item, browser.catalog)
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises, .ms-eyebrow")).toBeNull()
+  const prose = get(".ms-lesson-prose")
+  expect(prose.textContent).not.toMatch(/\*\*|\u2014/u)
+  expect([...prose.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+    "/docs/events-and-transitions/match",
+    "/docs/supervision/retry-policies-and-exhaustion",
+    "/docs/supervision/activity-defect",
+  ])
+  const lab = '[data-explorable="activityError"]'
+  const status = () => get(lab + ' [role="status"]').textContent
+  const button = (id: string) => lab + ' [data-command="' + id + '"]'
+  expect(status()).toContain("Payment → Charging")
+  expect(host.querySelector(button("retry"))).toBeNull()
+  expect(status()).toContain("Retry off")
+  click(button("on"))
+  await expect.poll(() => get(button("on")).getAttribute("aria-pressed")).toBe("true")
+  expect(get(button("retry")).hasAttribute("disabled")).toBe(true)
+  click(button("multi-fail"))
+  await expect.poll(status).toContain("Not delivered yet (held by ChargeRetry)")
+  expect(status()).toContain("Waiting for attempt 2 (attempt 1: RateLimited + CardDeclined)")
+  expect(status()).toContain("1 (scheduled attempt 2)")
+  expect(get(button("retry")).hasAttribute("disabled")).toBe(false)
+  click(button("retry"))
+  await expect.poll(status).toContain("Cooldown.reasonCount: 2")
+  expect(status()).toContain('.tag("RateLimited") → Cooldown')
+  expect(status()).toContain("1: Fail(CardDeclined")
+  expect(status()).toContain("1 (budget exhausted)")
+  expect(get(button("multi-fail")).getAttribute("aria-current")).toBe("true")
+  click(button("mixed"))
+  await expect.poll(status).toContain("0 (bypassed on Die)")
+  expect(get(button("mixed")).getAttribute("aria-current")).toBe("true")
+  expect(get(button("multi-fail")).hasAttribute("aria-current")).toBe(false)
+  click(button("resource-unavailable"))
+  await expect.poll(status).toContain("Escalated (terminal)")
+  expect(status()).toContain("1 (while returned false)")
+  click(button("Reset"))
+  await expect.poll(status).toContain("Payment → Charging")
+  expect(get(button("on")).getAttribute("aria-pressed")).toBe("true")
+})
+
 it("adopts the retry hub with two independent live cursors and no source identities", async () => {
   const id = "supervision/retry-policies-and-exhaustion"
   const browser = createBrowserCatalog()

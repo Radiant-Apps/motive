@@ -1,19 +1,4 @@
-export const styles = `@layer site-components {
- @scope ([data-lesson="understand/concepts"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
-  .ms-lesson-prose {max-inline-size:896px;}
-  .ms-lesson-prose .ms-prose > section + section { margin-block-start: clamp(3rem,6vw,5rem); }
-  .ms-lesson-prose h2 { font-size:clamp(22px,2.2vw,28px); max-inline-size:40ch; letter-spacing:-.022em; }
-  .ms-lesson-prose .ms-prose > section > p { max-inline-size:64ch; font-size:clamp(16px,1.25vw,17px); }
-  .ms-lesson-prose p a {padding-block:2px;}
-  .ms-lesson-prose .ms-table-scroll {container:cc-table / inline-size;}
-  .ms-lesson-prose .ms-table-scroll :is(th,td) { min-width:0; overflow-wrap:normal; }
-  .ms-lesson-prose .ms-table-scroll td:first-child {
-    font:550 13px/1.55 var(--ms-mono);
-  }
-  @container cc-table (width < 660px) {
-    .ms-lesson-prose .ms-table-scroll td:first-child {overflow-wrap:anywhere;}
-  }
-  .ms-lesson-prose #runtimes > p:last-child {max-inline-size:none; padding-block-start:1.2em; border-block-start:1px solid var(--ms-hairline);}
+export const instrumentStyles = `
   .cc-instrument {
     --pad:clamp(14px,2vw,24px);
     container: cc / inline-size;
@@ -77,6 +62,25 @@ export const styles = `@layer site-components {
   :is(.cc-pair,.cc-lanes) > * + * {border-inline-start:1px solid var(--ms-hairline)}
   .cc-metrics {display:flex; flex-wrap:wrap; gap:4px 14px;}
   .cc-metrics span {white-space:nowrap;}
+`
+
+export const styles = `@layer site-components {
+ @scope ([data-lesson="understand/concepts"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
+  .ms-lesson-prose {max-inline-size:896px;}
+  .ms-lesson-prose .ms-prose > section + section { margin-block-start: clamp(3rem,6vw,5rem); }
+  .ms-lesson-prose h2 { font-size:clamp(22px,2.2vw,28px); max-inline-size:40ch; letter-spacing:-.022em; }
+  .ms-lesson-prose .ms-prose > section > p { max-inline-size:64ch; font-size:clamp(16px,1.25vw,17px); }
+  .ms-lesson-prose p a {padding-block:2px;}
+  .ms-lesson-prose .ms-table-scroll {container:cc-table / inline-size;}
+  .ms-lesson-prose .ms-table-scroll :is(th,td) { min-width:0; overflow-wrap:normal; }
+  .ms-lesson-prose .ms-table-scroll td:first-child {
+    font:550 13px/1.55 var(--ms-mono);
+  }
+  @container cc-table (width < 660px) {
+    .ms-lesson-prose .ms-table-scroll td:first-child {overflow-wrap:anywhere;}
+  }
+  .ms-lesson-prose #runtimes > p:last-child {max-inline-size:none; padding-block-start:1.2em; border-block-start:1px solid var(--ms-hairline);}
+${instrumentStyles}
   .cc-drawing {
     background-color:var(--ms-well);
     background-image:radial-gradient(var(--ms-hairline) .8px, transparent .9px);

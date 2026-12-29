@@ -690,6 +690,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
         lesson.id === "recursive-systems/mutually-recursive-groups" ||
         lesson.id === "recursive-systems/recursive-resource-propagation" ||
         lesson.id === "side-effects/activity-done" ||
+        lesson.id === "side-effects/activity-error" ||
         lesson.id === "supervision/child-defect" ||
         lesson.id === "understand/determinism-canonical-ir-and-identity" ||
         lesson.id === "understand/laws" ||

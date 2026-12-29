@@ -60,7 +60,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "side-effects/emit": async () => (await import("../lessons/wave2b/emit.js")).emit,
   "side-effects/activities-and-invoke": async () => (await import("../lessons/activities.js")).activities,
   "side-effects/activity-done": async () => (await import("../lessons/wave2b/review.js")).activityDone,
-  "side-effects/activity-error": async () => (await import("../lessons/wave2b/review.js")).activityError,
+  "side-effects/activity-error": async () =>
+    (await import("../lessons/wave2b/activityError.js")).activityError,
   "time/timers-and-arm": async () => (await import("../lessons/wave2b/timersAndArm.js")).timersAndArm,
   "time/timer-inputs": async () => (await import("../lessons/wave2b/timerInputs.js")).timerInputs,
   "time/timer-done": async () => (await import("../lessons/wave2b/timerDone.js")).timerDone,
