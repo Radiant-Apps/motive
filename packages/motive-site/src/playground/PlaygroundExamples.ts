@@ -400,7 +400,6 @@ const guides: Readonly<Record<string, string>> = {
     "Send Replace, then resolve or reject the current FetchRecord. Compare the two active regions.",
   "repeated-placements-and-occurrence-identity-03":
     "Fire Left.Waiting.Pulse now. Check that Right.Waiting.Pulse is still running.",
-  "nested-routing-01": "Send Assign with an assignee and inspect the Ticket state.",
   "recipes-01": 'Send Select with ["b", "c"] as the keys. Inspect the remaining watchers.',
   "testing-simulation-and-conformance-01":
     "Advance 1000 ms to expire the lookup. Restart and resolve Lookup first to compare the two outcomes.",

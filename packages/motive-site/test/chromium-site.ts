@@ -3631,7 +3631,7 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
 
   // A single step has no progress bar, but its diagram must still let the page scroll.
   await ui.viewport(390, 844, "light")
-  await chrome.navigate("/docs/recipes/nested-routing")
+  await chrome.navigate("/docs/recipes/overview")
   await ui.wait(get(".ms-lesson-drawing [data-camera]") + " != null")
   await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
   await ui.settleLesson()
@@ -5597,7 +5597,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     [320, 700],
   ] as const) {
     await ui.viewport(width, height, "light")
-    await chrome.navigate("/docs/recipes/nested-routing")
+    await chrome.navigate("/docs/recipes/overview")
     await ui.soon(async () => {
       assert.equal(await ui.evaluate(all(".ms-lesson-progress") + ".length"), 0)
     })
@@ -6828,6 +6828,169 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       assert.match(await read(ui, lab), /exactHits: 1, scopeHits: 0/u)
     }
     return { exceptions: chrome.exceptions }
+  },
+  async routing({ ui, chrome }) {
+    const path = "/docs/recipes/nested-routing"
+    const lifetime = '[data-explorable="routing-lifetimes"]'
+    const hydration = '[data-explorable="routing-hydration"]'
+    for (const [width, height] of [
+      [1440, 900],
+      [768, 1024],
+      [390, 844],
+      [320, 568],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        for (const selector of [lifetime, hydration])
+          await ui.wait(get(selector + ' [aria-busy="false"]') + " != null")
+        await ui.frames()
+        const name = width + "x" + height + "-" + mode
+        for (const selector of [lifetime, hydration])
+          assert.equal(await ui.evaluate(all(selector + " [data-command=Reset]") + ".length"), 1)
+        assert.equal(await ui.evaluate(all(lifetime + " [data-command=type]") + ".length"), 1)
+        const check = async () => {
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll(".nr-instrument, .nr-lane, .ms-table-scroll, .ms-code-scroll")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)`,
+            ),
+            [],
+            name,
+          )
+        }
+        await check()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        assert.deepEqual(
+          await ui.evaluate(
+            `[...document.querySelectorAll(".ms-prose :is(p,li) a, .nr-instrument button")].filter(el=>el.offsetWidth<24 || el.offsetHeight<24).map(el=>el.textContent)`,
+          ),
+          [],
+          name,
+        )
+        for (const selector of [lifetime, hydration])
+          assert.equal(await ui.evaluate(all(selector + ' [role="status"]') + ".length"), 1)
+        assert.equal(
+          await ui.evaluate(get(lifetime + ' [aria-current="page"]:enabled') + ".textContent"),
+          "Notes #42",
+        )
+        assert.equal(await ui.evaluate(all(hydration + ' .nr-top [data-tone="neutral"]') + ".length"), 2)
+        await ui.wait(get(hydration) + '.textContent.includes("OK · #2")')
+        await ui.wait(get(lifetime + " [data-command=type]:enabled") + " != null")
+        await ui.capture(name, width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const table = await ui.evaluate(
+          get("#three-lifetimes .ms-table-scroll") + ".getBoundingClientRect().toJSON()",
+        )
+        const extent = Math.ceil(table.height) + 48
+        await ui.capture(name + "-table", width, extent, screenshots, {
+          x: 0,
+          y: Math.floor(table.top) - 24,
+          width,
+          height: extent,
+          scale: 1,
+        })
+        assert.deepEqual(
+          await ui.evaluate(`[...document.querySelectorAll(".ms-inline-code, .ms-source [data-token], .nr-instrument dd")].flatMap(el => {
+          const broken = []
+          for (const node of el.childNodes) {
+            if (node.nodeType !== Node.TEXT_NODE) continue
+            for (const match of node.data.matchAll(/[a-zA-Z0-9_$]+/g)) {
+              const range = document.createRange()
+              range.setStart(node, match.index)
+              range.setEnd(node, match.index + match[0].length)
+              if (new Set([...range.getClientRects()].map(rect => rect.top)).size > 1) broken.push(match[0])
+            }
+          }
+          return broken
+        })`),
+          [],
+          name,
+        )
+        if (width === 1440) {
+          assert.ok(
+            await ui.evaluate(
+              get(lifetime + " [data-command=type]") + ".getBoundingClientRect().bottom < innerHeight",
+            ),
+          )
+          assert.equal(
+            await ui.evaluate(
+              "new Set([...document.querySelectorAll('.nr-lanes > :last-child button')].map(el => el.offsetTop)).size",
+            ),
+            1,
+          )
+        }
+        for (const [selector, suffix] of [
+          [lifetime, "lifetimes"],
+          [hydration, "hydration"],
+        ] as const) {
+          const click = async (command: string, expected: string) => {
+            await ui.click(selector + ' [data-command="' + command + '"]')
+            await ui.wait(get(selector) + ".textContent.includes(" + JSON.stringify(expected) + ")")
+          }
+          if (selector === lifetime) {
+            await click("type", "Dirty")
+            await click("assign", "Handled #2")
+            await click("back", "DetailView(42)")
+            assert.equal(await ui.evaluate(get(selector) + '.textContent.includes("Dirty")'), true)
+          } else {
+            await click("advance", "Sam → Ada")
+          }
+          await check()
+          const file = name + "-" + suffix
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const region = await ui.evaluate(get(selector) + ".getBoundingClientRect().toJSON()")
+          if (region.height + 110 > height) {
+            const y = Math.floor(region.top) - 32
+            const extent = Math.ceil(region.height) + 64
+            await ui.capture(file, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+          } else {
+            await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+            await ui.frames()
+            await ui.capture(file, width, height)
+          }
+          if (selector === lifetime) {
+            await click("assign", "Handled #3")
+            await click("assign", "Handled #4")
+            await click("/tickets/42/notes?filter=mine", "NotesView(42)")
+            await click("route", "Clean")
+            await ui.wait(get(lifetime + " [data-command=type]:enabled") + " != null")
+            await click("type", "Dirty")
+            await click("back", "Interrupted #3")
+            await click("Reset", "No commands yet")
+          } else {
+            await click("fail", "Unavailable")
+            await click("mismatch", "Hydration skipped")
+            await click("match", "OK · #2")
+          }
+          await check()
+        }
+      }
+    }
+    return { path }
   },
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)

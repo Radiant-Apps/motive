@@ -177,7 +177,10 @@ it("labels action groups, companion diagrams and reference links in the rendered
     )
   }
   const routing = await render("/docs/recipes/nested-routing")
-  expect(routing.querySelectorAll('[data-diagrams="multi"] .ms-lesson-graph')).toHaveLength(2)
+  expect(routing.querySelector('[data-page-layout="hub"]')).not.toBeNull()
+  expect(routing.querySelector('[data-explorable="routing-lifetimes"]')).not.toBeNull()
+  expect(routing.querySelector('[data-explorable="routing-hydration"]')).not.toBeNull()
+  expect(routing.querySelector("article .ms-eyebrow")).toBeNull()
   expect(routing.querySelector(".ms-lesson-action-group")).toBeNull()
   const page = await render("/docs/reference/overview")
   expect(page.querySelector('[data-explorable="reference-symbol-explorer"]')).not.toBeNull()

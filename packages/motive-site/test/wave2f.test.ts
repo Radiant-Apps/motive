@@ -93,7 +93,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 2, 1, 0, 2, 2, 0]
+const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 2, 0, 0, 2, 2, 0]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -363,14 +363,6 @@ it("distinguishes all root outcomes and surviving host cleanup", () => {
   expect(valueOf(batch.dispatch("editorial"), "Checks.Done")).toBe("pending")
   expect(valueOf(batch.dispatch("legal"), "Checks.Done")).toBe("editorial Failure, legal Success")
 })
-it("releases a dirty notes page and remounts without losing ticket state", () => {
-  const run = runtime("nested-routing-01")
-  expect(valueOf(run.dispatch("type"), "Page")).toBe("Dirty")
-  expect(valueOf(run.dispatch("back"), "Page")).toBe("released")
-  run.dispatch("assign")
-  expect(valueOf(run.dispatch("open"), "Page")).toBe("Clean")
-  expect(valueOf(run.snapshot(), "Ticket")).toBe("Assigned #2")
-})
 
 it.each([
   ["typescript-ts6", "6.0.3"],
@@ -415,7 +407,12 @@ it.each([
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
-          write(name, block.code)
+          if (
+            compiler === "typescript-ts6" &&
+            /from "(?:effect[/]ui|@radiantops[/]motive-ui-effect)/u.test(block.code)
+          )
+            ui.set(name, block.code)
+          else write(name, block.code)
         }
     }
     expect(prose.size).toBeGreaterThanOrEqual(4)
@@ -430,14 +427,20 @@ it.each([
     }
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     function checkPeer() {
-      expect([...ui.keys()]).toEqual(["nested-routing-01", "effect-ui-01", "effect-ui-02"])
-      for (const [id, code] of ui) write(id + ".ts", code)
+      expect([...ui.keys()]).toEqual([
+        "routing-routes-and-surface.ts",
+        "routing-chartui-wiring.ts",
+        "effect-ui-01",
+        "effect-ui-02",
+      ])
+      const filename = (id: string) => (id.endsWith(".ts") ? id : id + ".ts")
+      for (const [id, code] of ui) write(filename(id), code)
       const peer = compile()
       expect(peer.status).not.toBe(0)
       expect(peer.diagnostics.trim()).toMatch(
         /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
       )
-      for (const id of ui.keys()) rmSync(join(dir, id + ".ts"))
+      for (const id of ui.keys()) rmSync(join(dir, filename(id)))
     }
     if (compiler === "typescript-ts6") checkPeer()
     write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))

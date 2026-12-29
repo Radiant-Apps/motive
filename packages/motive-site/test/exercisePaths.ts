@@ -229,5 +229,5 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
   "effect-ui": [["failure", "unmount"], ["audit"]],
   lint: [],
   "build-a-machine": [["Assign"]],
-  "nested-routing": [["type", "assign", "back"]],
+  "nested-routing": [],
 }

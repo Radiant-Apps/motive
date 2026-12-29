@@ -267,6 +267,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     )
     mkdirSync(join(dir, "migrations"))
     const files = new Map<string, string>()
+    const ui = new Map<string, string>()
     for (const lesson of catalog.lessons) {
       for (const { blocks } of lesson.proseSections) {
         for (const block of blocks) {
@@ -275,6 +276,13 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
+          if (
+            compiler === "typescript-ts6" &&
+            /from "(?:effect[/]ui|@radiantops[/]motive-ui-effect)/u.test(code)
+          ) {
+            ui.set(filename, code)
+            continue
+          }
           // Keep relative imports confined to the files readers can copy from this lesson.
           if (lesson.id === "versioning-and-migrations/migrations") {
             write("migrations/" + filename, code)
@@ -293,7 +301,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       programs.add(example.id)
       if (!example.beatId) write("program-" + example.id + ".ts", example.sourceCode)
     }
-    const ui = new Map<string, string>()
     for (const lesson of catalog.lessons) {
       for (const beat of lesson.beats) {
         const example = catalog.getPlaygroundExample(beat.playgroundExampleId)
@@ -401,14 +408,20 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     // Effect 4.2.1's UI declarations exceed the stock TS6 instantiation limit.
     // Keep the entire TS7 graph intact and pin the sole TS6 diagnostic separately.
     function checkUiPeer() {
-      expect([...ui.keys()]).toEqual(["nested-routing-01", "effect-ui-01", "effect-ui-02"])
-      for (const [id, code] of ui) write("program-" + id + ".ts", code)
+      expect([...ui.keys()]).toEqual([
+        "routing-routes-and-surface.ts",
+        "routing-chartui-wiring.ts",
+        "effect-ui-01",
+        "effect-ui-02",
+      ])
+      const filename = (id: string) => (id.endsWith(".ts") ? id : "program-" + id + ".ts")
+      for (const [id, code] of ui) write(filename(id), code)
       const peer = compile()
       expect([1, 2]).toContain(peer.status)
       expect(peer.diagnostics.trim()).toMatch(
         /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
       )
-      for (const id of ui.keys()) rmSync(join(dir, "program-" + id + ".ts"))
+      for (const id of ui.keys()) rmSync(join(dir, filename(id)))
     }
     if (compiler === "typescript-ts6") checkUiPeer()
 

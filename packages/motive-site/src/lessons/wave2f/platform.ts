@@ -7,7 +7,6 @@ import { completion } from "./completion-and-terminal-lifecycle.js"
 import { testing } from "./testing-simulation-and-conformance.js"
 import { recipes } from "./overview.js"
 import { gallery } from "./build-a-machine.js"
-import { routing } from "./nested-routing.js"
 import { reference } from "./reference.js"
 import { viewsAndRpc } from "./views-and-rpc.js"
 import { effectUi } from "./effect-ui.js"
@@ -19,6 +18,7 @@ export function platformLessons(extras?: {
   readonly identity: PublishedLesson
   readonly laws: PublishedLesson
   readonly scxml: PublishedLesson
+  readonly routing: PublishedLesson
 }): readonly PublishedLesson[] {
   return [
     introduction,
@@ -33,7 +33,7 @@ export function platformLessons(extras?: {
     ...(extras ? [extras.laws, extras.scxml] : []),
     recipes,
     gallery,
-    routing,
+    ...(extras ? [extras.routing] : []),
     reference,
     viewsAndRpc,
     effectUi,
