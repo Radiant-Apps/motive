@@ -60,7 +60,7 @@ const driver = {
   FieldCodec: "pack readIndex digests unpack differences revert",
   SemanticComparison: "observe",
   ResourceProtocol:
-    "commit providerId retainedPolicy grantId canonical nativeKey keyId ownerOf validateDelegation validateDelegations bindingFor delegate acquisition operation durable reissue same vacant Transaction acquire reconcile withdraw",
+    "commit providerId matchesProvider retainedPolicy grantId canonical nativeKey keyId ownerOf validateDelegation validateDelegations bindingFor delegate acquisition operation durable reissue same vacant Transaction acquire reconcile withdraw",
   ResourceScheduling:
     "ServiceClass Capacity Discipline compare readFinish writeFinish restore empty reconcile acquire release vacant validate",
   ActivityHost: "hook reconstruct replay retryChild run vacancy after",
