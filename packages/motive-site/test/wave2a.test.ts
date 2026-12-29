@@ -76,10 +76,10 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 35 reserved IDs in reading order", () => {
+it("uses exactly the 27 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(35)
+  expect(actual).toHaveLength(27)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
@@ -130,6 +130,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     }
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
+    expect(solutions.length === 0).toBe(id === "state-modeling/chart-and-instance")
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!
@@ -163,13 +164,6 @@ it("uses separate real clients for the same front door and an independent back d
     ["front-door", 2],
     ["back-door", 1],
   ])
-  const run = runtime("chart-and-instance-08")
-  const another = runtime("chart-and-instance-08")
-  run.dispatch("UnlockDoor")
-  const refused = run.dispatch("UnlockDoor")
-  expect(refused.seq).toBe(2)
-  expect(refused.trace.at(-1)?.outcome).toBe("Refused")
-  expect(another.snapshot().seq).toBe(1)
 })
 
 it("follows the deep initial target and preserves bitrate only below Connected", () => {
@@ -520,7 +514,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 35 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 27 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
@@ -604,7 +598,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(8)
+    expect(files.size).toBe(10)
     expect(witnesses).toHaveLength(6)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)

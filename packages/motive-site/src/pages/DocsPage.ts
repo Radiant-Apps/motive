@@ -37,7 +37,8 @@ function blockView<Msg>(
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   const inline = (text: string, members = false) => {
-    if (lessonId === "operations/overview") return renderInline(h, text, "identifiers")
+    if (lessonId === "operations/overview" || lessonId === "state-modeling/chart-and-instance")
+      return renderInline(h, text, "identifiers")
     if (lessonId === "versioning-and-migrations/migrations") return renderInline(h, text, "camelCase")
     const renderCode = block._tag === "Table" ? block.renderCode : undefined
     return renderInline<Msg>(h, text, members ? "members" : undefined, renderCode)
@@ -191,6 +192,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
               h.header.children(
                 !lesson.opening &&
                   lesson.id !== "events-and-transitions/match" &&
+                  lesson.id !== "state-modeling/chart-and-instance" &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&

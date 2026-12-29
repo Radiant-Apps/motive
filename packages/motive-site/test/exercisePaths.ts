@@ -3,13 +3,7 @@ import type { sources } from "../src/lessons/wave2c/sources.js"
 export const edits = ["Resume", "EditWorkspace", "BeginEditing", "RenameDraft", "EditBody", "WriteBody"]
 const resume = [...edits, "Pause", "Resume"]
 export const inventory = [
-  [
-    "I002",
-    "state-modeling/chart-and-instance",
-    "State Machines & Instances",
-    8,
-    [["UnlockDoor"], ["UnlockDoor", "OpenDoor", "CloseDoor"]],
-  ],
+  ["I002", "state-modeling/chart-and-instance", "State Machines & Instances", 0, []],
   [
     "I004",
     "state-modeling/compound-states",

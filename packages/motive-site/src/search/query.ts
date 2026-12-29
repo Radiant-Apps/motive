@@ -81,7 +81,7 @@ const introductions = new Map([
   ["workoutcomeneedshandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ["query.option", "/docs/data-and-queries/query-option#beat-2"],
   ["releasegrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
-  ["statechart.make", "/docs/state-modeling/chart-and-instance#beat-1"],
+  ["statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],
   ["port.make", "/docs/child-charts/ports#beat-1"],
   ["view.make", "/docs/views-and-rpc/overview#beat-1"],
 ])
