@@ -60,7 +60,7 @@ export const activityDone = defineLesson({
   title: "Activity.Done",
   pageLayout: "reference",
   examplePrefix: "activity-done",
-  deck: "Handle an invoked Activity's typed success payload on Activity.Done, choose whether to clear in place, transition out, or re-enter with fresh occurrence identity, and keep inbound completions separate from outbound emits.",
+  deck: "Deliver typed Activity results on Activity.Done, decide whether to clear in place, move on, or re-enter with a fresh occurrence ref, and keep completions separate from outbound emits.",
   summary:
     "How Activity.Done delivers decoded success payloads, why targetless on(Work.Done) clears a singular mount without restarting it, when Done coverage is mandatory vs. optional with success: Schema.Never, how occurrence refs fence stale completions, and how Done differs from .emit().",
   keywords: [
@@ -105,12 +105,9 @@ export const activityDone = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "If `success` contains plain Effect Schemas, `event.value` is the decoded value returned by the handler. If `success` includes a `Resource.Output` field, the handler returns live or staged material (`HandlerSchemaOf`), the provider stages and publishes that output first, and `ReviewOrder.Done` delivers the durable key (`DurableSchemaOf`) in `event.value` only after publication confirms.",
+          text: 'If `success` contains plain Effect Schemas, `event.value` is the decoded value returned by the handler. If `success` includes a `Resource.Output` field, the provider stages and publishes that output first, and `ReviewOrder.Done` delivers the durable key in `event.value` only after publication confirms. Never add `ReviewOrder.Done` to `accepts`: callers cannot send it through `client.send`, and named aliases created with `ReviewOrder.as("Fallback")` share one handler implementation while keeping separate `Fallback.Done` channels and occurrence refs.',
         },
-        {
-          _tag: "Paragraph",
-          text: '`ReviewOrder.Done` is a completion channel (`channel: "Work"`), not an external command. Never add it to `accepts`: callers cannot forge `ReviewOrder.Done` through `client.send`, and the engine only admits it against a live mounted occurrence. Named aliases created with `const Fallback = ReviewOrder.as("Fallback")` share the same handler implementation in `toLayer`, while keeping separate `Fallback.Done` channels and occurrence identities.',
-        },
+        activityDoneExplorable,
         {
           _tag: "Paragraph",
           text: "`event.value` is scoped to the transition step that handles `Done`. Copy any fields that later states or Queries need into state data through a destination producer or `.update(...)`. If a destination state declares no fields for `event.value`, that is a normal modeling choice whenever completion itself is the only fact subsequent states need.",
@@ -119,7 +116,7 @@ export const activityDone = defineLesson({
           _tag: "Code",
           language: "ts",
           filename: "review.ts",
-          expand: true,
+          expand: false,
           code: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
@@ -134,7 +131,9 @@ export class Review extends State.Compound<Review>()("Review") {
   static states = States.make(() => [Checking, Accepted])
 }
 export class Checking extends State.Atomic<Checking>()("Checking", {
-  orderId: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("order-42"))),
+  orderId: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed("order-42")),
+  ),
 }) {
   static rules = rules(this, ({ invoke, on }) => [
     invoke(ReviewOrder, ({ state }) => ({ orderId: state.orderId })),
@@ -157,47 +156,20 @@ export const ReviewChart = Statechart.make(Review)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When a singular Activity finishes with `Exit.succeed(value)`, the engine delivers an `Outcome` stimulus stamped with that occurrence's `ref`, `attempt`, and `Finish` packet. With Resource outputs to publish, it delivers `Publish` instead and waits for the final `Published` confirmation before queueing `Done`. Inside the fold, four steps happen in order:",
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Identity verification (`Workset.accept`):",
-              detail:
-                "The kernel checks that the mounted occurrence matches `ref` and `attempt`, is not already settled, and advances its delivery cursor with `Finish` (`finished: true`). With Resource outputs, `Publish` already did this and released the grants. The final `Published` step checks the confirmation against the pending output.",
-            },
-            {
-              lead: "Outcome queueing and mount removal (`Workset.outcome`):",
-              detail:
-                'Any held Resource grants release with disposition `"Succeeded"`, `{ value }` is enqueued as `ReviewOrder.Done`, and the singular Activity row is deleted from active work before any transition runs. (By contrast, a finished singular child machine or a `.batch` / `.each` family member remains recorded as `"Settled"` with its `Exit` until removal or owner exit.)',
-            },
-            {
-              lead: "Rule selection (`Kernel.drain`):",
-              detail:
-                "The fold pops `ReviewOrder.Done` from the internal queue and runs the winning transition rule.",
-            },
-            {
-              lead: "Commit:",
-              detail:
-                "The new snapshot commits once, carrying any state updates and any newly planned work.",
-            },
-          ],
+          text: "When a singular Activity succeeds, Motive verifies the live occurrence identity and delivery order, releases any held Resource grants, clears the singular Activity from active work, and runs any enabled `always` rules before dispatching `ReviewOrder.Done` to the winning rule. (By contrast, a finished singular child state machine or a `.batch` / `.each` family member stays recorded as settled with its `Exit` until removal or owner exit.)",
         },
         {
           _tag: "Paragraph",
-          text: "That removal in step 2 is why a targetless `on(ReviewOrder.Done).update(...)` clears the Activity without restarting it. A targetless rule has empty exit and entry sets: `Checking` stays active (preserving its fields and any sibling timers), `afterEntry` never runs, and `invoke(ReviewOrder, ...)` does not arm a replacement. With no other Activities mounted, `snapshot.activities.length` drops to `0`.",
+          text: "Clearing the singular mount before your rule runs is why a targetless `on(ReviewOrder.Done).update(...)` consumes the result without restarting the Activity. Because a targetless rule exits and enters nothing, `Checking` stays active with its local fields and sibling timers intact, `invoke(ReviewOrder, ...)` does not arm a replacement, and `snapshot.activities.length` drops to `0`.",
         },
         {
           _tag: "Paragraph",
-          text: "Transitioning out (`on(ReviewOrder.Done, Accepted, ...)`) exits `Checking`, drops its local fields, stops any other work mounted on `Checking`, and enters `Accepted` with the fields you projected from `event.value`.",
+          text: "Transitioning out (`on(ReviewOrder.Done, Accepted, ...)`) exits `Checking`, drops its local fields, stops any sibling work mounted on `Checking`, and enters `Accepted` with the fields projected from `event.value`.",
         },
         {
           _tag: "Paragraph",
-          text: "If you want completion to immediately start a fresh pass (such as draining a parent queue), a bare self-target `on(ReviewOrder.Done, Checking)` is not enough: on an atomic state it still retains `Checking` without re-running `entry()` or `invoke`, and supplying an entry producer without `.reenter()` fails validation with `TransitionPropsTargetMustBeEntered`. Adding `.reenter()` (`on(ReviewOrder.Done, Checking).reenter()`) exits and re-enters `Checking`, runs `entry()` again, and arms a fresh `ReviewOrder` occurrence with a new `ref`.",
+          text: "To start a fresh pass immediately on completion (such as draining a parent queue), a bare self-target `on(ReviewOrder.Done, Checking)` is not enough: on an atomic state it still retains `Checking` without re-running `entry()` or `invoke`, and supplying an entry producer without `.reenter()` fails validation with `TransitionPropsTargetMustBeEntered`. Adding `.reenter()` (`on(ReviewOrder.Done, Checking).reenter()`) exits and re-enters `Checking`, runs `entry()` again, and arms a fresh `ReviewOrder` occurrence with a new `ref`.",
         },
-        activityDoneExplorable,
       ],
     },
     {
@@ -206,11 +178,11 @@ export const ReviewChart = Statechart.make(Review)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every singular Activity with a reachable `success` schema (anything other than `Schema.Never`, including `Schema.Void`) requires a total `Done` handler. Both TypeScript and `Statechart.make` check that every reachable configuration where the invoking state is active has an unconditional `on(Work.Done)` handler on the owning state, an ancestor, or a guaranteed parallel peer. Missing coverage fails at both stages with `WorkOutcomeNeedsHandler`.",
+          text: "Every singular Activity with a reachable `success` schema (anything other than `Schema.Never`, including `Schema.Void`) requires an unguarded `Done` handler on a scope guaranteed to be active whenever the invoking state is active: on the invoking state itself, a guaranteed descendant, an ancestor, or a guaranteed parallel peer. Missing coverage fails both TypeScript and `Statechart.make` with `WorkOutcomeNeedsHandler`.",
         },
         {
           _tag: "Paragraph",
-          text: "A guarded rule alone (even `.when(() => true)`) does not satisfy coverage because guards are evaluated at runtime. Close conditional branches with an unguarded fallback such as a bare `on(Work.Done)`, or use `match` closed with `.orElse(...)` or `.exhaustive()`. Graph checks also catch unreachable listeners: listening from a sibling state that can never be active while the Activity runs fails with `ListenerCannotBeActive`, and placing an ancestor listener behind an unconditional local listener fails with `ListenerAlwaysPreempted`.",
+          text: "A guarded rule alone (even `.when(() => true)`) does not satisfy coverage because guards run at runtime. Close conditional branches with an unguarded fallback such as a bare `on(Work.Done)`, or use `match` closed with `.orElse(...)` or `.exhaustive()`. Graph checks also catch unreachable listeners: listening from a sibling state that can never be active while the Activity runs fails with `ListenerCannotBeActive`, and placing an ancestor listener behind nearer unconditional listeners that preempt every live leaf fails with `ListenerAlwaysPreempted` (an ancestor listener is still legal when another parallel branch can reach it).",
         },
         {
           _tag: "Paragraph",
@@ -220,7 +192,7 @@ export const ReviewChart = Statechart.make(Review)`,
           _tag: "Code",
           language: "ts",
           filename: "monitor.ts",
-          expand: true,
+          expand: false,
           code: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
@@ -238,7 +210,9 @@ export class Monitor extends State.Compound<Monitor>()("Monitor") {
   static states = States.make(() => [Streaming, Stopped])
 }
 export class Streaming extends State.Atomic<Streaming>()("Streaming", {
-  lastSeq: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+  lastSeq: Schema.Int.pipe(
+    Schema.withConstructorDefault(Effect.succeed(0)),
+  ),
 }) {
   static rules = rules(this, ({ invoke, on }) => [
     invoke(WatchFeed),
@@ -275,11 +249,7 @@ export const MonitorChart = Statechart.make(Monitor, { accepts: [Stop] })`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every time `invoke` arms an Activity, Motive mints a unique occurrence `ref` (`Ref/v1` encoding the chart name, instance ID, mount site, optional family key, step sequence `revision`, `microstep`, `ordinal`, and optional durable `startId`) together with `attempt: 1` and a `Delivery.Cursor` tracking `{ ref, epoch, attempt, delivery, through, finished }`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Exiting the owning state or re-entering it with `.reenter()` retires a running occurrence and records a `Stop` intent in the decision plan. Re-entry arms a replacement at the new step sequence, producing a distinct `ref`. If a slow worker from the previous occurrence finishes after re-entry, the kernel compares `current.ref !== s.ref` (alongside `attempt`, `epoch`, `delivery`, and `finished`) and drops the late message before any rule runs:",
+          text: "Every time `invoke` arms an Activity, Motive mints a unique occurrence `ref` tied to that mount, step revision, and attempt. Exiting the owning state or re-entering it with `.reenter()` retires the running occurrence, records a stop intent, and arms any replacement at the new step with a distinct `ref`. If a slow worker from a retired occurrence reports back later, Motive rejects the late completion before any rule runs:",
         },
         {
           _tag: "List",
@@ -287,17 +257,17 @@ export const MonitorChart = Statechart.make(Monitor, { accepts: [Stop] })`,
           items: [
             {
               detail:
-                "If a newer occurrence is mounted at the same site (after `.reenter()`), `simulator.resolve(Work, value, { ref: oldRef })` records `Stale` with reason `Superseded` in the returned simulator’s trace. The new occurrence stays `Running` and `seq` does not change.",
+                "If a newer running occurrence is mounted at the same site (for example after `.reenter()`), `simulator.resolve(Work, value, { ref: oldRef })` records `Stale` with reason `Superseded`. The live occurrence stays `Running` and `seq` does not change.",
             },
             {
               detail:
-                "If no occurrence is mounted (after a targetless consume or after transitioning out), replaying the old `ref` records `Stale` with reason `NotArmed`, again leaving `seq` and state unchanged.",
+                "If no running occurrence is mounted at that site (after a targetless consume, transitioning out, or while a newer occurrence is already `Publishing`), replaying the old `ref` records `Stale` with reason `NotArmed`, again leaving `seq` and state unchanged.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Occurrence fencing guarantees that a superseded handler can never corrupt chart state. Because a paused process can still execute an outbound network call before interruption reaches it, Motive also passes a stable `idempotencyKey` into the Activity handler arguments (derived from `ref`, or `[ref, attempt]` when bound with `{ handler, includeAttempt: true }`) so external providers can deduplicate repeated calls.",
+          text: "Occurrence fencing ensures a superseded handler can never corrupt state machine data. For deduplicating outbound calls before interruption reaches an external service, pass Motive's stable `idempotencyKey` from the handler arguments (covered in [Activities & invoke](/docs/side-effects/activities-and-invoke)).",
         },
       ],
     },
@@ -321,31 +291,31 @@ export const MonitorChart = Statechart.make(Monitor, { accepts: [Stop] })`,
           rows: [
             [
               "`Work.Done`",
-              "Inbound (Activity to chart)",
+              "Inbound (Activity to state machine)",
               "Runs a committed step (`event.value`), clears singular mount, can transition, `.update()`, `.raise()`, or `.reenter()`",
               "Required for singular Activities unless `success: Schema.Never` (`WorkOutcomeNeedsHandler`)",
-              "Checked against live `ref`, `attempt`, and delivery cursor (`Stale` on mismatch)",
+              "Checked against live `ref`, attempt, and delivery ordering (`Stale` or `Gap` on mismatch; nothing commits)",
             ],
             [
               "Transition `.emit(E)`",
-              "Outbound (chart to external bindings or parent)",
-              "Appends an `Emit` intent to `decision.plan`; never triggers a local transition even if the chart listens for `E`",
+              "Outbound (state machine to external bindings or parent)",
+              "Schedules an outbound `Emit` on commit; never triggers a local transition even if the state machine listens for `E`",
               "Optional on `toLayer` (required only for `Port` emits)",
               "Delivered at-least-once to a bound consumer after commit with stable `idempotencyKey`",
             ],
             [
               "Handler `args.emit(E)`",
               "Outbound (running Activity to bindings or parent)",
-              "Commits an outbound `Emit` in its own step with zero microsteps; does not change active states or clear the Activity",
+              "Commits an outbound `Emit` in its own step without completing the Activity (enabled `always` rules still run if active)",
               "Optional on `toLayer` (required only for `Port` emits)",
-              "Checked against live occurrence `ref`, `epoch`, `delivery`, and contiguous ordinal",
+              "Checked against live occurrence `ref`, attempt, and contiguous delivery ordinal",
             ],
             [
               "Handler `args.send(E)`",
-              "Inbound (running Activity to chart)",
-              "Runs a normal chart step without completing the Activity; a transition can still exit its owner",
-              "Listener required somewhere in the chart (`ActivitySendNeedsListener`)",
-              "Ordered within the active delivery before `Finish`",
+              "Inbound (running Activity to state machine)",
+              "Runs a normal state machine step without completing the Activity; a transition can still exit its owner",
+              "Listener required somewhere in the state machine (`ActivitySendNeedsListener`)",
+              "Ordered within the active delivery before completion",
             ],
           ],
         },

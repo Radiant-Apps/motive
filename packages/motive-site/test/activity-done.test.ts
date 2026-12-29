@@ -36,6 +36,7 @@ it.each(modes)("handles Done in %s and fences the retired occurrence", (mode) =>
   const handled = step(initial, "resolve")
   const after = view(handled)
   expect(after).toMatchObject({
+    lastAction: "resolve",
     seq: 2,
     entries: mode === "reenter" ? 2 : 1,
     path: mode === "transition" ? "Review → Accepted" : "Review → Checking",
@@ -68,11 +69,13 @@ it.each(modes)("supersedes a running ref mid-flight in %s and accepts only the r
   const initial = step(startActivityDone(), mode)
   const next = step(initial, "recheck")
   const current = view(next)
+  expect(current.lastAction).toBe("recheck")
   expect(current.last.step!.plan.map((i) => i._tag)).toEqual(["Stop", "Start"])
   expect(current.retiredRef).toBe(view(initial).live!.ref)
   expect(current.live!.ref).not.toBe(current.retiredRef)
   const replay = step(next, "replay")
   expect(view(replay)).toMatchObject({
+    lastAction: "replay",
     seq: 2,
     entries: 2,
     approvalCode: undefined,
@@ -137,7 +140,7 @@ it("indexes the comparison under its section and publishes the outcome in both L
   const lesson = catalog.getLesson(id)!
   const block = lesson.proseSections.flatMap((s) => s.blocks).find((b) => b._tag === "Explorable")!
   const record = buildSearchIndex(catalog).records.find(
-    (r) => r.href === "/docs/" + id + "#clearing-vs-restarting",
+    (r) => r.href === "/docs/" + id + "#typed-done-contract",
   )
   expect(record?.body).toContain(plainText(block.outcome))
   const { summary, full } = generateLlmsTxt(catalog)

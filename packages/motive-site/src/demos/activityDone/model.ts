@@ -70,6 +70,7 @@ function start(mode: DoneMode) {
 }
 interface Cursor {
   readonly run: ReturnType<typeof start>
+  readonly lastAction: "boot" | "resolve" | "recheck" | "replay"
   readonly resolveCount: number
   readonly retiredRef?: string
   readonly previousSeq?: number
@@ -79,7 +80,7 @@ export interface ActivityDone {
   readonly cursors: Readonly<Record<DoneMode, Cursor>>
 }
 function fresh(mode: DoneMode): Cursor {
-  return { run: start(mode), resolveCount: 0 }
+  return { run: start(mode), lastAction: "boot", resolveCount: 0 }
 }
 export function startActivityDone(): ActivityDone {
   return {
@@ -108,6 +109,7 @@ export function stepActivityDone(state: ActivityDone, command: string): Activity
     case "resolve":
       if (!live) return state
       return replace({
+        lastAction: command,
         previousSeq,
         resolveCount: resolveCount + 1,
         retiredRef: live.ref,
@@ -117,6 +119,7 @@ export function stepActivityDone(state: ActivityDone, command: string): Activity
       if (Option.isNone(snapshot.at(definitions[mode].Checking))) return state
       return replace({
         ...cursor,
+        lastAction: command,
         previousSeq,
         ...(live && { retiredRef: live.ref }),
         run: Result.getOrThrow(run.send(Recheck.make({}))),
@@ -125,6 +128,7 @@ export function stepActivityDone(state: ActivityDone, command: string): Activity
       if (!retiredRef) return state
       return replace({
         ...cursor,
+        lastAction: command,
         previousSeq,
         run: Result.getOrThrow(run.resolve(ReviewOrder, { approvalCode: "stale" }, { ref: retiredRef })),
       })
@@ -141,6 +145,7 @@ export function coordinates(ref: string) {
 export function viewActivityDone({ mode, cursors }: ActivityDone) {
   const {
     run: { snapshot, trace },
+    lastAction,
     retiredRef,
     previousSeq,
     resolveCount,
@@ -152,6 +157,7 @@ export function viewActivityDone({ mode, cursors }: ActivityDone) {
       ? Option.getOrUndefined(snapshot.at(Accepted))?.approvalCode
       : Option.getOrUndefined(Option.getOrThrow(snapshot.at(definitions[mode].Review)).lastCode)
   return {
+    lastAction,
     seq: snapshot.seq,
     previousSeq,
     checking,

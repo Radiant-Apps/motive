@@ -17,46 +17,44 @@ const labels = { targetless: "Targetless", transition: "Transition out", reenter
 const snippets = {
   targetless: `on(ReviewOrder.Done)
   .update(Review, ({ event }) => ({
-    lastCode: Option.some(
-      event.value.approvalCode
-    ),
+    lastCode: Option.some(event.value.approvalCode),
   }))`,
-  transition: `on(ReviewOrder.Done, Accepted,
-  ({ event }) => ({
-    approvalCode:
-      event.value.approvalCode,
-  })
-)`,
+  transition: `on(ReviewOrder.Done, Accepted, ({ event }) => ({
+  approvalCode: event.value.approvalCode,
+}))`,
   reenter: `on(ReviewOrder.Done, Checking)
   .reenter()
   .update(Review, ({ event }) => ({
-    lastCode: Option.some(
-      event.value.approvalCode
-    ),
+    lastCode: Option.some(event.value.approvalCode),
   }))`,
 }
 
 function decision(h: SiteView<string>, view: ReturnType<typeof viewActivityDone>) {
-  const { last, seq, previousSeq, checking, live } = view
-  const stale = last.outcome === "Stale"
-  const summary = stale
-    ? "Stale · " + last.reason
-    : last.op === "make"
-      ? "ReviewOrder invoked"
-      : last.step?.outcome + " · seq " + previousSeq + " → " + seq
-  const detail = stale
-    ? "Seq " + seq + " unchanged · " + (live ? "live occurrence untouched" : "no Activity mounted")
-    : last.op === "make"
-      ? "Waiting for ReviewOrder.Done"
-      : !checking
-        ? "Exited Checking → entered Accepted"
-        : live
-          ? "Re-entered Checking → armed fresh ref"
-          : "Cleared without re-entry"
-  return h.div
-    .class("ad-decision")
-    .attrs({ role: "status", "data-tone": stale ? "warn" : last.op === "make" ? "active" : "ok" })
-    .children(h.strong(summary), h.span(detail))
+  const { last, lastAction, seq, previousSeq, checking, live } = view
+  const status = (tone: string, summary: string, detail: string) =>
+    h.div
+      .class("ad-decision")
+      .attrs({ role: "status", "data-tone": tone })
+      .children(h.strong(summary), h.span(detail))
+  if (last.outcome === "Stale")
+    return status(
+      "warn",
+      "Stale · " + last.reason,
+      "Seq " + seq + " unchanged · " + (live ? "live occurrence untouched" : "no Activity mounted"),
+    )
+  if (lastAction === "boot") return status("active", "ReviewOrder invoked", "Waiting for ReviewOrder.Done")
+  const change = " · seq " + previousSeq + " → " + seq
+  if (lastAction === "recheck")
+    return status("ok", "Recheck" + change, "Re-entered Checking via Recheck → armed fresh ref")
+  return status(
+    "ok",
+    "ReviewOrder.Done" + change,
+    !checking
+      ? "Exited Checking → entered Accepted"
+      : live
+        ? "Re-entered Checking → armed fresh ref"
+        : "Cleared without re-entry",
+  )
 }
 
 // Each mount owns three independent simulator histories. Hydration builds
@@ -109,60 +107,65 @@ const Panel = Html.component({
             .class("ad-options")
             .attrs({ role: "group", "aria-label": "Done rule" })
             .children(modes.map((id) => button(id, labels[id], true, mode === id))),
-          h.span.class("ad-seq").children("Snapshot #" + view.seq),
         ),
         h.div
           .class("ad-actions")
           .children(
-            button("resolve", 'Resolve current ("' + view.nextCode + '")', !!live),
-            button("recheck", "Re-enter Checking", view.checking),
+            button(
+              "resolve",
+              live ? 'Resolve current ("' + view.nextCode + '")' : "Resolve current",
+              !!live,
+            ),
+            button("recheck", "Send Recheck", view.checking),
             button("replay", "Replay old ref", !!retiredRef),
             button("reset", "Reset"),
           ),
-        h.div
-          .class("ad-pair")
-          .children(
+        h.div.class("ad-pair").children(
+          h.div.class("ad-snapshot").children(
             h.div
-              .class("ad-snapshot")
+              .class("ad-heading")
               .children(
                 h.span.class("ad-label").children("Active path"),
-                h.strong.class("ad-path").children(view.path),
-                h.dl.children(
-                  h.div(h.dt("Checking entries"), h.dd(String(view.entries))),
-                  h.div(
-                    h.dt(mode === "transition" ? "Accepted.approvalCode" : "Review.lastCode"),
-                    h.dd(saved),
-                  ),
-                  h.div(
-                    h.dt("ReviewOrder"),
-                    h.dd
-                      .attr("data-tone", live ? "active" : "ok")
-                      .children(live?.status ?? "Cleared (0 mounted)"),
-                  ),
-                  h.div(h.dt("Live ref"), h.dd(live ? ref(live.ref) : "None")),
-                  h.div(h.dt("Retired ref"), h.dd(retiredRef ? ref(retiredRef) : "None")),
-                ),
+                h.span.class("ad-seq").children("Snapshot #" + view.seq),
               ),
             h.div
-              .class("ad-rule")
+              .class("ad-strip")
+              .key(mode + "-" + view.seq)
               .children(
-                h.span.class("ad-label").children("Active rule"),
-                h.pre(
-                  h.code
-                    .class("ms-source")
-                    .children(
-                      tokenizeTypeScript(snippets[mode]).map((line) =>
-                        h.span
-                          .class("ad-line")
-                          .children(
-                            line.map(({ text, kind }) => h.span.attr("data-token", kind).children(text)),
-                          ),
-                      ),
-                    ),
-                ),
-                decision(h, view),
+                h.strong
+                  .class("ad-path")
+                  .attr("data-tone", view.checking ? "active" : "ok")
+                  .children(view.path),
+                h.span
+                  .class("ad-mount")
+                  .attr("data-tone", live ? "active" : view.checking ? "ok" : "muted")
+                  .children(
+                    "ReviewOrder · " +
+                      (live ? live.status : view.checking ? "Cleared · 0 mounted" : "Exited"),
+                  ),
               ),
+            h.dl.children(
+              h.div(h.dt("Checking entries"), h.dd(String(view.entries))),
+              h.div(h.dt(mode === "transition" ? "Accepted.approvalCode" : "Review.lastCode"), h.dd(saved)),
+              h.div(h.dt("Live ref"), h.dd(live ? ref(live.ref) : "None")),
+              h.div(h.dt("Retired ref"), h.dd(retiredRef ? ref(retiredRef) : "None")),
+            ),
           ),
+          h.div.class("ad-rule").children(
+            h.span.class("ad-label").children("Active rule"),
+            h.pre.attrs({ tabindex: "0", "aria-label": "Checking rules" }).children(
+              h.code.class("ms-source").children(
+                tokenizeTypeScript(snippets[mode]).map((line) =>
+                  h.span
+                    .class("ad-line")
+                    .children(line.map(({ text, kind }) => h.span.attr("data-token", kind).children(text))),
+                ),
+                h.span.class("ad-shared").children("on(Recheck, Checking).reenter()"),
+              ),
+            ),
+            decision(h, view),
+          ),
+        ),
       )
   },
 })
