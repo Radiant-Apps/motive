@@ -138,6 +138,8 @@ Effect.runFork(serve(self, self.navigator.locks).pipe(Effect.tapCause(Effect.log
 - `IndexedDbStorage.layer` commits checkpoints, members, steps, receipts, duties, and Resource updates in one IndexedDB `readwrite` transaction (with delta storage for large fields and family members).
 - Provide external handler services outside the worker layer (`worker.pipe(Layer.provide(storage), Layer.provide(ClientLive))`) so the engine drains before dependencies close.
 
+Set limits alongside `worker` and `locks` in the second argument to `runResident`. Each tab can have 1,024 unanswered requests (`maximumRequestsPerTab`) and 256 open streams (`maximumStreamsPerTab`) by default. Across all tabs, up to 4,096 requests and stream opens can wait for dispatch (`inboxCapacity`). Use positive safe integers. A full queue or a per-tab limit refuses the new operation with `RequestCapacityExceeded`. Close unused subscriptions before retrying a stream at its limit.
+
 ## Connect a page
 
 `BrowserStatechartClient.layerResident` supplies the engine, operator commands, and `BrowserInspect` without duplicating chart registrations or storage setup in tabs:
@@ -215,4 +217,4 @@ Use `worker: { format: "es" }` in `vite.config.ts` for ES module output. Include
 - **Fire-and-forget sends (`{ discard: true }`):** Persist to the worker's queue and return at admission, applying in order ahead of later commands (interrupts still preempt stuck queues). Use awaited sends when the next action depends on the commit.
 - **Shipping new builds & migrations:** Give each build a distinct worker URL (for example, a hashed filename). Upgrade persisted machines with `BrowserMigration.migrateTree` inside `beforeReady`, passing prior chart registrations in `migrationSources` and versioning releases with `lineage`.
 
-See [OPERATIONS.md](https://github.com/Radiant-Apps/motive/blob/main/packages/motive-browser/OPERATIONS.md) for the complete `GenerationProtocolFailure` recovery table, `BroadcastChannel` takeover pattern, `BrowserMigration` walkthrough, discarded-send retry rules, and IndexedDB storage details.
+See [OPERATIONS.md](./OPERATIONS.md) in the installed package for worker limits, the `GenerationProtocolFailure` recovery table, the `BroadcastChannel` takeover pattern, a `BrowserMigration` walkthrough, discarded-send retry rules, and IndexedDB storage details.

@@ -125,6 +125,9 @@ export interface Options extends RuntimeOptions {
   readonly maximumDynamicOccurrencesPerInstance?: number
   readonly mailboxCapacity?: number | "unbounded"
   readonly recoveryIntervalMillis?: number
+  /** Include original exceptions and stacks in parking logs. These may contain
+   * sensitive application data. Defaults to false. */
+  readonly logParkedCauses?: boolean
   /** Unary View reads with an `after` position fail with PositionMismatch
    * after this many milliseconds (default 30,000). Observations stay open. */
   readonly readAfterTimeoutMillis?: number
@@ -708,6 +711,9 @@ export const make = (given: Options = {}) =>
             return Effect.suspend(() => {
               if (!failure || failure.told) return Effect.void
               failure.told = true
+              // Park already logged the incident. Mark this delivery as told so
+              // the interrupted worker cannot log its original error again.
+              if (incidentId && options.logParkedCauses !== true) return Effect.void
               return Effect.asVoid(
                 Original.report(failure.cause, outcome, {
                   ...failure.where,
@@ -761,6 +767,7 @@ export const make = (given: Options = {}) =>
                   task.fiber.interruptUnsafe()
                 }
             }),
+            logParkedCauses: options.logParkedCauses === true,
             parked: (incidentId) => told(Original.outcomes.parked, incidentId),
             late: Effect.suspend(() => told(Original.outcomes.late)),
             committed: (d, stopped) =>

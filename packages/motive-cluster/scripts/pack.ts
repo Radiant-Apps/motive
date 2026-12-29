@@ -93,6 +93,11 @@ assert.match(core, /^\d+\.\d+\.\d+(-[\w.]+)?$/)
 const examples = []
 for (const { name } of reports) {
   if (name === "@radiantops/motive") continue
+  if (name === "@radiantops/motive-cluster")
+    assert.equal(
+      read(join(consumer, "node_modules", name, "OPERATIONS.md")),
+      read(join(root, "../motive-cluster/OPERATIONS.md")),
+    )
   const manifest = JSON.parse(read(join(consumer, "node_modules", name, "package.json")))
   assert(!JSON.stringify(manifest).includes("workspace:"))
   // Its declarations may name what the core doesn't support, so any other version could differ.

@@ -11,14 +11,16 @@ import { layerSingle } from "../src/index.js"
 
 const backend = postgres ? "PostgreSQL" : "SQLite"
 let serial = 0
-const services = () => {
+const services = (options: { logParkedCauses?: boolean } = {}) => {
   const prefix = "mc_author_" + ++serial
-  return layerSingle({ clusterPrefix: prefix + "_c", recoveryIntervalMillis: 50 }).pipe(
+  return layerSingle({ clusterPrefix: prefix + "_c", recoveryIntervalMillis: 50, ...options }).pipe(
     Layer.provideMerge(database({ prefix })),
   )
 }
-authorErrors(backend, services)
-savedErrors(backend, services)
+// The shared suite verifies the original exception and stack in diagnostic logs.
+const diagnostics = () => services({ logParkedCauses: true })
+authorErrors(backend, diagnostics)
+savedErrors(backend, diagnostics)
 
 const Write = Schema.TaggedStruct("Write", { note: Schema.String })
 let mode: "ok" | "encode" | "decode" = "ok"
@@ -334,6 +336,36 @@ class Payment extends State.Atomic<Payment>()("Payment") {
 }
 const payment = Statechart.make(Payment)
 
+it.live(backend + ": the default parking log points to the incident without printing the defect", () => {
+  const log = journal()
+  const secret = "credential=parking-canary"
+  return Effect.gen(function* () {
+    const engine = yield* Engine.StatechartEngine
+    const ops = yield* Engine.StatechartOps
+    yield* payment.register({ activities: { Pay: () => Effect.die(new Error(secret)) } })
+    yield* engine.start(payment.name, "one")
+    const [incident] = yield* ops.listParked(payment.name).pipe(
+      Effect.repeat({
+        until: ([row]) => !!row && log.about(row.incidentId).length > 0,
+        schedule: Schedule.spaced("20 millis"),
+      }),
+      Effect.timeout("4 seconds"),
+    )
+    const { target, seq, incidentId, origin } = incident!
+    expect(log.about(incidentId)).toMatchObject([
+      {
+        level: "ERROR",
+        message: expect.stringContaining("StatechartOps/incident"),
+        annotations: { ...target, seq, incidentId, origin },
+      },
+    ])
+    expect(JSON.stringify(yield* ops.incident(target, incidentId))).not.toContain(secret)
+  }).pipe(
+    Effect.provide(services().pipe(Layer.provideMerge(log.logger))),
+    Effect.tap(() => Effect.sync(() => expect(log.about(secret)).toEqual([]))),
+  )
+})
+
 class Order extends State.Atomic<Order>()("Order") {
   static rules = Rules.of<typeof Order>()(this, ({ spawn }) => [spawn(payment)])
 }
@@ -382,7 +414,7 @@ it.live(backend + ": redriving a held child failure still logs the child that se
           },
         ])
       }
-    }).pipe(Effect.provide(services().pipe(Layer.provideMerge(log.logger))))
+    }).pipe(Effect.provide(diagnostics().pipe(Layer.provideMerge(log.logger))))
   }),
 )
 
@@ -421,10 +453,9 @@ it.live(backend + ": work that keeps failing to save is logged once while it is 
       yield* parked(2)
       yield* Effect.sleep(200)
       expect(calls).toBe(5)
-      expect(log.about("pay-secret").map((entry) => entry.message)).toEqual([
-        expect.stringMatching(/run again/),
-        expect.stringMatching(/parked/),
-      ])
+      expect(log.about("pay-secret")).toMatchObject([{ message: expect.stringMatching(/run again/) }])
+      expect(log.about("first-secret")).toEqual([])
+      expect(log.about("StatechartOps/incident")).toHaveLength(2)
     }).pipe(Effect.provide(services().pipe(Layer.provideMerge(log.logger))))
   }),
 )
@@ -474,9 +505,18 @@ it.live(
           )
         expect(lost).toBeTruthy()
         expect(incident!.incidentId).not.toBe(lost)
-        expect((yield* only(log, "rolled-back-secret")).annotations).toMatchObject({
-          incidentId: incident!.incidentId,
-        })
+        expect(log.about("rolled-back-secret")).toEqual([])
+        expect(log.about("StatechartOps/incident")).toMatchObject([
+          {
+            level: "ERROR",
+            annotations: {
+              ...who,
+              incidentId: incident!.incidentId,
+              origin: "Activity",
+              seq: incident!.seq,
+            },
+          },
+        ])
       }).pipe(Effect.provide(services().pipe(Layer.provideMerge(log.logger))))
     }),
 )

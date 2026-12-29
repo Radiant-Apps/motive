@@ -2,7 +2,7 @@ import * as AWS from "@alchemy.run/aws"
 import * as MotiveAlchemy from "@radiantops/motive-alchemy"
 import * as Node from "@radiantops/motive-alchemy/node"
 import * as Motive from "@radiantops/motive-alchemy/platform"
-import { Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
+import { Query, Rules, State, Statechart, StatechartEngine, States, View } from "@radiantops/motive"
 import type { Engine } from "@radiantops/motive/driver"
 import { AccessDenied, ViewRpc } from "@radiantops/motive-rpc"
 import { Config, Context, Effect, Layer, Redacted, Schema } from "effect"
@@ -63,7 +63,11 @@ function requireRole<R>(role: Effect.Effect<string, never, R>) {
 
 export const app = MotiveAlchemy.make({
   name: "tickets",
-  registrations: Layer.merge(chart.toLayer(), Layer.effectDiscard(Effect.flatten(Register))),
+  registrations: Layer.mergeAll(
+    chart.toLayer(),
+    Layer.effectDiscard(Effect.flatten(Register)),
+    Layer.effectDiscard(StatechartEngine.StatechartOps),
+  ),
   rpc: [MotiveAlchemy.expose(surface, { authorize: requireRole(Member) })],
   inspect: MotiveAlchemy.inspect({ authorize: requireRole(Inspector) }),
   ops: MotiveAlchemy.ops({
@@ -82,6 +86,7 @@ export const app = MotiveAlchemy.make({
       ),
   }),
   beforeServe: Effect.gen(function* () {
+    yield* (yield* StatechartEngine.StatechartOps).listParked(chart.name)
     yield* Effect.flatten(Seed)
     yield* (yield* chart.client)(Statechart.id("42")).start()
   }),

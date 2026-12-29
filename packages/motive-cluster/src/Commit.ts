@@ -176,6 +176,7 @@ export interface Session extends Domain {
   /** Take the ID again after a purge removed the machine while it was loaded.
    * There is no session while work of the old machine is still ending. */
   readonly renew: Effect.Effect<Session | undefined, import("@radiantops/motive-storage").Failure>
+  readonly logParkedCauses: boolean
   /** A failure this request delivered opened or joined an incident. */
   readonly parked: (incidentId: string) => Effect.Effect<void>
   readonly committed: (d: Decision, stopped: readonly Snapshot.Member[]) => Effect.Effect<void>
@@ -955,8 +956,9 @@ function step(
         return yield* new Ended({ ...owner, status })
       }
       // A decision that fails here leaves no error for a caller to see.
-      const told = (cause: Cause.Cause<unknown>, incidentId?: string) =>
-        afterCommit(
+      const told = (cause: Cause.Cause<unknown>, incidentId?: string) => {
+        if (incidentId && !env.logParkedCauses) return Effect.void
+        return afterCommit(
           store.db,
           Effect.asVoid(
             Original.report(cause, incidentId ? Original.outcomes.parked : Original.outcomes.ended, {
@@ -966,6 +968,7 @@ function step(
             }),
           ),
         )
+      }
       const provenance: Engine.Provenance = work
         ? origin(work.job)
         : { _tag: "ExternalAdmission", admissionId: id }
@@ -1148,7 +1151,12 @@ function step(
           evidence(d.snapshot.cause),
           claim?.id ?? defined(work, "MissingDuty").job.id,
         )
-        if (work && s._tag === "ChildOutcome" && provenance._tag === "CommittedIntent") {
+        if (
+          env.logParkedCauses &&
+          work &&
+          s._tag === "ChildOutcome" &&
+          provenance._tag === "CommittedIntent"
+        ) {
           // A held duty belongs to the parent. Its original sender survives in provenance.
           yield* afterCommit(
             store.db,

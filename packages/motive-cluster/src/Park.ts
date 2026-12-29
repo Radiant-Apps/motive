@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Effect, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Logger, Schema } from "effect"
 import { Incident } from "@radiantops/motive"
 import { Engine, ResourceProtocol as Protocol } from "@radiantops/motive/driver"
 import { admitRequest, newIncidentId } from "@radiantops/motive/internal"
@@ -184,6 +184,26 @@ export function park(env: Session, row: Head, cause: Engine.Evidence, id: string
       yield* sql`INSERT INTO ${db.table("park_incidents")}
       (chart_name,instance_id,incident_id,seq,occurred_at,cause_json)
       VALUES(${owner.chartName},${owner.instanceId},${incidentId},${row.seq},${yield* Clock.currentTimeMillis},${json({ ...context, cause })})`
+      if (!env.logParkedCauses)
+        yield* afterCommit(
+          db,
+          Effect.logError(
+            "The machine is parked. Read the redacted incident with StatechartOps/incident.",
+          ).pipe(
+            Effect.annotateLogs({
+              chartName: owner.chartName,
+              instanceId: owner.instanceId,
+              seq: row.seq,
+              incidentId,
+              origin: context.origin,
+            }),
+            Effect.updateService(
+              Logger.CurrentLoggers,
+              (loggers) => new Set([...loggers].filter((logger) => logger !== Logger.tracerLogger)),
+            ),
+            Effect.ignoreCause,
+          ),
+        )
     }
     yield* store.duties.park(owner, id)
     if (row.resolving && row.incident_id) {
