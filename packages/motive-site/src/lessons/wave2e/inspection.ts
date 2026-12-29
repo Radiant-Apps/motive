@@ -1,7 +1,7 @@
 import { Simulator, Statechart, type Frame } from "@radiantops/motive"
 import { ReadModel } from "@radiantops/motive-ui"
 import { Effect, Exit, Layer, Result, Scope } from "effect"
-import { action, evidence, experiment, readout } from "../runtime.js"
+import { action, experiment, readout } from "../runtime.js"
 import { archive, project } from "./charts/archive.js"
 import { DocumentChart } from "./charts/document.js"
 import * as T from "./charts/ticket.js"
@@ -157,43 +157,3 @@ export function inspectTicket(explorer: boolean) {
     (s) => Effect.runSync(Scope.close(s.scope, Exit.void)),
   )
 }
-
-export const questions = [
-  ["Who owns this ticket?", "View.client · ViewRpc · unary /http", "Expose only the assignee"],
-  ["Was my note saved?", "read after receipt.position", "Check the returned position"],
-  ["What changed?", "client.snapshot · client.timeline · Driver.changes", "After #2 begins at #3"],
-  [
-    "Who is parked?",
-    "InspectRpc · StatechartInspect · BrowserInspect",
-    "List parked instances, then read parkJournal",
-  ],
-  ["Who holds capacity?", "resourceLedger · observeLedger", "Check provider revision"],
-  ["Did replay finish?", "StatechartOps.disposition", "Use target and requestId"],
-  ["What if I resolve?", "Simulator.fromSnapshot", "Isolate the branch"],
-] as const
-
-export const chooseRead = experiment(
-  () => ({
-    sim: Result.getOrThrow(
-      Effect.runSync(Simulator.make(T.TicketChart, { name: "42", input: {} })).send(
-        T.Assign.make({ assignee: "Mina" }),
-      ),
-    ),
-    index: 0,
-  }),
-  ({ sim, index }) => {
-    const [question, surface, limit] = questions[index]!
-    const frame = sim.snapshot
-    return evidence(
-      sim,
-      questions.map(([q]) => action(q, q, "preset")),
-      [
-        readout("Ticket", describe(frame)),
-        readout("Question", question),
-        readout("Read", surface),
-        readout("Check", limit),
-      ],
-    )
-  },
-  (s, id) => ({ ...s, index: questions.findIndex(([q]) => q === id) }),
-)

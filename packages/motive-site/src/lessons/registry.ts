@@ -19,7 +19,7 @@ import { retryPolicies } from "./supervision/retryPolicies.js"
 import { wave2cLessons } from "./wave2c/index.js"
 import { resourceOverview } from "./wave2d/resourceOverview.js"
 import { wave2dLessons } from "./wave2d/index.js"
-import { wave2eLessons, wave2eExtraExamples } from "./wave2e/index.js"
+import { wave2eLessons, wave2eExtraExamples } from "./wave2e/all.js"
 import { wave2fLessons } from "./wave2f/index.js"
 
 const publications = [

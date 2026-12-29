@@ -231,7 +231,6 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
   "committed-inspection-and-provenance-01": ["Missing", "SQL", "Browser"],
   "committed-inspection-and-provenance-02": ["outboxPending", "Next"],
   "committed-inspection-and-provenance-03": ["Advance", "Other", "Refresh", "Original"],
-  "inspect-an-instance-01": ["Did replay finish?"],
   "provenance-causation-and-tracing-01": ["Skew", "Inspect"],
   "provenance-causation-and-tracing-02": ["Fire", "Inspect"],
   "provenance-causation-and-tracing-03": ["Drop", "Mute", "Check"],

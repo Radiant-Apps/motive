@@ -24,7 +24,7 @@ import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
 import { browserSource, clusterSource, storageSource } from "../src/demos/chooseAnEngine/snippets.js"
 import { chooseAnEngine } from "../src/lessons/chooseAnEngine.js"
-import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/index.js"
+import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/all.js"
 import { sources } from "../src/lessons/wave2e/sources.js"
 import { AccountV1, AccountV2, Ledger, upgrade } from "../src/lessons/charts/account.js"
 import * as Capture from "../src/lessons/wave2e/charts/capture.js"
@@ -56,7 +56,7 @@ it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
   expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([
-    0, 3, 3, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1, 1,
+    0, 3, 3, 3, 3, 3, 3, 1, 3, 0, 3, 1, 1, 1,
   ])
   expect(examples.map((e) => e.id)).toEqual([
     ...Object.keys(paths),
@@ -81,8 +81,8 @@ it("covers the fourteen grouped Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(31)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(25)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(30)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(24)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -152,7 +152,7 @@ function serverImports(filename: string, code: string) {
   return forbidden
 }
 it("bundles the complete browser entry without Node or server dependencies", async () => {
-  const output = await bundleBrowser({ lessons: join(root, "index.ts") })
+  const output = await bundleBrowser({ lessons: join(root, "all.ts") })
   expect(output.has("lessons.js")).toBe(true)
   for (const [name, code] of output) expect(serverImports(name, code)).toEqual([])
 }, 30000)
@@ -237,6 +237,8 @@ it.each(["typescript-ts6", "typescript"])(
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
+    for (const name of ["inspect-read-after-write.ts", "inspect-resume-gap.ts", "inspect-cold-parked.ts"])
+      expect(files.has(name)).toBe(true)
     expect(files.size).toBeGreaterThan(examples.length + Object.keys(sources).length)
     for (const [name, code] of files) writeFileSync(join(dir, name), code)
     writeFileSync(

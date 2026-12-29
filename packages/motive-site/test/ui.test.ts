@@ -682,6 +682,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")?.textContent).toBe(
       lesson.opening ||
         lesson.id === "operations/incidents-and-parking" ||
+        lesson.id === "observability/inspect-an-instance" ||
         (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
         ? undefined
         : sectionTitle,
