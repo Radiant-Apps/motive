@@ -249,7 +249,7 @@ export const MonitorChart = Statechart.make(Monitor, { accepts: [Stop] })`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every time `invoke` arms an Activity, Motive mints a unique occurrence `ref` tied to that mount, step revision, and attempt. Exiting the owning state or re-entering it with `.reenter()` retires the running occurrence, records a stop intent, and arms any replacement at the new step with a distinct `ref`. If a slow worker from a retired occurrence reports back later, Motive rejects the late completion before any rule runs:",
+          text: "Every time `invoke` arms an Activity, Motive mints a unique occurrence `ref` tied to that mount and arming step. Retries keep the same `ref` and increment the attempt number, while exiting the owning state or re-entering it with `.reenter()` retires the running occurrence, records a stop intent, and arms any replacement at the new step with a distinct `ref`. If a slow worker from a retired occurrence reports back later, Motive rejects the late completion before any rule runs:",
         },
         {
           _tag: "List",
