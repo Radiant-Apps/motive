@@ -1049,6 +1049,23 @@ async function expandImports(host: ParentNode) {
   }
 }
 
+it("adopts the fixed family lab before the folded source and reports the real barrier", async () => {
+  const { host, get, click } = await mount(lesson("multiplicity/fixed-families"))
+  expect(host.querySelector(".ms-eyebrow, .ms-lesson, .ms-exercises")).toBeNull()
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(1)
+  expect(get("#declare-and-run-batch > p + [data-explorable]").dataset.explorable).toBe("batchBarrierLab")
+  expect(get(".ms-source-fold").hasAttribute("open")).toBe(false)
+  expect(get("article").textContent).not.toMatch(/\*\*|\u2014/u)
+  click('[data-command="Fail:billing"]')
+  await expect.poll(() => get(".ff-badge").textContent).toContain("1/3 settled")
+  click('[data-command="Done:auth"]')
+  await expect.poll(() => get(".ff-badge").textContent).toContain("2/3 settled")
+  click('[data-command="Die:search"]')
+  await expect.poll(() => get(".ff-badge").textContent).toBe("Reviewed")
+  expect(get(".ff-result").textContent).toContain('search: Exit.die("crash")')
+  expect(get(".ff-trace").textContent).toContain("Checks.MemberDefect → Checks.Done → Reviewed")
+})
+
 it("adopts both dynamic families labs without a stepper and copies every inline example", async () => {
   const item = lesson("multiplicity/dynamic-families")
   const { host, get, click } = await mount(item)

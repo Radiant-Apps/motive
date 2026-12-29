@@ -793,52 +793,6 @@ export const wave2cLessons: readonly PublishedLesson[] = [
     ],
   }),
   page({
-    id: "multiplicity/fixed-families",
-    title: "Fixed Families with .batch",
-    deck: "Capture a dynamic-sized roster once on state entry with .batch and wait for an aggregate Done barrier.",
-    summary:
-      "Compare three static .as() mounts with a .batch() family whose membership stays fixed until the state reenters.",
-    keywords: ["Shipping", "capture", "roster", "empty batch", "iterable"],
-    symbols: [".as", "DeliverPackage.batch", "Deliveries.Done", ".reenter"],
-    diagnostics: ["DuplicateMember", "FamilyNeedsMembership"],
-    steps: [
-      {
-        program: "fixed01",
-        title: "Static mounts with .as()",
-        body: "`Alpha`, `Beta`, and `Gamma` each require a separate mount and `Done` rule. Adding a fourth package would mean changing the chart definition.",
-        focus: ["invoke(Alpha", "invoke(Beta", "invoke(Gamma"],
-        prompt: "Complete all three deliveries.",
-        expected: "`Alpha`, `Beta`, and `Gamma` all read `Delivered`.",
-        check: shows({ Alpha: "Delivered", Beta: "Delivered", Gamma: "Delivered" }),
-      },
-      {
-        program: "fixed02",
-        title: "Capture membership once on entry with .batch()",
-        body: "Select `beta` and `delta` and compare `Desired` with `Captured`: the running batch stays frozen until you rearm (reenter) to capture the new roster. Also try an empty request or duplicate keys.",
-        focus: ["DeliverPackage.batch", "on(Deliveries.Done", "on(Rearm"],
-        prompt: "Capture and deliver `beta` and `delta`.",
-        expected: "`Deliveries.Done` contains `beta · delta`.",
-        check: shows({ "Deliveries.Done": "beta · delta" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "capture",
-        heading: "Batch membership capture rules",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A `.batch` family evaluates its membership query once on entry (or reentry) and persists that captured roster for recovery. Supply a record or an iterable of `[key, input]` pairs (or keys alone for inputless work); Motive sorts keys deterministically.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Every `.batch` requires an aggregate `.Done` handler receiving a record of `Exit` values. An empty batch fires `.Done` with `{}` immediately, and duplicate keys throw `DuplicateMember` before commit. Timers support `.as` and `.each` (not `.batch`).",
-          },
-        ],
-      },
-    ],
-  }),
-  page({
     id: "multiplicity/keys-and-incarnation-identity",
     title: "Keys and Incarnation Identity",
     deck: "Keeping a key in an .each family preserves its captured input; removing and re-adding the key creates a new incarnation with a fresh ref.",
