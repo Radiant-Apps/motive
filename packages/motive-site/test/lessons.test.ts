@@ -1132,6 +1132,38 @@ it("opens the standalone Ticket from the hub without a lesson beat or source tok
   expect(element(host, "#runtimes p:last-child a").getAttribute("href")).toBe("/playground?example=ticket")
 })
 
+it("hydrates the Activity.Done comparison in place and preserves the selected simulator", async () => {
+  const browser = createBrowserCatalog()
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "side-effects", slug: "activity-done" } }),
+  )?.()
+  const item = browser.catalog.getLesson("side-effects/activity-done")!
+  expect(item).toBe(lesson("side-effects/activity-done"))
+  const { host, click, get } = await mount(item, browser.catalog)
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises")).toBeNull()
+  const links = Array.from(host.querySelectorAll<HTMLAnchorElement>(".ms-prose a"), (link) => link.pathname)
+  expect(links).toHaveLength(3)
+  const paths = catalog.lessons.map(({ sectionId, slug }) => "/docs/" + sectionId + "/" + slug)
+  for (const link of links) expect(paths).toContain(link)
+  const panel = '[data-explorable="activity-done-modes"] '
+  const button = (id: string) => panel + '[data-command="' + id + '"]'
+  const status = () => get(panel + '[role="status"]').textContent
+  expect(get(button("replay")).hasAttribute("disabled")).toBe(true)
+  click(button("resolve"))
+  await expect.poll(status).toContain("Cleared without re-entry")
+  expect(get(button("resolve")).hasAttribute("disabled")).toBe(true)
+  click(button("replay"))
+  await expect.poll(status).toContain("Stale · NotArmed")
+  click(button("reenter"))
+  await expect.poll(() => get(button("reenter")).getAttribute("aria-pressed")).toBe("true")
+  click(button("resolve"))
+  await expect.poll(status).toContain("armed fresh ref")
+  click(button("replay"))
+  await expect.poll(status).toContain("Stale · Superseded")
+  click(button("targetless"))
+  await expect.poll(status).toContain("Stale · NotArmed")
+})
+
 it("keeps the type check and live read separate as the ticket and query change", async () => {
   const { click, get } = await mount(lesson("understand/concepts"))
   const scope = '[data-explorable="typestate"] '

@@ -37,9 +37,10 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
+const references = ["match", "activity-done"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
-  if (slug === "match") return []
+  if (references.includes(slug)) return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -63,16 +64,16 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(40)
+  expect(examples).toHaveLength(38)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(40)
+  expect(Object.keys(sources)).toHaveLength(38)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
       .sort(),
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
-    const count = lesson.slug === "match" ? 0 : triples.includes(lesson.slug) ? 3 : 2
+    const count = references.includes(lesson.slug) ? 0 : triples.includes(lesson.slug) ? 3 : 2
     expect(programs).toHaveLength(count)
     expect(lesson.beats).toHaveLength(count)
     for (const [index, beat] of lesson.beats.entries()) {
@@ -174,11 +175,10 @@ it("proves each exercise through its controls and forgets the result on reset", 
     always: "cycle",
     update: "platform",
     raise: "reverse",
-    "activity-done": "approved-42",
     "activity-error": "unavailable",
   }
   for (const { lesson } of wave2bLessons) {
-    expect(lesson.exercises.length > 0).toBe(lesson.slug !== "match")
+    expect(lesson.exercises.length > 0).toBe(!references.includes(lesson.slug))
     for (const exercise of lesson.exercises) {
       const owner = lesson.beats.find((beat) => beat.id === exercise.beatId)
       if (!exercise.check || !owner?.createRuntime) throw new Error(lesson.id)
@@ -379,20 +379,12 @@ it("separates approval, planned intent, live delivery and receipt deduplication"
   expect(valueOf(run.reset(), "Handler calls")).toBe("0")
 })
 
-it("observes both success payloads and retains only the field copied into Accepted", () => {
-  for (const id of ["activity-done-01", "activity-done-02"]) {
-    const run = runtime(id)
-    expect(valueOf(run.snapshot(), "Mounted activities")).toBe("1")
-    expect(valueOf(run.snapshot(), "ReviewOrder.input")).toBe('{"orderId":"order-42"}')
-    for (const code of ["approved-42", "approved-99"]) {
-      const accepted = run.dispatch(code)
-      expect(accepted.activePaths).toContain("Accepted")
-      expect(accepted.trace.at(-1)?.trigger).toBe("ReviewOrder.Done")
-      expect(valueOf(accepted, "Mounted activities")).toBe("0")
-      expect(valueOf(accepted, "event.value.approvalCode")).toBe(code)
-      expect(valueOf(accepted, "Accepted.approvalCode")).toBe(id.endsWith("01") ? "None retained" : code)
-    }
-  }
+it("publishes Activity.Done as an explorable reference without Playground steps", () => {
+  const { lesson } = wave2bLessons.find(({ lesson }) => lesson.slug === "activity-done")!
+  expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const blocks = lesson.proseSections.flatMap((section) => section.blocks)
+  expect(blocks.filter((block) => block._tag === "Explorable")).toHaveLength(1)
+  expect(blocks.filter((block) => block._tag === "Code" && block.language === "ts")).toHaveLength(2)
 })
 
 it("keeps the modeled error, cause and destination fields distinct", () => {

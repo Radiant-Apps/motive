@@ -389,9 +389,6 @@ const guides: Readonly<Record<string, string>> = {
   "targetless-on-01": "Send StartStream and check which state listens for Heartbeat in the source.",
   "targetless-on-02":
     "Send StartStream and two Heartbeat events. Check the step number and the Keepalive timer.",
-  "activity-done-01": "Resolve ReviewOrder with an approval code and inspect Accepted.",
-  "activity-done-02":
-    "Resolve ReviewOrder with an approval code and compare it with the value on Accepted.",
   "activity-error-01":
     "Reject ReviewOrder and inspect NeedsReview. Restart and try resolving the activity instead.",
   "activity-error-02": "Reject ReviewOrder with a reason and compare it with the reason on NeedsReview.",
