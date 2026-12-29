@@ -663,11 +663,13 @@ describe("repeat site build", () => {
     expect(sectionHtml).toContain(`<meta property="og:url" content="${origin}/docs/start/getting-started">`)
   })
 
-  it("links the Back exercise directly to the interactive Nested Routing step", async () => {
+  it("links the Back example to the Nested Routing lifetime comparison", async () => {
     const html = await readFile(join(outDir, "docs/recipes/overview/index.html"), "utf8")
     const page = new DOMParser().parseFromString(html, "text/html")
     const row = Array.from(page.querySelectorAll("#jobs tr")).find((tr) => tr.textContent.includes("Back"))
-    expect(row?.querySelector("a")?.getAttribute("href")).toBe("/docs/recipes/nested-routing#beat-1")
+    expect(row?.querySelector("a")?.getAttribute("href")).toBe(
+      "/docs/recipes/nested-routing#three-lifetimes",
+    )
     expect(row?.textContent).not.toContain("Playground")
   })
 

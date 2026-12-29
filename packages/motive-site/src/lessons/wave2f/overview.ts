@@ -87,9 +87,9 @@ export const recipes = defineLesson({
             ],
             [
               "Nested route drafts",
-              "Route scope owns local notes while server owns `Ticket`",
-              "Click `Type note`, `Assign ticket`, then `Back`. `Ticket` stays `Assigned`.",
-              "[Nested Routing](/docs/recipes/nested-routing#beat-1)",
+              "The tab or route owns the draft while the server owns `TicketChart`",
+              "Press `Back`. `ChartUI.view` keeps the shared draft, `ChartUI.mounted` interrupts the local draft, and `TicketChart` stays `Assigned`.",
+              "[Nested Routing](/docs/recipes/nested-routing#three-lifetimes)",
             ],
             [
               "`ModelCheck` with input and timers",

@@ -1904,21 +1904,19 @@ it.each(["cold", "visited"])(
   },
 )
 
-it("tracks the page diagram through edits, Back and a fresh notes scope", async () => {
+it("mounts both nested routing instruments without a beat stage", async () => {
   const { get, click } = await mount(lesson("recipes/nested-routing"))
-  const active = (path: string) => get('[data-state-path="' + path + '"]').dataset.active === "true"
-  const page = () => [active("Clean"), active("Dirty")]
-  expect(page()).toEqual([true, false])
-  click('[data-action="type"]')
-  await expect.poll(page).toEqual([false, true])
-  click('[data-action="assign"]')
-  await expect.poll(() => active("Assigned")).toBe(true)
-  expect(page()).toEqual([false, true])
-  click('[data-action="back"]')
-  await expect.poll(page).toEqual([false, false])
-  click('[data-action="open"]')
-  await expect.poll(page).toEqual([true, false])
-  expect(active("Assigned")).toBe(true)
+  const panel = get('[data-explorable="routing-lifetimes"]')
+  await expect.poll(() => panel.querySelector('[aria-busy="false"]')).not.toBeNull()
+  click('[data-command="type"]')
+  await expect.poll(() => panel.textContent).toContain("Dirty")
+  click('[data-command="back"]')
+  await expect.poll(() => panel.textContent).toContain("DetailView(42)")
+  expect(panel.textContent).toContain("Dirty")
+  const handoff = get('[data-explorable="routing-hydration"]')
+  await expect.poll(() => handoff.textContent).toContain("Serialized View floor")
+  click('[data-command="advance"]')
+  await expect.poll(() => handoff.textContent).toContain("Sam → Ada")
 })
 
 it.each([
