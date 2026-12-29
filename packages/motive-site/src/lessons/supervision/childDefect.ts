@@ -359,7 +359,7 @@ export class Active extends State.Parallel<Active>()("Active") {
 export class Build extends State.Compound<Build>()("Build") {
   static states = States.make(() => [Compiling])
   static rules = rules(this, ({ on }) => [
-    // Inner scope fallback: beats Active if Compiling declines or omits Compiler.Defect.
+    // Build catches the defect if neither listener on Compiling handles it.
     on(State.defect(Build), CaughtInnerScope),
   ])
 }
