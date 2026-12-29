@@ -111,7 +111,7 @@ export const recursiveOverview = defineLesson({
   title: "Recursive Systems",
   pageLayout: "hub",
   examplePrefix: "recursive-systems",
-  deck: "Decide when a recursive child state machine (`Statechart.contract` + `recursive: { maximumDepth }`) beats a `Component` or loop, see how one finite definition graph expands into a bounded runtime instance tree, and jump straight to the exact reference you need.",
+  deck: "Decide when a recursive child state machine beats a Component or loop, see how one finite definition graph expands into a bounded runtime tree, and jump straight to the exact reference you need.",
   summary:
     "Lifecycle criteria comparing loops, Components, and recursive child state machines, a live expansion from one finite definition cycle into a depth 0 → 1 → 2 runtime tree with RecursiveDepthExceeded at the depth cap, and a linked map of all five recursive-systems pages.",
   keywords: [
@@ -144,23 +144,15 @@ export const recursiveOverview = defineLesson({
   proseSections: [
     {
       id: "choose-the-boundary",
-      heading: "1. Loop, Component, or recursive child machine?",
+      heading: "Loop, Component, or recursive child machine?",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Before declaring a recursive `Statechart.contract`, check whether your problem actually needs nested runtime instances. Most repeating work in Motive fits one of two lighter structures. You can use an in-state loop (or flat worker family) inside one instance, or an inline `Component` placement compiled into the host tree.",
+          text: "Before declaring a recursive `Statechart.contract`, check whether your problem actually needs nested runtime instances. In-state loops and flat worker families handle fixed-depth repetition inside one boundary, while `Component.make` with `.as()` expands statically into the host's compiled state table so sibling subtrees commit atomically in a single macrostep (see [Component Definitions and Placements](/docs/components/component-definitions-and-placements)).",
         },
         {
           _tag: "Paragraph",
-          text: "Stay with an in-state loop (`.reenter()`, `on(Timer.Done).restart(...)`, or a flat `.batch` / `.each` family) when work repeats sequentially or fans out one level wide without spawning nested sub-trees. Everything shares one mailbox or one flat parent-worker boundary, and there is no recursive depth to bound.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Reach for `Component.make` with `.as()` when you want to reuse a state subtree whose nesting depth is fixed at authoring time and whose transitions must commit atomically inside the host's macrostep. A `Component` expands statically into the host's compiled state table. Two sibling placements (like Legal and Editorial reviews inside one Desk) share the host's checkpoint and transaction. Because expansion happens at assembly, a `Component` cannot refer to itself to grow to a runtime-chosen depth. See [Component Definitions and Placements](/docs/components/component-definitions-and-placements) when shared atomic commits are what you need.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Reach for a recursive child state machine (`Statechart.contract` with `recursive: { maximumDepth }`) when nesting depth is decided by runtime data (sub-task decomposition, tree traversal, divide-and-conquer approvals, or alternating `Planner` and `Executor` cycles), or when each level needs its own durable instance ID, mailbox, checkpoint, independent retry policy, and subtree cancellation when a parent exits.",
+          text: "Reach for a recursive child state machine (`Statechart.contract` with `recursive: { maximumDepth }`) when nesting depth comes from runtime data or alternating `Planner` and `Executor` cycles, or when each level needs its own durable instance ID, mailbox, checkpoint, independent retry policy, and subtree cancellation when a parent exits.",
         },
         {
           _tag: "Table",
@@ -193,7 +185,7 @@ export const recursiveOverview = defineLesson({
               "Failure and cancellation scope",
               "Local exit or flat member cancellation",
               "Exits and rolls back with the host transition",
-              "Exiting any parent cancels its descendant subtree inside out. Defects route to the parent’s `Defect`",
+              "Exiting any parent cancels its descendant subtree. Defects route to the parent's `Defect`",
             ],
             [
               "Resource ownership",
@@ -207,15 +199,15 @@ export const recursiveOverview = defineLesson({
     },
     {
       id: "definition-to-tree",
-      heading: "2. How one finite definition graph expands into a bounded runtime tree",
+      heading: "How one finite definition graph expands into a bounded runtime tree",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Motive never unrolls a recursive state machine at compile or assembly time. Calling `Statechart.contract` fixes the public boundary (`name`, `input`, `output`, `error`, plus any `accepts`, `emits`, `resources`, or `slots`) and `recursive: { maximumDepth }` before the root class exists. Your compiled graph stays finite. You can have one `TaskNode` class referencing its own child site (`Subtask = Self.as("Subtask")`), or a closed group of peers referencing each other\'s handles. TypeScript checks every `spawn`, `Done`, `Error`, and `Defect` rule against those fixed schemas without chasing an infinite type cycle.',
+          text: 'Motive never unrolls a recursive state machine at compile or assembly time. Calling `Statechart.contract` fixes the public boundary (name, input, output, error, accepted events, emissions, resources, and slots) and `recursive: { maximumDepth }` before the root class exists. Your compiled graph stays finite. You can have one `TaskNode` class referencing its own child site (`Subtask = Self.as("Subtask")`), or a closed group of peers referencing each other\'s handles. TypeScript checks every `spawn`, `Done`, and `Error` rule against those fixed schemas without chasing an infinite type cycle.',
         },
         {
           _tag: "Paragraph",
-          text: "At runtime, each `spawn` expands that single finite definition into a distinct child instance with its own deterministic ID, its own active state, its own local fields, and its own group-local `Self.depth` counter (`0` at the root of the recursive group, `1` at its child, `2` at its grandchild). When a parent leaves its spawning state, Motive cancels every active descendant beneath it inside out.",
+          text: "At runtime, each `spawn` expands that single finite definition into a distinct child instance with its own deterministic ID, its own active state, its own local fields, and its own group-local `Self.depth` counter (`0` at the root of the recursive group, `1` at its child, `2` at its grandchild). When a parent leaves its spawning state, Motive cancels every active descendant beneath it.",
         },
         { _tag: "Paragraph", text: "Two complementary mechanisms bound the depth of each branch." },
         {
@@ -230,11 +222,11 @@ export const recursiveOverview = defineLesson({
             {
               lead: "Hard runtime fence (`maximumDepth`).",
               detail:
-                'If any branch still attempts to spawn at `maximumDepth + 1`, Motive refuses the spawn inside the parent\'s own step before any child identity or birth exists. `childOption` stays `None`, and the parent receives `{ _tag: "RecursiveDepthExceeded", chart, maximumDepth, depth }` on `Defect` (or `MemberDefect` on `.batch` / `.each`, where `.batch` also suppresses aggregate `Done`).',
+                'If any branch still attempts to spawn at `maximumDepth + 1`, Motive refuses the spawn inside the parent\'s own step before scheduling a child birth or creating a child instance. `childOption` stays `None`, and the parent receives `{ _tag: "RecursiveDepthExceeded", chart, maximumDepth, depth }` on `Defect` (or `MemberDefect` on `.batch` / `.each`, where `.batch` also suppresses aggregate `Done`).',
             },
           ],
         },
-        { _tag: "Code", language: "ts", filename: "task-node.ts", expand: true, code: taskNode },
+        { _tag: "Code", language: "ts", filename: "task-node.ts", expand: false, code: taskNode },
         {
           _tag: "Paragraph",
           text: "Depth is only one axis of a recursive tree. `maximumDepth` bounds chain length, while each parent independently controls sibling fan-out (`.batch` / `.each`), shared `Resource` capacity limits concurrent permits across the whole tree, and `.attenuate()` narrows authority on each downward edge. Those orthogonal limits compose on the same finite definition without altering the depth cap.",
@@ -243,18 +235,18 @@ export const recursiveOverview = defineLesson({
     },
     {
       id: "live-expansion",
-      heading: "3. Watch one finite cycle expand to depth 0 → 1 → 2 and hit maximumDepth",
+      heading: "Watch one finite cycle expand and hit maximumDepth",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Compare the static 3-state definition graph with the live runtime instance tree. In the default base-case run (`remaining: 2`, guarded at `Self.depth < 2`), the single `TaskNode` definition expands cleanly across depths `0 → 1 → 2` and unwinds a three-node `TaskSummary` back to the root. Switch to an unguarded depth-3 request (`remaining: 3`) to trigger `RecursiveDepthExceeded` at depth `3` before any depth-3 child instance is created. The simulator shows the escalation reaching the root. In the memory engine an unhandled child defect parks the root at its last commit.",
+          text: "Compare the static 3-state definition graph with the live runtime instance tree. In the default base-case run (`remaining: 2`, guarded at `Self.depth < 2`), the single `TaskNode` definition expands cleanly across depths 0\u00a0→\u00a01\u00a0→\u00a02 and unwinds a three-node `TaskSummary` back to the root. Switch to an unguarded depth-3 request (`remaining: 3`) to trigger `RecursiveDepthExceeded` at depth `3` before any depth-3 child instance is created. The simulator shows the escalation reaching the root. In the memory engine an unhandled child defect parks the root at its last commit.",
         },
         recursiveOverviewExplorable,
       ],
     },
     {
       id: "where-to-go-next",
-      heading: "4. Where to go next",
+      heading: "Where to go next",
       blocks: [
         {
           _tag: "Paragraph",

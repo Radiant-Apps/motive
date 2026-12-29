@@ -144,6 +144,8 @@ it("links all five published guides and indexes the boundary, contract and refus
   const prose = JSON.stringify(
     lesson.proseSections.flatMap((s) => s.blocks.filter((b) => b._tag !== "Code")),
   )
+  expect(prose).not.toMatch(/inside out|before any child identity|and `Defect` rule against/u)
+  expect(prose).toContain("before scheduling a child birth or creating a child instance")
   expect(prose).not.toMatch(/\u2014|\bStatechart\b(?!\.)|\[[^[\]]*[`*][^[\]]*\]\(\/docs\//u)
   const links = Array.from(prose.matchAll(/\]\((\/docs\/[^)]+)\)/gu), (m) => m[1]!)
   for (const link of links) {
@@ -176,5 +178,6 @@ it("keeps the browser and printed examples within the chart style rules", () => 
     expect(analyzeChartStyleSource(file, source)).toEqual([])
   }
   const code = lesson.proseSections.flatMap((s) => s.blocks).find((b) => b._tag === "Code")!
+  expect(code).toMatchObject({ filename: "task-node.ts", expand: false })
   expect(analyzeChartStyleSource("task-node.ts", code.code)).toEqual([])
 })

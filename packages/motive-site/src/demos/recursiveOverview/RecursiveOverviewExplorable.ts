@@ -34,15 +34,25 @@ function act(run: Expansion, command: Command) {
   }
 }
 
-function controls(h: UI, run: Expansion, ended: boolean) {
+function controls(h: UI, run: Expansion, frames: Task[]) {
+  const ended = frames[0]!.status !== "Running"
+  const leaf = frames.at(-1)!
+  // All three scenarios have one root birth and a birth and reply per child.
+  const step = run.runs.reduce((count, node) => count + node.trace.length, 0)
+  const action = ended
+    ? "Complete"
+    : leaf.status === "Running"
+      ? `Next: spawn at depth ${leaf.depth + 1}`
+      : `Next: Subtask.${leaf.status === "Escalated" ? "Defect" : "Done"}`
+
   function button(command: Command, label: string, scenario = false) {
     return h.button
       .attrs({
         type: "button",
         "data-command": command,
+        "aria-label": command === "reset" ? "Reset to completed base case" : undefined,
         "aria-pressed": scenario ? (run.mode === command ? "true" : "false") : undefined,
       })
-      .disabled(ended && (command === "next" || command === "run"))
       .on("click", command)
       .children(label)
   }
@@ -55,14 +65,15 @@ function controls(h: UI, run: Expansion, ended: boolean) {
         button("cap-caught", "Exceed cap (catch Defect)", true),
         button("cap-unhandled", "Exceed cap (unhandled)", true),
       ),
-    h.div
-      .class("ro-controls")
-      .children(
-        button("step", "Step by step"),
-        button("next", "Step next"),
-        button("run", "Run to end"),
-        button("reset", "Reset"),
-      ),
+    h.div.class("ro-controls").children(
+      ended ? button("step", "Step from start") : button("next", "Step next"),
+      !ended && button("run", "Run to end"),
+      (!ended || run.mode !== "base") && button("reset", "Reset"),
+      h.small
+        .class("ro-progress")
+        .attrs({ role: "status", "aria-atomic": "true" })
+        .children(`Step ${step} / ${2 * MAX_DEPTH + 1} · ${action}`),
+    ),
   )
 }
 
@@ -86,8 +97,20 @@ function definition(h: UI, run: Expansion, frontier: Task) {
           h.code.class("ro-root").children("TaskNode"),
           state("Evaluating", run.mode === "base" ? "remaining > 0 && Self.depth < 2" : "remaining > 0"),
           state("Delegating", "spawn(Subtask)"),
-          h.div.class("ro-loop").children(h.code("maximumDepth: " + MAX_DEPTH)),
-          state("Finished", "State.Done<TaskSummary>"),
+          h.div
+            .class("ro-loop")
+            .children(
+              h.svg
+                .attrs({ width: "100%", height: "100%", stroke: "currentColor", "aria-hidden": "true" })
+                .children(
+                  h.path.attrs({ d: "M0 0L8 -4V4Z", fill: "currentColor", stroke: "none" }),
+                  h.line.attrs({ x1: "7", x2: "100%" }),
+                  h.line.attrs({ x1: "100%", x2: "100%", y2: "100%" }),
+                  h.path.attrs({ class: "ro-outgoing", d: "M0 0H-40" }),
+                ),
+              h.code("maximumDepth: " + MAX_DEPTH),
+            ),
+          state("Finished", "Returns TaskSummary"),
         ),
       h.small("1 definition · 3 states · maximumDepth: " + MAX_DEPTH),
     )
@@ -99,7 +122,7 @@ function tree(h: UI, run: Expansion, frames: Task[]) {
   const starts = run.runs.at(-1)!.trace[0]!.step!.plan.filter((intent) => intent._tag === "Start")
   return h.div.class("ro-tree").children(
     h.h3("Runtime instances"),
-    frames.map(({ id, depth, state, status, label, remaining }) =>
+    frames.map(({ id, depth, state, status, label, remaining, defect }) =>
       h.div
         .class("ro-node")
         .key(id)
@@ -111,7 +134,7 @@ function tree(h: UI, run: Expansion, frames: Task[]) {
               h.strong(label),
               h.span
                 .attr("data-ink", status === "Escalated" ? "error" : status === "Running" ? "active" : "ok")
-                .children(status === "Escalated" ? status : state),
+                .children(status === "Escalated" ? status : defect ? "Finished (caught Defect)" : state),
             ),
           h.code.attr("title", id).children(depth ? id.slice(0, 14) : id),
           h.div
@@ -201,7 +224,7 @@ const Panel = Html.component({
       .class("ro-instrument")
       .attrs({ "data-explorable": id, role: "group", "aria-label": title })
       .children(
-        controls(h, run, frames[0]!.status !== "Running"),
+        controls(h, run, frames),
         h.div.class("ro-split").children(definition(h, run, frontier), tree(h, run, frames)),
         status(h, frames),
       )
