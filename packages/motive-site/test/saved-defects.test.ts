@@ -8,7 +8,7 @@ import { StatechartStorage } from "@radiantops/motive-storage"
 import { Cause, Effect, Layer, Option, Schema, Stream } from "effect"
 import * as modeled02 from "../src/lessons/wave2c/charts/modeled02.js"
 import * as causes02 from "../src/lessons/wave2c/charts/causes02.js"
-import * as depth03 from "../src/lessons/wave2d/charts/depth03.js"
+import { WorkNodeBatch } from "../src/demos/depthRecursion/engine.js"
 
 const busy = causes02.ReviewUnavailable.make({ message: "busy" })
 const offline = new Error("offline")
@@ -79,8 +79,8 @@ for (const [name, { Halted, register }] of Object.entries(lessons))
     )
 
 // Its children have no Activity, so they never die with an Error. A copy's children can.
-it("depth03 can save an Error in its fault field", () => {
-  const codec = Schema.toCodecJson(depth03.WorkNode)
-  const saved = Schema.encodeSync(codec)(new depth03.WorkNode({ fault: offline }))
-  expect(Schema.decodeSync(codec)(saved).fault).toEqual(offline)
+it("WorkNodeBatch can save an Error in its fallback field", () => {
+  const codec = Schema.toCodecJson(WorkNodeBatch)
+  const saved = Schema.encodeSync(codec)(new WorkNodeBatch({ otherDefect: offline }))
+  expect(Schema.decodeSync(codec)(saved).otherDefect).toEqual(offline)
 })

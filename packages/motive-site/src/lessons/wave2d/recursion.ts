@@ -1,15 +1,12 @@
 import { Query, type Frame } from "@radiantops/motive"
 import { Identity, type ResourceProtocol } from "@radiantops/motive/driver"
-import { Exit, Option } from "effect"
+import { Exit } from "effect"
 import { readout } from "../runtime.js"
 import { control, lab, law, Run, type Chart } from "./lab.js"
 import * as handle from "./charts/contract01.js"
 import * as closure from "./charts/contract02.js"
 import * as base from "./charts/contract03.js"
 import * as returned from "./charts/contract04.js"
-import * as wrapped from "./charts/depth01.js"
-import * as bounded from "./charts/depth02.js"
-import * as fence from "./charts/depth03.js"
 
 export function enact(
   parent: Frame,
@@ -26,9 +23,6 @@ export function enact(
     ancestors: parent.ancestry,
     delegations: member.bindings!,
   })
-}
-function names(frame: Frame) {
-  return frame.ancestry.map((a) => a.chartName).join(" → ")
 }
 export function generation(m: Frame["children"][number]) {
   return [m.revision, m.microstep, m.ordinal].join(" · ")
@@ -83,7 +77,7 @@ const contract02 = lab(closure.chart, () => {
   })
 })
 
-function lineage(example: typeof base | typeof returned | typeof bounded) {
+function lineage(example: typeof base | typeof returned) {
   return lab(example.chart, () => {
     const run = new Run(example.chart)
     const chain = [run]
@@ -133,79 +127,9 @@ function lineage(example: typeof base | typeof returned | typeof bounded) {
     }
   })
 }
-const depth01 = lab(
-  wrapped.chart,
-  () => {
-    const run = new Run(wrapped.chart)
-    let focus = run.snapshot
-    return () => {
-      const read = Query.snapshotArgs(focus.program.chart, focus)
-      const optional = Query.evaluateSnapshot(wrapped.optional, read)
-      return {
-        run,
-        controls: [
-          control("enter", "Enter WorkNode", focus === run.snapshot, () => {
-            focus = enact(run.snapshot, wrapped.worker).snapshot
-          }),
-          control("out", "Read on Wrapper", focus !== run.snapshot, () => {
-            focus = run.snapshot
-          }),
-        ],
-        rows: [
-          readout("Lineage", names(focus)),
-          readout("Ancestry depth", Query.evaluateSnapshot(wrapped.total, read)),
-          readout("Optional depth", Option.isSome(optional) ? "Some(" + optional.value + ")" : "None"),
-          readout(
-            "Strict depth",
-            Option.isSome(optional)
-              ? Query.evaluateSnapshot(wrapped.Self.depth, read)
-              : law(() => Query.evaluateSnapshot(wrapped.Self.depth, read)),
-          ),
-        ],
-      }
-    }
-  },
-  [wrapped.worker],
-)
-
-const depth03 = lab(fence.chart, () => {
-  const run = new Run(fence.chart)
-  let parent = run
-  return () => {
-    const f = parent.snapshot
-    const member = f.children[0]!
-    const state = Option.getOrThrow(f.at(fence.WorkNode))
-    const birth = parent.trace[0]!.step!.plan.some((p) => p._tag === "Start" && p.member.ref === member.ref)
-    return {
-      run,
-      controls: [
-        control("next", "Enact child", birth, () => {
-          parent = enact(f, fence.chart)
-        }),
-      ],
-      rows: [
-        readout("Parent depth", f.facets.depth),
-        readout("Member", member.status),
-        readout("Outcome", state.fault ? "MemberDefect" : "Pending"),
-        readout("Child birth", birth ? "Scheduled" : "None"),
-        readout(
-          "Aggregate Done",
-          state.aggregate ? "Delivered" : member.refusal ? "Suppressed" : "Pending",
-        ),
-        readout("Generation", generation(member)),
-        readout("Reference", member.ref),
-        readout("Defect", JSON.stringify(state.fault ?? null)),
-        readout("Exit", member.exit ? JSON.stringify(member.exit) : "Open"),
-      ],
-    }
-  }
-})
 export const recursion = {
   contract01,
   contract02,
   contract03: lineage(base),
   contract04: lineage(returned),
-  depth01,
-  depth02: lineage(bounded),
-  depth03,
 }
