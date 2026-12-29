@@ -5346,10 +5346,32 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     await ui.soon(async () => {
       assert.equal(await ui.evaluate(all(".ms-lesson-progress") + ".length"), 0)
     })
+    await chrome.navigate("/docs/supervision/retry-policies-and-exhaustion")
+    await ui.evaluate("document.fonts.ready.then(()=>true)")
+    await ui.frames()
+    assert.equal(await ui.evaluate(all(".ms-lesson-progress") + ".length"), 0)
+    assert.equal(await ui.evaluate(all("[data-explorable]") + ".length"), 2)
+    assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+    assert.deepEqual(
+      await ui.evaluate(`(() => {
+        const article = document.querySelector(".ms-lesson-article")
+        const id = [...article.querySelectorAll(".ms-inline-code")].find(
+          el => el.textContent === "ActivityInterruptedWithoutCancellation")
+        const bounds = id.closest("li").getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(id.closest("li"))
+        return {
+          diagnosticFits: [...range.getClientRects()].every(r => r.left >= bounds.left - 1 && r.right <= bounds.right + 1),
+          clipped: [...article.querySelectorAll(".ms-table-scroll,.ms-code-scroll,.rp-lab button")]
+            .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)
+        }
+      })()`),
+      { diagnosticFits: true, clipped: [] },
+    )
     for (const path of [
       "/docs/data-and-queries/query-gen",
       "/docs/recipes/build-a-machine",
-      "/docs/supervision/retry-policies-and-exhaustion",
+      "/docs/supervision/causes-and-defect-channels",
       "/docs/time/timers-and-arm",
     ]) {
       await chrome.navigate(path)
