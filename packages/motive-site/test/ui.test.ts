@@ -671,7 +671,7 @@ it("invites the homepage's visitors into the Workbench twice, once at a live tic
 it("navigates published lessons with matching desktop and mobile outlines and live examples", async () => {
   const { click, host, text, get } = await mount("/docs/start/getting-started")
   for (const lesson of lessons) {
-    const href = "/docs/" + lesson.id
+    const href = "/docs/" + lesson.sectionId + "/" + lesson.slug
     click('.ms-doc-nav [href="' + href + '"]')
     await expect.poll(() => text("h1")).toBe(lesson.title)
     for (const nav of [".ms-doc-nav", ".ms-doc-index"]) {
@@ -689,11 +689,12 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     expect(host.querySelectorAll("tbody tr")).toHaveLength(2)
     expect(text(".ms-prose ol strong")).toBe("Assign.")
     expect(text(".ms-prose ul strong")).toBe("Resume.")
-    expect(get(".ms-lesson").dataset.beat).toBe("beat-1")
-    expect(get(".ms-lesson-playground").getAttribute("href")).toBe(
-      "/playground?example=" + lesson.beats[0]!.playgroundExampleId,
+    const first = lesson.beats[0]
+    expect(host.querySelector(".ms-lesson")?.getAttribute("data-beat")).toBe(first ? "beat-1" : undefined)
+    expect(host.querySelector(".ms-lesson-playground")?.getAttribute("href")).toBe(
+      first ? "/playground?example=" + first.playgroundExampleId : undefined,
     )
-    expect(host.querySelector(".ms-lesson-topology [data-motive-chart]")).not.toBeNull()
+    expect(Boolean(host.querySelector(".ms-lesson-topology [data-motive-chart]"))).toBe(Boolean(first))
     expect(Boolean(host.querySelector(".ms-doc-actions .ms-fork"))).toBe(Boolean(lesson.companionScenario))
   }
   click('.ms-pagination [rel="prev"]')

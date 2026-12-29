@@ -1,5 +1,6 @@
 import { playgroundSummary } from "../playground/PlaygroundExamples.js"
 import { Schema } from "effect"
+import { curriculum } from "./curriculum.js"
 import { sectionIdSchema } from "../contracts.js"
 import type { LessonBeat, LessonDefinition, PlaygroundExample } from "../contracts.js"
 
@@ -127,9 +128,12 @@ export function previewRange(beat: LessonBeat) {
 }
 
 export function defineLesson({ examplePrefix, beats, ...meta }: Draft): PublishedLesson {
-  const [sectionId, slug] = meta.id.split("/")
-  if (!Schema.is(sectionIdSchema)(sectionId) || !slug || meta.id !== sectionId + "/" + slug)
+  const [sectionId, key] = meta.id.split("/")
+  if (!Schema.is(sectionIdSchema)(sectionId) || !key || meta.id !== sectionId + "/" + key)
     throw new Error("Invalid lesson ID " + meta.id)
+  const slug =
+    curriculum.find((section) => section.id === sectionId)?.pages.find((page) => page.id === meta.id)
+      ?.slug ?? key
   const examples: PlaygroundExample[] = []
   const frames = beats.map((draft, index): LessonBeat => {
     const { source, program, focus, mode, filename, ...beat } = draft
@@ -157,7 +161,7 @@ export function defineLesson({ examplePrefix, beats, ...meta }: Draft): Publishe
     return {
       ...beat,
       id,
-      eyebrow: "Step " + number,
+      eyebrow: beats.length === 1 && !meta.exercises.length ? "Playground" : "Step " + number,
       playgroundExampleId,
       sourceCode: source,
       highlightLines,

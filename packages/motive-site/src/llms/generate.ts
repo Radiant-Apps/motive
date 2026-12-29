@@ -95,6 +95,8 @@ function blockText(block: DocBlock, section: DocSection, href: string, program: 
             (block.ordered ? String(i + 1) + ". " : "- ") + "**" + lead + "** " + detail,
         )
         .join("\n")
+    case "Explorable":
+      return ["**" + link(block.title, href) + "**", block.outcome].join("\n\n")
     case "Demo":
       return [
         "**Interactive lab** " + link(block.title, href),
@@ -214,8 +216,22 @@ function escapeProse(content: string, paired: ReadonlySet<string>) {
 }
 
 export function generateLlmsTxt(catalog: SiteCatalog): { readonly summary: string; readonly full: string } {
-  const pages = catalog.lessons.map(
-    ({ sectionId, slug, title }) => "- " + link(title, lessonHref(sectionId, slug)),
+  const pages = catalog.lessons.map(({ sectionId, slug, title, proseSections }) =>
+    [
+      "- " + link(title, lessonHref(sectionId, slug)),
+      ...proseSections.flatMap((section) =>
+        section.blocks.flatMap((block) =>
+          block._tag === "Explorable"
+            ? [
+                "  - " +
+                  link(block.title, lessonHref(sectionId, slug) + "#" + section.id) +
+                  " " +
+                  block.outcome,
+              ]
+            : [],
+        ),
+      ),
+    ].join("\n"),
   )
   const summary = markdown([introduction, "## Guides", pages.join("\n")])
   const full = [summary.trimEnd()]

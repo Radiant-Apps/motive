@@ -508,7 +508,8 @@ function editorial(h: SiteView<Message>, lesson: LessonDefinition, current: numb
                 type: "button",
                 "data-select-beat": beat.id,
                 tabindex: selected ? "0" : "-1",
-                "aria-current": selected ? "step" : undefined,
+                "aria-current":
+                  selected && (lesson.beats.length > 1 || lesson.exercises.length > 0) ? "step" : undefined,
                 "aria-controls": h.id("stage"),
               })
               .on("click", select(index))

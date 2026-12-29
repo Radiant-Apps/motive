@@ -1,7 +1,7 @@
 import { load } from "../lessons/identities/load.js"
 import type { LessonDefinition, PlaygroundExample, SiteCatalog, SiteRoute } from "../contracts.js"
 import type { PublishedLesson } from "../lessons/authoring.js"
-import { curriculum } from "../lessons/curriculum.js"
+import { curriculum, lessonId } from "../lessons/curriculum.js"
 import { outline, extraPrograms } from "../lessons/outline.js"
 import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
 
@@ -16,7 +16,7 @@ function group(load: () => Promise<readonly PublishedLesson[]>) {
 const composition = group(async () => (await import("../lessons/wave2c/index.js")).wave2cLessons)
 const resources = group(async () => (await import("../lessons/wave2d/index.js")).wave2dLessons)
 const runtime = group(async () => (await import("../lessons/wave2e/index.js")).wave2eLessons)
-const platform = group(async () => (await import("../lessons/wave2f/index.js")).wave2fLessons)
+const platform = group(async () => (await import("../lessons/wave2f/platform.js")).platformLessons)
 
 const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "start/getting-started": async () => (await import("../lessons/call.js")).call,
@@ -129,7 +129,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "operations/overview": runtime,
   "operations/incidents-and-parking": runtime,
   "versioning-and-migrations/overview": runtime,
-  "understand/concepts": platform,
+  "understand/concepts": async () => (await import("../lessons/wave2f/concepts.js")).concepts,
   "understand/introduction": platform,
   "understand/honest-comparison": platform,
   "understand/macrostep": platform,
@@ -204,10 +204,10 @@ export function createBrowserCatalog() {
       const [publication, view, data] = await Promise.all([
         loaders[id](id),
         import("../components/InteractiveLesson.js"),
-        load[sectionId](),
+        menu.length ? load[sectionId]() : undefined,
       ])
       lessonView = view
-      Object.assign(sourceIdentities, data.default)
+      if (data) Object.assign(sourceIdentities, data.default)
       if (publication.lesson.id !== id) throw new Error("Lesson manifest mismatch for " + id)
       lessons.set(id, publication.lesson)
       for (const example of publication.examples) examples.set(example.id, example)
@@ -236,7 +236,7 @@ export function createBrowserCatalog() {
   function loader(route: SiteRoute) {
     switch (route._tag) {
       case "DocsLesson":
-        return pending.get(route.params.section + "/" + route.params.slug)
+        return pending.get(lessonId(route.params))
       case "DocsSection":
         return pending.get(curriculum.find((section) => section.id === route.params.section)?.landing ?? "")
       case "Playground":

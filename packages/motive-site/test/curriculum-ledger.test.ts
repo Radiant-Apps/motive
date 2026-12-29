@@ -137,7 +137,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["operations/incidents-and-parking", 3],
   ["versioning-and-migrations/overview", 1, "versioning-and-migrations-overview"],
   ["versioning-and-migrations/migrations", 3, "account"],
-  ["understand/concepts", 1],
+  ["understand/concepts", 0],
   ["understand/introduction", 6],
   ["understand/honest-comparison", 2],
   ["understand/macrostep", 2],
@@ -177,6 +177,10 @@ const programIds = [
 ]
 const catalog = createSiteCatalog()
 const routes = getStaticRoutes(catalog)
+function canonical(id: string) {
+  const lesson = catalog.getLesson(id)!
+  return "/docs/" + lesson.sectionId + "/" + lesson.slug
+}
 const index = buildSearchIndex(catalog)
 
 function coverage(site: SiteCatalog) {
@@ -203,7 +207,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(302)
+  expect(programIds).toHaveLength(301)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
@@ -232,7 +236,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
 it.each(published.map(([id, count]) => [id, count] as const))(
   "runs the complete %s lesson and its %i authored beats",
   (id, count) => {
-    const path = "/docs/" + id
+    const path = canonical(id)
     const route = Option.getOrThrow(SiteRoute.parse(path))
     expect(route._tag).toBe("DocsLesson")
     expect(SiteRoute.print(route)).toBe(path)
@@ -254,7 +258,7 @@ it.each(published.map(([id, count]) => [id, count] as const))(
       expect(program.chart).toBe(beat.chart)
       expect(index.records.some(({ href }) => href === path + "#" + beat.id)).toBe(true)
     }
-    expect(lesson.exercises.length).toBeGreaterThan(0)
+    expect(lesson.exercises.length === 0).toBe(id === "understand/concepts")
     for (const exercise of lesson.exercises) {
       expect(exercise.prompt.trim()).toBeTruthy()
       expect(exercise.expected.trim()).toBeTruthy()
@@ -318,10 +322,11 @@ it("keeps both LLM documents on the published 0.1.2 API and canonical lesson pat
   const { summary, full } = generateLlmsTxt(catalog)
   for (const id of programIds) expect(full).toContain("](/playground?example=" + id + ")")
   for (const lesson of catalog.lessons)
-    for (const beat of lesson.beats) expect(full).toContain("](/docs/" + lesson.id + "#" + beat.id + ")")
+    for (const beat of lesson.beats)
+      expect(full).toContain("](" + canonical(lesson.id) + "#" + beat.id + ")")
   for (const text of [summary, full]) {
     documentation(text)
-    for (const [id] of published) expect(text).toContain("](/docs/" + id + ")")
+    for (const [id] of published) expect(text).toContain("](" + canonical(id) + ")")
     for (const api of ["Transitions.make", "StatechartProxy"])
       expect(() => documentation(text + "\nUse " + api)).toThrow("Obsolete API")
   }

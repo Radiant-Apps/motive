@@ -100,7 +100,9 @@ it("publishes verified lesson companions and the complete deployment reference",
                 ? block.rows.flat().join(" ")
                 : block._tag === "Demo"
                   ? block.question + " " + block.outcome
-                  : block.items.map((item) => item.lead + " " + item.detail).join(" ")
+                  : block._tag === "Explorable"
+                    ? block.title + " " + block.outcome
+                    : block.items.map((item) => item.lead + " " + item.detail).join(" ")
         for (const forbidden of ["Motive.machine", "@motive/", "@effect/schema"]) {
           expect(text).not.toContain(forbidden)
         }

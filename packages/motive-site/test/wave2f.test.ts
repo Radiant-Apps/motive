@@ -49,19 +49,22 @@ function runtime(exampleId: string) {
 
 it("derives the browser exhibits verbatim from all compiled modules", async () => {
   const charts = join(root, "charts")
-  const lines = readdirSync(charts)
+  const files = readdirSync(charts)
     .filter((name) => name.endsWith(".ts"))
     .sort()
-    .map((name) => {
+  const generate = (names: string[]) => {
+    const lines = names.map((name) => {
       const text = readFileSync(join(charts, name), "utf8").trimEnd()
       const escaped = text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
       return "  " + name.slice(0, -3) + ": `" + escaped + "`,\n"
     })
-  const generated =
-    "// Generated from wave2f/charts. Refresh with wave2f.test.ts --update.\nexport const sources = {\n" +
-    lines.join("") +
-    "}\n"
-  await expect(generated).toMatchFileSnapshot("../src/lessons/wave2f/sources.ts")
+    return (
+      "// Generated from wave2f/charts. Refresh with wave2f.test.ts --update.\nexport const sources = {\n" +
+      lines.join("") +
+      "}\n"
+    )
+  }
+  await expect(generate(files)).toMatchFileSnapshot("../src/lessons/wave2f/sources.ts")
 })
 
 function checkSource(name: string, source: string) {
@@ -86,7 +89,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [1, 6, 2, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2]
+const counts = [0, 6, 2, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -97,7 +100,7 @@ it("publishes all nineteen pages in curriculum order with nine reserved story ID
       Array.from(
         { length: counts[i]! },
         (_, j) =>
-          (page.slug === "overview" ? page.id.split("/")[0]! : page.slug) +
+          (page.slug === "overview" ? page.id.split("/")[0]! : page.id.split("/")[1]!) +
           "-" +
           String(j + 1).padStart(2, "0"),
       ),
@@ -145,7 +148,7 @@ for (const { lesson, examples } of wave2fLessons) {
   })
   it(lesson.id + " requires live exercise evidence and clears it on reset", () => {
     const solutions = paths[lesson.slug === "overview" ? lesson.sectionId : lesson.slug]!
-    expect(solutions.length).toBeGreaterThan(0)
+    expect(solutions.length === 0).toBe(lesson.id === "understand/concepts")
     expect(lesson.exercises.length).toBe(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!
@@ -162,8 +165,8 @@ for (const { lesson, examples } of wave2fLessons) {
 }
 
 it("keeps memory scopes isolated and repeats a start without publishing", () => {
-  const a = runtime("concepts-01")
-  const b = runtime("concepts-01")
+  const a = runtime("reference-01")
+  const b = runtime("reference-01")
   expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
   expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
   const pair = runtime("introduction-03")
@@ -197,8 +200,9 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   const dom = new DOMParser().parseFromString(page.html, "text/html")
   const links = Array.from(dom.querySelectorAll("#scale td a"), (a) => a.getAttribute("href")!)
   expect(links).toHaveLength(10)
+  const guides = catalog.lessons.map(({ sectionId, slug }) => "/docs/" + sectionId + "/" + slug)
   for (const href of links.filter((path) => path.startsWith("/docs/"))) {
-    expect(catalog.getLesson(href.slice(6))).toBeDefined()
+    expect(guides).toContain(href)
   }
   expect(links).toContain("/playground?example=ticket")
   for (const starter of ["browser-workbench", "ticket-alchemy"]) {
@@ -362,6 +366,14 @@ it.each([
     write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))
     const witnesses = [
       [
+        "invalid-anchor.ts",
+        readFileSync(join(root, "../../demos/coreConcepts/coreTicket.ts"), "utf8").replace(
+          "const who = (yield* Assigned).assignee\n    return { id, who }",
+          "const reason = (yield* Paused).reason\n    return { id, reason }",
+        ),
+        'StrictReadMustBeProvablyActive<"Paused", "perspective">',
+      ],
+      [
         "missing-outcome.ts",
         sources.deadline.replace("on(Deadline.Done, Expired),", ""),
         "WorkOutcomeNeedsHandler",
@@ -373,7 +385,11 @@ it.each([
     const errors = diagnostics.trim().split(/\n(?=\S.*\(\d+,\d+\): error TS)/u)
     expect(errors).toHaveLength(witnesses.length)
     for (const [name, code, law] of witnesses) {
-      const line = code.split("\n").findIndex((s) => s.includes("Statechart.make(")) + 1
+      const line =
+        code
+          .split("\n")
+          .findIndex((s) => s.includes(name === "invalid-anchor.ts" ? "Query.gen(" : "Statechart.make(")) +
+        1
       expect(errors.find((message) => message.startsWith(name + "(" + line + ","))).toContain(law)
     }
   },

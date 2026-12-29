@@ -257,7 +257,7 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
 }
 
 export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
-  concepts: [["Toggle"]],
+  "core-concepts": [],
   introduction: [["Paint"]],
   "honest-comparison": [["Assign", "Pause", "Resume"]],
   macrostep: [["Drain"], ["Drain"]],

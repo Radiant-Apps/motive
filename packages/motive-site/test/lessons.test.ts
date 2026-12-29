@@ -26,11 +26,13 @@ import {
   wave2ePaths,
   wave2fPaths,
 } from "./exercisePaths.js"
+import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
+import { lessonId } from "../src/lessons/curriculum.js"
 import { wave2eExtraExamples } from "../src/lessons/wave2e/index.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
-import { DocsSidebar } from "../src/components/DocsSidebar.js"
+import { DocsSidebar, lessonHref } from "../src/components/DocsSidebar.js"
 import { lessonSource } from "../src/components/InteractiveLesson.js"
 import { lessonSignals } from "../src/components/LessonDiagram.js"
 import { buildSearchIndex } from "../src/search/index.js"
@@ -168,7 +170,8 @@ it("retains all original page references plus the comparison slot, four platform
   )
   for (const section of curriculum) {
     expect(section.landing).toBe(section.pages[0]!.id)
-    for (const page of section.pages) expect(page.id).toBe(section.id + "/" + page.slug)
+    for (const page of section.pages)
+      expect(lessonId({ section: section.id, slug: page.slug })).toBe(page.id)
   }
   expect(lessons).toHaveLength(116)
   expect(lessons.map((item) => item.id)).toEqual(
@@ -191,7 +194,7 @@ it("retains all original page references plus the comparison slot, four platform
 
 it("maps canonical routes to their published lesson IDs and rejects unknown names", () => {
   for (const item of catalog.lessons) {
-    const url = "/docs/" + item.id
+    const url = "/docs/" + item.sectionId + "/" + item.slug
     for (const path of [url, url + "/", url + "/?source=docs#beat-2"]) {
       const route = Option.getOrThrow(SiteRoute.parse(path))
       expect(route._tag).toBe("DocsLesson")
@@ -241,7 +244,7 @@ it("connects every beat to exactly one checked chart, Playground program and sea
       .sort(),
   ).toEqual(hosts.sort())
   for (const item of lessons) {
-    expect(item.exercises.length).toBeGreaterThan(0)
+    expect(item.exercises.length === 0).toBe(item.id === "understand/concepts")
     for (const exercise of item.exercises) {
       expect(item.beats.map((entry) => entry.id)).toContain(exercise.beatId)
       expect(exercise.check).toBeTypeOf("function")
@@ -266,7 +269,9 @@ it("connects every beat to exactly one checked chart, Playground program and sea
       }
       expect(
         searchRecords.find(
-          (record) => record.kind === "beat" && record.href === "/docs/" + item.id + "#" + frame.id,
+          (record) =>
+            record.kind === "beat" &&
+            record.href === lessonHref(item.sectionId, item.slug) + "#" + frame.id,
         )?.title,
       ).toBe(frame.title)
       expect(
@@ -730,7 +735,7 @@ it("requires evidence for every exercise and clears it on reset", () => {
   for (const item of catalog.lessons) {
     const track = wave2fPaths[item.slug === "overview" ? item.sectionId : item.slug]
     if (track) solutions.set(item, track)
-    if (wave2ePaths[item.beats[0]!.playgroundExampleId])
+    if (item.beats[0] && wave2ePaths[item.beats[0].playgroundExampleId])
       solutions.set(
         item,
         item.beats.map((b) => wave2ePaths[b.playgroundExampleId]!),
@@ -775,7 +780,7 @@ const Page = Html.component({
   update: () => null,
   view(h) {
     const { item, custom, catalog } = h.props
-    const nav = { catalog, activePath: "/docs/" + item.id }
+    const nav = { catalog, activePath: lessonHref(item.sectionId, item.slug) }
     return h.div.attr("data-motive-site", "").children(
       DocsPage(h, {
         catalog,
@@ -809,7 +814,8 @@ async function render(item: LessonDefinition, custom = false) {
 async function mount(item: LessonDefinition, browserCatalog = catalog) {
   const { host, props, result } = await render(item, true)
   document.body.append(host)
-  const stage = element(host, ".ms-lesson-stage")
+  const selector = item.beats.length ? ".ms-lesson-stage" : ".ms-lesson-prose"
+  const stage = element(host, selector)
   const scope = await Effect.runPromise(Scope.make())
   const close = () => Effect.runPromise(Scope.close(scope, Exit.void))
   onTestFinished(async () => {
@@ -824,7 +830,7 @@ async function mount(item: LessonDefinition, browserCatalog = catalog) {
     ),
   )
   await Effect.runPromise(root.adopted)
-  expect(element(host, ".ms-lesson-stage")).toBe(stage)
+  expect(element(host, selector)).toBe(stage)
   const get = (selector: string) => element(host, selector)
   const click = (selector: string) => get(selector).click()
   const key = (selector: string, key: string) =>
@@ -899,9 +905,11 @@ it("server-renders every lesson, canonical pagination and curriculum slots", asy
     const previous = catalog.lessons[index - 1]
     const next = catalog.lessons[index + 1]
     expect(host.querySelector('[rel="prev"]')?.getAttribute("href")).toBe(
-      previous && "/docs/" + previous.id,
+      previous && lessonHref(previous.sectionId, previous.slug),
     )
-    expect(host.querySelector('[rel="next"]')?.getAttribute("href")).toBe(next && "/docs/" + next.id)
+    expect(host.querySelector('[rel="next"]')?.getAttribute("href")).toBe(
+      next && lessonHref(next.sectionId, next.slug),
+    )
     expect(Boolean(host.querySelector(".ms-doc-actions .ms-fork"))).toBe(Boolean(item.companionScenario))
     expect(host.querySelectorAll("[data-iae-tab]")).toHaveLength(item === deployment ? 7 : 0)
     expect(host.querySelectorAll(".ms-terminology details dt")).toHaveLength(item.terminology?.length ?? 0)
@@ -1019,7 +1027,7 @@ async function expandImports(host: ParentNode) {
   }
 }
 
-it.each(catalog.lessons)(
+it.each(catalog.lessons.filter((item) => item.beats.length))(
   "shows and copies each complete $title program with its excerpt markings",
   async (item) => {
     const { click, host, selected, panel } = await mount(item)
@@ -1070,6 +1078,90 @@ it("adopts explicit beat fragments without advancing the simulator on scroll", a
   window.dispatchEvent(new Event("hashchange"))
   await expect.poll(selected).toBe("beat-6")
   expect(seq()).toBe("1")
+})
+
+it("opens the standalone Ticket from the hub without a lesson beat or source token map", async () => {
+  const browser = createBrowserCatalog()
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "understand", slug: "core-concepts" } }),
+  )?.()
+  const item = browser.catalog.getLesson("understand/concepts")!
+  expect(item).toBe(lesson("understand/concepts"))
+  expect(browser.catalog.sourceIdentities).toEqual({})
+  expect(browser.catalog.getPlaygroundExample("ticket")?.sourceCode).toContain("class Working")
+  const { host } = await render(item)
+  expect(host.querySelector(".ms-lesson")).toBeNull()
+  expect(element(host, "#runtimes p:last-child a").getAttribute("href")).toBe("/playground?example=ticket")
+})
+
+it("keeps the type check and live read separate as the ticket and query change", async () => {
+  const { click, get } = await mount(lesson("understand/concepts"))
+  const scope = '[data-explorable="typestate"] '
+  const command = (id: string) => click(scope + '[data-command="' + id + '"]')
+  const status = () => get(scope + ".cc-body:last-child .cc-status").textContent
+  expect(status()).toContain("Live snapshot #1Option.none()")
+  command("optional")
+  await expect.poll(status).toContain('Live snapshot #1Option.some({ id: "42", who: Option.none() })')
+  command("Assign")
+  await expect.poll(status).toContain('Live snapshot #2Option.some({ id: "42", who: Option.some("Sam") })')
+  command("rejected")
+  await expect
+    .poll(status)
+    .toContain('StrictReadMustBeProvablyActive<"Paused", "perspective">Live snapshot #2Not evaluated')
+  command("strict")
+  await expect.poll(status).toContain('Live snapshot #2Option.some({ id: "42", who: "Sam" })')
+  command("Pause")
+  await expect.poll(status).toContain("Live snapshot #3Option.none()")
+  command("optional")
+  await expect.poll(status).toContain("Live snapshot #3Option.none()")
+  command("Resume")
+  await expect.poll(status).toContain('Live snapshot #4Option.some({ id: "42", who: Option.some("Sam") })')
+  command("Resolve")
+  await expect.poll(status).toContain("Live snapshot #5Option.none()")
+  command("Reset")
+  await expect.poll(status).toContain("Live snapshot #1Option.none()")
+})
+
+it("starts with a complete Submit and keeps the failed attempt separate from the observer snapshot", async () => {
+  const { click, get, host } = await mount(lesson("understand/concepts"))
+  const scope = '[data-explorable="macrostep"] '
+  const submit = scope + '[data-command="Submit"]'
+  const output = () => get(scope + ".cc-status").textContent
+  expect(get(submit).hasAttribute("disabled")).toBe(true)
+  expect(output()).toContain("Snapshot #2 (Queued)")
+  expect(host.querySelectorAll(scope + ".cc-microsteps button")).toHaveLength(3)
+  click(scope + '[data-command="inject"]')
+  await expect.poll(output).toBe("Snapshot #1 (Draft)0 new snapshots")
+  expect(host.querySelectorAll(scope + "[data-rollback=undone]")).toHaveLength(2)
+  expect(get(scope + "[data-rollback=guard]").textContent).toContain("× Guard threw")
+  click(scope + '[data-command="Reset"]')
+  await expect.poll(output).toBe("Snapshot #1 (Draft)")
+  expect(get(submit).hasAttribute("disabled")).toBe(false)
+  click(submit)
+  await expect.poll(output).toContain("Snapshot #2 (Queued)")
+})
+
+it("opens with live work and only advances the clock for an armed reminder", async () => {
+  const { click, get } = await mount(lesson("understand/concepts"))
+  const scope = '[data-explorable="work-and-resources"] '
+  const command = (id: string) => click(scope + '[data-command="' + id + '"]')
+  const disabled = () =>
+    ["Advance +2s", "Advance +3s"].map((id) =>
+      get(scope + '[data-command="' + id + '"]').hasAttribute("disabled"),
+    )
+  const work = () => get(scope + ".cc-work").textContent
+  expect(work()).toContain("Running")
+  expect(work()).toContain("Armed · 5.0s left")
+  expect(disabled()).toEqual([false, false])
+  command("Advance +2s")
+  await expect.poll(work).toContain("Armed · 3.0s left")
+  command("Pause")
+  await expect.poll(disabled).toEqual([true, true])
+  command("Ticket")
+  await expect.poll(disabled).toEqual([false, false])
+  command("Advance +3s")
+  await expect.poll(work).toContain("Reminder.Done")
+  expect(disabled()).toEqual([true, true])
 })
 
 it("loads only the requested lesson for section, lesson and example links", async () => {
@@ -1411,7 +1503,7 @@ it("keeps the complete strict sibling read compiler witness open only when reque
 
 it("keeps nominated reads and child paths live, reveals solved exercises and copies only the selected variant", async () => {
   const original = beat(checkout, 1)
-  const child = beat(lesson("understand/concepts"), 1).chart!
+  const child = SwitchChart
   const alternate = beat(checkout, 2)
   const code = "const version = 2\nconst enabled = true"
   const createRuntime = () => {
