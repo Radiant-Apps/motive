@@ -1379,6 +1379,46 @@ it("hydrates Query.fn on the initial shipment and keeps arguments separate from 
   expect(read()).toContain('buildSealRecord("Air Express")')
 })
 
+it("hydrates one invoice and changes query anchors without resetting the live draft", async () => {
+  const { click, get, host } = await mount(lesson("data-and-queries/query-gen"))
+  expect(host.querySelector(".ms-eyebrow, .ms-source-fold")).toBeNull()
+  const witness = get('#inactive-sibling-reads [data-line="23"] [data-token="comment"]')
+  expect(witness.querySelector("wbr")).not.toBeNull()
+  expect(witness.textContent).toBe(
+    "// export const illegal = InvoiceChart.at(Drafting).select(blockedReason)",
+  )
+  const command = (id: string) => click('.qg-bar [data-command="' + id + '"]')
+  const status = () => get(".qg-status").textContent
+  const read = () => get(".qg-verdict").textContent
+  expect(read()).toContain("Option.some(true)")
+  command("AddLine")
+  await expect.poll(status).toContain("Snapshot #2")
+  command("AddLine")
+  await expect.poll(read).toContain("Option.some(false)")
+  command("Approve")
+  await expect.poll(status).toContain("Snapshot #3Refused: canApprove returned false")
+  click('[data-query="blockedReason"]')
+  await expect.poll(read).toContain('StrictReadMustBeProvablyActive<"Blocked", "perspective">')
+  click('[data-anchor="Blocked"]')
+  await expect.poll(read).toContain("Option.none()")
+  command("Hold")
+  await expect.poll(read).toContain('Option.some("Missing PO")')
+  click('[data-query="reviewStatus"]')
+  await expect.poll(read).toContain("Blocked branch ran")
+  click('[data-anchor="Reviewing"]')
+  await expect.poll(read).toContain("at(Reviewing)")
+  command("Resume")
+  await expect.poll(read).toContain("Drafting branch ran")
+  command("Approve")
+  await expect.poll(status).toContain("Snapshot #6Handled")
+  expect(get(".qg-tree").textContent).toContain("INV-204 (Maya): $450 across 2 lines")
+  click('[data-query="nextDraftTotals"]')
+  await expect.poll(read).toContain("QueryEventMustMatchTrigger")
+  command("Reset")
+  await expect.poll(status).toContain("Snapshot #1Initial")
+  expect(read()).toContain("Option.some(true)")
+})
+
 it("keeps the type check and live read separate as the ticket and query change", async () => {
   const { click, get } = await mount(lesson("understand/concepts"))
   const scope = '[data-explorable="typestate"] '

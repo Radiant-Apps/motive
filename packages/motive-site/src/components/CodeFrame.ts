@@ -302,9 +302,17 @@ function source(code: string, language: Language) {
   return lines
 }
 function tokensView<Msg>(h: SiteView<Msg>, tokens: ReadonlyArray<CodeToken>) {
-  return h.span
-    .class("ms-source")
-    .children(tokens.map(({ kind, text }) => h.span.attr("data-token", kind).children(text)))
+  return h.span.class("ms-source").children(
+    tokens.map(({ kind, text }) => {
+      // Commented examples are a single token. Let a wrapped call or diagnostic
+      // break at its punctuation without changing the text readers copy.
+      const content =
+        kind === "comment" && /\S{24}/u.test(text)
+          ? text.split(/(?=<)|(?<=[.(])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
+          : text
+      return h.span.attr("data-token", kind).children(content)
+    }),
+  )
 }
 
 export function CodeFrame<Msg>(h: SiteView<Msg>, props: CodeFrameProps<Msg>): View.Content<Msg> {

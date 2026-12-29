@@ -46,7 +46,11 @@ function blockView<Msg>(
       lessonId === "recipes/nested-routing"
     )
       return renderInline(h, text, "identifiers")
-    if (lessonId === "versioning-and-migrations/migrations" || lessonId === "events-and-transitions/on")
+    if (
+      lessonId === "versioning-and-migrations/migrations" ||
+      lessonId === "events-and-transitions/on" ||
+      lessonId === "data-and-queries/query-gen"
+    )
       return renderInline(h, text, "camelCase")
     const renderCode = block._tag === "Table" ? block.renderCode : undefined
     return renderInline<Msg>(h, text, members ? "members" : undefined, renderCode)

@@ -76,10 +76,10 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 23 reserved IDs in reading order", () => {
+it("uses exactly the 21 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(23)
+  expect(actual).toHaveLength(21)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
@@ -132,6 +132,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
     expect(solutions.length === 0).toBe(
       id === "state-modeling/chart-and-instance" ||
+        id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
         id === "data-and-queries/composing-queries",
     )
@@ -263,16 +264,6 @@ it("reads a count and compares all three perspectives before the sibling takes o
   expect(valueOf(initial, "Collecting · summary")).toBe("Some(order-123 · 2 items)")
   expect(valueOf(initial, "Ready")).toBe("None")
   expect(valueOf(run.dispatch("FinishPacking"), "Item count")).toBe("None")
-})
-
-it("loses the generator Packing read when Collecting exits", () => {
-  const gen = runtime("query-gen-02")
-  const values = (run: typeof gen) => run.snapshot().readouts.map((r) => r.value)
-  const sentence = "Some(order-123 · West · 2 items)"
-  expect(values(runtime("query-gen-01"))).toEqual([sentence])
-  expect(values(gen)).toEqual([sentence, sentence])
-  gen.dispatch("FinishPacking")
-  expect(values(gen)).toEqual(["None", "None"])
 })
 
 it("separates atomic labels from results on both running roots", () => {
@@ -508,7 +499,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 23 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 21 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
@@ -601,7 +592,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(12)
+    expect(files.size).toBe(13)
     expect(witnesses).toHaveLength(8)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)
