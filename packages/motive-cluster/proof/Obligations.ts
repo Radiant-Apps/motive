@@ -189,6 +189,13 @@ function childOf(store: Storage, chartName: string) {
     (rows) => ({ chartName, instanceId: required(rows[0]).child_instance }),
   )
 }
+// An unhandled Activity defect parks a root. A failed child emit instead
+// exhausts its outbox row and is still owed after the child is cancelled.
+const Check = Activity.make("Check", { success: Schema.Void })
+class Review extends State.Atomic<Review>()("Review") {
+  static rules = Rules.of<typeof Review>()(this, ({ invoke, on }) => [invoke(Check), on(Check.Done)])
+}
+const review = Statechart.make(Review)
 function replay(name: string, store: Storage, sink: Sink, stop: Stop) {
   return Effect.gen(function* () {
     const sql = sink.sql
@@ -198,49 +205,64 @@ function replay(name: string, store: Storage, sink: Sink, stop: Stop) {
     const ops = yield* Engine.StatechartOps
     const requestId = "redrive"
     const resume = name.endsWith("-resume")
+    const root = { chartName: review.name, instanceId: "review" }
     let fail = !resume
     if (resume) {
       const child = yield* childOf(store, notifier.name)
-      assert.equal((yield* ops.disposition(child, requestId))?.outcome, "Queued")
-      assert.equal((yield* store.head(child))?.status, "parked")
+      assert.equal((yield* ops.disposition(root, requestId))?.outcome, "Queued")
+      assert.equal((yield* store.head(root))?.resolving, requestId)
+      assert.equal((yield* store.head(child))?.status, "cancelled")
+      assert((yield* store.duties.list(child)).some((r) => r.kind === "Emit" && r.status === "delivering"))
     }
-    yield* notifier.register({
-      emits: {
-        Notice: ({ idempotencyKey }) =>
-          Effect.gen(function* () {
-            if (fail) return yield* Effect.die("offline")
-            const grant = Option.getOrThrow(yield* Effect.serviceOption(CurrentGrant))
-            yield* sink.fence
-              .mutate(
-                grant,
-                sql`INSERT INTO ${messages} VALUES(${idempotencyKey},1)
-        ON CONFLICT(id) DO UPDATE SET calls=${messages}.calls+1`,
-              )
-              .pipe(Effect.orDie)
-            if (!resume) stop({ replaying: true, epoch: grant.epoch })
-          }),
-      },
+    yield* review.register({
+      activities: { Check: () => (fail ? Effect.die("offline") : resume ? Effect.void : Effect.never) },
     })
+    yield* notifier.register(
+      {
+        emits: {
+          Notice: ({ idempotencyKey }) =>
+            Effect.gen(function* () {
+              if (fail) return yield* Effect.die("offline")
+              const grant = Option.getOrThrow(yield* Effect.serviceOption(CurrentGrant))
+              yield* sink.fence
+                .mutate(
+                  grant,
+                  sql`INSERT INTO ${messages} VALUES(${idempotencyKey},1)
+        ON CONFLICT(id) DO UPDATE SET calls=${messages}.calls+1`,
+                )
+                .pipe(Effect.orDie)
+              if (!resume) stop({ replaying: true, epoch: grant.epoch })
+            }),
+        },
+      },
+      { redelivery: { maxAttempts: 1 } },
+    )
     yield* supervisor.register()
     if (!resume) {
       yield* engine.start(supervisor.name, "owner")
-      const incident = required((yield* until(ops.listParked(notifier.name), (rows) => !!rows.length))[0])
+      const child = yield* childOf(store, notifier.name)
+      const [emit] = yield* until(store.duties.list(child), (rows) => rows[0]?.status === "exhausted")
+      assert(emit?.kind === "Emit")
       yield* engine.interrupt(supervisor.name, "owner")
-      yield* until(store.duties.list(incident.target), (rows) =>
-        rows.some((r) => r.kind === "Stop" && r.status === "deferred"),
-      )
+      yield* until(store.head(child), (row) => row?.status === "cancelled")
+      yield* engine.start(root.chartName, root.instanceId)
+      const [incident] = yield* until(ops.listParked(root.chartName), (rows) => !!rows.length)
       fail = false
-      yield* ops.redriveParked({
-        target: incident.target,
-        expectedIncidentId: incident.incidentId,
+      const queued = yield* ops.redriveParked({
+        target: root,
+        expectedIncidentId: required(incident).incidentId,
         requestId,
       })
+      assert.equal(queued.outcome, "Queued")
+      yield* ops.redriveOutbox(child.chartName, child.instanceId, [emit.id])
       return yield* Effect.never
     }
     const target = yield* childOf(store, notifier.name)
     const head = required(yield* until(store.head(target), (row) => row?.status === "cancelled"))
     yield* until(store.duties.list(target), (rows) => !rows.length)
-    const final = required(yield* ops.disposition(target, requestId))
+    const final = required(yield* until(ops.disposition(root, requestId), (r) => r?.outcome !== "Queued"))
+    assert.equal((yield* store.head(root))?.resolving, null)
+    assert.deepEqual(yield* ops.listParked(root.chartName), [])
     assert.equal(final.outcome, "ReplayCommitted")
     assert.deepEqual(final.pending, [])
     assert.equal(head.resolving, null)

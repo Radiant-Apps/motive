@@ -54,27 +54,32 @@ export function verifySend(stage: string, store: Storage, sink: Sink, clusterPre
     const { sql } = db
     const head = required(yield* store.head(target))
     const jobs = yield* store.duties.list(target)
-    const prepared = yield* sink.sql`SELECT * FROM ${sink.sql(db.prefix + "_prepared")}`
-    const effects = yield* sink.sql`SELECT * FROM ${sink.sql(db.prefix + "_mutations")}`
+    const prepared = yield* sink.sql<{
+      attempts: number
+    }>`SELECT attempts FROM ${sink.sql(db.prefix + "_prepared")} ORDER BY revision`
+    const effects = yield* sink.sql<{
+      commit_id: string
+      kind: string
+      object_key: string
+      seq: number
+    }>`SELECT * FROM ${sink.sql(db.prefix + "_mutations")} ORDER BY kind,object_key`
     const receipts = yield* sql`SELECT * FROM ${db.table("receipts")}`
     const paths = yield* sql<{
       disposition: string
       obligation_id: string | null
     }>`SELECT disposition,obligation_id FROM ${db.table("preparations")}`
     assert.equal(head.incident_id, null)
-    if (stage === "prepared") assert.equal(paths.length, 0)
-    else {
-      const path = required(paths[0])
-      assert.equal(paths.length, 1)
+    assert.equal(paths.length, stage === "prepared" ? 0 : stage === "drained" ? 2 : 1)
+    for (const path of paths) {
       if (stage === "published") {
         assert.equal(path.disposition, "Preparing")
         assert.equal(path.obligation_id, null)
       } else {
         assert.equal(path.disposition, "Committed", "lost committed publication disposition")
         assert(path.obligation_id)
-        if (stage === "acknowledged")
+        if (stage === "persisted" || stage === "acknowledged")
           assert(jobs.some((j) => j.kind === "Publish" && j.id === path.obligation_id))
-        if (stage === "drained")
+        if (stage === "erased" || stage === "drained")
           assert(!(yield* sql`SELECT 1 FROM ${db.table("publication_obligations")}`).length)
       }
     }
@@ -95,22 +100,39 @@ export function verifySend(stage: string, store: Storage, sink: Sink, clusterPre
         "joint dispatch missing after committed admission",
       )
     } else {
-      assert.equal(prepared.length, 1)
+      // Only the crash before the key was committed can repeat preparation.
+      assert.deepEqual(
+        prepared.map((row) => row.attempts),
+        stage === "drained" ? [2, 1] : [stage === "published" ? 1 : 2],
+      )
       assert.equal(receipts.length, 2)
       if (stage === "published") {
         assert(!jobs.some((j) => j.kind === "Publish"))
         assert.equal(effects.length, 0)
       }
-      if (stage === "acknowledged") {
-        assert(jobs.some((j) => j.kind === "Publish"))
+      if (stage === "persisted" || stage === "acknowledged") {
+        const publication = required(jobs.find((j) => j.kind === "Publish"))
         assert.equal((yield* sql`SELECT * FROM ${db.table("publication_obligations")}`).length, 1)
-        assert.equal(effects.length, 0)
+        assert.equal(effects.length, stage === "persisted" ? 0 : 1)
+        if (stage === "acknowledged") {
+          assert.equal(publication.status, "delivering")
+          assert.equal(effects[0]?.commit_id, publication.id)
+          assert.equal(effects[0]?.object_key, "1")
+        }
       }
-      if (stage === "drained") {
-        assert.equal(effects.length, 1)
-        assert.equal(effects[0]?.kind, "Publish")
-        assert(jobs.some((j) => j.kind === "Acknowledge" && j.seq === head.seq))
-        assert(jobs.some((j) => j.kind === "Activity" && j.seq === head.seq))
+      if (stage === "erased" || stage === "drained") {
+        const ack = required(jobs.find((j) => j.kind === "Acknowledge"))
+        if (stage === "erased") {
+          assert(jobs.some((j) => j.kind === "Activity" && j.seq === ack.seq))
+          assert.equal(effects.length, 1)
+          assert.equal(effects[0]?.kind, "Publish")
+        } else {
+          assert.equal(jobs.length, 1)
+          assert.equal(effects.length, 4)
+          assert.equal(ack.status, "delivering")
+          assert.equal(effects[0]?.commit_id, ack.id)
+          assert.equal(effects[0]?.object_key, "t/A")
+        }
       }
     }
   })
@@ -122,6 +144,7 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
     const db = store.db
     const staging = sql(db.prefix + "_prepared")
     const changes = sql(db.prefix + "_mutations")
+    const calls = sql(db.prefix + "_calls")
     const driver = yield* Engine.StatechartEngine
     const allowA = yield* Deferred.make<void>()
     const erasingA = yield* Deferred.make<void>()
@@ -129,6 +152,7 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
     const erasedB = yield* Deferred.make<void>()
     yield* sql`CREATE TABLE IF NOT EXISTS ${staging} (id TEXT PRIMARY KEY, material_digest TEXT NOT NULL, revision INTEGER NOT NULL, attempts INTEGER NOT NULL)`
     yield* sql`CREATE TABLE IF NOT EXISTS ${changes} (commit_id TEXT PRIMARY KEY, kind TEXT NOT NULL, object_key TEXT NOT NULL, seq INTEGER NOT NULL)`
+    yield* sql`CREATE TABLE IF NOT EXISTS ${calls} (commit_id TEXT NOT NULL, kind TEXT NOT NULL, object_key TEXT NOT NULL, seq INTEGER NOT NULL)`
     function external<A, E>(operation: Effect.Effect<A, E>) {
       return Effect.gen(function* () {
         assert(Option.isNone(yield* Effect.serviceOption(db.sql.transactionService)))
@@ -138,8 +162,17 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
     }
     function persist(id: string, kind: string, key: string, seq: number) {
       return external(
-        sql`INSERT INTO ${changes} VALUES (${id},${kind},${key},${seq}) ON CONFLICT(commit_id) DO NOTHING`,
-      ).pipe(Effect.asVoid)
+        Effect.andThen(
+          sql`INSERT INTO ${calls} VALUES (${id},${kind},${key},${seq})`,
+          sql`INSERT INTO ${changes} VALUES (${id},${kind},${key},${seq}) ON CONFLICT(commit_id) DO NOTHING`,
+        ),
+      ).pipe(
+        Effect.map(() => {
+          // The provider committed independently. Do not let the handler return a confirmation.
+          if ((stage === "persisted" && kind === "Publish") || (stage === "erased" && key === "t/A"))
+            stop({ id, kind, key, seq })
+        }),
+      )
     }
     const submission = Send.Submission.toLayer(
       Send.Submission.of({
@@ -150,7 +183,7 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
           Effect.gen(function* () {
             assert.equal(_tag, "Acknowledge")
             assert.equal(evidence?.editId, key.slice(2))
-            if (key === "t/A") {
+            if (key === "t/A" && stage === "erased") {
               yield* Deferred.succeed(erasingA, undefined)
               yield* Deferred.await(finishA)
             }
@@ -188,7 +221,14 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
     yield* Send.SendChart.register({
       activities: {
         Write: (args) =>
-          Effect.andThen(stage === "prepared" ? Deferred.await(allowA) : Effect.void, Send.write(args)),
+          Effect.andThen(
+            stage === "prepared"
+              ? Deferred.await(allowA)
+              : stage === "erased"
+                ? Deferred.await(erasingA)
+                : Effect.void,
+            Send.write(args),
+          ),
       },
       timers: { Deadline: ({ input }) => input.milliseconds },
       retries: { Backoff: ({ input }) => ({ times: input.limit }) },
@@ -206,23 +246,35 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
       yield* submit(B)
       yield* Deferred.succeed(allowA, undefined)
     }
+    if (stage === "erased") {
+      // B only starts once A is blocked in its first erasure. Wait until B
+      // has even confirmed its own erasure before letting A touch the sink.
+      yield* Deferred.await(erasedB)
+      const [pending] = yield* until(store.duties.list(target), (rows) => rows.length === 1)
+      assert(pending?.kind === "Acknowledge" && pending.payload_json.includes("t/A"))
+      const root = Option.getOrThrow((yield* driver.snapshot(chartName, instanceId)).at(Send.Send))
+      assert.equal(root.head, 2)
+      assert.deepEqual(root.queue, [])
+      const erased = yield* sql<{
+        object_key: string
+      }>`SELECT object_key FROM ${changes} WHERE kind='Acknowledge'`
+      assert.deepEqual(
+        erased.map((row) => row.object_key),
+        ["t/B"],
+      )
+      yield* Deferred.succeed(finishA, undefined)
+    }
     if (stage !== "drained") return yield* Effect.never
-    yield* Deferred.await(erasingA)
-    yield* Deferred.await(erasedB)
+    yield* until(db.sql`SELECT id FROM ${db.table("duties")}`, (r) => !r.length)
     const frame = yield* driver.snapshot(chartName, instanceId)
     const root = Option.getOrThrow(frame.at(Send.Send))
     assert.equal(root.head, 2)
     assert.deepEqual(root.queue, [])
-    const pending = yield* store.duties.list(target)
-    assert(pending.some((d) => d.kind === "Acknowledge" && d.payload_json.includes("t/A")))
-    assert.equal((yield* sql`SELECT * FROM ${changes} WHERE object_key='t/A'`).length, 0)
     const attempts = yield* sql<{ attempts: number }>`SELECT attempts FROM ${staging} ORDER BY revision`
     assert.deepEqual(
       attempts.map((r) => r.attempts),
       [2, 1],
     )
-    yield* Deferred.succeed(finishA, undefined)
-    yield* until(db.sql`SELECT id FROM ${db.table("duties")}`, (r) => !r.length)
     const effects = yield* sql<{
       kind: string
       object_key: string
@@ -231,6 +283,27 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
       effects.map((r) => r.kind + " " + r.object_key),
       ["Acknowledge t/A", "Acknowledge t/B", "Publish 1", "Publish 2"],
     )
+    // Compare every delivery with the one external write for that path, including its sequence.
+    const deliveries = yield* sql<{
+      kind: string
+      object_key: string
+      attempts: number
+    }>`SELECT kind,object_key,CAST(count(*) AS INTEGER) AS attempts FROM ${calls}
+       GROUP BY kind,object_key ORDER BY kind,object_key`
+    assert.deepEqual(
+      deliveries.map((r) => [r.kind, r.object_key, r.attempts]),
+      [
+        ["Acknowledge", "t/A", 2],
+        ["Acknowledge", "t/B", 1],
+        ["Publish", "1", 2],
+        ["Publish", "2", 1],
+      ],
+    )
+    assert.equal((yield* sql`SELECT * FROM ${calls} EXCEPT SELECT * FROM ${changes}`).length, 0)
+    const replayB = yield* submit(B)
+    assert("contentDigest" in replayB)
+    assert.equal(replayB.key, "B")
+    assert.equal(replayB.contentDigest, Identity.digest(ResourceProtocol.canonical(B)))
     const births = yield* db.sql`SELECT * FROM ${db.table("births")} WHERE parent_chart='Send'`
     assert.equal(births.length, 2)
     const diary = yield* db.sql<{
@@ -287,6 +360,7 @@ export function runSend(stage: string, store: Storage, sink: Sink, stop: Stop) {
       committedPaths: committed.length,
       auditBirths: births.length,
       secondFinishedBeforeFirstErase: true,
+      deliveries,
       replay: replay.position,
       conflict: conflict.failure._tag,
       expired: expired._tag,

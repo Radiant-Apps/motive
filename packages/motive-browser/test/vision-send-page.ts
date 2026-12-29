@@ -1,7 +1,16 @@
 import { Selection, Statechart } from "@radiantops/motive"
+import { Engine } from "@radiantops/motive/driver"
 import { Effect, ManagedRuntime, Option, Stream } from "effect"
 import { BrowserInspect, BrowserStatechartClient } from "../src/index.js"
-import { BrowserSendChart, Composer, Delivering, retryOffer, submitted } from "./vision-send-model.js"
+import {
+  BrowserSendChart,
+  Composer,
+  Delivering,
+  LocalChart,
+  LocalDraft,
+  retryOffer,
+  submitted,
+} from "./vision-send-model.js"
 
 const tab = ManagedRuntime.make(
   BrowserStatechartClient.layerResident({ workerUrl: "/worker.js", workerName: "vision-send" }),
@@ -49,9 +58,50 @@ function actions(composer: typeof editor) {
   }
 }
 
+const local = (await tab.runPromise(LocalChart.client))(Statechart.id("abrupt"))
+const driver = await tab.runPromise(Engine.StatechartEngine)
+const original = submitted("A", "private A")
+const observed: number[] = []
+const abrupt = {
+  start: () => tab.runPromise(local.start(original)),
+  observe() {
+    tab.runFork(
+      local.changes.pipe(
+        Stream.take(4),
+        Stream.runForEach((frame) =>
+          Effect.sync(() => {
+            observed.push(frame.seq)
+          }),
+        ),
+      ),
+    )
+  },
+  observed,
+  send: () =>
+    tab.runPromise(
+      driver.send(local.chartName, local.id, { _tag: "SendDraft", ...original }, { messageId: "A" }),
+    ),
+  edit: () =>
+    tab.runPromise(
+      local.send
+        .EditDraft({ draft: submitted("B", "private B") })
+        .pipe(Effect.match({ onFailure: (error) => error._tag, onSuccess: (reply) => reply.outcome })),
+    ),
+  read: () =>
+    tab.runPromise(
+      local.snapshot.pipe(
+        Effect.map((frame) => {
+          const { draft, sent } = Option.getOrThrow(frame.at(LocalDraft))
+          return { seq: frame.seq, draft: Option.getOrNull(draft), sent }
+        }),
+      ),
+    ),
+}
+
 const [navigation] = performance.getEntriesByType("navigation")
 Object.assign(window, {
   proof: {
+    abrupt,
     bootId: crypto.randomUUID(),
     navigation: navigation instanceof PerformanceNavigationTiming ? navigation.type : undefined,
     editor: actions(editor),

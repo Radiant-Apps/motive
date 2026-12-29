@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { Clock, Deferred, Effect, Option, Schedule, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { Activity, Retry, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Engine, type Decision } from "@radiantops/motive/driver"
 import { RecoveryReadiness } from "@radiantops/motive-cluster"
@@ -82,16 +83,23 @@ class Sending extends State.Atomic<Sending>()("Sending") {
 }
 class Sent extends State.Done<Sent>()("Sent") {}
 const retry = Statechart.make(Request)
+export const scheduledCuts = ["timer", "timer-resume", "retry", "retry-resume"]
+export const overdueCuts = [
+  "timer-overdue",
+  "timer-overdue-resume",
+  "retry-overdue",
+  "retry-overdue-resume",
+]
 export const cuts = [
   "activity",
   "activity-resume",
   "child",
   "child-resume",
-  "timer",
-  "timer-resume",
-  "retry",
-  "retry-resume",
+  ...scheduledCuts,
+  ...overdueCuts,
 ]
+// Distinct from the runner's periodic maintenance intervals.
+const duration = 2317
 export const instanceId = "orphan"
 export function recoveryCut(name: string, stop: (data: object) => never) {
   return (grant: Grant, d: Decision) => {
@@ -101,10 +109,19 @@ export function recoveryCut(name: string, stop: (data: object) => never) {
     if (name === "child" && seq === 3)
       stop({ seq, committed: Option.getOrThrow(snapshot.at(Subscriber)).received })
     const item = d.plan.find((i) => i._tag === "Start" && i.member.deadline !== undefined)
-    if ((name === "timer" || name === "retry") && item?._tag === "Start") {
+    if (
+      !name.endsWith("-resume") &&
+      (scheduledCuts.includes(name) || overdueCuts.includes(name)) &&
+      item?._tag === "Start"
+    ) {
       const deadline = required(item.member.deadline)
-      assert(deadline > d.meta.receivedAt)
-      stop({ seq, deadline, committed: d.meta.receivedAt })
+      // The retry delay starts when the handler evaluates its schedule.
+      // Its decision can reach the mailbox after the deadline has passed.
+      const scheduledAt = name.startsWith("timer")
+        ? d.meta.receivedAt
+        : required(item.member.retryJournal?.evaluations[0]).at
+      assert.equal(deadline, scheduledAt + duration)
+      stop({ seq, deadline, scheduledAt, committed: d.meta.receivedAt })
     }
   }
 }
@@ -242,8 +259,15 @@ export function runRecovery(stage: string, store: Storage, stop: (data: object) 
     const timer = stage.startsWith("timer")
     const chartName = timer ? countdown.name : retry.name
     const attempts: number[] = []
-    const duration = 2000
     const [scheduled] = yield* store.duties.list({ chartName, instanceId })
+    // Registration can immediately consume an overdue retry and clear its journal.
+    if (resume && !timer) {
+      const saved = (yield* savedWork(store, chartName))?.retryJournal
+      assert.equal(saved?.version, "tested")
+      assert.equal(saved.deadline, scheduled?.next_deliver_at)
+      assert.deepEqual(saved.firstFailure, { _tag: "Bounce", attempt: 1 })
+      assert.equal(saved.evaluations.length, 1)
+    }
     if (timer)
       yield* countdown.register({
         timers: {
@@ -272,22 +296,32 @@ export function runRecovery(stage: string, store: Storage, stop: (data: object) 
     const deadline = scheduled?.next_deliver_at
     assert(deadline)
     const restarted = yield* Clock.currentTimeMillis
-    assert(restarted < deadline)
-    if (!timer) {
-      const saved = (yield* savedWork(store, chartName))?.retryJournal
-      assert.equal(saved?.version, "tested")
-      assert.equal(saved.deadline, deadline)
-      assert.deepEqual(saved.firstFailure, { _tag: "Bounce", attempt: 1 })
-      assert.equal(saved.evaluations.length, 1)
-    }
     yield* ready.awaitReady
+    if (scheduledCuts.includes(stage)) {
+      assert(restarted < deadline)
+      // Observe the reinstalled alarm before moving time. All fallback scans
+      // are beyond the run's timeout. Read the head without nudging its owner.
+      yield* TestClock.testClockWith((clock) =>
+        until(
+          Effect.sync(() => clock.stateUnsafe().sleeps.some(([at]) => at === deadline)),
+          Boolean,
+        ),
+      )
+      yield* TestClock.setTime(deadline - 1)
+      assert.equal((yield* store.head({ chartName, instanceId }))?.seq, scheduled.seq)
+      yield* TestClock.adjust(1)
+    } else {
+      assert(restarted > deadline)
+    }
     const terminal = yield* driver.awaitTerminal(chartName, instanceId)
     assert.equal(terminal._tag, "Done")
     const [step] = yield* sql<{
       occurred_at: number
     }>`SELECT occurred_at FROM ${db.table("steps")} WHERE chart_name=${chartName} AND seq=${scheduled.seq + 1}`
     const fired = required(step).occurred_at
-    assert(fired >= deadline && fired - deadline < 100, "recovery must honor the committed deadline")
+    // The process may restart after the deadline. Measure lateness, but only
+    // require no early firing and completion within the bounded recovery run.
+    assert(fired >= deadline, "recovery fired before the committed deadline")
     if (!timer) assert.deepEqual(attempts, [2])
     return {
       deadline,

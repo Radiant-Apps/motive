@@ -10,7 +10,7 @@ import {
   type SharedWorkerHostLike,
 } from "../src/index.js"
 import { BrowserGeneration, Protocol } from "../src/internal.js"
-import { BrowserSendChart, SendRpcGroup, browserRegistration } from "./vision-send-model.js"
+import { BrowserSendChart, LocalChart, SendRpcGroup, browserRegistration } from "./vision-send-model.js"
 
 declare const self: SharedWorkerHostLike & {
   readonly navigator: { readonly locks: LockManagerLike }
@@ -19,6 +19,7 @@ declare const self: SharedWorkerHostLike & {
 
 // Observe the real ports without wrapping them or taking over dispatch. A tab
 // connects again if the worker is slow to answer, so keep its latest port only.
+const sends: unknown[] = []
 const connected = new Map<string, PortLike>()
 const acknowledged = new Set<PortLike>()
 let generationId: string
@@ -29,6 +30,12 @@ self.addEventListener("connect", ({ ports }) => {
       if (parsed._tag !== "Valid") return
       const { message } = parsed
       if (message.kind === "Hello") connected.set(message.clientId, port)
+      if (
+        message.kind === "Request" &&
+        message.op.op === "Send" &&
+        message.op.chartName === LocalChart.name
+      )
+        sends.push({ clientId: [...connected].find(([, peer]) => peer === port)?.[0], op: message.op })
       if (message.kind === "RetireAck" && message.generation === generationId) acknowledged.add(port)
     })
   }
@@ -51,7 +58,7 @@ const generation = Layer.unwrap(
     const rpc = yield* RpcClient.make(SendRpcGroup).pipe(
       Effect.provideContext(yield* Layer.build(protocol)),
     )
-    return BrowserStatechartEngine.layer(browserRegistration(rpc), {
+    return BrowserStatechartEngine.layer(Layer.merge(browserRegistration(rpc), LocalChart.toLayer()), {
       generationId: settings.generationId,
       beforeReady: Effect.gen(function* () {
         generationId = (yield* BrowserGeneration).generation
@@ -62,6 +69,7 @@ const generation = Layer.unwrap(
         Object.assign(self, {
           proof: {
             generationId,
+            sends,
             recoveredSeq: Option.isSome(head) ? head.value.seq : null,
             retire: () => Deferred.doneUnsafe(retire, Effect.void),
           },
