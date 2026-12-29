@@ -4,6 +4,7 @@ import type { ColorToken } from "../theme/Palette.js"
 import { cameraTransform, fitBoundsToViewport, type Point, type Viewport } from "./Camera.js"
 import { labelSizes, resolveLod, type LabelSizes } from "./Lod.js"
 import { textWidth } from "./Measure.js"
+import { glyphPitch, ownership, symbols, type Ownership } from "./Ownership.js"
 import type { Pose } from "./Continuity.js"
 import {
   arrowPath,
@@ -115,6 +116,50 @@ function text(
   )
 }
 
+// A through-route can split a header into shorter runs. Leave at least
+// a third of the actual free run for the name, even during a fold.
+function stripWidth(count: number, scale: number, available: number) {
+  return Math.min(count * glyphPitch * scale, (Math.max(0, available) * 2) / 3)
+}
+
+function workStrip(
+  parts: Vector[],
+  work: readonly Ownership[],
+  right: number,
+  center: number,
+  available: number,
+  scale: number,
+  ink: Ink,
+) {
+  if (!work.length) return 0
+  const width = stripWidth(work.length, scale, available)
+  const pitch = width / work.length
+  for (const [i, { kind, title }] of work.entries()) {
+    const size = pitch / glyphPitch
+    parts.push(
+      vector(
+        "g",
+        {
+          "data-ownership": kind,
+          role: "img",
+          "aria-label": title,
+          transform: `translate(${right - width + i * pitch + 5 * size} ${center - 8 * size}) scale(${size})`,
+        },
+        [
+          vector("title", {}, title),
+          vector("path", {
+            d: symbols[kind].path,
+            fill: "none",
+            stroke: color(ink),
+            "stroke-width": "1.5",
+          }),
+        ],
+      ),
+    )
+  }
+  return width
+}
+
 function status(
   x: number,
   y: number,
@@ -190,12 +235,18 @@ const terminalKind = (kind: string) => kind === "Done" || kind === "Error"
 
 /** Leading and trailing insets inside an atomic card. The status slot is
  * reserved in every frame, so a title never moves when its state activates. */
-function leafSlots(width: number, final: boolean, zoom: number, { scale, compact }: LabelSizes) {
+function leafSlots(
+  width: number,
+  final: boolean,
+  workCount: number,
+  zoom: number,
+  { scale, compact }: LabelSizes,
+) {
   const left = final ? (compact ? 30 : 36) : compact ? 10 : 14
   const marker = width - (compact ? 15 : 18)
   // The clearance is in screen pixels, including at the lower mid-LOD stop.
   const room = (marker - left - 6 * scale - Math.min(44, 11 / zoom)) / 1.08
-  return { left, marker, room }
+  return { left, marker, room, titleRoom: room - stripWidth(workCount, scale, room) }
 }
 
 /** Return mark, then the room left for the trigger inside a measured label. */
@@ -233,7 +284,9 @@ export function drawFrame(
       state.children.length || state.kind === "History"
         ? []
         : [
-            (14 * leafSlots(bounds.width, terminalKind(state.kind), zoom, sizes).room) /
+            (14 *
+              leafSlots(bounds.width, terminalKind(state.kind), ownership(state).length, zoom, sizes)
+                .titleRoom) /
               textWidth(state.identity.id),
           ],
     ),
@@ -285,12 +338,11 @@ export function drawFrame(
     const bounds = pose?.boxes.get(node.bounds) ?? node.bounds
     const initial = node.initial && (pose?.boxes.get(node.initial) ?? node.initial)
     const { x, y, width: w, height: h } = bounds
-    const cx = x + w / 2
     const cy = y + h / 2
     const { kind, identity } = state
     const nested = state.children.length > 0
     const region = state.containmentRole === "Region"
-    const { isActive, plus, minus, evidence, emphasis, title } = paint.state(id, state)
+    const { work, isActive, plus, minus, evidence, emphasis, title } = paint.state(id, state)
     const solid = isActive && !nested && kind !== "History" && !evidence
     const fill =
       evidence?.fill ??
@@ -319,10 +371,18 @@ export function drawFrame(
         ),
       )
     if (kind === "History") {
-      parts.push(circle(cx, cy, 19, fill, "history", 1.5 * stroke))
+      const r = Math.min(14 * scale, h / 2 - 5)
+      const badge = x + r + 5
+      const left = badge + r + 7
+      const space = x + w - 10 - left
       parts.push(
-        text(state.anatomy.history === "Deep" ? "H*" : "H", cx, cy, 15 * scale, "history", 27, true),
+        rect(x, y, w, h, h / 2, fill, "history", stroke),
+        circle(badge, cy, r, "none", "history", 1.4 * stroke),
+        circle(badge, cy, r * 0.78, "none", "history", stroke),
+        text(state.anatomy.history === "Deep" ? "H*" : "H", badge, cy, r * 0.86, "history", r * 1.35, true),
       )
+      const strip = workStrip(parts, work, x + w - 10, cy, space, scale, "muted")
+      parts.push(text(identity.id, left, cy, leafSize, "ink", space - strip, false, "start", 620))
     } else {
       const dash = minus && !plus ? "4 4" : region ? "5 4" : ""
       const body = rect(x, y, w, h, radius, fill)
@@ -332,7 +392,7 @@ export function drawFrame(
           : { ...body, attributes: { ...body.attributes, "data-node-hit": "" } },
       )
       const final = terminalKind(kind)
-      const slots = leafSlots(w, final, zoom, sizes)
+      const slots = leafSlots(w, final, work.length, zoom, sizes)
       let left = x + slots.left
       let marker = x + slots.marker
       let center = cy
@@ -357,12 +417,13 @@ export function drawFrame(
           )
         }
         const titleWidth = (textWidth(identity.id) * headerSize) / 14
+        const preferredStrip = work.length * glyphPitch * scale
         const glyph = detail ? (region ? 17 : 21) : 0
         const chipWidth = detail ? 74 : compact ? 123 : 102
         const wantChip = container.state.kind === "Parallel" && !macro
         const placed = placeHeader(
           container.header,
-          titleWidth + glyph + (wantChip ? chipWidth + 8 : 0),
+          titleWidth + preferredStrip + glyph + (wantChip ? chipWidth + 8 : 0),
           Math.max(zoom, 0.3),
         )
         if (placed) {
@@ -378,16 +439,35 @@ export function drawFrame(
             x: lead.x + dx,
             width: spare ? spare.x + spare.width - lead.x : lead.width,
           }
-          const inset = run.width >= glyph + titleWidth ? glyph : 0
+          const inset = run.width >= glyph + titleWidth + preferredStrip ? glyph : 0
           const amount = fold?.expansion ?? 1
           left += (run.x + inset - left) * amount
           if (placed.marker !== undefined) marker += (placed.marker + trailing - marker) * amount
           if (nested) {
             if (inset) parts.push(...kindGlyph(run.x, center, kind === "Parallel", region, amount))
-            parts.push(
-              text(identity.id, left, center, headerSize, "ink", run.width - inset, false, "start", 620),
+            const strip = workStrip(
+              parts,
+              work,
+              run.x + run.width,
+              center,
+              run.width - inset,
+              scale,
+              "muted",
             )
-            if (wantChip && run.width >= inset + titleWidth + chipWidth + 8) {
+            parts.push(
+              text(
+                identity.id,
+                left,
+                center,
+                headerSize,
+                "ink",
+                run.width - inset - strip,
+                false,
+                "start",
+                620,
+              ),
+            )
+            if (wantChip && run.width >= inset + titleWidth + chipWidth + 8 + strip) {
               const chip = left + titleWidth + 8
               const height = detail ? 18 : 24
               parts.push(tint(rect(chip, center - height / 2, chipWidth, height, 4, "ink"), "0.07"))
@@ -441,7 +521,18 @@ export function drawFrame(
         if (final) parts.push(...terminal(x + (compact ? 17 : 22), baseline, kind === "Done", solid))
         const nodeTitleSize = stays.length ? Math.min(leafSize, 31) : leafSize
         const titleInk = solid ? "executed-ink" : "ink"
-        parts.push(text(identity.id, left, baseline, nodeTitleSize, titleInk, room, false, "start", 620))
+        const strip = workStrip(
+          parts,
+          work,
+          left + room,
+          baseline,
+          room,
+          scale,
+          solid ? "executed-ink" : "muted",
+        )
+        parts.push(
+          text(identity.id, left, baseline, nodeTitleSize, titleInk, room - strip, false, "start", 620),
+        )
         if (evidence && !macro) {
           const countWidth = stays.length ? w - (stays.at(-1)?.label?.width ?? 0) - 20 : w - 24
           parts.push(
@@ -642,6 +733,16 @@ export function drawFrame(
             },
       )
       parts.push(vector("g", { "data-edge-label": edge.id.value, "aria-hidden": "true" }, badge))
+    }
+    if (painted.internal && sections[0]) {
+      const first = sections[0]
+      const { x, y } = pose?.lines.get(first)?.[0] ?? first.section.start
+      parts.push(
+        vector("g", { "data-internal-anchor": "" }, [
+          vector("title", {}, "Parent stays active"),
+          circle(x, y, 4 * scale, "node-fill", roleOf(ran), 1.7 * stroke),
+        ]),
+      )
     }
     parts.push(...arrows)
     return vector(

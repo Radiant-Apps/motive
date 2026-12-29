@@ -335,6 +335,7 @@ function connect(host: HTMLElement, first: Binding) {
       return
     }
     view = { width, height }
+    host.style.setProperty("--motive-stage-height", height + "px")
     syncSvgSize()
     emit({ _tag: "Measure", width, height })
     if (props.layout) fit()

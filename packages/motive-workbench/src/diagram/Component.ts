@@ -18,6 +18,7 @@ import {
   type Binding,
 } from "./Interaction.js"
 import { bindActiveLayoutService, getActiveCachedLayout } from "./LayoutCache.js"
+import { symbols } from "./Ownership.js"
 import { diagramCss } from "./Style.js"
 import {
   anatomyFor,
@@ -50,8 +51,7 @@ const Message = Schema.Union([
   FrameEvent,
   LayoutReply,
   Schema.TaggedStruct("Rebind", {}),
-  Schema.TaggedStruct("ToggleLegend", {}),
-  Schema.TaggedStruct("CloseLegend", {}),
+  Schema.TaggedStruct("Legend", { open: Schema.Boolean }),
 ])
 type Message = typeof Message.Type
 type HtmlView<Msg, Props = unknown> = Component.ViewHelper<Props, Msg, Html.Elements, {}, never, {}>
@@ -88,12 +88,31 @@ const measurements = MeasureDiagram.toLayer(
   }),
 )
 
+const legendKey = "motive.motive.diagram.legend.open"
+
+function setLegend(open: boolean): Message {
+  try {
+    window.localStorage.setItem(legendKey, String(open))
+  } catch {
+    // A blocked or full store should never prevent opening the key.
+  }
+  return { _tag: "Legend", open }
+}
+
 // While Effect UI adopts a page from the server, it attaches no handlers until
 // the view's Layer is ready. This mount waits for the Layer, so the view can hear
 // the reply.
 const Listening = Mount.make("@radiantops/motive-workbench/DiagramListening", {}, (host) =>
   Effect.sync(() => {
-    if (host instanceof HTMLElement) host.dispatchEvent(new Event(listeningEvent))
+    if (host instanceof HTMLElement) {
+      host.dispatchEvent(new Event(listeningEvent))
+      try {
+        if (window.localStorage.getItem(legendKey) === "true")
+          return { _tag: "Legend" as const, open: true }
+      } catch {
+        // Adopt the server's closed state when storage is unavailable.
+      }
+    }
     return Component.noop
   }),
 )
@@ -125,65 +144,125 @@ function toolbar(h: H, frame: Frame) {
         viewBox: "0 0 16 16",
         fill: "none",
         stroke: "currentColor",
-        "stroke-width": "1.4",
+        "stroke-width": "1.5",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
         "aria-hidden": "true",
       })
       .children(h.path.attr("d", path))
-  const key = (symbol: string, label: string) =>
+  return h.div
+    .attr("data-toolbar", "")
+    .prop("onkeydown", (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !frame.legend || !(event.currentTarget instanceof HTMLElement)) return
+      event.stopPropagation()
+      const toggle = event.currentTarget.querySelector<HTMLButtonElement>("[data-legend-toggle]")
+      toggle?.focus({ preventScroll: true })
+      toggle?.click()
+    })
+    .children(
+      h.div.attr("data-heading", "").children(
+        h.svg
+          .attrs({
+            width: "20",
+            height: "20",
+            viewBox: "0 0 20 20",
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-width": "1.6",
+            "stroke-linejoin": "round",
+            "aria-hidden": "true",
+          })
+          .children(
+            h.circle.attrs({ cx: "4", cy: "10", r: "2.4" }),
+            h.rect.attrs({ x: "12", y: "1.5", width: "6", height: "6", rx: "1.7" }),
+            h.rect.attrs({ x: "12", y: "12.5", width: "6", height: "6", rx: "1.7" }),
+            h.path.attr(
+              "d",
+              "M6.5 10H8Q9 10 9 9V6Q9 4.5 10.5 4.5H12M8 10Q9 10 9 11V14Q9 15.5 10.5 15.5H12",
+            ),
+          ),
+        h.strong(h.props.model.chartName),
+      ),
+      h.div.attrs({ "data-tools": "", role: "group", "aria-label": "Diagram controls" }).children(
+        tool("out", "Zoom out", "−"),
+        h.button
+          .attrs({
+            type: "button",
+            "data-camera-action": "actual",
+            title: "Actual size",
+            "data-zoom": "",
+          })
+          .children(
+            h.span.attr("data-zoom-value", "").children("100%"),
+            h.span.attr("data-hidden", "").children("Reset to actual size"),
+          ),
+        tool("in", "Zoom in", "+"),
+        tool("fit", "Fit diagram", icon("M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4")),
+        h.span.attr("data-divider", ""),
+        h.button
+          .attrs({
+            type: "button",
+            "aria-expanded": frame.legend ? "true" : "false",
+            "aria-label": "Legend",
+            "aria-controls": legendId,
+            "data-legend-toggle": "",
+            title: "Legend",
+          })
+          .on("click", () => setLegend(!frame.legend))
+          .children(icon("M1.5 3.5h3m-3 4.5h3m-3 4.5h3m2-9h8m-8 4.5h8m-8 4.5h8"), h.span("Legend")),
+      ),
+      legend(h, frame.legend, legendId, icon),
+      h.span
+        .attrs({
+          "data-hidden": "",
+          "data-zoom-live": "",
+          role: "status",
+          "aria-live": "polite",
+          "aria-atomic": "true",
+        })
+        .children("Zoom 100%"),
+    )
+}
+
+function legend(h: H, open: boolean, id: string, icon: (path: string) => Content) {
+  const key = (symbol: string | Content, label: string) =>
     h.div(h.b.attr("aria-hidden", "true").children(symbol), label)
-  return h.div.attr("data-toolbar", "").children(
-    h.div.attr("data-heading", "").children(
-      h.svg
-        .attrs({
-          width: "20",
-          height: "20",
-          viewBox: "0 0 20 20",
-          fill: "none",
-          stroke: "currentColor",
-          "stroke-width": "1.6",
-          "stroke-linejoin": "round",
-          "aria-hidden": "true",
-        })
-        .children(
-          h.circle.attrs({ cx: "4", cy: "10", r: "2.4" }),
-          h.rect.attrs({ x: "12", y: "1.5", width: "6", height: "6", rx: "1.7" }),
-          h.rect.attrs({ x: "12", y: "12.5", width: "6", height: "6", rx: "1.7" }),
-          h.path.attr("d", "M6.5 10H8Q9 10 9 9V6Q9 4.5 10.5 4.5H12M8 10Q9 10 9 11V14Q9 15.5 10.5 15.5H12"),
+  const group = (heading: string, ...items: Content[]) =>
+    h.div.attr("data-key-group", "").children(h.strong(heading), items)
+  return h.div
+    .attrs({
+      id,
+      "data-legend": "",
+      hidden: open ? undefined : "",
+      role: "region",
+      "aria-label": "Diagram legend",
+      tabindex: "0",
+    })
+    .children(
+      group(
+        "State and transition",
+        key("●", "Initial state"),
+        key(icon("M2 3h12v10H2ZM2 6h12"), "Compound state"),
+        key(icon("M2 3h12v10H2ZM8 3v10"), "Parallel state"),
+        key(icon("M4 3v10m4-10v10m4-10v10"), "Parallel region"),
+        key(h.span.attr("data-history-key", "").children("H"), "Shallow history"),
+        key(h.span.attr("data-history-key", "").children("H*"), "Deep history"),
+        key(icon("M5 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM5 8h10m-3-3 3 3-3 3"), "Parent stays active"),
+        key(icon("M1 8h14m-3-3 3 3-3 3M6 4v8"), "Parent reenters"),
+        key("↵", "Stay or reenter"),
+        key("↑", "Escalate"),
+        key(h.span.attr("data-done-key", "").children("◉"), "Done"),
+        key(
+          h.span.attr("data-error-key", "").children(icon("M5 1h6l4 4v6l-4 4H5l-4-4V5ZM8 4.5v4M8 11.5v.1")),
+          "Error",
         ),
-      h.strong(h.props.model.chartName),
-    ),
-    h.div.attrs({ "data-tools": "", role: "group", "aria-label": "Diagram controls" }).children(
-      tool("out", "Zoom out", "−"),
-      h.button
-        .attrs({
-          type: "button",
-          "data-camera-action": "actual",
-          title: "Actual size",
-          "data-zoom": "",
-        })
-        .children(
-          h.span.attr("data-zoom-value", "").children("100%"),
-          h.span.attr("data-hidden", "").children("Reset to actual size"),
-        ),
-      tool("in", "Zoom in", "+"),
-      tool("fit", "Fit diagram", icon("M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4")),
-      h.span.attr("data-divider", ""),
-      h.button
-        .attrs({
-          type: "button",
-          "aria-expanded": frame.legend ? "true" : "false",
-          "aria-label": "Legend",
-          "aria-controls": legendId,
-          "data-legend-toggle": "",
-          title: "Legend",
-        })
-        .on("click", { _tag: "ToggleLegend" })
-        .on("keydown", ({ key }) => (key === "Escape" ? { _tag: "CloseLegend" } : undefined))
-        .children(icon("M1.5 3.5h3m-3 4.5h3m-3 4.5h3m2-9h8m-8 4.5h8m-8 4.5h8"), h.span("Legend")),
-    ),
-    h.div
-      .attrs({ id: legendId, "data-legend": "", hidden: frame.legend ? undefined : "" })
-      .children(
+      ),
+      group(
+        "Work the state owns",
+        ...Object.values(symbols).map(({ path, label }) => key(icon(path), label)),
+      ),
+      group(
+        "Selected step",
         key("◉", "Active"),
         key("⊕", "Entered"),
         key("⊖", "Exited"),
@@ -191,25 +270,14 @@ function toolbar(h: H, frame: Frame) {
         key("⟶", "Executed"),
         h.props.paintMode === "observed"
           ? key("×N", "Retained visits. Earlier visits may have expired.")
-          : key("┄→", "Possible exit before guards"),
-        key("H*", "Deep history"),
-        key("◎", "Done"),
-        h.p(
-          h.props.onOpenAnatomy
-            ? "Use the arrow keys to explore. Enter opens anatomy. Press 0 to fit."
-            : "Use the arrow keys to explore. Press 0 to fit.",
-        ),
+          : key("┄→", "Possible transition before guards"),
       ),
-    h.span
-      .attrs({
-        "data-hidden": "",
-        "data-zoom-live": "",
-        role: "status",
-        "aria-live": "polite",
-        "aria-atomic": "true",
-      })
-      .children("Zoom 100%"),
-  )
+      h.p(
+        h.props.onOpenAnatomy
+          ? "Use the arrow keys to explore. Enter opens anatomy. Press 0 to fit."
+          : "Use the arrow keys to explore. Press 0 to fit.",
+      ),
+    )
 }
 
 /** The untransformed HTML hierarchy owns semantic order. Every action has
@@ -229,7 +297,7 @@ function hierarchy(
   // The arrow keys move between items, so Tab stops at the diagram once.
   const focused = h.props.focusedId
   const stop = focused && (states.has(focused) || labels.get(focused)) ? focused : "state:"
-  function action(id: string, title: string, bounds?: Layout.Bounds, band?: number) {
+  function action(id: string, title: string, bounds?: Layout.Bounds, band?: number, tooltip?: string) {
     if (!interactive || !bounds) return h.span.attrs({ "data-semantic-id": id }).children(title)
     const height = band ?? bounds.height
     const length = (n: number) => `calc(${n}px * var(--motive-zoom))`
@@ -239,6 +307,7 @@ function hierarchy(
         type: "button",
         "data-anchor": id,
         "aria-label": title,
+        title: tooltip,
         tabindex: id === stop ? "0" : "-1",
       })
       .style({
@@ -250,7 +319,7 @@ function hierarchy(
   }
   function article(state: ReadModel.StateFact): Content {
     const id = "state:" + state.identity.path
-    const { title, isActive } = paint.state(id, state)
+    const { title, isActive, work } = paint.state(id, state)
     const node = states.get(id)
     const transitions = state.anatomy.transitions.map((fact) => {
       const edge = edges.get(fact)
@@ -275,6 +344,7 @@ function hierarchy(
               node?.bounds,
               // On a leaf stay clear of the target over its first stay.
               state.children.length ? headerHeight : node?.stays.length ? 24 : undefined,
+              work.length ? work.map((item) => item.title).join("\n") : undefined,
             )
           : h.strong(title),
         transitions,
@@ -419,10 +489,8 @@ const DiagramComponent = Html.component({
     const { model, props } = $
     const previous = model.layout
     switch (message._tag) {
-      case "ToggleLegend":
-        return { ...model, legend: !model.legend }
-      case "CloseLegend":
-        return { ...model, legend: false }
+      case "Legend":
+        return { ...model, legend: message.open }
       case "Detail":
         return { ...model, tier: message.tier, zoom: message.zoom }
       case "Positioned":
