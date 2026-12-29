@@ -100,6 +100,7 @@ export type Listened<R extends Ref> =
       ? Extract<U["listens"], Ev.Event>
       : never
     : never
+/** @deprecated Use the optional unsourced listener rule in `@radiantops/motive-lint`. */
 export interface ListenerMustHaveSource<Tag, Remedy> extends Problem<
   "ListenerMustHaveSource",
   readonly [Tag, Remedy]

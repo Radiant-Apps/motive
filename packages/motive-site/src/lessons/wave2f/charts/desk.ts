@@ -1,13 +1,5 @@
-import {
-  type Migration,
-  Component,
-  Namespace,
-  Rules,
-  State,
-  Statechart,
-  States,
-  check,
-} from "@radiantops/motive"
+import { type Migration, Component, Namespace, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 const Approve = Schema.TaggedStruct("Approve", {})
 const Review = Component.make(({ namespace }) => {
@@ -31,6 +23,6 @@ export class Editorial extends Review.as<Editorial>()("Editorial") {}
 export const DeskChart = Statechart.make(Desk, {
   accepts: [Legal.events.Approve, Editorial.events.Approve],
 })
-export const manifest: Migration.Manifest = check(DeskChart).manifest
+export const manifest: Migration.Manifest = compile(DeskChart).manifest
 export const legal = Namespace.prepare(Legal.events.Approve, Approve.make({}))
 export const editorial = Namespace.prepare(Editorial.events.Approve, Approve.make({}))

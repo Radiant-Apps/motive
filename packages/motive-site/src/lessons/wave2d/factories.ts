@@ -1,4 +1,5 @@
-import { Migration, check } from "@radiantops/motive"
+import { Migration } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 import { readout } from "../runtime.js"
 import { control, lab, law, Run, type Chart } from "./lab.js"
@@ -84,7 +85,7 @@ const identity01 = lab(canonical.chart, () => {
     run,
     controls: [
       control("inspect", "Decode standard", !selected, () => {
-        selected = Migration.canonical(check(canonical.assemble("standard")).manifest)
+        selected = Migration.canonical(compile(canonical.assemble("standard")).manifest)
       }),
     ],
     rows: [
@@ -108,7 +109,7 @@ const identity02 = lab(repeat.chart, () => {
       readout("Same root", fresh ? String(fresh.root === repeat.chart.root) : "Pending"),
       readout(
         "Same representation",
-        fresh ? String(Migration.canonical(check(fresh).manifest) === repeat.representation) : "Pending",
+        fresh ? String(Migration.canonical(compile(fresh).manifest) === repeat.representation) : "Pending",
       ),
     ],
   })

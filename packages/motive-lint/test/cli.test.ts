@@ -97,6 +97,34 @@ it("checks several clean sources using the built CLI", () => {
   expect(result.stdout).toContain("2 source files checked")
 })
 
+it("opts into individual advisories and never rewrites the reported rules", () => {
+  const { run, write, read } = fixture()
+  const source = `const Pay = Schema.TaggedStruct("Pay", {})
+const rules = Rules.of<typeof Invoice>()
+class Invoice extends State.Atomic<Invoice>()("Invoice") {
+  static rules = rules(this, ({ on, always }) => [on(Pay), on(Pay), always(Invoice)])
+}
+const chart = Statechart.make(Invoice)
+`
+  write(chart, source)
+  expect(run(chart).status).toBe(0)
+  const flags = {
+    "--unsourced-listeners": "ListenerMustHaveSource",
+    "--shadowed-handlers": "ShadowedHandler",
+    "--unconditional-self-loops": "UnconditionalSelfLoop",
+  }
+  for (const [flag, rule] of Object.entries(flags)) {
+    const result = run(flag, chart)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(`[${rule}]`)
+    expect(result.stderr).toContain("1 diagnostics (0 fixable")
+  }
+  const fixed = run("--fix", ...Object.keys(flags), chart)
+  expect(fixed.status).toBe(1)
+  expect(fixed.stderr).toContain("3 diagnostics (0 fixable")
+  expect(read(chart)).toBe(source)
+})
+
 it("finds the sources of a project without workspace packages", () => {
   const { cwd, write, run } = fixture()
   rmSync(join(cwd, "packages"), { recursive: true })

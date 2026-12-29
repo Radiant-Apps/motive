@@ -1,4 +1,4 @@
-import { Rules, State, Statechart, issues } from "@radiantops/motive"
+import { Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
 export const Permit = Schema.TaggedStruct("Permit", { api: Schema.Boolean, identity: Schema.Boolean })
@@ -15,4 +15,3 @@ export class Revision extends State.Atomic<Revision>()("Revision", {
   ])
 }
 export const chart = Statechart.make(Revision, { accepts: [Permit] })
-export const graph = issues(chart).map((item) => item._tag)

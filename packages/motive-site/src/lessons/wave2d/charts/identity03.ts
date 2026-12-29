@@ -1,4 +1,5 @@
-import { Component, Migration, check, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Component, Migration, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -63,11 +64,11 @@ export function assemble(value: unknown): Statechart.AnyStatechart {
   return Statechart.make(Order, { accepts: [Approve, Confirm] })
 }
 export const chart = assemble("standard")
-export const manifest = check(chart).manifest
+export const manifest = compile(chart).manifest
 export const representation = Migration.canonical(manifest)
 
 export const successor = assemble("escalated")
-export const next = Migration.versioned(check(successor).manifest, {
+export const next = Migration.versioned(compile(successor).manifest, {
   release: "2",
   build: "review",
 })

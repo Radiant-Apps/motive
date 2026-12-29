@@ -25,13 +25,16 @@ const parent =
 const late = 'export const Toggle = Schema.TaggedStruct("Toggle", {})'
 const combined = ["// 🚀", leaf, parent, late].join("\r\n")
 
-it("registers six independently selectable Motive rules", () => {
+it("registers nine independently selectable Motive rules", () => {
   expect(plugin.meta).toEqual({ name: "motive" })
   expect(Object.keys(plugin.rules).sort()).toEqual([
     "chart-group-order",
     "component-definition-form",
     "no-redundant-readonly-statics",
     "no-root-region-suffix",
+    "no-shadowed-handlers",
+    "no-unconditional-self-loops",
+    "no-unsourced-listeners",
     "state-class-tag-identity",
     "state-topology-order",
   ])
@@ -67,6 +70,7 @@ for (const [rule, text, blame] of reports) {
 
 it("shares a parse between visitors, then invalidates it when the same filename changes", () => {
   const spy = vi.spyOn(Style, "analyzeChartStyleSource")
+  const advisories = vi.spyOn(Style, "analyzeChartSource")
   try {
     const path = "cached.mts"
     const groups = run("chart-group-order", combined, path)
@@ -76,8 +80,39 @@ it("shares a parse between visitors, then invalidates it when the same filename 
     expect(spy).toHaveBeenCalledTimes(1)
     expect(run("chart-group-order", [late, parent, leaf].join("\n"), path)).toEqual([])
     expect(spy).toHaveBeenCalledTimes(2)
+    expect(advisories).not.toHaveBeenCalled()
   } finally {
     spy.mockRestore()
+    advisories.mockRestore()
+  }
+})
+
+it("shares one parse with the selected advisories even when style rules register first", () => {
+  const source =
+    'class Idle extends State.Atomic<Idle>()("Idle") { static readonly rules = rules(this, ({ always }) => [always(Idle)]) }'
+  const filename = "mixed.ts"
+  const reports: Report[] = []
+  const context = { filename, sourceCode: { text: source }, report: (d: Report) => reports.push(d) }
+  const style = vi.spyOn(Style, "analyzeChartStyleSource")
+  const analyze = vi.spyOn(Style, "analyzeChartSource")
+  try {
+    const visitors = [
+      plugin.rules["no-redundant-readonly-statics"].create(context),
+      plugin.rules["no-unconditional-self-loops"].create(context),
+      plugin.rules["no-shadowed-handlers"].create(context),
+    ]
+    for (const visitor of visitors) visitor.Program()
+    expect(style).not.toHaveBeenCalled()
+    expect(analyze).toHaveBeenCalledExactlyOnceWith(filename, source, {
+      unconditionalSelfLoops: true,
+      shadowedHandlers: true,
+    })
+    expect(reports).toHaveLength(2)
+    expect(run("no-unconditional-self-loops", source, filename)).toHaveLength(1)
+    expect(analyze).toHaveBeenCalledTimes(1)
+  } finally {
+    analyze.mockRestore()
+    style.mockRestore()
   }
 })
 

@@ -1,4 +1,5 @@
-import { Namespace, Simulator, check } from "@radiantops/motive"
+import { Namespace, Simulator } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Effect, Option, Result } from "effect"
 import { readout } from "../runtime.js"
 import { control, lab, law, Run, type Chart } from "./lab.js"
@@ -109,7 +110,7 @@ function dashboard(module: typeof both | typeof precise) {
     const { Left, Right, Global, Ping, Pulse } = module
     const left = Left.Waiting.timers.Pulse
     const right = Right.Waiting.timers.Pulse
-    const mount = check(module.chart).locate(left)
+    const mount = compile(module.chart).locate(left)
     const original = run.snapshot.timers.find((m) => m.mount === mount)!.ref
     let outcome = "Pending"
     function apply(result: ReturnType<typeof run.fireTimer>) {
@@ -150,7 +151,7 @@ function dashboard(module: typeof both | typeof precise) {
         readout("Left", Option.getOrThrow(run.snapshot.at(Left)).count),
         readout("Right", Option.getOrThrow(run.snapshot.at(Right)).count),
         readout("Armed", run.snapshot.timers.length),
-        readout("Accepted addresses", check(module.chart).manifest.accepts.join(", ")),
+        readout("Accepted addresses", compile(module.chart).manifest.accepts.join(", ")),
         readout("Left ref", run.snapshot.timers.find((m) => m.mount === mount)?.ref ?? "Inactive"),
         readout("Original ref", original),
       ],

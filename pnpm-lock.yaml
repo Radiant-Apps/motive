@@ -370,6 +370,9 @@ importers:
         specifier: 0.162.0
         version: 0.162.0
     devDependencies:
+      '@radiantops/motive':
+        specifier: workspace:*
+        version: link:../motive
       effect:
         specifier: 4.2.1
         version: 4.2.1

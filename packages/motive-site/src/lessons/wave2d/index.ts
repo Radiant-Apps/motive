@@ -1369,7 +1369,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
     summary:
       "Compare canonical manifests from fresh factory calls, track an escalated release bump, and trigger and fix each placement conflict.",
     keywords: ["compatibility", "deterministic", "factory", "identity", "migration"],
-    symbols: ["check", "Migration.canonical", "Migration.versioned"],
+    symbols: ["compile", "Migration.canonical", "Migration.versioned"],
     diagnostics: [
       "SiblingTagsMustBeDistinct",
       "EventAddressConflict",
@@ -1384,7 +1384,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
         blocks: [
           {
             _tag: "Paragraph",
-            text: "`Migration.canonical(check(chart).manifest)` serializes state paths, mounts, event addresses, and slots deterministically. Identical manifests confirm structural equivalence, not identical runtime guards or transitions, so upgrades still require `Migration.versioned` review.",
+            text: "`Statechart.make` validates the machine. To inspect its manifest, import `compile` from `@radiantops/motive/driver`. `Migration.canonical(compile(chart).manifest)` serializes state paths, mounts, event addresses, and slots in a stable order. Two machines with identical manifests can still have different guards or transitions.",
           },
           {
             _tag: "Table",
@@ -1430,8 +1430,8 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       {
         program: "identity01",
         title: "Inspect the canonical manifest",
-        body: "Decode `standard` and inspect `Migration.canonical(check(chart).manifest)` to locate the accepted `Approve` address and approval state paths.",
-        focus: ["check(chart).manifest", "Migration.canonical"],
+        body: "Decode `standard` and inspect `Migration.canonical(compile(chart).manifest)` to locate the accepted `Approve` address and approval state paths.",
+        focus: ["compile(chart).manifest", "Migration.canonical"],
         prompt: "Reveal the canonical manifest.",
         expected: "`Canonical` includes `OrderApproval.Pending`.",
         check: (s) => valueOf(s, "Canonical")?.includes("OrderApproval.Pending") === true,
@@ -1440,7 +1440,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
         program: "identity02",
         title: "Deterministic manifests across fresh factory calls",
         body: "Rebuild `standard` from fresh class declarations. Keep clocks, randomness, and mutable state out of factory functions so the canonical manifest stays identical even when class references differ.",
-        focus: ["const fresh = assemble", "Migration.canonical(check(fresh)"],
+        focus: ["const fresh = assemble", "Migration.canonical(compile(fresh)"],
         prompt: "Rebuild `standard` from fresh classes.",
         expected: "`Same root` is `false` while `Same representation` is `true`.",
         check: shows({ "Same root": "false", "Same representation": "true" }),

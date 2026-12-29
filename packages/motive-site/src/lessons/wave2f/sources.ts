@@ -1,6 +1,6 @@
 // Generated from wave2f/charts. Refresh with wave2f.test.ts --update.
 export const sources = {
-  authority: `import { Rules, State, Statechart, issues } from "@radiantops/motive"
+  authority: `import { Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
 export const Permit = Schema.TaggedStruct("Permit", { api: Schema.Boolean, identity: Schema.Boolean })
@@ -16,8 +16,7 @@ export class Revision extends State.Atomic<Revision>()("Revision", {
     })),
   ])
 }
-export const chart = Statechart.make(Revision, { accepts: [Permit] })
-export const graph = issues(chart).map((item) => item._tag)`,
+export const chart = Statechart.make(Revision, { accepts: [Permit] })`,
   badge: `import { Query, Rules, State, Statechart, StatechartEngine, View } from "@radiantops/motive"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 
@@ -194,16 +193,8 @@ const timers = { Deadline: 1000 }
 export const start = Simulator.make(SearchChart, { timers })
 export const fork = (run: Simulator.Simulator<typeof SearchChart>) =>
   Simulator.fromSnapshot(SearchChart, run.snapshot, { timers, startAt: run.now })`,
-  desk: `import {
-  type Migration,
-  Component,
-  Namespace,
-  Rules,
-  State,
-  Statechart,
-  States,
-  check,
-} from "@radiantops/motive"
+  desk: `import { type Migration, Component, Namespace, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 const Approve = Schema.TaggedStruct("Approve", {})
 const Review = Component.make(({ namespace }) => {
@@ -227,7 +218,7 @@ export class Editorial extends Review.as<Editorial>()("Editorial") {}
 export const DeskChart = Statechart.make(Desk, {
   accepts: [Legal.events.Approve, Editorial.events.Approve],
 })
-export const manifest: Migration.Manifest = check(DeskChart).manifest
+export const manifest: Migration.Manifest = compile(DeskChart).manifest
 export const legal = Namespace.prepare(Legal.events.Approve, Approve.make({}))
 export const editorial = Namespace.prepare(Editorial.events.Approve, Approve.make({}))`,
   drain: `import { Rules, State, Statechart, States } from "@radiantops/motive"

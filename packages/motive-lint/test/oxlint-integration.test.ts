@@ -106,6 +106,38 @@ it("reports the late event independently with topology disabled", () => {
   )
 })
 
+it("reports opted-in advisories at their calls without autofixing behavior", () => {
+  const source = `// 📦
+const Pay = Schema.TaggedStruct("Pay", {})
+const rules = Rules.of<typeof Invoice>()
+class Invoice extends State.Atomic<Invoice>()("Invoice") {
+  static rules = rules(this, ({ on, always }) => [
+    on(Pay),
+    on(Pay),
+    always(Invoice),
+  ])
+}
+const chart = Statechart.make(Invoice)
+`
+  const result = lint(source, {
+    preset: {
+      jsPlugins: application.jsPlugins,
+      rules: {
+        "motive/no-unsourced-listeners": "error",
+        "motive/no-shadowed-handlers": "error",
+        "motive/no-unconditional-self-loops": "error",
+      },
+    },
+    fix: true,
+  })
+  expect(result.codes).toEqual([
+    ["motive(no-shadowed-handlers)", 7],
+    ["motive(no-unconditional-self-loops)", 8],
+    ["motive(no-unsourced-listeners)", 6],
+  ])
+  expect(result.text).toBe(source)
+})
+
 it("autofixes only CS6 on all four statics and leaves CS1 through CS5 active", () => {
   const result = lint(fixture, { fix: true })
   expect(result.text).toBe(fixture.replaceAll("static readonly ", "static "))

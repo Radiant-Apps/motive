@@ -46,7 +46,7 @@ function emittedNames(file: string, seen = new Set<string>()): Set<string> {
   return names
 }
 
-it("matches runtime kinds against all 50 emitted JavaScript entry points", () => {
+it("matches runtime kinds against all 51 emitted JavaScript entry points", () => {
   expect(apiReferenceData.packages).toHaveLength(11)
   const checked = new Set<string>()
   for (const pkg of apiReferenceData.packages) {
@@ -69,7 +69,7 @@ it("matches runtime kinds against all 50 emitted JavaScript entry points", () =>
       checked.add(path.specifier)
     }
   }
-  expect(checked.size).toBe(50)
+  expect(checked.size).toBe(51)
 })
 
 const catalog = createSiteCatalog()

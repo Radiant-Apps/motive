@@ -1,4 +1,5 @@
-import { analyzeChartStyleSource, type ChartStyleDiagnostic, type ChartStyleRule } from "./style.js"
+import type { ChartAdvisories } from "./advisories.js"
+import { analyzeChartSource, analyzeChartStyleSource, type ChartDiagnostic } from "./style.js"
 
 // Keep the runtime plugin independent of Oxlint's development-only type declarations.
 interface RuleContext {
@@ -27,33 +28,47 @@ const chartShaped =
 const typedSource = /\.(?:c|m)?tsx?$/
 const declarationSource = /\.d\.(?:c|m)?ts$/
 
-// The visitors share one parse per file. Keep only the latest file to avoid unbounded growth.
-let last:
-  | {
-      readonly filename: string
-      readonly text: string
-      readonly diagnostics: ReadonlyArray<ChartStyleDiagnostic>
-    }
-  | undefined
+// Oxlint creates the active visitors before walking the program. Collect their
+// options here so the first Program visitor can do one parse for all of them.
+interface Analysis {
+  readonly filename: string
+  readonly text: string
+  options: ChartAdvisories | undefined
+  diagnostics: ReadonlyArray<ChartDiagnostic> | undefined
+}
+let last: Analysis | undefined
 
-const diagnosticsFor = (filename: string, text: string): ReadonlyArray<ChartStyleDiagnostic> => {
-  if (!typedSource.test(filename) || declarationSource.test(filename) || !chartShaped.test(text)) return []
-  if (last?.filename === filename && last.text === text) return last.diagnostics
-  const diagnostics = analyzeChartStyleSource(filename, text)
-  last = { filename, text, diagnostics }
-  return diagnostics
+function register(filename: string, text: string, advisory?: keyof ChartAdvisories) {
+  if (last?.filename !== filename || last.text !== text) {
+    if (!typedSource.test(filename) || declarationSource.test(filename) || !chartShaped.test(text)) return
+    last = { filename, text, options: undefined, diagnostics: undefined }
+  }
+  if (advisory && !last.options?.[advisory]) {
+    last.options = { ...last.options, [advisory]: true }
+    last.diagnostics = undefined
+  }
+  return last
 }
 
-const ruleFor = (rule: ChartStyleRule, description: string): Rule => ({
+const ruleFor = (
+  rule: ChartDiagnostic["rule"],
+  description: string,
+  advisory?: keyof ChartAdvisories,
+): Rule => ({
   meta: {
     type: "problem",
     docs: { description },
     ...(rule === "CS6" ? { fixable: "code" } : {}),
   },
   create(context) {
+    const file = register(context.filename, context.sourceCode.text, advisory)
     return {
       Program() {
-        for (const diagnostic of diagnosticsFor(context.filename, context.sourceCode.text)) {
+        if (!file) return
+        file.diagnostics ??= file.options
+          ? analyzeChartSource(file.filename, file.text, file.options)
+          : analyzeChartStyleSource(file.filename, file.text)
+        for (const diagnostic of file.diagnostics) {
           if (diagnostic.rule !== rule) continue
           const range: [number, number] = [diagnostic.start, diagnostic.end]
           const report = { node: { range }, message: diagnostic.message }
@@ -71,6 +86,21 @@ const ruleFor = (rule: ChartStyleRule, description: string): Rule => ({
 export default {
   meta: { name: "motive" },
   rules: {
+    "no-unsourced-listeners": ruleFor(
+      "ListenerMustHaveSource",
+      "Identify private event listeners with no sender",
+      "unsourcedListeners",
+    ),
+    "no-shadowed-handlers": ruleFor(
+      "ShadowedHandler",
+      "Identify handlers hidden by an earlier unconditional rule",
+      "shadowedHandlers",
+    ),
+    "no-unconditional-self-loops": ruleFor(
+      "UnconditionalSelfLoop",
+      "Guard eventless transitions back to the same state",
+      "unconditionalSelfLoops",
+    ),
     "chart-group-order": ruleFor(
       "CS1",
       "Keep the alphabet first, followed by each chart's citizens, states and assembly",

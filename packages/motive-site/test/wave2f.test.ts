@@ -368,6 +368,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
  import { step } from "./effect-machine.ts"
  import { AssignTicket, live } from "./workflow.ts"
  import { findings } from "./preemption.ts"
+ import { advisories } from "./advisories.ts"
  import { original, changed } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
@@ -386,6 +387,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
    resumed,
    result,
    issues: findings.map(i => i._tag),
+   advisories,
    keys: [original, changed].map(x => PrimaryKey.value(x)),
    deploy: { status: deploy.status, reached: deploy.reachability.reached },
    contention,
@@ -400,6 +402,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
     resumed: { _tag: "Assigned", assignee: "Ada" },
     result: "42/Ada",
     issues: ["ListenerAlwaysPreempted"],
+    advisories: [{ _tag: "ListenerMustHaveSource", path: "", detail: "Pay" }],
     keys: ["signoff-7", "signoff-7"],
     deploy: { status: "Passed" },
     contention: {

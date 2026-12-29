@@ -230,7 +230,7 @@ export const call = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`@radiantops/motive-lint` checks six conventions. Declare events, timers and activities, state classes, then `Statechart.make`. Put parents before children. Inside `Component.make`, return a locally declared root class with the component’s name. Match class names to state tags, avoid `Root` and `Region` suffixes, and omit redundant `readonly` on static declarations.",
+          text: "`Statechart.make` validates the machine when you create it. `@radiantops/motive-lint` checks six style conventions by default. Declare events, timers and activities, state classes, then `Statechart.make`. Put parents before children. Inside `Component.make`, return a locally declared root class with the component’s name. Match class names to state tags, avoid `Root` and `Region` suffixes, and omit redundant `readonly` on static declarations.",
         },
         {
           _tag: "Code",

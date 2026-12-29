@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { issues } from "@radiantops/motive"
+import { Statechart } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { ReadModel } from "@radiantops/motive-ui"
 import { anatomyFor } from "@radiantops/motive-workbench/Diagram"
@@ -248,7 +248,10 @@ it("connects every beat to exactly one checked chart, Playground program and sea
       expect(frame.id).toBe("beat-" + (index + 1))
       const example = catalog.getPlaygroundExample(frame.playgroundExampleId)
       if (!frame.chart || !example) throw new Error("Missing live program for " + frame.title)
-      expect(issues(frame.chart)).toEqual([])
+      expect(Statechart.isStatechart(frame.chart)).toBe(true)
+      expect(example.sourceCode).not.toMatch(
+        /import\s*\{[^}]*\b(?:check|issues)\b[^}]*\}\s*from\s*["']@radiantops\/motive["']/u,
+      )
       expect(example.chart).toBe(frame.chart)
       expect(example.lessonId).toBe(item.id)
       expect(example.beatId).toBe(frame.id)

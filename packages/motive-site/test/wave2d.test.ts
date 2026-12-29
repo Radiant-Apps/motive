@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
-  check,
   issues,
   Migration,
   Query,
@@ -34,7 +33,7 @@ import { serialize } from "../src/lessons/wave2d/inputs.js"
 import { destinationOf } from "../src/lessons/runtime.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
-import { Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
+import { compile, Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
 import * as lineage from "../src/lessons/wave2d/charts/contract04.js"
 import * as wrapper from "../src/lessons/wave2d/charts/depth01.js"
 import * as fence from "../src/lessons/wave2d/charts/depth03.js"
@@ -197,7 +196,7 @@ for (const { lesson, beat, example, id, key, exampleId } of programs) {
     if (key === "playback02") owners.push(player.remote)
     const children = new Set(
       owners.flatMap((d) =>
-        check(d).mounts.flatMap((m) => (m.site.kind === "Child" ? [m.site.spec.name] : [])),
+        compile(d).mounts.flatMap((m) => (m.site.kind === "Child" ? [m.site.spec.name] : [])),
       ),
     )
     for (const child of beat.relatedCharts ?? []) expect(children.has(child.name)).toBe(true)
@@ -1002,7 +1001,7 @@ it("retries a failing child in memory and then replaces its entire generation", 
       expect(replacement.ref).not.toBe(second.ref)
       expect(replacement.attempt).toBe(1)
       expect([retry.id, child.id]).not.toContain((yield* root.child(jobs.Jobs, "alpha")).id)
-      Snapshot.validate(check(jobs.chart), yield* root.snapshot)
+      Snapshot.validate(compile(jobs.chart), yield* root.snapshot)
     }),
   )
 })
@@ -1228,7 +1227,7 @@ it("assigns runtime reviewers without changing the live release representation",
 it("compares canonical manifests and declared message compatibility independently", () => {
   const fresh = versions.assemble("standard")
   expect(fresh.root).not.toBe(versions.chart.root)
-  expect(Migration.canonical(check(fresh).manifest)).toBe(versions.representation)
+  expect(Migration.canonical(compile(fresh).manifest)).toBe(versions.representation)
   expect(Migration.canonical(versions.next)).not.toBe(versions.representation)
   expect(versions.next.states.map((s) => s.path)).toContain("OrderApproval.Escalated")
   expect(versions.next.lineage).toMatchObject({ release: "2", build: "review" })

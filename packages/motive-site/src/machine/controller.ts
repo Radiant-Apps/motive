@@ -5,7 +5,6 @@ import {
   Statechart,
   States,
   Violation,
-  check,
   type SnapshotOf,
 } from "@radiantops/motive"
 import { DateTime, Effect, Option, Result } from "effect"
@@ -113,7 +112,7 @@ export function lawFor(tag: string): string | null {
   }
   class Candidate extends State.Atomic<Candidate>()(tag as "Candidate") {}
   try {
-    check(Statechart.make(Bay, { accepts: [GateA.events.Load, GateB.events.Load] }))
+    Statechart.make(Bay, { accepts: [GateA.events.Load, GateB.events.Load] })
     return null
   } catch (error) {
     if (error instanceof Violation) return error._tag

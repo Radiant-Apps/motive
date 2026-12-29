@@ -742,7 +742,8 @@ export const chart = assemble("escalated")
 
 export default chart
 `,
-  identity01: `import { Component, Migration, check, Rules, State, Statechart, States } from "@radiantops/motive"
+  identity01: `import { Component, Migration, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -807,12 +808,13 @@ export function assemble(value: unknown): Statechart.AnyStatechart {
   return Statechart.make(Order, { accepts: [Approve, Confirm] })
 }
 export const chart = assemble("standard")
-export const manifest = check(chart).manifest
+export const manifest = compile(chart).manifest
 export const representation = Migration.canonical(manifest)
 
 export default chart
 `,
-  identity02: `import { Component, Migration, check, Rules, State, Statechart, States } from "@radiantops/motive"
+  identity02: `import { Component, Migration, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -877,16 +879,17 @@ export function assemble(value: unknown): Statechart.AnyStatechart {
   return Statechart.make(Order, { accepts: [Approve, Confirm] })
 }
 export const chart = assemble("standard")
-export const manifest = check(chart).manifest
+export const manifest = compile(chart).manifest
 export const representation = Migration.canonical(manifest)
 export function reproduce() {
   const fresh = assemble("standard")
-  return Migration.canonical(check(fresh).manifest) === representation
+  return Migration.canonical(compile(fresh).manifest) === representation
 }
 
 export default chart
 `,
-  identity03: `import { Component, Migration, check, Rules, State, Statechart, States } from "@radiantops/motive"
+  identity03: `import { Component, Migration, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -951,18 +954,18 @@ export function assemble(value: unknown): Statechart.AnyStatechart {
   return Statechart.make(Order, { accepts: [Approve, Confirm] })
 }
 export const chart = assemble("standard")
-export const manifest = check(chart).manifest
+export const manifest = compile(chart).manifest
 export const representation = Migration.canonical(manifest)
 
 export const successor = assemble("escalated")
-export const next = Migration.versioned(check(successor).manifest, {
+export const next = Migration.versioned(compile(successor).manifest, {
   release: "2",
   build: "review",
 })
 
 export default chart
 `,
-  identity04: `import { Activity, Component, Rules, State, Statechart, States, check } from "@radiantops/motive"
+  identity04: `import { Activity, Component, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -1001,9 +1004,7 @@ export function pair(choice: Choice): Statechart.AnyStatechart {
   class Right extends second.as<Right>()("Right") {
     static rules = host(this, ({ on }) => [on(choice === "shadow" ? Approve : Reset, Right.Pending)])
   }
-  const result = Statechart.make(Reviews, { accepts: [Approve, Reset] })
-  check(result)
-  return result
+  return Statechart.make(Reviews, { accepts: [Approve, Reset] })
 }
 export const chart = pair("reuse")
 
@@ -1025,7 +1026,6 @@ export function hierarchy(kind: "sibling" | "mount" | "fixed") {
     Object.assign(Reviews, { states: Reflect.apply(States.make, States, [() => [Left, Left]]) })
   if (kind === "mount") Object.assign(Right, { states: States.make(() => [Primary]) })
   const result = Statechart.make(Reviews, { accepts: [Approve] })
-  check(result)
   return [...result.paths.values()]
 }
 
