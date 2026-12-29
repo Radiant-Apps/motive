@@ -280,9 +280,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             write("migrations/" + filename, code)
             continue
           }
-          // Compile the deliberate counterexample only in the negative pass.
-          if (filename !== "illegal-read.ts")
-            write(filename, filename === "acknowledge-step.ts" ? sendingRule(code) : code)
+          write(filename, filename === "acknowledge-step.ts" ? sendingRule(code) : code)
         }
       }
     }
@@ -426,21 +424,17 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     write("proof-error.ts", witness)
     const invalidAuth = validAuth.replace("{ authorize: requireMember }", "{}")
     write("deploy-auth-check.ts", invalidAuth)
-    const packing = catalog.getPlaygroundExample("packing-02")!.sourceCode
-    const sibling = files.get("illegal-read.ts")!
-    expect(sibling).toContain("(yield* Collecting).items")
-    const invalidProgram = packing + "\n" + sibling
-    const invalidLine = invalidProgram.slice(0, invalidProgram.lastIndexOf("Query.gen(")).split("\n").length
-    write("program-packing-02.ts", invalidProgram)
+    const composed = files.get("composed-query.ts")!
+    const bad = composed.replace(/\/\/ const bad = Query.option[\s\S]*?^\/\/ \)$/mu, (block) =>
+      block.replace(/^\/\/ /gmu, ""),
+    )
+    expect(bad).not.toBe(composed)
+    const invalidLine = bad.slice(0, bad.indexOf("Query.gen(", bad.indexOf("const bad"))).split("\n").length
+    write("composed-query.ts", bad)
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
     expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(3)
-    expectFailure(
-      invalid.diagnostics,
-      "program-packing-02.ts",
-      invalidLine,
-      /StrictReadMustBeProvablyActive.*Collecting/su,
-    )
+    expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")
       .flatMap((call, i) => (call.includes("Motive.expose") ? [i + 1] : []))
@@ -451,7 +445,12 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
       badAuthLines[0]!,
       /Property 'authorize' is missing/u,
     )
-    expectFailure(invalid.diagnostics, "proof-error.ts", line, /StrictReadMustBeProvablyActive/u)
+    expectFailure(
+      invalid.diagnostics,
+      "proof-error.ts",
+      line,
+      /StrictReadMustBeProvablyActive<"Paused", "perspective">/u,
+    )
   }, 360_000)
 })
 

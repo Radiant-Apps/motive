@@ -50,7 +50,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["data-and-queries/data-and-facets", 3],
   ["data-and-queries/queries", 2],
   ["data-and-queries/query-gen", 2],
-  ["data-and-queries/query-option", 2, "packing"],
+  ["data-and-queries/query-option", 0],
   ["data-and-queries/query-fn", 2],
   ["data-and-queries/composing-queries", 2],
   ["completion-and-history/done", 3],
@@ -214,7 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(254)
+  expect(programIds).toHaveLength(252)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
@@ -303,7 +303,7 @@ function bodyHits(records: readonly SearchEntry[], term: string) {
 }
 
 it.each([
-  ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
+  ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional"],
   ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ["releaseGrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
   ["Rules.of", "/docs/start/getting-started#beat-3"],

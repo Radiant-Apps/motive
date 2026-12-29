@@ -79,7 +79,7 @@ const featured = new Set([
 // explanation of each when that page is in the active catalog.
 const introductions = new Map([
   ["workoutcomeneedshandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
-  ["query.option", "/docs/data-and-queries/query-option#beat-2"],
+  ["query.option", "/docs/data-and-queries/query-option#strict-vs-optional"],
   ["releasegrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
   ["statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],
   ["port.make", "/docs/child-charts/ports#beat-1"],
@@ -176,7 +176,7 @@ export function querySearchIndex(
         (introductions.get(text) === record.href ||
           (scope?.[1] === "playground" &&
             text === "query.option" &&
-            record.href === "/playground?example=packing-02"))
+            record.href === "/playground?example=strict-read"))
       const tier = introduction ? 6 : tierFor(record, text, exact, titled)
       const relevance = weight + (record.title.toLowerCase() === text ? 1 : 0)
       return {

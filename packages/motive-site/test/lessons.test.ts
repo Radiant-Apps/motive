@@ -686,18 +686,34 @@ it("prepares an Account v2 restoration with a retained timer and no entry replay
   expect(result.snapshot.seq).toBe(before.snapshot.seq + 1)
 })
 
-it("projects the outer and inner Options from the same PackingList configuration", () => {
-  const run = runtime(queries, 2)
-  const strict = "Selection.option(items, snapshot)"
-  const ancestor = "Selection.option(packingItems, snapshot)"
-  expect(read(run.snapshot(), strict)).toBe('Some(["mug","tea"])')
-  expect(read(run.snapshot(), ancestor)).toBe('Some(Some(["mug","tea"]))')
-  const ready = run.dispatch("Finish")
-  expect(read(ready, strict)).toBe("None")
-  expect(read(ready, ancestor)).toBe("Some(None)")
-  expect(read(run.dispatch("Ship"), ancestor)).toBe("None")
-  expect(queries.diagnostics).toContain("StrictReadMustBeProvablyActive")
-  expect(JSON.stringify(queries.proseSections)).toContain("PackingListChart.at(Ready)")
+it("hydrates the typestate lab and switches snapshots without losing the query", async () => {
+  expect(queries).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  expect(queries.diagnostics).toEqual(
+    expect.arrayContaining([
+      "StrictReadMustBeProvablyActive",
+      "InvalidQuerySubject",
+      "StrictEachReadRequiresMountedSite",
+    ]),
+  )
+  expect(queries.proseSections[0]!.blocks[1]?._tag).toBe("Explorable")
+  const { host, click, get } = await mount(queries)
+  expect(host.querySelector(".ms-lesson-stage, .ms-eyebrow, .ms-exercises")).toBeNull()
+  const lab = '[data-explorable="absence-lab"] '
+  const select = (id: string) => click(lab + '[data-command="' + id + '"]')
+  const value = () => get(lab + '[role="status"] code').textContent
+  expect(value()).toBe("Some(None)")
+  select("Resolve")
+  await expect.poll(value).toBe("None")
+  select("workingHeader")
+  select("Assign")
+  await expect.poll(value).toBe('Some({ id: "42", assignee: Some("Sam") })')
+  expect(host.querySelectorAll(lab + ".qo-cases small")).toHaveLength(3)
+  select("rejected")
+  await expect.poll(value).toBe('StrictReadMustBeProvablyActive<"Paused", "perspective">')
+  expect(get(lab + 'button[data-command="rejected"]').getAttribute("aria-pressed")).toBe("true")
+  select("Reset")
+  await expect.poll(value).toBe("Some(None)")
+  expect(host.querySelectorAll(lab + ".qo-cases small")).toHaveLength(1)
 })
 
 it("switches all seven typed deployment plans without restarting a paused Desk", () => {
@@ -729,7 +745,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
     ],
     [checkout, [["reenter"], ["501"]]],
     [atomic, [["ClearSignal", "StopSignal"]]],
-    [queries, [["Finish"], ["Finish", "Ship"]]],
     [guards, [["0000", "1234"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
@@ -1349,8 +1364,8 @@ it("loads only the requested lesson for section, lesson and example links", asyn
   await browser.loader(route)?.()
   expect(browser.loader(route)).toBeUndefined()
   expect(browser.catalog.lessons.filter((item) => item.beats[0]?.chart)).toEqual([call])
-  await browser.loader(SiteRoute.Playground({ search: { example: "packing-02" } }))?.()
-  expect(browser.catalog.getPlaygroundExample("packing-02")?.sourceCode).toContain("Query.option")
+  await browser.loader(SiteRoute.Playground({ search: { example: "strict-read" } }))?.()
+  expect(browser.catalog.getPlaygroundExample("strict-read")?.sourceCode).toContain("Query.option")
   await browser.loader(SiteRoute.Playground({ search: { example: "resource-boundaries-01" } }))?.()
   expect(browser.catalog.getPlaygroundExample("resource-boundaries-01")?.sourceCode).toContain(
     "ThreadChart",
@@ -1368,10 +1383,7 @@ it("loads only the requested lesson for section, lesson and example links", asyn
   expect(browser.catalog.playgroundExamples).toEqual(catalog.playgroundExamples)
 })
 
-it.each([
-  [queries, "Finish", "Ready"],
-  [checkout, "submit", "Authorizing"],
-] as const)(
+it.each([[checkout, "submit", "Authorizing"]] as const)(
   "shares the running instance across readings of the same chart in $0.title",
   async (item, action, state) => {
     const { get, click, selected } = await mount(item)
@@ -1386,10 +1398,7 @@ it.each([
   },
 )
 
-it.each([
-  [queries, "Finish", "Ship"],
-  [checkout, "reenter", "501"],
-] as const)(
+it.each([[checkout, "reenter", "501"]] as const)(
   "retains mutually exclusive exercise results until reset in $0.title",
   async (item, first, second) => {
     const { host, click, selected } = await mount(item)
@@ -1638,9 +1647,9 @@ it("keeps the complete strict sibling read compiler witness open only when reque
   const item = lesson("data-and-queries/query-option")
   const sibling = item.proseSections
     .flatMap((section) => section.blocks)
-    .find((block) => block._tag === "Code" && block.filename === "illegal-read.ts")
+    .find((block) => block._tag === "Code" && block.filename === "proof-error.ts")
   if (sibling?._tag !== "Code") throw new Error("Missing strict sibling read")
-  const code = catalog.getPlaygroundExample("packing-02")!.sourceCode + "\n" + sibling.code
+  const code = sibling.code
   expect(code.split("\n").length).toBeGreaterThan(20)
   const { host } = await render({
     ...item,
@@ -1657,9 +1666,9 @@ it("keeps the complete strict sibling read compiler witness open only when reque
   })
   const section = element(host, "#witness")
   const open = element(section, ":scope > figure")
-  expect(open.textContent).toContain("illegal-read.ts")
-  expect(open.textContent).toContain("PackingListChart.at(Ready).select(")
-  expect(open.textContent).toContain("(yield* Collecting).items")
+  expect(open.textContent).toContain("proof-error.ts")
+  expect(open.textContent).toContain("TicketChart.at(Assigned).select(")
+  expect(open.textContent).toContain("(yield* Paused).reason")
   expect([...open.querySelectorAll(".ms-source")].map((line) => line.textContent).join("\n")).toBe(code)
   expect(section.querySelectorAll("details.ms-source-fold")).toHaveLength(1)
   expect(element(section, "summary").textContent).toContain("fold.ts")
@@ -1791,7 +1800,7 @@ it.each(["cold", "visited"])(
   "hydrates and switches a cross-lesson variant with a %s catalog",
   async (visit) => {
     const browser = createBrowserCatalog()
-    const foreign = catalog.getPlaygroundExample("packing-02")!
+    const foreign = catalog.getPlaygroundExample("queries-02")!
     if (visit === "visited")
       await browser.loader(SiteRoute.Playground({ search: { example: foreign.id } }))?.()
     await browser.loader(Option.getOrThrow(SiteRoute.parse("/docs/" + checkout.id)))?.()
@@ -1804,7 +1813,7 @@ it.each(["cold", "visited"])(
     const missing = { ...base, playgroundExampleId: foreign.id }
     for (const view of [catalog, browser.catalog]) {
       expect(() => lessonSource({ lesson: checkout, catalog: view }, original, missing)).toThrow(
-        /complete sourceCode for packing-02/u,
+        /complete sourceCode for queries-02/u,
       )
     }
     expect(() =>
