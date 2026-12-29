@@ -23,6 +23,59 @@ env:
   PLAYWRIGHT_VERSION: "1.66.1"
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      site_only: ${{ steps.changes.outputs.site_only }}
+      cluster: ${{ steps.changes.outputs.cluster }}
+      alchemy: ${{ steps.changes.outputs.alchemy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Select site checks and planted faults
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELEASE: ${{ inputs.release == true }}
+        run: |
+          set -euo pipefail
+          site_only=false
+          alchemy=true
+          cluster=true
+          # Compare the tested merge with its base. Count both sides of renames.
+          paths="$RUNNER_TEMP/changed-paths"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$RELEASE" == false && -n "$BASE_SHA" ]] &&
+            git diff --no-renames --name-only -z "$BASE_SHA" HEAD -- > "$paths" && [[ -s "$paths" ]]; then
+            site_only=true
+            while IFS= read -r -d '' path; do
+              if [[ ! "$path" =~ ^packages/motive-site/(src|test|scripts|public)/ ]]; then
+                site_only=false
+                break
+              fi
+            done < "$paths"
+            if git diff --quiet "$BASE_SHA" HEAD -- \
+              packages/motive packages/motive-{alchemy,storage,cluster,rpc,browser,ui} \
+              scripts starters .github/workflows package.json pnpm-lock.yaml pnpm-workspace.yaml \
+              'tsconfig*.json' 'vitest.config.*' .npmrc mise.toml CHANGELOG.md RELEASING.md; then
+              alchemy=false
+            fi
+            if git diff --quiet "$BASE_SHA" HEAD -- \
+              packages/motive packages/motive-storage packages/motive-cluster \
+              scripts/shard.ts package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
+              .github/workflows/ci.yml .github/workflows/cluster-falsify.yml; then
+              cluster=false
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch && "$RELEASE" == false ]]; then
+            cluster=false
+          fi
+          echo "site_only=$site_only" >> "$GITHUB_OUTPUT"
+          echo "alchemy=$alchemy" >> "$GITHUB_OUTPUT"
+          echo "cluster=$cluster" >> "$GITHUB_OUTPUT"
+
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -53,6 +106,8 @@ jobs:
           node packages/motive-lint/dist/cli.js starters/ticket-alchemy/alchemy.run.ts starters/ticket-alchemy/src/*.ts starters/browser-workbench/src/*.ts
 
   test-sqlite:
+    needs: changes
+    if: &full needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -61,11 +116,6 @@ jobs:
         # The oldest supported Node and the workspace pin.
         node: ["24.12.0", "26.15.1"]
         shard: [1, 2, 3, 4, 5, 6]
-        include:
-          - node: "26.15.1"
-            shard: stacks
-          - node: "26.15.1"
-            shard: examples
     steps:
       - *checkout
       - *pnpm
@@ -75,22 +125,43 @@ jobs:
           node-version: ${{ matrix.node }}
       - *install
       - run: pnpm run build
-      # Split the two expensive compiler suites on Node 26. Keep the copied
-      # programs, browser bundle and Node entry points on both runtimes.
-      - shell: bash
-        run: |
-          docs=packages/motive-site/test/docs-compile.test.ts
-          stacks='checks all seven stacks'
-          case "${{ matrix.shard }}" in
-            stacks) pnpm exec vitest run "$docs" -t "$stacks" ;;
-            examples) pnpm exec vitest run "$docs" -t "^(?!.*$stacks)" ;;
-            *) pnpm exec vitest run --maxWorkers=3 --shard=${{ matrix.shard }}/6 --exclude "$docs" ;;
-          esac
-          if [[ "${{ matrix.node }}" == 24.* && "${{ matrix.shard }}" == 1 ]]; then
-            pnpm exec vitest run "$docs" -t '^(?!.*(checks all seven stacks|compiles every lesson program))'
-          fi
+      - run: pnpm exec vitest run --maxWorkers=3 --shard=${{ matrix.shard }}/6 --exclude packages/motive-site/test/docs-compile.test.ts
+      - if: matrix.node == '24.12.0' && matrix.shard == 1
+        run: &docs-node24 pnpm exec vitest run packages/motive-site/test/docs-compile.test.ts -t '^(?!.*(checks all seven stacks|compiles every lesson program))'
+
+  # Always run the two compiler suites. On site-only PRs replace the workspace
+  # Vitest shards with the same site tests on both supported Node versions.
+  test-site:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.changes.outputs.site_only == 'true' && '["stacks","examples","node24","node26"]' || '["stacks","examples"]') }}
+    steps:
+      - *checkout
+      - *pnpm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          cache: "pnpm"
+          node-version: ${{ matrix.suite == 'node24' && '24.12.0' || '26.15.1' }}
+      - *install
+      - run: pnpm run build
+      - if: matrix.suite == 'stacks'
+        run: pnpm exec vitest run packages/motive-site/test/docs-compile.test.ts -t 'checks all seven stacks'
+      - if: matrix.suite == 'examples'
+        run: pnpm exec vitest run packages/motive-site/test/docs-compile.test.ts -t '^(?!.*checks all seven stacks)'
+      - if: matrix.suite == 'node24' || matrix.suite == 'node26'
+        run: pnpm exec vitest run packages/motive-site/test/ --maxWorkers=3 --exclude packages/motive-site/test/docs-compile.test.ts
+      - if: matrix.suite == 'node24'
+        run: *docs-node24
+      - if: matrix.suite == 'node26'
+        run: node scripts/verify-release.ts --only hygiene
 
   test-postgres:
+    needs: changes
+    if: *full
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -125,6 +196,8 @@ jobs:
           PGPASSWORD: "motive-ci-disposable"
 
   release-verify:
+    needs: changes
+    if: *full
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -191,45 +264,12 @@ jobs:
 
   alchemy-falsify:
     needs: changes
-    if: needs.changes.outputs.alchemy == 'true'
+    if: needs.changes.outputs.alchemy == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/alchemy-falsify.yml
 
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      cluster: ${{ steps.changes.outputs.cluster }}
-      alchemy: ${{ steps.changes.outputs.alchemy }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Decide which planted faults to run
-        id: changes
-        shell: bash
-        run: |
-          # The first parent of the PR merge is its base. If Git cannot compare them, run the proof.
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-            packages/motive packages/motive-{alchemy,storage,cluster,rpc,browser,ui} \
-            scripts starters .github/workflows package.json pnpm-lock.yaml pnpm-workspace.yaml \
-            'tsconfig*.json' 'vitest.config.*' .npmrc mise.toml CHANGELOG.md RELEASING.md; then
-            echo "alchemy=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "alchemy=true" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
-            echo "cluster=false" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-            packages/motive packages/motive-storage packages/motive-cluster \
-            scripts/shard.ts package.json pnpm-lock.yaml pnpm-workspace.yaml 'tsconfig*.json' \
-            .github/workflows/ci.yml .github/workflows/cluster-falsify.yml; then
-            echo "cluster=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "cluster=true" >> "$GITHUB_OUTPUT"
-          fi
-
   core-falsify:
+    needs: changes
+    if: *full
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -244,6 +284,8 @@ jobs:
       - run: pnpm run falsify
 
   ui-falsify:
+    needs: changes
+    if: *full
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -416,6 +458,7 @@ jobs:
       - quality
       - site-build
       - site-build-macos
+      - test-site
       - test-sqlite
       - test-postgres
       - release-verify
@@ -433,7 +476,11 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           SITE_BUILD: ${{ needs.site-build.result }}
           SITE_BUILD_MACOS: ${{ needs.site-build-macos.result }}
+          SITE_ONLY: ${{ needs.changes.outputs.site_only }}
           ALCHEMY_REQUIRED: ${{ needs.changes.outputs.alchemy }}
+          CLUSTER_REQUIRED: ${{ needs.changes.outputs.cluster }}
+          RELEASE: ${{ inputs.release == true }}
+          TEST_SITE: ${{ needs.test-site.result }}
           QUALITY: ${{ needs.quality.result }}
           TEST_SQLITE: ${{ needs.test-sqlite.result }}
           TEST_POSTGRES: ${{ needs.test-postgres.result }}
@@ -441,36 +488,47 @@ jobs:
           ALCHEMY_FALSIFY: ${{ needs.alchemy-falsify.result }}
           CORE_FALSIFY: ${{ needs.core-falsify.result }}
           UI_FALSIFY: ${{ needs.ui-falsify.result }}
-          CLUSTER_REQUIRED: ${{ needs.changes.outputs.cluster }}
           CLUSTER_FALSIFY: ${{ needs.cluster-falsify.result }}
           DOCKER_REPLACEMENT: ${{ needs.docker-replacement.result }}
           CHROMIUM: ${{ needs.chromium.result }}
           CHROMIUM_MACHINE: ${{ needs.chromium-machine.result }}
         run: |
           set -euo pipefail
-          for check in CHANGES SITE_BUILD SITE_BUILD_MACOS QUALITY TEST_SQLITE TEST_POSTGRES RELEASE_VERIFY CORE_FALSIFY UI_FALSIFY CHROMIUM CHROMIUM_MACHINE; do
+          case "$SITE_ONLY:$GITHUB_EVENT_NAME:$RELEASE" in
+            false:*|true:pull_request:false) ;;
+            *) echo "Invalid site-only classification: $SITE_ONLY" >&2; exit 1 ;;
+          esac
+          for check in CHANGES SITE_BUILD SITE_BUILD_MACOS QUALITY TEST_SITE CHROMIUM CHROMIUM_MACHINE; do
             if [ "${!check}" != "success" ]; then
               echo "$check failed with result: ${!check}" >&2
               exit 1
             fi
           done
-          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$ALCHEMY_REQUIRED" != true ]; then
-            echo "Alchemy must run outside pull requests" >&2
-            exit 1
-          fi
-          for proof in ALCHEMY CLUSTER; do
-            required=${proof}_REQUIRED
-            result=${proof}_FALSIFY
-            case "${!required}:${!result}" in
-              true:success|false:success|false:skipped) ;;
+          for check in TEST_SQLITE TEST_POSTGRES RELEASE_VERIFY CORE_FALSIFY UI_FALSIFY; do
+            case "$SITE_ONLY:${!check}" in
+              *:success|true:skipped) ;;
               *)
-                echo "$result failed with result: ${!result} (required: ${!required})" >&2
+                echo "$check failed with result: ${!check}" >&2
                 exit 1
                 ;;
             esac
           done
+          for proof in ALCHEMY CLUSTER; do
+            required=${proof}_REQUIRED
+            result=${proof}_FALSIFY
+            case "${!required}:${!result}" in
+              true:success|false:success) continue ;;
+              false:skipped)
+                case "$RELEASE:$GITHUB_EVENT_NAME:$GITHUB_REF_TYPE:$proof" in
+                  false:pull_request:*|false:push:branch:CLUSTER) continue ;;
+                esac
+                ;;
+            esac
+            echo "$result failed with result: ${!result} (required: ${!required})" >&2
+            exit 1
+          done
           case "$GITHUB_EVENT_NAME:$DOCKER_REPLACEMENT" in
-            *:success|pull_request:skipped|schedule:skipped) ;;
+            *:success|pull_request:skipped|schedule:skipped|workflow_call:skipped) ;;
             *)
               echo "DOCKER_REPLACEMENT failed with result: $DOCKER_REPLACEMENT" >&2
               exit 1
