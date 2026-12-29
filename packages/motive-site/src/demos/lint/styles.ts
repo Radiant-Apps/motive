@@ -6,7 +6,7 @@ export const styles = `@layer site-components {
   .ms-lesson-article .ms-lesson-intro .ms-deck { max-inline-size: 80ch; }
   .ms-lesson-prose .ms-prose > section > p { max-inline-size: 68ch; font-size: clamp(16px,1.25vw,17px); }
   .ms-prose .ms-callout { font-size: 16px; }
-  .ms-prose :is(p,li) a { padding-block: 2px; }
+  .ms-prose :is(p,li) a { padding-block: 3px; }
   .ms-prose .ms-inline-code { box-decoration-break: slice; overflow-wrap: anywhere; }
   .ms-prose .ms-inline-code[data-short-code] { white-space: nowrap; }
   .ms-prose .ms-inline-code[data-short-code] wbr { display: none; }
