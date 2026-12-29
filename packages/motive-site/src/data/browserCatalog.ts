@@ -93,7 +93,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "run-and-observe/persistence-and-recovery": async () =>
     (await import("../lessons/persistence.js")).persistence,
   "versioning-and-migrations/migrations": async () => (await import("../lessons/migrations.js")).migrations,
-  "resource-boundaries/overview": resources,
+  "resource-boundaries/overview": async () =>
+    (await import("../lessons/wave2d/resourceOverview.js")).resourceOverview,
   "resource-boundaries/confidential-and-external-data": resources,
   "resource-boundaries/durable-keys-and-resource-input": resources,
   "resource-boundaries/durable-publication-with-resource-output": resources,

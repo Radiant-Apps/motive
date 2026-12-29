@@ -98,7 +98,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["multiplicity/membership-epochs", 2],
   ["multiplicity/member-outcomes-and-aggregate-barriers", 3],
   ["multiplicity/dynamic-family-views", 2],
-  ["resource-boundaries/overview", 1, "resource-boundaries"],
+  ["resource-boundaries/overview", 0],
   ["resource-boundaries/confidential-and-external-data", 3],
   ["resource-boundaries/durable-keys-and-resource-input", 2],
   ["resource-boundaries/scoped-acquisition-and-release", 3, "draft"],
@@ -173,6 +173,7 @@ const programIds = [
   "migration-commit-01",
   "review-01",
   "review-02",
+  "resource-boundaries-01",
   "choose-an-engine-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
@@ -270,6 +271,17 @@ it.each(published.map(([id, count]) => [id, count] as const))(
     }
   },
 )
+
+it("indexes the Resource overview workbench and standalone program without a phantom step", () => {
+  const id = "resource-boundaries/overview"
+  const lesson = catalog.getLesson(id)!
+  expect(lesson.pageLayout).toBe("reference")
+  expect(lesson.proseSections.flatMap((s) => s.blocks).some((b) => b._tag === "Explorable")).toBe(true)
+  expect(catalog.getPlaygroundExample("resource-boundaries-01")?.lessonId).toBe(id)
+  const links = index.records.map(({ href }) => href)
+  expect(links).toContain("/docs/" + id + "#overview-boundary")
+  expect(links).not.toContain("/docs/" + id + "#beat-1")
+})
 
 function bodyHits(records: readonly SearchEntry[], term: string) {
   const passages = records.map(({ id, kind, body, href }) => ({

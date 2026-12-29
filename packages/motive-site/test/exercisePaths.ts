@@ -135,7 +135,7 @@ export const paths: Record<keyof typeof sources, string> = {
 }
 
 export const resourceSyllabus = [
-  ["resource-boundaries/overview", "overview", 1],
+  ["resource-boundaries/overview", "overview", 0],
   ["resource-boundaries/confidential-and-external-data", "private", 3],
   ["resource-boundaries/durable-keys-and-resource-input", "input", 2],
   ["resource-boundaries/durable-publication-with-resource-output", "output", 3],
@@ -156,7 +156,6 @@ export const resourceSyllabus = [
   ["components/parameterization-safety-and-identity", "identity", 4],
 ] as const
 export const wave2dPaths = {
-  overview01: "crash recover",
   private01: "field",
   private02: "mount",
   private03: "count",

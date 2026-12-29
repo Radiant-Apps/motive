@@ -3,6 +3,10 @@
   "printWidth": 108,
   "overrides": [
     {
+      "files": ["packages/motive-site/src/lessons/wave2d/charts/overview01.ts"],
+      "options": { "printWidth": 84 }
+    },
+    {
       "files": [
         "packages/motive-site/src/lessons/charts/{checkout,approval,orderChart,chargeSimulation}.ts"
       ],

@@ -1,112 +1,19 @@
 import { ResourceProtocol } from "@radiantops/motive/driver"
-import { Selection, type Frame } from "@radiantops/motive"
+import { Selection } from "@radiantops/motive"
 import { Effect, Exit, Option, Schema } from "effect"
 import { readout } from "../runtime.js"
 import { control, lab, law, request, Run } from "./lab.js"
-import * as copy from "./charts/overview01.js"
+import { serialize } from "./serialize.js"
+export { serialize } from "./serialize.js"
 import * as unsafe from "./charts/private01.js"
 import * as mount from "./charts/private02.js"
 import * as words from "./charts/private03.js"
 import * as single from "./charts/input01.js"
 import * as nested from "./charts/input02.js"
 
-// The program and Resource definitions are executable declarations. Serialize
-// the instance data, including all work, grants and provider records.
-export function serialize(frame: Frame) {
-  const { program: _program, ...data } = frame
-  return JSON.stringify({
-    ...data,
-    facets: {
-      ...data.facets,
-      providers: Object.values(frame.facets.providers).map(({ resource, ...p }) => ({
-        ...p,
-        resource: resource.tag,
-      })),
-    },
-  })
-}
 function matches(text: string) {
   return text.split(words.sentinel).length - 1
 }
-function open(frame: Frame) {
-  const doc = copy.openDraft(request(frame).key)
-  return { doc, material: copy.stage(doc) }
-}
-const overview01 = lab(copy.chart, () => {
-  const run = new Run(copy.chart)
-  const original = request(run.snapshot)
-  let local: ReturnType<typeof open> | undefined = open(run.snapshot)
-  let crashed = false
-  let direction: "Input" | "Output" | undefined
-  let askKey = false
-  let feedback = "Choose Input or Output"
-  function inspect(directionName: "Input" | "Output") {
-    direction = directionName
-    askKey = false
-    feedback = directionName === "Input" ? "Does the bearer token cross?" : "Does the staging text cross?"
-  }
-  function classify(durable: boolean) {
-    const sample = askKey ? original.key : direction === "Input" ? local!.doc.bearer : local!.material.text
-    const saved = serialize(run.snapshot).includes(sample)
-    feedback = (saved === durable ? "Correct · " : "Try again · ") + (saved ? "Saved" : "Process-local")
-    if (saved === durable && direction === "Input" && !askKey) {
-      askKey = true
-      feedback += " · What about draft.md?"
-    }
-  }
-  return () => {
-    const key = Option.getOrThrow(run.snapshot.at(copy.Copier)).copy
-    const claim = run.member?.claims?.[0]
-    return {
-      run,
-      controls: [
-        control("input", "Inspect Input", !!claim, () => inspect("Input")),
-        control("output", "Inspect Output", !!claim, () => inspect("Output")),
-        control("saved", "Saved", !!local && !!direction, () => classify(true)),
-        control("local", "Process-local", !!local && !!direction, () => classify(false)),
-        control("crash", "Lose process", !!local && !crashed, () => {
-          local = undefined
-          crashed = true
-          run.restore()
-        }),
-        control("recover", "Reacquire", !local && !!claim, () => {
-          local = open(run.snapshot)
-        }),
-        control(
-          "publish",
-          "Publish copy",
-          !!local,
-          () => {
-            run.finish(Exit.succeed({ copy: "copy-1" }))
-            run.confirm(run.member.publications![0]!)
-            local = undefined
-          },
-          "resolve",
-        ),
-      ],
-      rows: [
-        readout("Direction", direction ?? "Choose a direction"),
-        readout("Classify", local ? feedback : "Local scope closed"),
-        readout(
-          "Crosses checkpoint",
-          direction === "Input"
-            ? "Key and admitted grant"
-            : direction === "Output"
-              ? "Committed publication key"
-              : "Select Input or Output",
-        ),
-        readout("Draft key", typeof claim?.key === "string" ? claim.key : "Closed"),
-        readout("Original grant", claim?.grant.id === original.grant.id ? "Held" : "Released"),
-        readout("Published key", key ?? "Pending"),
-        readout("Local text", local?.doc.text ?? "Absent"),
-        readout("Bearer token", local?.doc.bearer ?? "Absent"),
-        readout("File handle", local ? "Open · " + local.doc.handle.read() : "Absent"),
-        readout("Staging material", local?.material.text ?? "Absent"),
-        readout("Process", crashed ? (local ? "Reacquired" : key ? "Finished" : "Lost") : "Original"),
-      ],
-    }
-  }
-})
 const private01 = lab(unsafe.chart, () => {
   let leak = false
   let run = new Run(unsafe.chart, false)
@@ -254,4 +161,4 @@ const input02 = lab(nested.chart, () => {
     }
   }
 })
-export const inputs = { overview01, private01, private02, private03, input01, input02 }
+export const inputs = { private01, private02, private03, input01, input02 }

@@ -16,8 +16,10 @@ import ts from "typescript-ts6"
 import { expect, expectTypeOf, it, onTestFinished } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
-import { wave2dLessons } from "../src/lessons/wave2d/index.js"
-import { sources } from "../src/lessons/wave2d/sources.js"
+import { resourceOverview } from "../src/lessons/wave2d/resourceOverview.js"
+import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
+import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
+import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
 import * as docs from "../src/lessons/wave2d/charts/input02.js"
@@ -51,13 +53,15 @@ import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
+const sources = { overview01, ...otherSources }
+const wave2dLessons = [resourceOverview, ...rest]
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
 const programs = wave2dLessons.flatMap(({ lesson, examples }, i) => {
   const [id, base] = syllabus[i]!
   return lesson.beats.map((beat, index) => {
     const number = String(index + 1).padStart(2, "0")
-    const key = (base + number) as keyof typeof sources
+    const key = (base + number) as keyof typeof paths
     return {
       lesson,
       beat,
@@ -85,10 +89,18 @@ function literal(value: string) {
 it("derives the entire source catalog verbatim from the compiled chart modules", async () => {
   const folder = join(root, "charts")
   const files = readdirSync(folder).sort()
-  expect(files).toEqual(programs.map((p) => p.key + ".ts").sort())
+  expect(files).toEqual(["overview01.ts", ...programs.map((p) => p.key + ".ts")].sort())
+  const header = "// Generated from charts by wave2d.test.ts --update.\n"
+  const overview =
+    header +
+    "export const overview01 = " +
+    literal(readFileSync(join(folder, "overview01.ts"), "utf8").trimEnd()) +
+    "\n"
+  await expect(overview).toMatchFileSnapshot("../src/lessons/wave2d/overviewSource.ts")
   const generated =
     "// Generated from charts by wave2d.test.ts --update.\nexport const sources = {\n" +
     files
+      .filter((f) => f !== "overview01.ts")
       .map((f) => "  " + f.slice(0, -3) + ": " + literal(readFileSync(join(folder, f), "utf8")) + ",\n")
       .join("") +
     "}\n"
@@ -112,8 +124,12 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the canonical nineteen lessons and fifty-five browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(55)
-  expect(programs.map((p) => p.example.id)).toEqual([
+  expect(resourceOverview.examples).toMatchObject([
+    { id: "resource-boundaries-01", filename: "thread.ts", sourceCode: overview01, mode: "browser" },
+  ])
+  expect(resourceOverview.examples[0]?.beatId).toBeUndefined()
+  expect(issues(resourceOverview.examples[0]!.chart!)).toEqual([])
+  expect(wave2dLessons.flatMap((p) => p.examples.map((e) => e.id))).toEqual([
     "resource-boundaries-01",
     "confidential-and-external-data-01",
     "confidential-and-external-data-02",
@@ -173,7 +189,7 @@ it("publishes the canonical nineteen lessons and fifty-five browser programs in 
   for (const [i, { lesson, examples }] of wave2dLessons.entries()) {
     expect(lesson.title).toBe(curriculum.flatMap((s) => s.pages).find((p) => p.id === lesson.id)?.title)
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
-    expect(examples).toHaveLength(lesson.beats.length)
+    expect(examples.filter((example) => example.beatId)).toHaveLength(lesson.beats.length)
     expect(lesson.exercises.map((e) => e.beatId)).toEqual(lesson.beats.map((beat) => beat.id))
   }
 })
@@ -286,21 +302,7 @@ function inspect(key: keyof typeof sources, sequence = "") {
   return Object.fromEntries(run.snapshot().readouts.map((r) => [r.label, r.value]))
 }
 
-it("drops process material, reacquires the saved claim and publishes only a key", () => {
-  expect(inspect("overview01", "input local saved").Classify).toBe("Correct · Saved")
-  expect(inspect("overview01", "output saved").Classify).toBe("Try again · Process-local")
-  expect(inspect("overview01", "input crash")).toMatchObject({
-    "Original grant": "Held",
-    "Draft key": "draft.md",
-    "Local text": "Absent",
-    "Bearer token": "Absent",
-    "File handle": "Absent",
-    "Staging material": "Absent",
-  })
-  expect(inspect("overview01", "crash recover output publish")).toMatchObject({
-    "Original grant": "Released",
-    "Published key": "copy-1",
-  })
+it("keeps the private draft out of all four serialized surfaces", () => {
   expect(inspect("private01", "field key")["Snapshot matches"]).toBe("0")
   expect(inspect("private03", "count")).toMatchObject({
     "Handler input": expect.stringContaining(draft.sentinel),

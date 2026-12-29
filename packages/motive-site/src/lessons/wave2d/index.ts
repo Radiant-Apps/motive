@@ -75,56 +75,6 @@ function shows(fields: Readonly<Record<string, string>>) {
 
 export const wave2dLessons: readonly PublishedLesson[] = [
   page({
-    id: "resource-boundaries/overview",
-    title: "Resource Boundaries",
-    deck: "Keep process-local handles and sensitive payloads outside durable checkpoints by storing only canonical resource keys.",
-    summary:
-      "Compare Resource.Input and Resource.Output, simulate a process crash mid-copy, and reacquire the draft from its saved grant.",
-    keywords: ["checkpoint", "grant", "process loss", "file handle", "staging"],
-    symbols: ["DraftFile.Input", "PublishedCopy.Output", "Resource.make"],
-    diagnostics: [],
-    boundaryCards: [
-      {
-        title: "Resource.Input vs. Resource.Output",
-        columns: [
-          {
-            title: "Input",
-            items: ["Store a durable key claim", "Acquire a process-local handle inside the handler"],
-          },
-          {
-            title: "Output",
-            items: ["Stage handler output out of band", "Commit a durable key and confirm publication"],
-          },
-        ],
-        caption:
-          "A replacement process can reopen a draft from its grant or finish a committed publication.",
-      },
-    ],
-    proseSections: [
-      {
-        id: "overview-boundary",
-        heading: "Recovering handles after a process restart",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "When a process restarts mid-copy, the replacement uses the persisted grant to ask the provider for a fresh handle, and only a committed output key identifies the published copy. Keeping handles behind a `Resource` keeps them out of checkpoints, while bearer tokens and secrets must also stay out of resource keys, state fields, and logs.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "overview01",
-        title: "Input and Output across a simulated process restart",
-        body: "Select `Input` or `Output` and simulate a process loss before publication. The local handle and staging buffer disappear, while the durable `draft.md` grant lets the replacement process reacquire the draft.",
-        focus: ["document: DraftFile.Input", "copy: PublishedCopy.Output"],
-        prompt: "Simulate process loss and reacquire the draft.",
-        expected: "`Process` is `Reacquired` and `Original grant` stays `Held`.",
-        check: shows({ Process: "Reacquired", "Original grant": "Held" }),
-      },
-    ],
-  }),
-  page({
     id: "resource-boundaries/confidential-and-external-data",
     title: "Confidential & External Data",
     deck: "Pass confidential documents through Resource.Input so handlers can read them without writing their contents into durable snapshots.",
