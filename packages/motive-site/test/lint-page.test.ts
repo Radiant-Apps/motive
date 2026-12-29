@@ -48,6 +48,11 @@ it("publishes a single searchable inspector without legacy beats or exercises", 
   const lesson = catalog.getLesson("lint/overview")!
   expect(lesson).toMatchObject({ pageLayout: "hub", beats: [], exercises: [] })
   const blocks = lesson.proseSections.flatMap((section) => section.blocks)
+  expect(blocks.slice(0, 3).map((block) => block._tag)).toEqual(["Paragraph", "Explorable", "Table"])
+  const commands = blocks.filter((block) => block._tag === "Code").map((block) => block.code)
+  expect(commands.join("\n")).toContain(
+    "--allow-api-changes --allow-identity-changes src/charts/invoice.ts e2e/billing.ts",
+  )
   const labs = blocks.filter((b) => b._tag === "Explorable")
   expect(labs).toHaveLength(1)
   const { outcome } = labs[0]!
@@ -80,17 +85,36 @@ it("hydrates live preset severities, reveals a diagnostic and rewrites the consu
   )
   await Effect.runPromise(app.adopted)
   const lab = host.querySelector('[data-explorable="lint-analyzer"]')!
-  const click = (name: string) =>
-    Array.from(lab.querySelectorAll("button"))
-      .find((b) => b.textContent === name)!
-      .click()
+  const button = (name: string) =>
+    Array.from(lab.querySelectorAll("button")).find((b) => b.textContent === name)!
+  const click = (name: string) => button(name).click()
+  const command = () => lab.querySelector(".lint-command code")?.textContent
+  const preserveName = 'Statechart.named(newInvoice, "InvoiceRoot")'
+  expect(article.querySelector("#fix-authority")?.textContent).toContain(preserveName)
+  expect(button("Reset").disabled).toBe(true)
   for (const [name, preset] of Object.entries({ recommended, migration, application })) {
     click(name)
     const levels = exhibits.diagnostics.map((d) => preset.rules[rules[d.rule]] ?? "off")
     await expect
       .poll(() => Array.from(lab.querySelectorAll<HTMLElement>(".lint-finding"), (b) => b.dataset.severity))
       .toEqual(levels)
+    expect(command()).toBe("oxlint invoice.ts billing.ts")
+    const preview = lab.querySelector(".lint-command")?.textContent
+    expect(preview).toContain("Oxlint preset preview · " + name)
+    expect(preview).toContain(
+      name === "migration"
+        ? "9 warnings · exit 0"
+        : name === "recommended"
+          ? "4 errors · exit 1"
+          : "9 errors · exit 1",
+    )
   }
+  click("billing.ts")
+  await expect.poll(() => lab.textContent).toContain("billing.ts · 0 findings (consumer file)")
+  expect(lab.querySelector(".lint-finding")).toBeNull()
+  expect(button("Reset").disabled).toBe(false)
+  click("Reset")
+  await expect.poll(() => button("Reset").disabled).toBe(true)
   lab.querySelectorAll<HTMLButtonElement>(".lint-finding")[2]!.click()
   await expect
     .poll(() => lab.querySelector("[data-current]")?.textContent)
@@ -104,6 +128,11 @@ it("hydrates live preset severities, reveals a diagnostic and rewrites the consu
   click("--allow-api-changes")
   await expect.poll(() => lab.textContent).toContain("migrationFixAuthority")
   expect(lab.textContent).toContain("Stored checkpoints rewritten: 0")
+  expect(lab.querySelector(".lint-checkpoints")?.textContent).toContain(preserveName)
+  expect(command()).toBe(
+    "motive-lint --fix --allow-api-changes --allow-identity-changes invoice.ts billing.ts",
+  )
+  expect(button("billing.ts").getAttribute("aria-label")).toBe("billing.ts (changed)")
   const code = Array.from(
     lab.querySelectorAll('.lint-line:not([data-mark="-"]) code'),
     (line) => line.textContent,
@@ -111,4 +140,6 @@ it("hydrates live preset severities, reveals a diagnostic and rewrites the consu
   expect(code).toBe(exhibits.runs.migration.files["billing.ts"].trimEnd())
   click("Reset")
   await expect.poll(() => lab.textContent).toContain("sourceFixAuthority")
+  expect(button("Reset").disabled).toBe(true)
+  expect(command()).toBe("motive-lint --fix invoice.ts billing.ts")
 }, 20000)

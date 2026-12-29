@@ -18,7 +18,7 @@ export const lint = defineLesson({
   title: "Chart Style & Linting",
   pageLayout: "hub",
   examplePrefix: "lint",
-  deck: "Keep state machine files readable with @radiantops/motive-lint and Oxlint presets, while keeping safe source autofixes separate from export renames and durable tag migrations.",
+  deck: "Compare the six style rules in Oxlint and see which changes `motive-lint --fix` can make without renaming an export or changing a stored tag.",
   summary:
     "Enforce root-first state machine layout and naming with CS1-CS6, compare Oxlint presets, run optional listener and rule advisories, and control motive-lint --fix authority flags.",
   keywords: [
@@ -62,17 +62,26 @@ export const lint = defineLesson({
   exercises: [],
   proseSections: [
     {
-      id: "style-rules",
-      heading: "Why chart style rules exist",
+      id: "analyzer-explorable",
+      heading: "Inspect diagnostics and fix authority",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "TypeScript already checks your state reads, event payloads, and transition targets, and `Statechart.make` checks the whole graph when you assemble the state machine. `@radiantops/motive-lint` checks the conventions that help a teammate read a 200-line state machine top to bottom and refactor it safely months later.",
+          text: 'Production logs show `"Pending"`. In the state machine, the class is called `Waiting`. Pick an Oxlint preset to see which mismatches it flags in `invoice.ts`. Then switch to `--fix` to see how a rename affects the code that imports it in `billing.ts`.',
         },
         {
-          _tag: "Paragraph",
-          text: 'Because `States.make(() => [Draft, Pending, Paid])` is lazy, TypeScript lets you put child states above their parent, scatter event schemas at the bottom of the file, or name a class `Waiting` while its persisted tag is `"Pending"`. Once a state machine has a dozen states and production logs start printing `"Pending"`, every mismatch between source layout, class names, and string tags turns into mental translation.',
+          _tag: "Explorable",
+          render: renderLint,
+          title: "Oxlint presets and motive-lint fixes",
+          outcome:
+            "On invoice.ts and its consumer billing.ts, default motive-lint --fix (sourceFixAuthority) removes redundant readonly from static states (CS6), renames private Waiting to Pending (CS4), renames private StampMaker to Stamp (CS3), and reorders events and states (CS1, CS2) while refusing exported DraftState, private PaidRegion, and exported InvoiceRoot. Adding --allow-api-changes renames exported DraftState to Draft across both files without changing durable tags. Adding --allow-identity-changes strips Region from private PaidRegion and emits a StateTag migration manifest. Both flags together (migrationFixAuthority) additionally rename InvoiceRoot to Invoice across both files and emit its StateTag migration entry while leaving stored checkpoints untouched.",
         },
+      ],
+    },
+    {
+      id: "style-rules",
+      heading: "Six style rules for state machines",
+      blocks: [
         {
           _tag: "Table",
           headers: ["Code", "Oxlint rule", "What it checks", "recommended", "application", "migration"],
@@ -96,7 +105,7 @@ export const lint = defineLesson({
             styleRow("CS5", "State class names and tags omit trailing `Root` and `Region` suffixes."),
             styleRow(
               "CS6",
-              "`static states`, `static rules`, and `static default` omit redundant `readonly`. Only rule autofixed inside Oxlint.",
+              "`static states`, `static rules`, and `static default` omit redundant `readonly`. Oxlint can fix this rule automatically.",
             ),
           ],
         },
@@ -107,29 +116,12 @@ export const lint = defineLesson({
       ],
     },
     {
-      id: "analyzer-explorable",
-      heading: "Inspect diagnostics and fix authority",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Switch Oxlint presets below to see which rules report on a failing `invoice.ts` file, then compare what `motive-lint --fix` rewrites under default `sourceFixAuthority`, with `--allow-api-changes`, with `--allow-identity-changes`, and with both (`migrationFixAuthority`). The preset changes which diagnostics Oxlint reports. The CLI always checks all six rules. The diagnostics, edits to both files, refusals, and tag migration manifest come from `@radiantops/motive-lint` 0.1.3.",
-        },
-        {
-          _tag: "Explorable",
-          render: renderLint,
-          title: "Live motive-lint preset and fix-authority inspector",
-          outcome:
-            "On invoice.ts and its consumer billing.ts, default motive-lint --fix (sourceFixAuthority) removes redundant readonly from static states (CS6), renames private Waiting to Pending (CS4), renames private StampMaker to Stamp (CS3), and reorders events and states (CS1, CS2) while refusing exported DraftState, private PaidRegion, and exported InvoiceRoot. Adding --allow-api-changes renames exported DraftState to Draft across both files without changing durable tags. Adding --allow-identity-changes strips Region from private PaidRegion and emits a StateTag migration manifest. Both flags together (migrationFixAuthority) additionally rename InvoiceRoot to Invoice across both files and emit its StateTag migration entry while leaving stored checkpoints untouched.",
-        },
-      ],
-    },
-    {
       id: "oxlint-and-cli",
       heading: "Oxlint presets and the motive-lint CLI",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Install `@radiantops/motive-lint` as a dev dependency alongside `effect` (`~4.2.1`) and `oxlint`. The `recommended` preset turns on `CS3`, `CS4`, and `CS6` as errors for libraries and gradual adoption. `application` adds `CS1`, `CS2`, and `CS5` as errors for full app repos. `migration` enables all six as warnings while you bring an existing codebase into line.",
+          text: "The `motive-lint` CLI checks all six style rules regardless of your Oxlint preset. The inspector shows results from `@radiantops/motive-lint` 0.1.3. Install `@radiantops/motive-lint` as a dev dependency alongside `effect` (`~4.2.1`) and `oxlint`. The `recommended` preset turns on `CS3`, `CS4`, and `CS6` as errors for libraries and gradual adoption. `application` adds `CS1`, `CS2`, and `CS5` as errors for full app repos. `migration` enables all six as warnings while you bring an existing codebase into line.",
         },
         {
           _tag: "Code",
@@ -186,19 +178,19 @@ export const oxlintConfig: Config = {
           _tag: "List",
           items: [
             {
-              lead: "`--allow-api-changes`",
+              lead: "`--allow-api-changes`.",
               detail:
-                "Lets `--fix` rename exported state classes and component bindings, rewriting imports across every file read in that run (both the paths you passed and discovered workspace files). Pass any extra consumer directories on the command line so their imports update in the same pass, and run your typecheck afterwards.",
+                "The fixer can rename exported state classes and component bindings. It updates imports it can resolve through relative paths or workspace exports. Include extra consumer directories in the command and run your typecheck afterward. A TypeScript path alias such as `@/invoice` can leave a stale import without triggering a refusal.",
             },
             {
-              lead: "`--allow-identity-changes`",
+              lead: "`--allow-identity-changes`.",
               detail:
-                "Lets `--fix` rewrite literal state tags (for example stripping `Root` or `Region` from a tag) and prints an `identity migration:` manifest line for each change. This flag alone still refuses to rename exported symbols.",
+                "The fixer can strip `Root` or `Region` from a literal state tag. It prints an `identity migration:` manifest line for each tag change. This flag alone still refuses to rename exported symbols.",
             },
             {
-              lead: "Both flags together (`migrationFixAuthority`)",
+              lead: "Both flags together (`migrationFixAuthority`).",
               detail:
-                'Required when a single repair changes both an exported binding and its durable tag, such as renaming `export class InvoiceRoot` tagged `"InvoiceRoot"` to `Invoice`.',
+                'You need both flags to rename the exported class `InvoiceRoot` and its tag `"InvoiceRoot"` to `Invoice`.',
             },
           ],
         },
@@ -212,13 +204,13 @@ pnpm exec motive-lint --fix src/charts/invoice.ts
 pnpm exec motive-lint --fix --allow-api-changes src/charts/invoice.ts e2e/billing.ts
 
 # Authorize both export renames and durable tag rewrites (prints identity migration lines)
-pnpm exec motive-lint --fix --allow-api-changes --allow-identity-changes src/charts/invoice.ts`,
+pnpm exec motive-lint --fix --allow-api-changes --allow-identity-changes src/charts/invoice.ts e2e/billing.ts`,
         },
         {
           _tag: "Callout",
           tone: "warning",
           title: "Codemods never migrate stored checkpoints",
-          text: 'Rewriting `"InvoiceRoot"` to `"Invoice"` in source updates only future code. Any live instance already stored in SQLite, PostgreSQL, or IndexedDB still carries `"InvoiceRoot"` in its checkpoint. Keep the previous release decoder and deploy a `Migration.make` upgrade before retiring the old tag. See [Migrations](/docs/versioning-and-migrations/migrations).',
+          text: 'Changing the root tag from `"InvoiceRoot"` to `"Invoice"` also changes the default chart name. Existing checkpoints still belong to `"InvoiceRoot"`. Preserve that durable name with `Statechart.named(newInvoice, "InvoiceRoot")` and pass the result as `to` in `Migration.make`. Different names cause `InvalidMigrationIdentity`. Keep the old decoder until you [run the migration for existing instances](/docs/versioning-and-migrations/migrations).',
         },
       ],
     },

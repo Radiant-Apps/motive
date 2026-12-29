@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import { tokenizeTypeScript } from "../components/CodeFrame.js"
-import { scrollRegion, type SiteView } from "../components/Html.js"
+import { breakIdentifier, scrollRegion, type SiteView } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
 import { diffLines } from "../lessons/authoring.js"
 import { exhibits } from "./lint/exhibits.js"
@@ -51,16 +51,26 @@ function button(h: UI, label: Exclude<typeof Message.Type, number>, pressed?: bo
 
 function controls(h: UI, state: State) {
   const { fix, preset, api, identity } = state
+  const defaults =
+    !api &&
+    !identity &&
+    preset === initial.preset &&
+    state.file === initial.file &&
+    state.selected === initial.selected
   return h.div
     .class("lint-controls")
     .children(
       h.div
         .attrs({ role: "group", "aria-label": "Run mode" })
-        .children(button(h, "Check", !fix), button(h, "--fix", fix)),
+        .children(
+          button(h, "Check", !fix),
+          button(h, "--fix", fix),
+          h.button.attr("type", "button").disabled(defaults).on("click", "Reset").children("Reset"),
+        ),
       fix
         ? h.div
             .attrs({ role: "group", "aria-label": "Fix authority" })
-            .children(button(h, apiFlag, api), button(h, identityFlag, identity), button(h, "Reset"))
+            .children(button(h, apiFlag, api), button(h, identityFlag, identity))
         : h.div
             .attrs({ role: "group", "aria-label": "Oxlint preset" })
             .children(presets.map((name) => button(h, name, preset === name))),
@@ -68,18 +78,27 @@ function controls(h: UI, state: State) {
 }
 
 function activeRun({ fix, api, identity }: State) {
-  if (!fix) return { authority: "read-only", result: undefined }
+  if (!fix) return { authority: undefined, result: undefined }
   if (api && identity) return { authority: "migrationFixAuthority", result: runs.migration }
   if (api) return { authority: 'publicApi: "change"', result: runs.api }
   if (identity) return { authority: 'durableIdentity: "change"', result: runs.identity }
   return { authority: "sourceFixAuthority", result: runs.source }
 }
 
-function command(h: UI, { fix, api, identity }: State, authority: string) {
-  const flags = fix ? ["--fix", api && apiFlag, identity && identityFlag].filter(Boolean) : []
+function command(h: UI, { preset, api, identity }: State, authority: string | undefined) {
+  const args = authority
+    ? ["motive-lint", "--fix", ...(api ? [apiFlag] : []), ...(identity ? [identityFlag] : []), ...files]
+    : ["oxlint", ...files]
+  const levels = diagnostics.map((d) => severity(d.rule, preset))
+  const errors = levels.filter((level) => level === "error").length
+  const warnings = levels.filter((level) => level === "warn").length
   return h.div
     .class("lint-command")
-    .children(h.code(["motive-lint", ...flags, ...files].join(" ")), h.span(authority))
+    .children(
+      !authority && h.strong("Oxlint preset preview · " + preset),
+      h.code(args.flatMap((arg, index) => [index > 0 && " ", h.span(arg)])),
+      h.span(authority ?? (errors ? errors + " errors · exit 1" : warnings + " warnings · exit 0")),
+    )
 }
 
 // Walk both line numbers so removals retain their original coordinates.
@@ -122,7 +141,7 @@ function source(h: UI, state: State, run: Run | undefined) {
             run?.changed.some((path) => path === name),
           ),
         ),
-        run && h.small(before === after ? "Unchanged" : "Diff"),
+        run && h.small(before === after ? "Unchanged" : "Changed"),
       ),
     scrollRegion(h, file + ":" + (selectedLine ?? 0) + ":" + (run?.applied ?? "check"))
       .attrs({
@@ -162,6 +181,17 @@ function source(h: UI, state: State, run: Run | undefined) {
 }
 
 function findings(h: UI, { preset, selected, file }: State) {
+  if (file === "billing.ts")
+    return h.div
+      .class("lint-findings")
+      .children(
+        h.strong.attr("role", "status").children("billing.ts · 0 findings (consumer file)"),
+        h.div
+          .class("lint-consumer")
+          .children(
+            "This file imports the state classes. Select invoice.ts to inspect the findings or switch to --fix to see which imports change.",
+          ),
+      )
   const reports = diagnostics.map((d) => severity(d.rule, preset))
   const count = reports.filter((level) => level !== "off").length
   return h.div.class("lint-findings").children(
@@ -229,7 +259,20 @@ function report(h: UI, run: Run) {
         .class("lint-checkpoints")
         .children(
           h.strong("Stored checkpoints rewritten: 0"),
-          h.span("Deploy Migration.make to upgrade stored instances."),
+          run.identityChanges.some(({ from }) => from === "InvoiceRoot")
+            ? h.span.children(
+                "Preserve the durable chart name with ",
+                h.code.children(breakIdentifier(h, 'Statechart.named(newInvoice, "InvoiceRoot")')),
+                ". Use that result as ",
+                h.code("to"),
+                " in ",
+                h.code("Migration.make"),
+                ", then run the migration for stored instances.",
+              )
+            : run.identityChanges.length > 0 &&
+                h.span(
+                  "Declare the tag change with Migration.make and run the migration for stored instances.",
+                ),
         ),
     ),
   )
@@ -254,7 +297,7 @@ const Panel = Html.component({
       case identityFlag:
         return { ...model, identity: !model.identity }
       case "Reset":
-        return { ...initial, fix: true }
+        return { ...initial, fix: model.fix }
       case "invoice.ts":
       case "billing.ts":
         return { ...model, file: event }

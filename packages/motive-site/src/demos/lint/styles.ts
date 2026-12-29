@@ -5,8 +5,11 @@ export const styles = `@layer site-components {
   .ms-lesson-prose h2 { font-size: clamp(22px,2.2vw,28px); letter-spacing: -.022em; }
   .ms-lesson-article .ms-lesson-intro .ms-deck { max-inline-size: 80ch; }
   .ms-lesson-prose .ms-prose > section > p { max-inline-size: 68ch; font-size: clamp(16px,1.25vw,17px); }
-  .ms-prose :is(p,li) a { display: inline-block; min-block-size: 24px; }
-  .ms-prose p .ms-inline-code { box-decoration-break: slice; }
+  .ms-prose .ms-callout { font-size: 16px; }
+  .ms-prose :is(p,li) a { padding-block: 2px; }
+  .ms-prose .ms-inline-code { box-decoration-break: slice; overflow-wrap: anywhere; }
+  .ms-prose .ms-inline-code[data-short-code] { white-space: nowrap; }
+  .ms-prose .ms-inline-code[data-short-code] wbr { display: none; }
   .ms-lesson-prose .ms-prose figure { max-inline-size: 82ch; }
   .ms-table-scroll { container: lint-table / inline-size; }
   .ms-lesson-prose .ms-table-scroll :is(th,td) { min-width: 0; overflow-wrap: anywhere; }
@@ -54,7 +57,7 @@ export const styles = `@layer site-components {
   :is(.lint-controls,.lint-files) button {
     flex: auto; min-block-size: 36px; padding: 6px 11px; font: 560 13px/1.4 var(--ms-mono);
   }
-  :is(.lint-controls,.lint-files) button:hover { border-color: var(--ms-accent); }
+  :is(.lint-controls,.lint-files) button:enabled:hover { border-color: var(--ms-accent); }
   :is(.lint-controls,.lint-files) button[aria-pressed=true] { background: var(--ms-accent); color: var(--ms-on-accent); }
   .lint-controls [aria-label="Fix authority"] [aria-pressed]::before {
     content: "" / ""; flex: none; inline-size: 14px; block-size: 14px; border: 1px solid currentColor; border-radius: 3px;
@@ -62,24 +65,29 @@ export const styles = `@layer site-components {
   }
   .lint-controls [aria-label="Fix authority"] [aria-pressed=true]::before { content: "✓" / ""; }
   .lint-command { font: 500 13px/1.6 var(--ms-mono); background: var(--ms-well); border-block: 1px solid var(--ms-hairline); }
-  .lint-command span { color: var(--ms-accent); background: var(--ms-accent-subtle); border-radius: var(--ms-key); padding: 2px 7px; }
+  .lint-command strong { font: 590 14px/1.5 var(--ms-font); }
+  .lint-command code span { white-space: nowrap; }
+  .lint-command > span { color: var(--ms-accent); background: var(--ms-accent-subtle); border-radius: var(--ms-key); padding: 2px 7px; }
   .lint-panes { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); }
   .lint-source { border-inline-end: 1px solid var(--ms-hairline); }
   .lint-files,.lint-findings > strong { padding: 12px; min-block-size: 60px; display: flex; align-items: center; }
   .lint-files button { flex: 0 1 auto; }
-  .lint-files button::after { content: "" / ""; width: 7px; height: 7px; border-radius: 50%; }
-  .lint-files button[data-changed]::after { background: currentColor; }
+  .lint-files button[data-changed]::after {
+    content: "" / ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+  }
   .lint-files small { margin-inline-start: auto; color: var(--ms-ink-muted); font-size: 13px; }
   .lint-code,.lint-list {
-    position: relative; display: block; overflow-y: auto; max-block-size: min(58dvh,580px);
+    position: relative; display: block; overflow-y: auto;
     scrollbar-width: thin; border-block-start: 1px solid var(--ms-hairline);
   }
-  .lint-code { padding-block: 10px; background: var(--ms-code-bg); font: 500 13px/1.65 var(--ms-mono); }
+  .lint-code { background: var(--ms-code-bg); font: 500 13px/1.65 var(--ms-mono); max-block-size: calc(30lh + 1px); }
+  .lint-list { max-block-size: 46em; }
+  .lint-consumer { border-block-start: 1px solid var(--ms-hairline); padding: 16px; }
   .lint-line { display: grid; grid-template-columns: 3ch 2ch minmax(0,1fr); padding-inline: 5px 12px; }
   .lint-line > span { color: var(--ms-ink-muted); text-align: end; user-select: none; }
   .lint-line b { text-align: center; color: var(--ms-error); }
   .lint-list .lint-finding:hover { background: var(--ms-accent-subtle); }
-  .lint-line .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .lint-line .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; padding-inline-start: 2ch; text-indent: -2ch; }
   .lint-line[data-mark="+"] { background: var(--ms-ok-soft); }
   .lint-line[data-mark="+"] b { color: var(--ms-ok); }
   .lint-line[data-mark="-"] { background: var(--ms-error-soft); }
@@ -109,25 +117,38 @@ export const styles = `@layer site-components {
     .lint-panes { grid-template-columns: minmax(0,1fr); }
     .lint-source { border: 0; border-block-end: 1px solid var(--ms-hairline); }
     .lint-excerpt { display: block; color: var(--ms-accent); }
-    .lint-code { max-block-size: min(42dvh,390px); }
+    .lint-code { max-block-size: calc(16lh + 1px); max-block-size: calc(round(down, min(42dvh,18lh), 1lh) + 1px); }
     .lint-list { max-block-size: min(52dvh,480px); }
   }
   @container lint (width < 490px) {
     .lint-controls,.lint-command,.lint-files { padding: 10px; }
     .lint-controls > div { width: 100%; }
-    .lint-controls > div:nth-child(2) button { flex-basis: 100%; }
-    .lint-files button { flex: auto; padding-inline: 6px; }
+    .lint-controls [aria-label="Oxlint preset"] { display: grid; grid-template-columns: repeat(3,1fr); gap: 2px; }
+    .lint-controls [aria-label="Oxlint preset"] button { padding-inline: 1px; font-size: 12px; }
+    .lint-controls [aria-label="Fix authority"] button { flex-basis: 100%; }
+    .lint-command { gap: 6px 12px; }
+    .lint-command strong { flex-basis: 100%; }
+    .lint-files button { flex: auto; padding-inline: 4px; gap: 4px; }
+    .lint-files small { font-size: 12px; }
     .lint-line { padding-inline: 0 6px; }
   }
   @media (forced-colors: active) {
+    :scope a { --ms-accent: LinkText; }
+    .ms-file-type { color: CanvasText; }
     .lint-lab,.lint-lab button,.lint-line[data-current],.lint-checkpoints {
       color: CanvasText; background: Canvas; border-color: CanvasText;
     }
+    #style-rules td:first-child,.lint-command span,.lint-report code,.lint-excerpt { color: CanvasText; }
+    .lint-checkpoints,.lint-command > span,.lint-location b { border: 1px solid CanvasText; }
+    .lint-line[data-mark="+"] { border-inline-start: 2px solid CanvasText; }
+    .lint-line[data-mark="-"] { border-inline-start: 2px dashed CanvasText; }
+    .lint-controls button:disabled { color: GrayText; border-color: GrayText; }
     .lint-line[data-current] { outline: 2px solid CanvasText; outline-offset: -2px; }
     .lint-lab button[aria-pressed=true],.lint-lab button[aria-pressed=true] * {
       forced-color-adjust: none; color: SelectedItemText; background: SelectedItem; border-color: SelectedItemText;
     }
-    .lint-lab button[data-changed]::after { forced-color-adjust: none; background: currentColor; }
+    .lint-lab .lint-finding[aria-pressed=true] .lint-excerpt { color: CanvasText; background: Canvas; }
+    .lint-files button[data-changed]::after { forced-color-adjust: none; background: currentColor; }
     .lint-lab :focus-visible { outline: 2px solid CanvasText; }
   }
  }
