@@ -35,6 +35,7 @@ Add the plugin and the rules you want to `.oxlintrc.json`. These three are the `
 ## With the command
 
 ```sh
+pnpm exec motive-lint src/charts
 pnpm exec motive-lint src/charts/*.ts
 ```
 

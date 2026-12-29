@@ -1559,7 +1559,7 @@ const runsOf = (entries: ReadonlyArray<Entry>): Entry[][] => {
 
 /** Analyze one source. Every intent points into the returned program, including export wrappers. */
 export const analyzeChartStyleIntents = (path: string, text: string): ChartStyleAnalysis => {
-  const result = parseSync(path, text, { lang: path.endsWith("tsx") ? "tsx" : "ts" })
+  const result = parseSync(path, text, { lang: /[jt]sx$/.test(path) ? "tsx" : "ts" })
   const { program, comments } = result
   const position = lineIndex(text)
   const diagnostics: ChartStyleDiagnostic[] = []
@@ -1739,21 +1739,25 @@ export const analyzeChartStyleSource = (path: string, text: string): ReadonlyArr
   analyzeChartStyleIntents(path, text).diagnostics
 
 const typedSource = /\.(?:c|m)?tsx?$/
+const scriptSource = /\.(?:[cm]?js|jsx)$/
 const declarationSource = /\.d\.(?:c|m)?ts$/
+const excludedDirectory = (name: string) =>
+  name === "node_modules" || name === "dist" || name.startsWith(".")
 
-const collectSourceFiles = Effect.fnUntraced(function* (root: string) {
+const collectSourceFiles = Effect.fnUntraced(function* (root: string, includeScripts: boolean) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directories = [root]
   const files: string[] = []
   for (const directory of directories)
     for (const entry of yield* fs.readDirectory(directory)) {
-      if (entry === "node_modules") continue
       const file = path.join(directory, entry)
-      const source = typedSource.test(entry) && !declarationSource.test(entry)
+      const source =
+        (typedSource.test(entry) && !declarationSource.test(entry)) ||
+        (includeScripts && scriptSource.test(entry))
       // Only descend into real directories and select regular files. A link can point into node_modules.
       const { type } = yield* fs.lstat(file)
-      if (type === "Directory") directories.push(file)
+      if (type === "Directory" && !excludedDirectory(entry)) directories.push(file)
       else if (type === "File" && source) files.push(file)
     }
   return files
@@ -1761,17 +1765,67 @@ const collectSourceFiles = Effect.fnUntraced(function* (root: string) {
 
 const sourceDirectories = ["src", "test", "tests", "examples"]
 
-/** Search the source, test and examples directories of the project and its workspace packages, then
- * scripts. Installed dependencies are never searched. */
-export const discoverSourceFiles = Effect.fnUntraced(function* (cwd: string) {
+// Normalize aliases of the workspace, never links inside it. Resolving the
+// whole input would hide a symlink in e.g. packages/vendor/src.
+const sourceDirectory = Effect.fnUntraced(function* (cwd: string, input: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const directory = path.resolve(cwd, input)
+  let relative = path.relative(cwd, directory)
+  if (path.isAbsolute(input) && relative.split(path.sep)[0] === "..") {
+    const realCwd = yield* fs.realPath(cwd)
+    const root = path.parse(directory).root
+    let prefix = root
+    for (const part of path.relative(root, directory).split(path.sep)) {
+      prefix = path.join(prefix, part)
+      const real = yield* fs.realPath(prefix)
+      if (real === realCwd) {
+        relative = path.relative(prefix, directory)
+        break
+      }
+      // macOS also aliases /var and /tmp for paths outside this workspace.
+      if (path.dirname(prefix) === root && real === "/private" + prefix)
+        relative = path.relative(cwd, path.join(real, path.relative(prefix, directory)))
+    }
+  }
+  let current = path.resolve(cwd)
+  for (const part of relative.split(path.sep)) {
+    current = path.resolve(current, part)
+    if (!part || part === "..") continue
+    if (excludedDirectory(part) || (yield* fs.lstat(current)).type !== "Directory") return
+  }
+  return current
+})
+
+/** Expand explicit files and directories. With no arguments, look for typed sources in
+ * the project's usual source, test, example and workspace directories. */
+export const discoverSourceFiles = Effect.fnUntraced(function* (
+  cwd: string,
+  inputs: readonly string[] = [],
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (inputs.length) {
+    const files = new Set<string>()
+    for (const input of inputs) {
+      const file = path.resolve(cwd, input)
+      const { type } = yield* fs.lstat(file)
+      if (type === "Directory") {
+        const directory = yield* sourceDirectory(cwd, input)
+        if (!directory) continue
+        for (const source of (yield* collectSourceFiles(directory, true)).sort()) files.add(source)
+      } else if (type === "File" || (type === "SymbolicLink" && (yield* fs.stat(file)).type === "File")) {
+        files.add(file)
+      }
+    }
+    return [...files]
+  }
   const directories = [...sourceDirectories, "scripts"].map((name) => path.join(cwd, name))
   for (const root of ["packages", "apps"]) {
     const directory = path.join(cwd, root)
     if (!(yield* fs.exists(directory)) || (yield* fs.lstat(directory)).type !== "Directory") continue
     for (const entry of yield* fs.readDirectory(directory)) {
-      if (entry === "node_modules" || (yield* fs.lstat(path.join(directory, entry))).type !== "Directory")
+      if (excludedDirectory(entry) || (yield* fs.lstat(path.join(directory, entry))).type !== "Directory")
         continue
       directories.push(...sourceDirectories.map((name) => path.join(directory, entry, name)))
     }
@@ -1779,7 +1833,7 @@ export const discoverSourceFiles = Effect.fnUntraced(function* (cwd: string) {
   const files: string[] = []
   for (const directory of directories)
     if ((yield* fs.exists(directory)) && (yield* fs.lstat(directory)).type === "Directory")
-      files.push(...(yield* collectSourceFiles(directory)))
+      files.push(...(yield* collectSourceFiles(directory, false)))
   return files.sort()
 })
 
@@ -1789,10 +1843,7 @@ export const checkChartStyle = Effect.fn("ChartStyle.check")(function* (options:
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const files =
-    options.files.length === 0
-      ? yield* discoverSourceFiles(options.cwd)
-      : options.files.map((file) => (path.isAbsolute(file) ? file : path.join(options.cwd, file)))
+  const files = yield* discoverSourceFiles(options.cwd, options.files)
   const diagnostics: ChartStyleDiagnostic[] = []
   for (const file of files) {
     diagnostics.push(

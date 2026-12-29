@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import {
   Activity,
+  Component,
   Guard,
   HistoryDefault,
   Namespace,
@@ -189,6 +190,77 @@ function position(row: ReadModel.InspectStepRow, chart = model) {
     }),
   )
 }
+
+it.effect("compares array facets by content and preserves array order in a real change", () =>
+  Effect.gen(function* () {
+    const Touch = Schema.TaggedStruct("Touch", { items: Schema.Array(Schema.Json) })
+    class Room extends State.Atomic<Room>()("Room", {
+      count: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+      items: Schema.Array(Schema.Json).pipe(
+        Schema.withConstructorDefault(Effect.succeed([{ name: "A", sets: [[1, 2], []] }])),
+      ),
+    }) {
+      static rules = Rules.of<typeof Room>()(this, ({ on }) => [
+        on(Touch).update(Room, ({ state, event }) => ({ count: state.count + 1, items: event.items })),
+      ])
+    }
+    const room = Statechart.make(Room, { accepts: [Touch] })
+    yield* room.register()
+    const client = (yield* room.client)(Statechart.id("room"))
+    yield* client.start()
+    const before = [{ sets: [[1, 2], []], name: "A" }]
+    const after = [{ sets: [[2, 1], []], name: "A" }]
+    yield* client.send.Touch({ items: before })
+    yield* client.send.Touch({ items: after })
+    const model = ReadModel.projectStatechart(room)
+    const rows = (yield* client.timeline()).entries.map((row) =>
+      ReadModel.inspectStepRow({ chartName: room.name, instanceId: client.id }, row),
+    )
+    const changes = (i: number) =>
+      inspect(needed(rows[i]), { model, predecessor: needed(rows[i - 1]) }).views.step.result.dataChanges
+    expect(changes(1)).toMatchObject([{ name: "count", before: 0, after: 1 }])
+    expect(changes(2)).toMatchObject([
+      { name: "count", before: 1, after: 2 },
+      { name: "items", kind: "Changed", before, after },
+    ])
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
+it("labels parallel facet changes with the shortest distinct placement suffix", () => {
+  const Approve = Schema.TaggedStruct("Approve", {})
+  const Review = Component.make(() => {
+    const rules = Rules.of<typeof Review>()
+    class Review extends State.Compound<Review>()("Review") {
+      static states = States.make(() => [Waiting, Approved])
+    }
+    class Waiting extends State.Atomic<Waiting>()("Waiting") {
+      static rules = rules(this, ({ on }) => [on(Approve, Approved, () => ({ reviewer: "Sam" }))])
+    }
+    class Approved extends State.Atomic<Approved>()("Approved", { reviewer: Schema.String }) {}
+    return Review
+  })
+  class Board extends State.Compound<Board>()("Board") {
+    static states = States.make(() => [Reviewing])
+  }
+  class Reviewing extends State.Parallel<Reviewing>()("Reviewing") {
+    static states = States.make(() => [Security, Compliance])
+  }
+  class Security extends Review.as<Security>()("Security") {}
+  class Compliance extends Review.as<Compliance>()("Compliance") {}
+  const board = Statechart.make(Board, { accepts: [Approve] })
+  const program = compile(board)
+  const first = Kernel.boot(program, undefined, { instanceId: "board", trace: true })
+  const event = Approve.make({})
+  const second = Kernel.step(program, first.snapshot, { _tag: "Event", event }, { trace: true })
+  const result = inspect(recorded(second, event), {
+    model: ReadModel.projectStatechart(board),
+    predecessor: recorded(first, { _tag: "Start" }),
+  }).views.step.result
+  expect(result.dataChanges).toMatchObject([
+    { name: "Compliance.Approved.reviewer", kind: "Added", after: "Sam" },
+    { name: "Security.Approved.reviewer", kind: "Added", after: "Sam" },
+  ])
+})
 
 const ReleaseHold = Schema.TaggedStruct("ReleaseHold", {})
 const Cancel = Schema.TaggedStruct("Cancel", {})

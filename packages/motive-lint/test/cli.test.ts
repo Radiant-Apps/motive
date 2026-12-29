@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -154,6 +155,83 @@ for (const flag of ["--allow-api-changes", "--allow-identity-changes"]) {
 
 const redundant = 'class Foo extends State.Atomic<Foo>()("Foo") { static readonly rules = [] }\n'
 
+it("checks and fixes directory arguments recursively without duplicate or excluded files", () => {
+  const { cwd, read, write, run } = fixture()
+  write("src/nested/chart.ts", redundant)
+  write("src/index.mjs", "export {}")
+  write("src/nested/helper.js", "export const help = () => true")
+  write("src/main.cjs", "module.exports = {}")
+  write("src/view.jsx", "export const view = <div />")
+  const excluded = [
+    "dist/output.js",
+    "nested/.cache/chart.ts",
+    "node_modules/a/index.ts",
+    "types.d.ts",
+    "notes.txt",
+  ]
+  for (const file of excluded) write("src/" + file, "const = 1")
+  symlinkSync(cwd, join(cwd, "src/loop"), "dir")
+  const check = run("src", "src/nested/chart.ts", local)
+  expect(check.status).toBe(1)
+  expect(check.stderr).toContain("src/nested/chart.ts:1:")
+  expect(check.stderr).toContain("1 diagnostics (1 fixable, 0 refusals) across 6 files")
+  const fix = run("--fix", join(cwd, "src"))
+  expect(fix.status).toBe(0)
+  expect(read("src/nested/chart.ts")).toBe(redundant.replace("readonly ", ""))
+  expect(run("src").stdout).toContain("5 source files checked")
+  write("empty/readme.md", "")
+  expect(run("empty").status).toBe(2)
+})
+
+it("skips explicit directories below links or excluded ancestors while fixing other sources", () => {
+  const { cwd, read, write, run } = fixture()
+  const excluded = ["node_modules/pkg/src", ".cache/src", "packages/demo/dist/lib/src"]
+  for (const directory of excluded) write(directory + "/chart.ts", redundant)
+  write("node_modules/vendor/src/chart.ts", redundant)
+  symlinkSync("../node_modules/vendor", join(cwd, "packages/vendor"), "dir")
+  write("src/app.ts", redundant)
+  const result = run("--fix", "packages/vendor/src", ...excluded, join(cwd, "src"))
+  expect(result.status).toBe(0)
+  expect(read("src/app.ts")).toBe(redundant.replace("readonly ", ""))
+  for (const directory of [...excluded, "packages/vendor/src"])
+    expect(read(directory + "/chart.ts")).toBe(redundant)
+  expect(run("--fix", join(cwd, "packages/vendor/src"), ...excluded).status).toBe(2)
+})
+
+it("accepts an alias for the workspace but still checks every directory below it", () => {
+  const { cwd, write, read, run } = fixture()
+  const alias = cwd + "-alias"
+  symlinkSync(cwd, alias, "dir")
+  onTestFinished(() => unlinkSync(alias))
+  write("src/app.ts", redundant)
+  write("node_modules/pkg/src/chart.ts", redundant)
+  write("external/src/chart.ts", redundant)
+  symlinkSync("../external", join(cwd, "packages/vendor"), "dir")
+  const result = run(
+    "--fix",
+    join(alias, "src"),
+    join(alias, "node_modules/pkg/src"),
+    join(alias, "packages/vendor/src"),
+  )
+  expect(result.status).toBe(0)
+  expect(read("src/app.ts")).toBe(redundant.replace("readonly ", ""))
+  expect(read("node_modules/pkg/src/chart.ts")).toBe(redundant)
+  expect(read("external/src/chart.ts")).toBe(redundant)
+  expect(run(join(alias, "src"), "src").stdout).toContain("1 source files checked")
+})
+
+it("updates extensionless JavaScript imports and JSX references when fixing a directory", () => {
+  const { read, write, run } = fixture()
+  const definition = 'export class Foo extends State.Atomic()("Bar") {}\n'
+  const view = 'import { Foo } from "./chart"\nexport const view = <Foo />\n'
+  write("src/chart.js", definition)
+  write("src/view.jsx", view)
+  const result = run("--fix", "--allow-api-changes", "src")
+  expect(result.status).toBe(0)
+  expect(read("src/chart.js")).toBe(definition.replace("Foo", "Bar"))
+  expect(read("src/view.jsx")).toBe(view.replaceAll("Foo", "Bar"))
+})
+
 it("never reads or rewrites installed dependencies when it finds files by itself", () => {
   const { cwd, read, write, run } = fixture()
   write(chart, "")
@@ -201,10 +279,11 @@ it("reports a refusal and leaves the exported class in place in source mode", ()
   expect(read(chart)).toBe(original)
 })
 
-for (const mode of ["selected", "discovery"]) {
+for (const mode of ["selected", "directory", "discovery"]) {
   it(`reports all consumer updates in ${mode} mode`, () => {
     const { run, read } = fixture()
-    const result = run("--fix", "--allow-api-changes", ...(mode === "selected" ? [chart] : []))
+    const targets = mode === "discovery" ? [] : [mode === "directory" ? dirname(chart) : chart]
+    const result = run("--fix", "--allow-api-changes", ...targets)
     expect(result.status).toBe(0)
     expect(result.stdout).toContain(
       `api change: ${chart}: 'Foo' -> 'Bar'; update set: ${consumer}, ${chart}, ${local}`,
@@ -212,7 +291,7 @@ for (const mode of ["selected", "discovery"]) {
     expect(read(chart)).toBe(original.replaceAll("Foo", "Bar"))
     expect(read(consumer)).toContain("import { Bar as Selected }")
     expect(read(local)).toContain("export const use = Bar")
-    expect(read(other)).toBe(mode === "selected" ? unrelated : unrelated.replaceAll("Other", "Unrelated"))
+    expect(read(other)).toBe(mode === "discovery" ? unrelated.replaceAll("Other", "Unrelated") : unrelated)
   })
 }
 
