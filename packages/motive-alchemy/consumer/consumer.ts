@@ -57,7 +57,7 @@ type Prove<A extends true> = A
 type OpsServices = Operator | RowAccess | IncidentAccess
 type OpsPolicy = NonNullable<typeof app.ops>["policy"]
 type Needs = Register | Member | Inspector | OpsServices | BrowserRole | Seed
-type Provided = Engine.StatechartEngine | StatechartInspect | StatechartStorage
+type Provided = Engine.StatechartEngine | Engine.StatechartOps | StatechartInspect | StatechartStorage
 type Runtime = Provided | Layer.Success<typeof ClusterStatechartEngine.layer> | SqlClient.SqlClient
 type StartupFailure = { readonly _tag: "RegistrationFailed" } | { readonly _tag: "SeedFailed" }
 type Transport = RpcClientError.RpcClientError
@@ -69,7 +69,12 @@ const read = (ticket: Pick<Ticket, "read">, ack: Ack) =>
 type PolicyServices<P extends (...args: never[]) => Effect.Effect<unknown, unknown, unknown>> =
   Effect.Services<ReturnType<P>>
 export type Proof = [
-  Prove<Matches<Layer.Services<typeof app.registrations>, Register | Engine.StatechartEngine>>,
+  Prove<
+    Matches<
+      Layer.Services<typeof app.registrations>,
+      Register | Engine.StatechartEngine | Engine.StatechartOps
+    >
+  >,
   Prove<Matches<Effect.Services<NonNullable<typeof app.beforeServe>>, Seed | Provided>>,
   Prove<Matches<PolicyServices<(typeof app.rpc)[number]["policy"]["authorize"]>, Member>>,
   Prove<Matches<PolicyServices<NonNullable<typeof app.inspect>["authorize"]>, Inspector>>,

@@ -94,10 +94,35 @@ Only handled keyed sends store receipts. After a lost reply or a 500, retry a ke
 Mount `OpsRpc` and `InspectRpc` separately behind operator authorization:
 
 - **Error privacy on public sends:** Unexpected engine/storage exceptions return redacted `StorageError` (preserving `phase` so callers know whether commit may have occurred). Cross-machine errors never leak private parent/child IDs to public callers (`InstanceParked` reports the called machine with the parked root's `incidentId`; other cross-machine faults collapse to `RelatedMachineUnavailable` while logging details server-side).
-- **Operator redrive (`OpsRpc`):** `OpsRpc.toLayer({ authorize, authorizeRow }, "engine")` (or `{ inspect, mailbox }` to preflight rows) gates `listParked`, `redriveParked`, `interruptParked`, and `redriveOutbox`. Authorize targets and named outbox rows independently. For unary HTTP, use `makeOps(chart)` or `layerOpsHttpApi` from `@radiantops/motive-rpc/http`.
+- **Operator access (`OpsRpc`)** uses `OpsRpc.toLayer({ authorize, authorizeRow, redactIncident }, "engine")`. Authorize each operation and target independently. A selected duty or named outbox row also requires `authorizeRow`. For RPC outbox delivery, pass `"engine"` or supply `{ inspect, mailbox }` for a preliminary row check. Omitting the second argument disables outbox redrive.
 - **Read-only inspection (`InspectRpc`):** `InspectRpc.toLayer(StatechartInspect, authorize)` exposes the six storage reads over a read-only database connection without registering or waking charts.
 
-See [ARCHITECTURE.md](https://github.com/Radiant-Apps/motive/blob/main/ARCHITECTURE.md) for the complete wire, logging, and error-redaction rules.
+### Look up an incident or a recovery request
+
+`listParked` returns the current incidents for a chart. Use `OpsRpc.client(rpc).incident(target, incidentId)` to read a retained incident even after resolution. Use `disposition(target, requestId)` on the same client to check a redrive or interrupt. A `Queued` redrive can later become `ReplayCommitted`, `StillParked` or `Superseded`. Keep the same request ID when retrying the same action after a lost reply.
+
+RPC methods use the prefix `StatechartOps/`. Send `{ chartName }` to `listParked`. All other RPC methods take `target: { chartName, instanceId }`, with the operation's remaining fields alongside `target`.
+
+`incident` requires `redactIncident(record, headers)` even for a lookup that would find nothing. Without the hook the request fails with `AccessDenied`. Return an Effect that preserves the target and incident ID, removes any evidence the caller may not see, or denies access. When supplied, the hook also applies to each `listParked` result. It does not filter dispositions.
+
+**Sanitize tool and Activity failures before throwing or calling `Effect.die`.** Cluster transport messages can persist raw defects, and the incident journal stores failure evidence. Protect those stores and logs separately. `redactIncident` only filters operator responses over RPC and HTTP.
+
+### Unary HTTP operator requests
+
+Use `makeOps(chart)` or `layerOpsHttpApi` from `@radiantops/motive-rpc/http`. POST to `/statecharts/<Chart>/ops/<operation>`. The route supplies the chart name. Replace the sample IDs with values from the incident or recovery request.
+
+| Operation         | JSON request body                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `listParked`      | No body                                                                                                    |
+| `incident`        | `{"instanceId":"42","incidentId":"incident-7"}`                                                            |
+| `disposition`     | `{"instanceId":"42","requestId":"retry-7"}`                                                                |
+| `redriveParked`   | `{"target":{"instanceId":"42"},"expectedIncidentId":"incident-7","requestId":"retry-7","dutyId":"duty-1"}` |
+| `interruptParked` | `{"target":{"instanceId":"42"},"expectedIncidentId":"incident-7","requestId":"stop-7"}`                    |
+| `redriveOutbox`   | `{"instanceId":"42","rowIds":["row-1"]}`                                                                   |
+
+Both parked commands require `expectedIncidentId` and accept an optional `requestId`. Omit `dutyId` to redrive all failed duties. Interrupt always applies to the whole instance. For outbox redrive, omit `rowIds` to wake pending deliveries or supply a nonempty list of distinct row IDs.
+
+An authorized `incident` or `disposition` lookup with no matching record returns HTTP `200` with JSON `null`. Effect RPC and the typed HTTP client return `undefined`.
 
 ## Complete unary HTTP server example
 

@@ -11,6 +11,20 @@ Detailed operational semantics for resident SharedWorker handoffs, discarded sen
 - **Schema version:** Current IndexedDB version is 9 (version 8 upgrades in place; incompatible or newer versions fail closed with `IndexedDbStoreAccessError` / `UnsupportedVersion` without modifying existing data).
 - **Inspection:** `IndexedDbStore.validateNamespace` checks store integrity; `IndexedDbInspect.portable(reader)` adapts browser inspection records for `InspectRpc`.
 
+## Worker limits
+
+Pass these options as positive safe integers in the second argument to `runResident`. Invalid limits fail startup. Check the tab's `WorkerStartFailed.detail` for the option name.
+
+| Option                  | Default | What counts                                                     |
+| ----------------------- | ------: | --------------------------------------------------------------- |
+| `maximumRequestsPerTab` |   1,024 | Unanswered requests from one tab, including queued requests     |
+| `maximumStreamsPerTab`  |     256 | Open streams from one tab, including opens waiting for dispatch |
+| `inboxCapacity`         |   4,096 | Requests and stream opens waiting for dispatch across all tabs  |
+
+The worker reserves the tab's place before it checks the shared inbox. If either is full, the new operation fails immediately with `RequestCapacityExceeded`. Its `capacity` is the limit that refused it. A stream can also encounter a full inbox. The open stream limit message identifies a per-tab refusal. Close or share subscriptions to free slots. For request or inbox pressure, limit concurrent calls and retry with backoff.
+
+Reconnecting the same tab keeps its reservations. Closing a stream works even when the inbox is full. A cancelled entry still takes up space in the inbox until dispatch reaches it.
+
 ## Fire-and-forget sends (`{ discard: true }`)
 
 A discarded send returns once the worker persists the event. Stored events apply in admission order ahead of later commands, timers, and child messages. **An `interrupt` does not wait for blocked events** and drops remaining queued events. If an event must commit before an interrupt, await the send first:

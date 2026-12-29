@@ -19,7 +19,10 @@ import { layerSingle } from "../src/index.js"
 
 const runner = <E>(prefix: string, charts: Effect.Effect<void, E, Engine.StatechartEngine>) =>
   Layer.effectDiscard(charts).pipe(
-    Layer.provideMerge(layerSingle({ clusterPrefix: prefix + "_c", recoveryIntervalMillis: 50 })),
+    // The shared migration cases locate the moved Activity by its original exception.
+    Layer.provideMerge(
+      layerSingle({ clusterPrefix: prefix + "_c", recoveryIntervalMillis: 50, logParkedCauses: true }),
+    ),
   )
 
 /** Only a start that needs a Resource looks for owed cleanup in this way. */

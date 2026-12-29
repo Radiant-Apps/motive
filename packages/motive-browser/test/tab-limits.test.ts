@@ -88,6 +88,7 @@ it.live("a tab waits for at most its share of requests, and other tabs keep work
     const refused = yield* Effect.flip(first.snapshot(door.name, "three"))
     expect(refused).toBeInstanceOf(Engine.RequestCapacityExceeded)
     expect(refused).toMatchObject({ chartName: door.name, instanceId: "three", capacity: 2 })
+    expect(refused.message).toContain("request capacity (2)")
     for (const error of [
       yield* Effect.flip(first.inspect.headCheckpoint({ chartName: door.name, instanceId: "three" })),
       yield* Effect.flip(first.inspect.instancesByStatus({ chartName: door.name, status: "running" })),
@@ -122,6 +123,7 @@ it.live("a tab keeps open at most its share of streams, and can open another onc
     const refused = yield* Effect.flip(Stream.runHead(first.changes(door.name, "one")))
     expect(refused).toBeInstanceOf(Engine.RequestCapacityExceeded)
     expect(refused).toMatchObject({ chartName: door.name, instanceId: "one", capacity: 1 })
+    expect(refused.message).toContain("open stream limit (1)")
     expect(yield* Stream.runHead(second.changes(door.name, "one"))).toMatchObject({ _tag: "Some" })
     yield* Fiber.interrupt(open)
     // The worker hears that the stream closed a moment later.

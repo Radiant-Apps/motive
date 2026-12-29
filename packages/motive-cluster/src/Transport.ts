@@ -125,6 +125,9 @@ export interface Options extends RuntimeOptions {
   readonly maximumDynamicOccurrencesPerInstance?: number
   readonly mailboxCapacity?: number | "unbounded"
   readonly recoveryIntervalMillis?: number
+  /** Include original exceptions and stacks in parking logs. These may contain
+   * sensitive application data. Defaults to false. */
+  readonly logParkedCauses?: boolean
   /** Unary View reads with an `after` position fail with PositionMismatch
    * after this many milliseconds (default 30,000). Observations stay open. */
   readonly readAfterTimeoutMillis?: number
@@ -702,18 +705,13 @@ export const make = (given: Options = {}) =>
         })
         function session(id: string, requestId?: string): Runner {
           const act = current()
-          const told = (outcome: string, incidentId?: string) => {
+          const told = (outcome: string) => {
             const failure = replies.get(id)?.failure
             // A transaction that rolls back never runs what waits for its commit.
             return Effect.suspend(() => {
               if (!failure || failure.told) return Effect.void
               failure.told = true
-              return Effect.asVoid(
-                Original.report(failure.cause, outcome, {
-                  ...failure.where,
-                  ...(incidentId && { incidentId }),
-                }),
-              )
+              return Effect.asVoid(Original.report(failure.cause, outcome, failure.where))
             })
           }
           return {
@@ -761,7 +759,7 @@ export const make = (given: Options = {}) =>
                   task.fiber.interruptUnsafe()
                 }
             }),
-            parked: (incidentId) => told(Original.outcomes.parked, incidentId),
+            logParkedCauses: options.logParkedCauses === true,
             late: Effect.suspend(() => told(Original.outcomes.late)),
             committed: (d, stopped) =>
               Effect.andThen(
