@@ -260,7 +260,7 @@ export const runPreflight = Effect.gen(function* () {
             ],
             [
               "Unhandled defect",
-              "A committed escalation cancels running peers. A parked root can still have running peers",
+              "A committed escalation on the batch owner cancels its remaining members. A parked root can still have running peers",
               "No",
             ],
             [
@@ -272,7 +272,7 @@ export const runPreflight = Effect.gen(function* () {
         },
         {
           _tag: "Paragraph",
-          text: "In the `Simulator`, an unhandled defect commits an escalation that cancels the other checks. The same cancellation happens when a child commits an escalation to its parent. A live engine can park a root before the escalation plan commits, so parking alone does not guarantee cancellation.",
+          text: "In the `Simulator`, an unhandled defect commits an escalation on the batch owner that cancels its remaining members. The same cancellation happens when the batch owner is a child machine that commits an escalation to its parent, leaving sibling child machines untouched until the parent decides. A live engine can park a root before the escalation plan commits, so parking alone does not guarantee cancellation.",
         },
         {
           _tag: "Paragraph",
