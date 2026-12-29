@@ -63,7 +63,6 @@ export const queryFn = defineLesson({
           filename: "shipment-queries.ts",
           language: "ts",
           expand: true,
-          revealLine: 4,
           code: `import { Query } from "@radiantops/motive"
 import { Shipment, Warehouse, Packing, sealRecord, headroom } from "./shipment.js"
 
@@ -244,7 +243,7 @@ export const sealed = Result.getOrThrow(
         },
         {
           _tag: "Paragraph",
-          text: "On an event-triggered rule, `on` gives its guard, transition producer and action callbacks `{ state, event, meta }`. An update also gets `target`. Only a send to a family gets `to` to address a member. Input producers for `invoke`, `arm` and `spawn` receive `state` and `meta` without an `event`.",
+          text: "In the public TypeScript callback types, an event-triggered `on` rule types its guard, transition producer and action callbacks with `{ state, event, meta }`. An update also types `target`. Only a send to a family types `to` to address a member, and input producers for `invoke`, `arm` and `spawn` type `state` and `meta` without an `event`.",
         },
       ],
     },
@@ -299,11 +298,11 @@ import { ShipmentChart, Packing, Warehouse, Sealed, buildSealRecord, fitsCarrier
 const record = buildSealRecord("Air Express")
 export const valid = ShipmentChart.at(Packing).select(record)
 
-// @ts-expect-error StrictReadMustBeProvablyActive< "Packing", "perspective">
+// @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "perspective">
 ShipmentChart.at(Warehouse).select(record)
-// @ts-expect-error StrictReadMustBeProvablyActive< "Packing", "perspective">
+// @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "perspective">
 ShipmentChart.at(Sealed).select(fitsCarrierLimit(10))
-// @ts-expect-error StrictReadMustBeProvablyActive< "Packing", "guard">
+// @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "guard">
 ShipmentChart.when(Guard.and(Guard.active(Warehouse), fitsCarrierLimit(10), Guard.active(Packing)))`,
         },
         {

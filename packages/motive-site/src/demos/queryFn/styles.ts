@@ -9,14 +9,10 @@ export const styles = `@layer site-components {
   .ms-lesson-article .ms-lesson-prose:first-child {margin-block-start:16px}
   .ms-lesson-prose .ms-prose :is(figure,.ms-source-fold) {max-inline-size:none}
   #live-explorable > figure {margin-block:12px}
-  @media (width < 700px) {
-    #live-explorable > figure .ms-code-scroll {max-block-size:max(140px,round(down,30svh,20px)); overflow-y:auto}
-  }
   @media (width < 360px) {
     .ms-lesson-article .ms-lesson-prose:first-child {margin-block-start:10px}
     #live-explorable > h2 {margin-block:8px}
     #live-explorable > figure, #live-explorable > .qf-instrument {margin-block:10px}
-    #live-explorable > figure .ms-code-scroll {max-block-size:160px}
   }
   .ms-lesson-prose figure .ms-source {overflow-wrap:normal}
   .ms-lesson-prose .ms-source-fold summary {display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px}

@@ -214,11 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-<<<<<<< HEAD
-  expect(programIds).toHaveLength(237)
-=======
-  expect(programIds).toHaveLength(283)
->>>>>>> f3939b197 (Teach Query.fn with editable shipment parameters and live anchor proofs)
+  expect(programIds).toHaveLength(235)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
