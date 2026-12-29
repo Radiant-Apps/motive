@@ -98,7 +98,7 @@ ${scope} [data-key-group] div { display:flex; align-items:center; gap:6px; min-h
 ${scope} [data-legend] b {
   flex:0 0 26px; display:grid; place-items:center; font:600 14px var(--motive-font-mono); color:var(--motive-active);
 }
-${scope} [data-done-key] { font-size:18px; color:var(--motive-done); }
+${scope} [data-done-key] { display:flex; color:var(--motive-done); }
 ${scope} [data-error-key] { display:flex; color:var(--motive-rejected); }
 ${scope} [data-history-key] {
   display:grid; place-items:center; width:16px; height:16px; border:3px double; border-radius:50%;

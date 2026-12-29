@@ -150,81 +150,80 @@ function toolbar(h: H, frame: Frame) {
         "aria-hidden": "true",
       })
       .children(h.path.attr("d", path))
-  return h.div
-    .attr("data-toolbar", "")
-    .prop("onkeydown", (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !frame.legend || !(event.currentTarget instanceof HTMLElement)) return
-      event.stopPropagation()
-      const toggle = event.currentTarget.querySelector<HTMLButtonElement>("[data-legend-toggle]")
-      toggle?.focus({ preventScroll: true })
-      toggle?.click()
-    })
-    .children(
-      h.div.attr("data-heading", "").children(
-        h.svg
-          .attrs({
-            width: "20",
-            height: "20",
-            viewBox: "0 0 20 20",
-            fill: "none",
-            stroke: "currentColor",
-            "stroke-width": "1.6",
-            "stroke-linejoin": "round",
-            "aria-hidden": "true",
-          })
-          .children(
-            h.circle.attrs({ cx: "4", cy: "10", r: "2.4" }),
-            h.rect.attrs({ x: "12", y: "1.5", width: "6", height: "6", rx: "1.7" }),
-            h.rect.attrs({ x: "12", y: "12.5", width: "6", height: "6", rx: "1.7" }),
-            h.path.attr(
-              "d",
-              "M6.5 10H8Q9 10 9 9V6Q9 4.5 10.5 4.5H12M8 10Q9 10 9 11V14Q9 15.5 10.5 15.5H12",
-            ),
-          ),
-        h.strong(h.props.model.chartName),
-      ),
-      h.div.attrs({ "data-tools": "", role: "group", "aria-label": "Diagram controls" }).children(
-        tool("out", "Zoom out", "−"),
-        h.button
-          .attrs({
-            type: "button",
-            "data-camera-action": "actual",
-            title: "Actual size",
-            "data-zoom": "",
-          })
-          .children(
-            h.span.attr("data-zoom-value", "").children("100%"),
-            h.span.attr("data-hidden", "").children("Reset to actual size"),
-          ),
-        tool("in", "Zoom in", "+"),
-        tool("fit", "Fit diagram", icon("M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4")),
-        h.span.attr("data-divider", ""),
-        h.button
-          .attrs({
-            type: "button",
-            "aria-expanded": frame.legend ? "true" : "false",
-            "aria-label": "Legend",
-            "aria-controls": legendId,
-            "data-legend-toggle": "",
-            title: "Legend",
-          })
-          .on("click", () => setLegend(!frame.legend))
-          .children(icon("M1.5 3.5h3m-3 4.5h3m-3 4.5h3m2-9h8m-8 4.5h8m-8 4.5h8"), h.span("Legend")),
-      ),
-      legend(h, frame.legend, legendId, icon),
-      h.span
+  return h.div.attr("data-toolbar", "").children(
+    h.div.attr("data-heading", "").children(
+      h.svg
         .attrs({
-          "data-hidden": "",
-          "data-zoom-live": "",
-          role: "status",
-          "aria-live": "polite",
-          "aria-atomic": "true",
+          width: "20",
+          height: "20",
+          viewBox: "0 0 20 20",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.6",
+          "stroke-linejoin": "round",
+          "aria-hidden": "true",
         })
-        .children("Zoom 100%"),
-    )
+        .children(
+          h.circle.attrs({ cx: "4", cy: "10", r: "2.4" }),
+          h.rect.attrs({ x: "12", y: "1.5", width: "6", height: "6", rx: "1.7" }),
+          h.rect.attrs({ x: "12", y: "12.5", width: "6", height: "6", rx: "1.7" }),
+          h.path.attr("d", "M6.5 10H8Q9 10 9 9V6Q9 4.5 10.5 4.5H12M8 10Q9 10 9 11V14Q9 15.5 10.5 15.5H12"),
+        ),
+      h.strong(h.props.model.chartName),
+    ),
+    h.div.attrs({ "data-tools": "", role: "group", "aria-label": "Diagram controls" }).children(
+      tool("out", "Zoom out", "−"),
+      h.button
+        .attrs({
+          type: "button",
+          "data-camera-action": "actual",
+          title: "Actual size",
+          "data-zoom": "",
+        })
+        .children(
+          h.span.attr("data-zoom-value", "").children("100%"),
+          h.span.attr("data-hidden", "").children("Reset to actual size"),
+        ),
+      tool("in", "Zoom in", "+"),
+      tool("fit", "Fit diagram", icon("M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4")),
+      h.span.attr("data-divider", ""),
+      h.button
+        .attrs({
+          type: "button",
+          "aria-expanded": frame.legend ? "true" : "false",
+          "aria-label": "Legend",
+          "aria-controls": legendId,
+          "data-legend-toggle": "",
+          title: "Legend",
+        })
+        .on("click", () => setLegend(!frame.legend))
+        .children(icon("M1.5 3.5h3m-3 4.5h3m-3 4.5h3m2-9h8m-8 4.5h8m-8 4.5h8"), h.span("Legend")),
+    ),
+    legend(h, frame.legend, legendId, icon),
+    h.span
+      .attrs({
+        "data-hidden": "",
+        "data-zoom-live": "",
+        role: "status",
+        "aria-live": "polite",
+        "aria-atomic": "true",
+      })
+      .children("Zoom 100%"),
+  )
 }
 
 function legend(h: H, open: boolean, id: string, icon: (path: string) => Content) {
+  // Terminal marks precede the name, while selection status follows it.
+  const stateKey = (side: "left" | "right") => {
+    const cx = side === "left" ? "7" : "17"
+    return h.svg
+      .attrs({ width: "24", height: "16", viewBox: "0 0 24 16", fill: "none", stroke: "currentColor" })
+      .children(
+        h.rect.attrs({ x: "1", y: "1", width: "22", height: "14", rx: "3" }),
+        h.circle.attrs({ cx, cy: "8", r: "3.5" }),
+        h.circle.attrs({ cx, cy: "8", r: "1.5", fill: "currentColor", stroke: "none" }),
+      )
+  }
   const key = (symbol: string | Content, label: string) =>
     h.div(h.b.attr("aria-hidden", "true").children(symbol), label)
   const group = (heading: string, ...items: Content[]) =>
@@ -251,7 +250,7 @@ function legend(h: H, open: boolean, id: string, icon: (path: string) => Content
         key(icon("M1 8h14m-3-3 3 3-3 3M6 4v8"), "Parent reenters"),
         key("↵", "Stay or reenter"),
         key("↑", "Escalate"),
-        key(h.span.attr("data-done-key", "").children("◉"), "Done"),
+        key(h.span.attr("data-done-key", "").children(stateKey("left")), "Done"),
         key(
           h.span.attr("data-error-key", "").children(icon("M5 1h6l4 4v6l-4 4H5l-4-4V5ZM8 4.5v4M8 11.5v.1")),
           "Error",
@@ -263,7 +262,7 @@ function legend(h: H, open: boolean, id: string, icon: (path: string) => Content
       ),
       group(
         "Selected step",
-        key("◉", "Active"),
+        key(stateKey("right"), "Active"),
         key("⊕", "Entered"),
         key("⊖", "Exited"),
         key("±", "Entered and exited"),
@@ -459,6 +458,8 @@ function diagram(h: H, frame: Frame): Content {
     .key("stage")
     .attrs({
       "data-stage": "",
+      inert:
+        interactive && frame.legend && (frame.layout.viewport?.width ?? Infinity) <= 510 ? "" : undefined,
       "aria-label": label,
       // Escape puts focus here. Tab goes to an item instead, once there is one.
       tabindex: interactive ? (drawing ? "-1" : "0") : undefined,

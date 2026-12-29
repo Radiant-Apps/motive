@@ -371,15 +371,18 @@ export function drawFrame(
         ),
       )
     if (kind === "History") {
-      const r = Math.min(14 * scale, h / 2 - 5)
-      const badge = x + r + 5
-      const left = badge + r + 7
+      // Ring strokes are in screen pixels. Grow the badge at fitted zoom
+      // and leave daylight between the strokes even in the macro view.
+      const r = Math.min(Math.max(14 * scale, 8 / zoom), h / 2 - 3, 27)
+      const ringGap = Math.min(0.4 * r, Math.max(0.32 * r, 1.85 / zoom))
+      const badge = x + r + 4
+      const left = badge + r + 6
       const space = x + w - 10 - left
       parts.push(
         rect(x, y, w, h, h / 2, fill, "history", stroke),
-        circle(badge, cy, r, "none", "history", 1.4 * stroke),
-        circle(badge, cy, r * 0.78, "none", "history", stroke),
-        text(state.anatomy.history === "Deep" ? "H*" : "H", badge, cy, r * 0.86, "history", r * 1.35, true),
+        circle(badge, cy, r, "none", "history", compact ? 0.9 : 1.4),
+        circle(badge, cy, r - ringGap, "none", "history", compact ? 0.7 : 1),
+        text(state.anatomy.history === "Deep" ? "H*" : "H", badge, cy, r * 0.82, "history", r * 1.1, true),
       )
       const strip = workStrip(parts, work, x + w - 10, cy, space, scale, "muted")
       parts.push(text(identity.id, left, cy, leafSize, "ink", space - strip, false, "start", 620))
@@ -427,33 +430,31 @@ export function drawFrame(
           Math.max(zoom, 0.3),
         )
         if (placed) {
-          // Keep the destination header composition stable. Move the
-          // title with the leading edge and badges with the trailing edge.
+          // Keep the destination child list stable for Morph.patch. Project
+          // the chosen run into the moving box, reserving its trailing slots.
           const dx = x - container.bounds.x
           const trailing = dx + w - container.bounds.width
           // Lend the title the counter's slot while there is nothing to count.
           const { title: lead, count } = placed
           const gap = count ? count.x - lead.x - lead.width : Infinity
           const spare = !evidence && gap >= 0 && gap < 7 ? count : undefined
-          const run = {
-            x: lead.x + dx,
-            width: spare ? spare.x + spare.width - lead.x : lead.width,
-          }
-          const inset = run.width >= glyph + titleWidth + preferredStrip ? glyph : 0
+          const width = spare ? spare.x + spare.width - lead.x : lead.width
+          const offset = lead.x - container.bounds.x
+          const reserved = 10 + (placed.marker === undefined ? 0 : 28) + (evidence && count ? 44 : 0)
+          const ratio = Math.max(0, (w - reserved) / Math.max(1, container.bounds.width - reserved))
+          const run = { x: x + offset * ratio, width: width * ratio }
+          const inset = width >= glyph + titleWidth + preferredStrip ? glyph : 0
+          const showChip = wantChip && width >= inset + titleWidth + chipWidth + 8 + preferredStrip
+          // Keep glyphs at their normal size as long as the content fits.
+          const needed = inset + titleWidth + preferredStrip + (showChip ? chipWidth + 8 : 0)
+          const shrink = Math.min(1, run.width / Math.min(width, needed))
           const amount = fold?.expansion ?? 1
-          left += (run.x + inset - left) * amount
+          left += (run.x + inset * shrink - left) * amount
           if (placed.marker !== undefined) marker += (placed.marker + trailing - marker) * amount
           if (nested) {
-            if (inset) parts.push(...kindGlyph(run.x, center, kind === "Parallel", region, amount))
-            const strip = workStrip(
-              parts,
-              work,
-              run.x + run.width,
-              center,
-              run.width - inset,
-              scale,
-              "muted",
-            )
+            if (inset) parts.push(...kindGlyph(run.x, center, kind === "Parallel", region, amount * shrink))
+            const room = run.x + run.width - left
+            const strip = workStrip(parts, work, run.x + run.width, center, room, scale * shrink, "muted")
             parts.push(
               text(
                 identity.id,
@@ -461,24 +462,26 @@ export function drawFrame(
                 center,
                 headerSize,
                 "ink",
-                run.width - inset - strip,
+                room - strip - (showChip ? (chipWidth + 8) * shrink : 0),
                 false,
                 "start",
                 620,
               ),
             )
-            if (wantChip && run.width >= inset + titleWidth + chipWidth + 8 + strip) {
-              const chip = left + titleWidth + 8
+            if (showChip) {
+              const chip = left + (titleWidth + 8) * shrink
               const height = detail ? 18 : 24
-              parts.push(tint(rect(chip, center - height / 2, chipWidth, height, 4, "ink"), "0.07"))
+              parts.push(
+                tint(rect(chip, center - height / 2, chipWidth * shrink, height, 4, "ink"), "0.07"),
+              )
               parts.push(
                 text(
                   "PARALLEL",
-                  chip + chipWidth / 2,
+                  chip + (chipWidth * shrink) / 2,
                   center,
                   compact ? 19 : (11 * headerSize) / 14,
                   "muted",
-                  chipWidth - 8,
+                  (chipWidth - 8) * shrink,
                   true,
                 ),
               )

@@ -1,6 +1,6 @@
 import * as DiagramModel from "@radiantops/motive-ui/DiagramModel"
 import * as Layout from "@radiantops/motive-ui/Layout"
-import type * as ReadModel from "@radiantops/motive-ui/ReadModel"
+import * as ReadModel from "@radiantops/motive-ui/ReadModel"
 import * as TransitionLabel from "@radiantops/motive-ui/TransitionLabel"
 import * as Result from "effect/Result"
 import type { Viewport } from "./Camera.js"
@@ -103,6 +103,15 @@ export function diagramAnatomy(model: ReadModel.StatechartReadModel): DiagramAna
     edge.kind,
     edge.label,
     edge.targets.map((t) => t.value),
+    // A scene retains its transition facts. Identical paths can represent
+    // different branch boundaries, source lifetimes or targetless outcomes.
+    edge.fact &&
+      (edge.fact.alternatives ?? [edge.fact]).map((arm) => [
+        arm.kind,
+        arm.reentry,
+        ReadModel.movementOf(arm),
+        arm.targets.length,
+      ]),
   ])
   return { index, edges, signature: JSON.stringify([model.chartName, states, routes]) }
 }
@@ -191,7 +200,7 @@ function nodeWidth(state: ReadModel.StateFact, title: number, metrics: Metrics) 
   switch (state.kind) {
     case "History":
       // Include both rings and the gap to the name, even for a one-letter bookmark.
-      return (narrow && portrait ? 68 : 50) + Math.ceil(title * (metrics.phone ? 1.6 : narrow ? 1.2 : 1))
+      return (narrow && portrait ? 74 : 52) + Math.ceil(title * (metrics.phone ? 1.6 : narrow ? 1.2 : 1))
     case "Done":
     case "Error":
       return Math.max(148, leaf + (portrait && !narrow ? 104 : 88))
@@ -335,7 +344,7 @@ export function measureAnatomy(
       state.kind === "History"
         ? narrow && portrait
           ? 64
-          : 36
+          : 38
         : stays.length && !nested
           ? Math.max(body, titleBand + 12 + (metrics.routeHeight + 8) * stays.length)
           : body

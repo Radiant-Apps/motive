@@ -91,7 +91,7 @@ export function selectionPaint(edges: readonly DiagramEdge[], props: PaintProps)
       const branches = executed.get(id)
       const ran = branches !== undefined
       const { fact } = edge
-      const outcomes = fact && (fact.alternatives ?? [fact])
+      const outcomes = fact ? (fact.alternatives ?? [fact]) : []
       const leads = targetBranches(edge)
       const taken = new Set<number>()
       const shown = new Set<string>()
@@ -130,7 +130,7 @@ export function selectionPaint(edges: readonly DiagramEdge[], props: PaintProps)
       const targets = [...new Set(fact && pathsOf(fact.targets))]
         .filter((path) => !shown.has(path))
         .join(", ")
-      const still = outcomes?.map((outcome) => ReadModel.movementOf(outcome)) ?? []
+      const still = outcomes.map(ReadModel.movementOf)
       const kind =
         edge.kind === "stay"
           ? [...new Set(still.map((movement) => (movement === "Escalate" ? "Escalate" : "Stay")))].join(
@@ -141,8 +141,8 @@ export function selectionPaint(edges: readonly DiagramEdge[], props: PaintProps)
       // that taking this rule always preserves the parent.
       const internal =
         edge.kind === "direct" &&
-        !!fact &&
-        fact.kind === "Internal" &&
+        fact?.kind === "Internal" &&
+        outcomes.every((arm) => !arm.escalates && !arm.reentry) &&
         fact.targets.every(
           ({ path }) =>
             path !== fact.identity.sourcePath &&
