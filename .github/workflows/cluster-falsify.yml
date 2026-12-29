@@ -19,30 +19,62 @@ jobs:
     services:
       postgres:
         image: postgres:18.4
-        env:
+        env: &password
           POSTGRES_PASSWORD: motive-ci-disposable
-        ports:
+        ports: &ports
           - "127.0.0.1:15432:5432"
-        options: >-
+        options: &options >-
           --tmpfs /var/lib/postgresql:rw,size=2g
           --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           cache: "pnpm"
           node-version: "26.15.1"
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
       - run: pnpm run cluster:falsify --shard ${{ matrix.shard }}/4
-        env:
+        env: &postgres
           MOTIVE_DISPOSABLE: "1"
           PGHOST: "127.0.0.1"
           PGPORT: "15432"
           PGDATABASE: "postgres"
           PGPASSWORD: "motive-ci-disposable"
+
+  crash:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres]
+    services:
+      postgres:
+        image: ${{ matrix.backend == 'postgres' && 'postgres:18.4' || '' }}
+        env: *password
+        ports: *ports
+        options: *options
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - run: pnpm exec tsc -b packages/motive-cluster
+      - run: pnpm run cluster:compile
+      # Omitting MOTIVE_CUTS runs every group, including new ones.
+      - if: matrix.backend == 'sqlite'
+        run: pnpm run cluster:crash
+      - if: matrix.backend == 'postgres'
+        run: pnpm run cluster:crash
+        env: *postgres

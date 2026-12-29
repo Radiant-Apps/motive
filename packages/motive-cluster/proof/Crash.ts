@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
@@ -9,11 +10,19 @@ import { groups, runObligation } from "./Obligations.js"
 import { identifier, driverStorage } from "@radiantops/motive-storage/internal"
 import { layerSingle } from "@radiantops/motive-cluster"
 import { database, directory, makeSink, record } from "./Lab.js"
-import { runRecovery, recoveryCut, cuts as recoveryCuts } from "./Recovery.js"
+import { runRecovery, recoveryCut, cuts as recoveryCuts, scheduledCuts, overdueCuts } from "./Recovery.js"
 import { runSend, verifySend, sendCut } from "./Send.js"
 
 const namespace = identifier(process.env.MOTIVE_PROOF_PREFIX ?? "loss")
-const cuts = ["admission", "prepared", "published", "acknowledged", "drained"] as const
+const cuts = [
+  "admission",
+  "prepared",
+  "published",
+  "persisted",
+  "acknowledged",
+  "erased",
+  "drained",
+] as const
 /** The longest that one process may run. */
 const limit = 45_000
 const stage = process.argv[2]
@@ -44,12 +53,22 @@ const child = (name: string) =>
       return mark(name, yield* run)
     }
     if (recoveryCuts.includes(name)) {
-      const context = yield* Layer.build(
-        database({ prefix: namespace + "_work" }, join(directory, "worker.sqlite")),
-      )
+      // Each frozen-clock pair needs its own message IDs. Advance the
+      // successor's clock before constructing its Snowflake generator.
+      const scheduled = scheduledCuts.includes(name)
+      const prefix = namespace + "_" + (scheduled ? name.split("-")[0] : "work")
+      if (scheduled && name.endsWith("-resume")) yield* TestClock.setTime(1000)
+      const context = yield* Layer.build(database({ prefix }, join(directory, prefix + ".sqlite")))
       const store = yield* driverStorage.pipe(Effect.provideContext(context))
       const service = layerSingle({
-        clusterPrefix: namespace + "_tasks",
+        clusterPrefix: prefix + "_c",
+        // Only the scheduled wake should deliver a future deadline. Push
+        // recovery, rediscovery and Cluster polling past the process limit.
+        ...(scheduled && {
+          recoveryIntervalMillis: 60_000,
+          rediscoverMillis: 60_000,
+          shardingConfig: { entityMessagePollInterval: "60 seconds" },
+        }),
         onCommit: recoveryCut(name, stop),
       })
       const result = yield* runRecovery(name, store, stop).pipe(
@@ -76,8 +95,11 @@ const child = (name: string) =>
   })
 if (stage) {
   // Build the database under the frozen clock too. Its PostgreSQL layer
-  // provides that clock again when the runner starts. Restart on live time.
-  const run = stage === "expiry" ? child(stage).pipe(Effect.provide(TestClock.layer())) : child(stage)
+  // provides that clock again when the runner starts.
+  const run =
+    stage === "expiry" || scheduledCuts.includes(stage)
+      ? child(stage).pipe(Effect.provide(TestClock.layer()))
+      : child(stage)
   await Effect.runPromise(Effect.scoped(run).pipe(Effect.timeout("30 seconds")))
 } else {
   const records: object[] = []
@@ -91,6 +113,11 @@ if (stage) {
   assert(selected.length, "Unknown crash group")
   for (const name of selected) {
     const kill = name !== "drained" && !name.endsWith("-resume")
+    const cut = records.at(-1)
+    if (name.endsWith("-overdue-resume")) {
+      assert(cut && "deadline" in cut && typeof cut.deadline === "number")
+      await delay(Math.max(1, cut.deadline - Date.now() + 1))
+    }
     const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], {
       env: { ...process.env, MOTIVE_PROOF_DIR: directory },
       encoding: "utf8",
@@ -102,6 +129,10 @@ if (stage) {
       throw new Error("Unexpected exit at " + name)
     }
     const data: object = JSON.parse(readFileSync(join(directory, name + ".json"), "utf8"))
+    if (!kill && (scheduledCuts.includes(name) || overdueCuts.includes(name))) {
+      assert(cut && "deadline" in cut && "deadline" in data)
+      assert.equal(data.deadline, cut.deadline, "restart changed the committed deadline")
+    }
     records.push({ ...data, signal: result.signal })
     console.log(name, JSON.stringify(data))
   }

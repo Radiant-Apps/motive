@@ -15,6 +15,7 @@ import { Engine, Identity } from "@radiantops/motive/driver"
 import { ClusterStatechartEngine, RecoveryReadiness } from "@radiantops/motive-cluster"
 import { SqlStatechartStorage, StatechartInspect } from "@radiantops/motive-storage"
 import { DateTime, Effect, Layer, Option, PrimaryKey, Redacted, Schedule, Schema } from "effect"
+import { RpcClient } from "effect/rpc"
 import type { SqlClient, SqlError } from "effect/sql"
 
 // Build motive, motive-storage and motive-cluster before setting MOTIVE_DOCKER_E2E=1.
@@ -231,7 +232,10 @@ function scenario() {
   const name = (role: string) => `motive-e2e-${role}-${runId}`
   const label = "motive.e2e.run=" + runId
   const invoke = (...args: string[]) => execute("docker", args, { timeout: 10_000 })
-  const docker = async (...args: string[]) => (await invoke(...args)).stdout.trim()
+  const docker = async (...args: string[]) => {
+    const { stdout, stderr } = await invoke(...args)
+    return (args[0] === "logs" ? stdout + "\n" + stderr : stdout).trim()
+  }
   const start = (role: string, ...args: string[]) =>
     docker("run", "--pull=never", "-d", "--name", name(role), "--label", label, ...args)
   const running = (id: string) => docker("inspect", "-f", "{{.State.Running}}", id)
@@ -240,12 +244,13 @@ function scenario() {
     await docker("rm", "-f", id)
     assert.equal(await docker("ps", "-aq", "--filter", "id=" + id), "")
   }
-  async function ready(id: string, probe: () => Promise<boolean>) {
+  async function ready(id: string, probe: () => Promise<boolean>, checkLogs?: (logs: string) => void) {
     const limit = Date.now() + 60_000
     while (!(await probe())) {
       if (Date.now() > limit || (await running(id)) !== "true") {
-        const { stdout, stderr } = await invoke("logs", id)
-        throw new Error(`Container ${id} failed to become ready\n${stdout}\n${stderr}`)
+        const logs = await docker("logs", id)
+        checkLogs?.(logs)
+        throw new Error(`Container ${id} failed to become ready\n${logs}`)
       }
       await delay(150)
     }
@@ -274,7 +279,7 @@ function scenario() {
     const proof: unknown = JSON.parse(checkpoint.slice("checkpoint ".length))
     return { id, proof }
   }
-  async function cleanup() {
+  async function cleanup(...after: (() => Promise<unknown>)[]) {
     // Discover by ownership label even if docker run failed after creating a container.
     const filter = ["--filter", "label=" + label]
     const errors: unknown[] = []
@@ -300,6 +305,14 @@ function scenario() {
         errors.push(error)
       }
     }
+    // A failed Docker command must never leave the password file behind.
+    for (const remove of after) {
+      try {
+        await remove()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
     if (errors.length) throw new AggregateError(errors, "Docker cleanup failed for " + runId)
   }
   return { runId, name, label, docker, start, kill, ready, runner, cleanup }
@@ -314,7 +327,8 @@ if (import.meta.main) {
   const DockerTarget = await import("@radiantops/motive-alchemy/docker")
   const Motive = await import("@radiantops/motive-alchemy/platform")
   const Database = await import("@radiantops/motive-alchemy/database")
-  const { Desk, default: DeskLive } = await import("./fixtures/server.js")
+  const { connect } = await import("@radiantops/motive-alchemy/client")
+  const { Desk, surface, default: DeskLive } = await import("./fixtures/server.js")
   const settings = <E>(layer: import("@radiantops/motive-alchemy/database").DatabaseLayer<never, E>) =>
     Effect.runPromise(Database.Database.pipe(Effect.provide(layer)))
   const dockerE2e = process.env.MOTIVE_DOCKER_E2E === "1"
@@ -346,7 +360,7 @@ if (import.meta.main) {
       const Docker = await import("@alchemy.run/docker")
       const { stackFixture } = await import("./stack.js")
       const { availablePort, checkStartup } = await import("./startup.js")
-      const { name, runId, label, docker, cleanup } = scenario()
+      const { name, runId, label, docker, ready, cleanup } = scenario()
       const directory = await mkdtemp(join(tmpdir(), "motive-apply-"))
       const root = process.env.MOTIVE_DOCKER_VOLUME_ROOT
       const data = root && (await mkdtemp(join(root, name("data"))))
@@ -375,6 +389,21 @@ if (import.meta.main) {
           },
           id + runId.slice(0, 8),
         )
+      // Authenticate on each replica's own published port. Keep both secrets
+      // out of Docker arguments, inspect output and assertion diagnostics.
+      const checkToken = (published: number, current: string, refused: string) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const client = yield* connect([surface], "ws://127.0.0.1:" + published + "/desk/rpc")
+            const probe = (secret: string) =>
+              client
+                .Live("probe-" + published)
+                .send.Probe()
+                .pipe(RpcClient.withHeaders({ authorization: "Bearer " + secret }))
+            expect((yield* probe(current))._tag).toBe("Handled")
+            expect((yield* Effect.flip(probe(refused)))._tag).toBe("AccessDenied")
+          }).pipe(Effect.scoped, Effect.timeout("15 seconds")),
+        )
       const checkSecrets = (text: string) => {
         for (const value of [
           password,
@@ -390,6 +419,16 @@ if (import.meta.main) {
             "Docker credentials escaped into a plan, state, log or inspect output",
           ).toBe(false)
       }
+      const recovered = (id: string) =>
+        ready(
+          id,
+          () =>
+            docker("exec", id, "test", "-f", "/tmp/motive-recovered").then(
+              () => true,
+              () => false,
+            ),
+          checkSecrets,
+        )
       const scan = (value: unknown) =>
         checkSecrets(
           JSON.stringify(value, function (this: Record<string, unknown>, key, value: unknown) {
@@ -497,12 +536,7 @@ if (import.meta.main) {
         expect(ports).toContain(port)
         expect(new Set(ports).size).toBe(2)
         for (const box of apps) {
-          await vi.waitFor(
-            async () => {
-              await docker("exec", box.Id, "test", "-f", "/tmp/motive-recovered")
-            },
-            { timeout: 40_000, interval: 200 },
-          )
+          await recovered(box.Id)
           const status = await docker(
             "exec",
             box.Id,
@@ -530,6 +564,7 @@ if (import.meta.main) {
             { timeout: 30_000, interval: 300 },
           )
         }
+        for (const published of ports) await checkToken(published, token, replacement)
         const rows = await docker(
           "exec",
           database.Id,
@@ -576,6 +611,7 @@ if (import.meta.main) {
         const boxes: typeof inspected = JSON.parse(current)
         expect(boxes).toHaveLength(3)
         expect(boxes.some((box) => box.Id === database.Id)).toBe(true)
+        const rotatedPorts = []
         for (const old of apps) {
           const next = boxes.find((box) => box.Config.Hostname === old.Config.Hostname)
           assert(next)
@@ -586,16 +622,18 @@ if (import.meta.main) {
           expect(next.Config.Labels["motive.database.version"]).toBe(
             old.Config.Labels["motive.database.version"],
           )
-          await vi.waitFor(
-            async () => {
-              await docker("exec", next.Id, "test", "-f", "/tmp/motive-recovered")
-            },
-            { timeout: 40000, interval: 200 },
-          )
+          await recovered(next.Id)
           await docker("exec", next.Id, "touch", "/tmp/motive-serve")
-          checkSecrets(await docker("logs", next.Id))
+          const binding = await docker("port", next.Id, String(port) + "/tcp")
+          expect(binding).toMatch(/^127\.0\.0\.1:\d+$/)
+          rotatedPorts.push({ id: next.Id, published: Number(binding.split(":").at(-1)) })
         }
-        await checkStartup(port)
+        expect(rotatedPorts.map((box) => box.published)).toContain(port)
+        for (const { id, published } of rotatedPorts) {
+          await checkStartup(published)
+          await checkToken(published, replacement, token)
+          checkSecrets(await docker("logs", id))
+        }
         const stateDir = join(directory, "state")
         const files = (await readdir(stateDir, { recursive: true })).filter((file) =>
           file.endsWith(".json"),
@@ -610,14 +648,19 @@ if (import.meta.main) {
         )
         expect(await docker("ps", "-aq", "--filter", "label=" + label)).toBe("")
       } finally {
-        await cleanup()
-        await rm(directory, { recursive: true, force: true })
-        if (data) await rm(data, { recursive: true })
+        await cleanup(
+          () => rm(directory, { recursive: true, force: true }),
+          async () => {
+            if (data) await rm(data, { recursive: true })
+          },
+        )
         scan(messages)
-        const logs = JSON.stringify(messages)
-        checkSecrets(logs)
-        expect(logs.includes("POSTGRES_PASSWORD_FILE"), "Expected Docker inspect debug output").toBe(true)
+        checkSecrets(JSON.stringify(messages))
       }
+      expect(
+        JSON.stringify(messages).includes("POSTGRES_PASSWORD_FILE"),
+        "Expected Docker inspect debug output",
+      ).toBe(true)
     },
     100_000,
   )
@@ -772,10 +815,15 @@ if (import.meta.main) {
         )
         expect(await docker("ps", "-aq", "--filter", "label=" + label)).toBe("")
       } finally {
-        await cleanup()
-        if (images[1]) await docker("image", "rm", "-f", images[1])
-        await rm(directory, { recursive: true, force: true })
-        if (data) await rm(data, { recursive: true })
+        await cleanup(
+          async () => {
+            if (images[1]) await docker("image", "rm", "-f", images[1])
+          },
+          () => rm(directory, { recursive: true, force: true }),
+          async () => {
+            if (data) await rm(data, { recursive: true })
+          },
+        )
       }
     },
     120_000,
@@ -931,9 +979,12 @@ if (import.meta.main) {
         expect([first.id, second.id]).not.toContain(third.id)
         expect(third.proof).toEqual(first.proof)
       } finally {
-        await cleanup()
-        await rm(passwordFile, { force: true })
-        if (directory) await rm(directory, { recursive: true })
+        await cleanup(
+          () => rm(passwordFile, { force: true }),
+          async () => {
+            if (directory) await rm(directory, { recursive: true })
+          },
+        )
       }
     },
     180_000,

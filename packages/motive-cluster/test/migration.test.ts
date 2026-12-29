@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import {
   Cause,
@@ -28,6 +32,19 @@ import {
 import { database, pgConfig, postgres } from "../../motive-storage/test/backend.js"
 import { ClusterMigration, layerSingle } from "@radiantops/motive-cluster"
 import { Mailbox } from "@radiantops/motive-cluster/internal"
+import {
+  Ping,
+  Decision,
+  decision,
+  DecisionSite,
+  Node,
+  node,
+  Nodes,
+  Graph,
+  graph,
+  root,
+  replaceNode,
+} from "./replacement.js"
 import { losing } from "./losing.js"
 
 class Born extends Context.Service<Born, { first: Effect.Effect<void>; next: Effect.Effect<void> }>()(
@@ -51,25 +68,6 @@ function live(prefix: string, storage = database({ prefix })) {
     Layer.succeed(Born, { first: Deferred.await(first), next: Deferred.await(next) }),
   )
 }
-const Ping = Schema.TaggedStruct("Ping", {})
-const decisionRules = Rules.of<typeof Decision>()
-class Decision extends State.Atomic<Decision>()("Decision") {
-  static rules = decisionRules(this, ({ on }) => [on(Ping)])
-}
-const decision = Statechart.make(Decision, { accepts: [Ping] })
-const DecisionSite = decision.as("Review")
-const nodeRules = Rules.of<typeof Node>()
-class Node extends State.Atomic<Node>()("Node") {
-  static rules = nodeRules(this, ({ on, spawn }) => [on(Ping), spawn(DecisionSite)])
-}
-const node = Statechart.make(Node, { accepts: [Ping] })
-const Nodes = node.each("Nodes")
-const graphRules = Rules.of<typeof Graph>()
-class Graph extends State.Atomic<Graph>()("Graph") {
-  static rules = graphRules(this, ({ spawn }) => [spawn(Nodes, () => ["N-001"])])
-}
-const graph = Statechart.make(Graph)
-const root = { chartName: graph.name, instanceId: "graph" }
 const path = Effect.gen(function* () {
   yield* decision.register()
   yield* node.register()
@@ -335,28 +333,6 @@ it.effect(
   20000,
 )
 
-/** `during` runs before the children are cancelled. */
-const replaceNode = (during: Effect.Effect<void> = Effect.void) =>
-  SM.migrate({
-    declaration: Migration.make({
-      from: graph,
-      to: graph,
-      migrationId: "replace-node",
-      rejection: Schema.Never,
-      migrate: (source) =>
-        Effect.andThen(
-          during,
-          graph.restore({
-            _tag: "Running",
-            configuration: [new Graph()],
-            dispositions: [Migration.replace(Option.getOrThrow(source.child(Nodes, "N-001")), Nodes)],
-          }),
-        ),
-    }),
-    instanceId: root.instanceId,
-    cancelChild: ClusterMigration.cancelChild,
-  })
-
 it.effect(
   "acknowledges a cancelled subtree before replacing a keyed child",
   () =>
@@ -373,6 +349,101 @@ it.effect(
       expect((yield* replacement.child(DecisionSite)).id).not.toBe(leaf.instanceId)
     }).pipe(Effect.provide(live("mc_cancel"))),
   20000,
+)
+
+it.live(
+  "recovers a replacement after the owner dies with the old subtree cancelled",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.acquireRelease(
+        Effect.sync(() => mkdtempSync(join(tmpdir(), "motive-replace-"))),
+        (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+      )
+      const prefix = "mc_loss"
+      const open = () => live(prefix, database({ prefix }, join(directory, "graph.sqlite")))
+      const { branch, leaf, all, old } = yield* path.pipe(
+        Effect.flatMap(({ store, branch, leaf, all }) =>
+          Effect.map(Births.lookup(store.db, branch), (old) => ({ branch, leaf, all, old })),
+        ),
+        Effect.provide(open()),
+      )
+      if (!old) throw new Error("Missing original child birth")
+      const [, , , , , revision, microstep, ordinal] = yield* Schema.decodeEffect(Delivery.Ref)(
+        old.generation,
+      )
+      const crash = spawnSync(
+        process.execPath,
+        [join(import.meta.dirname, "crash-replacement.ts"), prefix, directory],
+        {
+          encoding: "utf8",
+          timeout: 20000,
+        },
+      )
+      expect(crash.error).toBeUndefined()
+      if (crash.signal !== "SIGKILL") throw new Error(crash.stdout + crash.stderr)
+      const cancelled: unknown = JSON.parse(readFileSync(join(directory, "cancelled.json"), "utf8"))
+      yield* Effect.gen(function* () {
+        yield* decision.register()
+        yield* node.register()
+        yield* graph.register()
+        const store = yield* driverStorage
+        const { db } = store
+        const births = db.sql<{
+          child_instance: string
+        }>`SELECT child_instance FROM ${db.table("births")} WHERE parent_chart='Graph'`
+        expect(yield* births).toEqual([{ child_instance: branch.instanceId }])
+        expect(cancelled).toEqual({
+          status: "cancelled",
+          birth: {
+            child: branch,
+            parent: root,
+            ref: old.generation,
+            attempt: old.attempt,
+            generation: { revision, microstep, ordinal },
+            origin: { mountId: old.mount_id, key: "N-001" },
+            ancestry: [root, branch],
+          },
+        })
+        expect((yield* store.head(root))?.seq).toBe(1)
+        for (const child of [branch, leaf]) expect((yield* store.head(child))?.status).toBe("cancelled")
+        const fences = yield* openFences(db, all)
+        expect(fences).toMatchObject([{ chart_name: root.chartName, instance_id: root.instanceId }])
+        const epoch = fences[0]!.migration_epoch
+        expect(yield* SM.listReceiptsByEpoch({ epoch })).toEqual([])
+        expect(yield* SM.recoverOrphaned({ beforeMs: (yield* Clock.currentTimeMillis) + 1 })).toEqual([
+          epoch,
+        ])
+        const answers: Migration.ChildAcknowledgement[] = []
+        const retry = replaceNode(Effect.void, (request) =>
+          ClusterMigration.cancelChild(request).pipe(
+            Effect.tap((answer) =>
+              Effect.sync(() => {
+                answers.push(answer)
+              }),
+            ),
+          ),
+        )
+        const result = yield* retry
+        expect(result).toMatchObject({ _tag: "Migrated", seq: 2, sourceSeq: 1, epoch })
+        expect(yield* retry).toEqual({ ...result, _tag: "AlreadyMigrated" })
+        expect(answers).toEqual([cancelled])
+        yield* (yield* Born).first
+        const g = (yield* graph.client)(Statechart.id(root.instanceId))
+        const replacement = yield* g.child(Nodes, "N-001")
+        const fresh = yield* replacement.child(DecisionSite)
+        expect(replacement.id).not.toBe(branch.instanceId)
+        expect(fresh.id).not.toBe(leaf.instanceId)
+        const born = yield* Births.lookup(db, { chartName: node.name, instanceId: replacement.id })
+        expect(born?.parent_seq).toBe(2)
+        expect(born?.generation).not.toBe(old.generation)
+        expect((yield* births).map((b) => b.child_instance).sort()).toEqual(
+          [branch.instanceId, replacement.id].sort(),
+        )
+        expect(yield* SM.listReceiptsByEpoch({ epoch })).toHaveLength(1)
+        expect(yield* db.sql`SELECT * FROM ${db.table("migration_fences")} WHERE status='open'`).toEqual([])
+      }).pipe(Effect.provide(open()))
+    }),
+  40000,
 )
 
 it.effect(

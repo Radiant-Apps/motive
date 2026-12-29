@@ -10,8 +10,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { isDeepStrictEqual } from "node:util"
+import { Protocol } from "@radiantops/motive-browser/internal"
 import { StatechartStorage, driverStorage } from "@radiantops/motive-storage/internal"
-import { Effect, ManagedRuntime } from "effect"
+import { Effect, ManagedRuntime, Schema } from "effect"
 import { rolldown } from "rolldown"
 
 import { channel, findChrome, type Send } from "../../../scripts/chromium.ts"
@@ -322,6 +323,12 @@ async function chromium(directory: string) {
     tab,
     worker,
     retire,
+    async terminate(worker: Awaited<ReturnType<typeof attach>>) {
+      await call("Target.detachFromTarget", { sessionId: worker.sessionId })
+      const { success } = await call("Target.closeTarget", { targetId: worker.targetId })
+      assert(success)
+      assert(!retired.has(worker.sessionId))
+    },
     targets,
     exceptions,
     get reloads() {
@@ -398,6 +405,21 @@ const rev1 = { revision: 1, paragraph: A.text }
 const rev2 = { revision: 2, paragraph: B.text }
 const receiptA = { editId: "A", seq: 2 }
 const retiredA = { editId: "A", positionSeq: 2 }
+
+const RecordedSend = Schema.Struct({
+  clientId: Schema.NonEmptyString,
+  op: Schema.Struct({
+    op: Schema.Literal("Send"),
+    messageId: Schema.optionalKey(Schema.String),
+    event: Schema.Unknown,
+  }),
+})
+type RecordedSend = typeof RecordedSend.Type
+function recordedSends(value: unknown) {
+  // Validate without projecting away any other fields of the original request.
+  assert(Schema.is(Schema.Array(RecordedSend))(value))
+  return value.toSorted((a: RecordedSend, b: RecordedSend) => a.clientId.localeCompare(b.clientId))
+}
 
 // Cross-check each stable client view against the actual persisted root and
 // child. An empty draft must be encoded as None, never as an omitted field.
@@ -636,13 +658,90 @@ async function prove(directory: string) {
   assert.deepEqual(await both("proof.editor.settled()"), completed)
   gen2.retireAcks = await chrome.retire(worker2, gen2.generationId)
   await onlyTabLocks()
+  // Withhold replies *after* IndexedDB commit. Drop all later frames so both
+  // subscriptions must resume from the last cursor each tab actually saw.
+  assert.equal((await one("proof.abrupt.start()")).outcome, "Started")
+  await both("proof.abrupt.observe()")
+  const observeThrough = (seqs: readonly number[]) =>
+    until("both contiguous streams through " + seqs.at(-1), async () =>
+      isDeepStrictEqual(await both("proof.abrupt.observed"), [seqs, seqs]),
+    )
+  await observeThrough([1])
+  const worker3 = await chrome.worker(url)
+  const gen3 = await checkWorker(worker3, "gen-3", completed[0].seq)
+  await worker3.evaluate(`{
+    const post = MessagePort.prototype.postMessage
+    proof.lost = []
+    MessagePort.prototype.postMessage = function(data, ...rest) {
+      if (data.kind === "StreamFrame") return
+      if (data.kind === "Response" && data.ok && ["Step", "Receipt"].includes(data.value?.kind)) {
+        proof.lost.push(data.value)
+        return
+      }
+      return post.call(this, data, ...rest)
+    }
+  }`)
+  const lostReply = async (index: number) => {
+    const reply: unknown = await until("committed reply " + index, () =>
+      worker3.evaluate("proof.lost[" + index + "]"),
+    )
+    assert(Protocol.isWireSendReply(reply))
+    return reply
+  }
+  const keyOne = one("proof.abrupt.send()")
+  const committed = await lostReply(0)
+  assert.equal(committed.kind, "Step")
+  assert.equal(committed.committed, true)
+  assert.equal(committed.position.seq, 2)
+  const edit = two("proof.abrupt.edit()")
+  const edited = await lostReply(1)
+  assert.equal(edited.kind, "Step")
+  assert.equal(edited.committed, true)
+  assert.equal(edited.position.seq, 3)
+  const keyTwo = two("proof.abrupt.send()")
+  const duplicate = await lostReply(2)
+  assert.equal(duplicate.kind, "Receipt")
+  const { receipt } = duplicate
+  assert.equal(receipt.key, "A")
+  assert.equal(receipt.address, "SendDraft")
+  assert.deepEqual(receipt.position, committed.position)
+  assert.deepEqual(await both("proof.abrupt.observed"), [[1], [1]])
+  const originals = recordedSends(await worker3.evaluate("proof.sends")).filter(
+    (request) => request.op.messageId === "A",
+  )
+  assert.equal(originals.length, 2)
+  assert.equal(new Set(originals.map((request: RecordedSend) => request.clientId)).size, 2)
+
+  // No retire request, scope close or release of the worker's Web Locks.
+  await chrome.terminate(worker3)
+  const [left, right, uncertain] = await Promise.all([keyOne, keyTwo, edit])
+  assert.deepEqual(left, receipt)
+  assert.deepEqual(right, receipt)
+  assert.equal(uncertain, "GenerationOutcomeUnknown")
+  const worker4 = await chrome.worker(url)
+  const gen4 = await checkWorker(worker4, "gen-4", completed[0].seq)
+  assert.notEqual(gen4.targetId, gen3.targetId)
+  assert.deepEqual(recordedSends(await worker4.evaluate("proof.sends")), originals)
+  const saved = { seq: 3, draft: B, sent: [A] }
+  assert.deepEqual(await both("proof.abrupt.read()"), [saved, saved])
+  await observeThrough([1, 2, 3])
+  assert.equal(await one("proof.abrupt.edit()"), "Handled")
+  await observeThrough([1, 2, 3, 4])
+  gen4.retireAcks = await chrome.retire(worker4, gen4.generationId)
+  await onlyTabLocks()
   assert.deepEqual(chrome.exceptions, [])
 
   return {
     browser: chrome.version,
     tabs: tabs.length,
     reloads: chrome.reloads,
-    workerGenerations: [gen1, gen2],
+    workerGenerations: [gen1, gen2, gen3, gen4],
+    abrupt: {
+      receipt,
+      uncertain,
+      observed: await both("proof.abrupt.observed"),
+      preservedDraft: saved.draft.edit.editId,
+    },
     serverPids: { pid1: first.pid, killSignal, pid2: second.pid },
     replyLost: { ...reason, bufferedBytes: dropped.bytes },
     sqliteMidCrash,

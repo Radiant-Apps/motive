@@ -37,6 +37,26 @@ export class SendDraft
     return this.edit.editId
   }
 }
+// Keep this send entirely in the SharedWorker. A duplicate decision would
+// append a second item even if a remote server deduplicated its delivery.
+export class LocalDraft extends State.Atomic<LocalDraft>()("LocalDraft", {
+  draft: Schema.Option(SubmittedEdit),
+  sent: Schema.Array(SubmittedEdit),
+}) {
+  static rules = Rules.of<typeof LocalDraft>()(this, ({ on }) => [
+    on(EditDraft).update(LocalDraft, ({ event }) => ({ draft: Option.some(event.draft) })),
+    on(SendDraft).update(LocalDraft, ({ state, event: { edit, text, contentDigest } }) => ({
+      draft: Option.none(),
+      sent: [...state.sent, { edit, text, contentDigest }],
+    })),
+  ])
+}
+export const LocalChart = Statechart.make(LocalDraft, {
+  input: SubmittedEdit,
+  init: ({ input }) => [new LocalDraft({ draft: Option.some(input), sent: [] })],
+  accepts: [EditDraft, SendDraft],
+})
+
 export const RetryDelivery = Schema.TaggedStruct("RetryDelivery", {})
 const RetiredReceipt = Schema.Struct({ editId: Schema.String, positionSeq: Schema.Int })
 const command = { address: Schema.String, key: Schema.String }
