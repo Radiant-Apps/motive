@@ -146,7 +146,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
     (await import("../lessons/wave2f/honest-comparison.js")).honestComparison,
   "understand/macrostep": platform,
   "understand/macrosteps-and-atomic-publication": platform,
-  "understand/events-selection-and-refusal": platform,
+  "understand/events-selection-and-refusal": async () =>
+    (await import("../lessons/wave2f/events-selection-and-refusal.js")).events,
   "understand/state-topology-and-history": platform,
   "understand/completion-and-terminal-lifecycle": platform,
   "understand/determinism-canonical-ir-and-identity": async () =>

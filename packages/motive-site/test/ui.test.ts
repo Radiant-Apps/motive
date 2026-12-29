@@ -694,6 +694,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
         lesson.id === "side-effects/activity-error" ||
         lesson.id === "supervision/child-defect" ||
         lesson.id === "events-and-transitions/on" ||
+        lesson.id === "understand/events-selection-and-refusal" ||
         lesson.id === "understand/determinism-canonical-ir-and-identity" ||
         lesson.id === "understand/laws" ||
         (lesson.pageLayout === "hub" && sectionTitle === lesson.title)

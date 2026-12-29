@@ -204,6 +204,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "side-effects/activity-error" &&
                   lesson.id !== "supervision/child-defect" &&
                   lesson.id !== "events-and-transitions/on" &&
+                  lesson.id !== "understand/events-selection-and-refusal" &&
                   lesson.id !== "understand/determinism-canonical-ir-and-identity" &&
                   !isAtlas &&
                   (layout !== "hub" || section.title !== lesson.title) &&

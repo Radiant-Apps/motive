@@ -1225,6 +1225,53 @@ it("hydrates the Activity.Done comparison in place and preserves the selected si
   await expect.poll(status).toContain("Stale · NotArmed")
 })
 
+it("compares send outcomes and switches Receiver states without a reset", async () => {
+  const item = lesson("understand/events-selection-and-refusal")
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { click, get, host } = await mount(item)
+  const scope = '[data-explorable="events-selection"] '
+  const button = (id: string) => scope + '[data-command="' + id + '"]'
+  const status = () => get(scope + '[role="status"]').textContent
+  const act = async (id: string, expected: string) => {
+    click(button(id))
+    await expect.poll(status).toContain(expected)
+  }
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises, .ms-source-fold[open]")).toBeNull()
+  expect(get(button("Listening")).getAttribute("aria-pressed")).toBe("true")
+  await act("Return", "EventRefused")
+  expect(get(scope + ".cc-body h3").textContent).toBe("Candidate walk · Return")
+  expect(status()).toContain("#1 unchanged")
+  expect(status()).toContain("Unhandled")
+  await act("Probe", "Microstep 2 · InternalAudit")
+  click(button("local"))
+  await expect.poll(() => get(button("local")).getAttribute("aria-pressed")).toBe("false")
+  await act("Probe", "Listening → Routed")
+  await act("Return", "Routed → Listening")
+  click(button("fallback"))
+  await act("Probe", "No winner")
+  await act("Bad", 'field: "note"')
+  expect(get(scope + ".cc-body h3").textContent).toBe("Admission stop · Probe")
+  await act("InternalAudit", "Gate 1")
+  expect(get(scope + ".cc-body h3").textContent).toBe("Admission stop · InternalAudit")
+  expect(get(scope + ".cc-body:last-child h3").textContent).toBe("Caller results · raw engine.send")
+  expect(get(scope + ".es-caption").textContent).toBe("TypeScript rejects this tag on typed handles.")
+  for (const list of [".es-walk", ".es-results"]) {
+    expect(get(scope + list).textContent).toContain("EventTagMustBelongToChartAlphabet")
+    expect(get(scope + list + " wbr")).toBeTruthy()
+  }
+  await act("Bogus", "Bogus")
+  await act("Close", "Listening → Closed")
+  expect(host.querySelector(scope + ".es-caption")).toBeNull()
+  await act("Return", "AlreadyTerminal")
+  expect(get(scope + ".cc-body h3").textContent).toBe("Admission stop · Return")
+  expect(status()).toContain("InstanceEnded")
+  await act("Routed", "Listening → Routed")
+  await act("Reset", "Ready")
+  expect(get(scope + ".cc-status").textContent).toContain("Snapshot #1")
+  for (const id of ["local", "fallback", "Listening"])
+    expect(get(button(id)).getAttribute("aria-pressed")).toBe("true")
+})
+
 it("keeps the type check and live read separate as the ticket and query change", async () => {
   const { click, get } = await mount(lesson("understand/concepts"))
   const scope = '[data-explorable="typestate"] '
