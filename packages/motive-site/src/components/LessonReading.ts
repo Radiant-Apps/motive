@@ -1,11 +1,11 @@
 export const stacked = "(width < 1024px)"
-const focusLine = (height: number, stageBottom: number) =>
-  stageBottom > 0 ? stageBottom + (height - stageBottom) * 0.45 : Math.min(240, height * 0.27)
+const focusLine = (height: number, readingTop: number) =>
+  readingTop > 0 ? readingTop + (height - readingTop) * 0.45 : Math.min(240, height * 0.27)
 
 // A section owns the space down to the next heading, including the tail of
 // the last step. This also keeps the first step selected above the story.
-export function readingIndex(tops: readonly number[], height: number, stageBottom = 0) {
-  const line = focusLine(height, stageBottom)
+export function readingIndex(tops: readonly number[], height: number, readingTop = 0) {
+  const line = focusLine(height, readingTop)
   return Math.max(
     0,
     tops.findLastIndex((top) => top <= line),
@@ -94,17 +94,29 @@ export class LessonReading {
   observe(firstId: string, select: (index: number) => void) {
     const column = document.getElementById(firstId)?.closest(".ms-lesson-beats")
     const sections = Array.from(column?.querySelectorAll<HTMLElement>("section") ?? [])
-    if (!column || sections.length < 2) return () => this.#cancel()
+    if (!column) return () => this.#cancel()
     const narrow = window.matchMedia(stacked)
     const stage = column.closest(".ms-lesson")?.querySelector(".ms-lesson-stage")
+    const progress = column.querySelector(".ms-lesson-progress")
     const measure = () => {
       this.#frame = 0
       if (!column.isConnected) return
       const height = window.innerHeight
-      const bottom = narrow.matches && stage ? stage.getBoundingClientRect().bottom : 0
+      // Progress sticks below the stage, or directly below the header on short screens.
+      const bar = narrow.matches ? progress?.getBoundingClientRect() : undefined
+      const readingTop = bar?.bottom ?? 0
+      const bounds = column.getBoundingClientRect()
+      // Tabbing back to an unpinned stage scrolls the whole column below its controls.
+      if (
+        bar &&
+        bounds.top >= bar.top &&
+        stage?.contains(document.activeElement) &&
+        getComputedStyle(stage).position === "static"
+      )
+        return
       // Leave explicit prose anchors alone below the interactive story.
       if (
-        column.getBoundingClientRect().bottom < focusLine(height, bottom) &&
+        bounds.bottom < focusLine(height, readingTop) &&
         window.location.hash &&
         !sections.some(({ id }) => "#" + id === window.location.hash)
       )
@@ -112,7 +124,7 @@ export class LessonReading {
       const index = readingIndex(
         sections.map((section) => section.getBoundingClientRect().top),
         height,
-        bottom,
+        readingTop,
       )
       if (sections[index]?.dataset.selected !== "true") select(index)
     }
@@ -156,13 +168,15 @@ export class LessonReading {
       this.#release()
       this.#frame = window.requestAnimationFrame(() => this.#release())
     }
-    window.addEventListener("popstate", pop, { ...options, capture: true })
-    window.addEventListener("scroll", schedule, options)
-    window.addEventListener("scrollend", end, options)
-    window.addEventListener("resize", resize, options)
     window.addEventListener("wheel", wheel, { ...options, capture: true })
-    window.addEventListener("touchstart", interrupt, options)
-    window.addEventListener("keydown", key, options)
+    if (sections.length > 1) {
+      window.addEventListener("popstate", pop, { ...options, capture: true })
+      window.addEventListener("scroll", schedule, options)
+      window.addEventListener("scrollend", end, options)
+      window.addEventListener("resize", resize, options)
+      window.addEventListener("touchstart", interrupt, options)
+      window.addEventListener("keydown", key, options)
+    }
     return () => {
       controller.abort()
       this.#cancel()

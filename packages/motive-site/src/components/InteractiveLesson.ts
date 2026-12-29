@@ -406,11 +406,15 @@ interface Key {
   readonly composing: boolean
 }
 
-function move(index: number, count: number, focus: boolean) {
+function move(index: number, count: number, heading: boolean) {
   return ({ key, ctrl, meta, alt, composing }: Key) => {
     if (meta || ctrl || alt || composing) return undefined
-    if (key === "ArrowLeft" && index > 0) return select(index - 1, focus || index === 1)
-    if (key === "ArrowRight" && index + 1 < count) return select(index + 1, focus || index + 2 === count)
+    if (heading && key === "Home") return select(0, true)
+    if (heading && key === "End") return select(count - 1, true)
+    if ((key === "ArrowLeft" || (heading && key === "ArrowUp")) && index > 0)
+      return select(index - 1, heading || index === 1)
+    if ((key === "ArrowRight" || (heading && key === "ArrowDown")) && index + 1 < count)
+      return select(index + 1, heading || index + 2 === count)
     return undefined
   }
 }
@@ -493,6 +497,7 @@ function editorial(h: SiteView<Message>, lesson: LessonDefinition, current: numb
               .attrs({
                 type: "button",
                 "data-select-beat": beat.id,
+                tabindex: selected ? "0" : "-1",
                 "aria-current": selected ? "step" : undefined,
                 "aria-controls": h.id("stage"),
               })

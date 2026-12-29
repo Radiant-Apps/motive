@@ -316,6 +316,16 @@ ${machineStyles}
       }
       .ms-lesson-panel { flex: 1; min-block-size: 96px; }
     }
+    @media (width < 1024px) and (max-height: 500px) {
+      /* Let the diagram scroll away so the reader has room below the step controls. */
+      .ms-lesson {
+        --stage-bottom: var(--ms-header);
+        --reading-height: calc(100svh - var(--ms-header));
+      }
+      .ms-lesson-stage {
+        position: static; block-size: max(264px, var(--reading-height)); max-block-size: none;
+      }
+    }
     @media (max-width: 760px) {
       .ms-boundary-columns { grid-template-columns: minmax(0, 1fr); }
     }
