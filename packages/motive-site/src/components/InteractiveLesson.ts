@@ -29,7 +29,7 @@ import {
 } from "./LessonDiagram.js"
 import { fullSource, previewRange } from "../lessons/authoring.js"
 import { destinationOf } from "../lessons/runtime.js"
-import { LessonReading } from "./LessonReading.js"
+import { LessonReading, stacked } from "./LessonReading.js"
 import { captureSource, morphFrame } from "./SourceMorph.js"
 import { routerService } from "../router.js"
 
@@ -186,6 +186,13 @@ class Session extends Schema.Class<Session, { readonly brand: unique symbol }>("
 
   passed(beat: LessonBeat, index: number) {
     return this.#passed.get(beat.runtimeKey ?? beat)?.has(index) ?? false
+  }
+
+  // Keep visited hints in the reading flow without starting demos ahead of the reader.
+  note(beat: LessonBeat) {
+    if (typeof beat.note !== "function") return beat.note
+    const snapshot = this.#runs.get(beat.runtimeKey ?? beat)?.snapshot()
+    return snapshot && beat.note(snapshot)
   }
 
   reset(beat: LessonBeat) {
@@ -471,17 +478,12 @@ function progress(h: SiteView<Message>, index: number, count: number) {
     )
 }
 
-function editorial(
-  h: SiteView<Message>,
-  lesson: LessonDefinition,
-  current: number,
-  snapshot: LessonBeatSnapshot | undefined,
-) {
+function editorial(h: SiteView<Message>, lesson: LessonDefinition, current: number, session: Session) {
   return h.div.class("ms-lesson-beats").children(
     lesson.beats.length > 1 && progress(h, current, lesson.beats.length),
     lesson.beats.map((beat, index) => {
       const selected = current === index
-      const note = typeof beat.note === "function" ? selected && snapshot && beat.note(snapshot) : beat.note
+      const note = session.note(beat)
       return h.section
         .key(beat.id)
         .attrs({ id: beat.id, "data-selected": String(selected) })
@@ -645,6 +647,11 @@ function topology(
                   const tab = document.getElementById(id)
                   if (tab?.getAttribute("aria-selected") !== "true") return
                   tab.focus({ preventScroll: true })
+                  const panel = tab.closest(".ms-lesson-stage")?.querySelector(".ms-lesson-panel")
+                  const extra = panel?.querySelector(".ms-lesson-readouts > :nth-child(6)")
+                  if (panel && extra && window.matchMedia(stacked).matches)
+                    panel.scrollTop +=
+                      extra.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8
                   tab.scrollIntoView({
                     block: "nearest",
                     behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -974,7 +981,7 @@ function stage(
           ? transport(h, snapshot, false)
           : hasInteractiveBeats && transport(h, snapshot, true)),
       h.div
-        .key("lesson-panel")
+        .key("lesson-panel-" + tab)
         .class("ms-lesson-panel")
         .attrs({
           id: h.id("panel"),
@@ -1114,6 +1121,7 @@ export const InteractiveLesson = Component.provide(
           if (index === model.index)
             return action._tag === "Select" ? $.set(model).run(ReplaceBeat.make({ id: next.id })) : model
           captureSource(beat.id)
+          model.session.reading.resetPanel(beat.id)
           const selection = $.set({
             ...model,
             index,
@@ -1168,7 +1176,7 @@ export const InteractiveLesson = Component.provide(
           .class("ms-lesson")
           .attrs({ "data-beat": beat.id, "aria-label": "Interactive lesson" })
           .children(
-            editorial(h, lesson, index, snapshot),
+            editorial(h, lesson, index, session),
             stage(h, h.props, beat, snapshot, live, hovered, tab, copy, stableNested, hasInteractiveBeats),
           ),
         renderProse && h.lazy(renderProse<Message>),

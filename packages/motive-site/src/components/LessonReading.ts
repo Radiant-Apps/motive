@@ -1,12 +1,14 @@
-const desktop = "(min-width: 1024px)"
-const focusLine = (height: number) => Math.min(240, height * 0.27)
+export const stacked = "(width < 1024px)"
+const focusLine = (height: number, stageBottom: number) =>
+  stageBottom > 0 ? stageBottom + (height - stageBottom) * 0.45 : Math.min(240, height * 0.27)
 
 // A section owns the space down to the next heading, including the tail of
 // the last step. This also keeps the first step selected above the story.
-export function readingIndex(tops: readonly number[], height: number) {
+export function readingIndex(tops: readonly number[], height: number, stageBottom = 0) {
+  const line = focusLine(height, stageBottom)
   return Math.max(
     0,
-    tops.findLastIndex((top) => top <= focusLine(height)),
+    tops.findLastIndex((top) => top <= line),
   )
 }
 
@@ -66,15 +68,14 @@ export class LessonReading {
       const target = document.getElementById(id)
       if (!target) return this.#release()
       if (focus) target.querySelector("button")?.focus({ preventScroll: true })
-      if (!window.matchMedia(desktop).matches) {
-        target.scrollIntoView({ block: "nearest" })
-        return this.#release()
-      }
       const behavior =
         smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant"
       const from = window.scrollY
-      // A little clearance inside the band avoids a flip on tiny reverse deltas.
-      const top = from + target.getBoundingClientRect().top - Math.min(220, window.innerHeight * 0.25)
+      // A jump from outside the story needs the pinned offset, even before the stage sticks.
+      const offset = window.matchMedia(stacked).matches
+        ? Number.parseFloat(getComputedStyle(target).scrollMarginBlockStart)
+        : Math.min(220, window.innerHeight * 0.25)
+      const top = from + target.getBoundingClientRect().top - offset
       const lowest = document.documentElement.scrollHeight - window.innerHeight
       const to = Math.max(0, Math.min(top, lowest))
       window.scrollTo({ top: to, behavior })
@@ -82,30 +83,41 @@ export class LessonReading {
     })
   }
 
+  // A reader who inspected the previous diagram's details should see the new diagram.
+  resetPanel(id: string) {
+    if (typeof window === "undefined" || !window.matchMedia(stacked).matches) return
+    const lesson = document.getElementById(id)?.closest(".ms-lesson")
+    const panel = lesson?.querySelector(".ms-lesson-panel")
+    if (panel) panel.scrollTop = 0
+  }
+
   observe(firstId: string, select: (index: number) => void) {
     const column = document.getElementById(firstId)?.closest(".ms-lesson-beats")
     const sections = Array.from(column?.querySelectorAll<HTMLElement>("section") ?? [])
     if (!column || sections.length < 2) return () => this.#cancel()
-    const wide = window.matchMedia(desktop)
+    const narrow = window.matchMedia(stacked)
+    const stage = column.closest(".ms-lesson")?.querySelector(".ms-lesson-stage")
     const measure = () => {
       this.#frame = 0
-      if (!wide.matches || !column.isConnected) return
+      if (!column.isConnected) return
+      const height = window.innerHeight
+      const bottom = narrow.matches && stage ? stage.getBoundingClientRect().bottom : 0
       // Leave explicit prose anchors alone below the interactive story.
       if (
-        column.getBoundingClientRect().bottom < focusLine(window.innerHeight) &&
+        column.getBoundingClientRect().bottom < focusLine(height, bottom) &&
         window.location.hash &&
         !sections.some(({ id }) => "#" + id === window.location.hash)
       )
         return
       const index = readingIndex(
         sections.map((section) => section.getBoundingClientRect().top),
-        window.innerHeight,
+        height,
+        bottom,
       )
       if (sections[index]?.dataset.selected !== "true") select(index)
     }
     const schedule = () => {
-      if (!this.#revealing && wide.matches && !this.#frame)
-        this.#frame = window.requestAnimationFrame(measure)
+      if (!this.#revealing && !this.#frame) this.#frame = window.requestAnimationFrame(measure)
     }
     const resize = () => {
       // A resize can move the heading while the browser still aims at its old position.
@@ -118,6 +130,20 @@ export class LessonReading {
     }
     const interrupt = () => {
       if (this.#revealing) this.#cancel()
+    }
+    // The diagram normally consumes the wheel to zoom. In the stacked layout
+    // let a vertical wheel scroll the page and keep pinch and zoom controls.
+    const wheel = (event: WheelEvent) => {
+      interrupt()
+      if (
+        narrow.matches &&
+        !event.ctrlKey &&
+        Math.abs(event.deltaY) > Math.abs(event.deltaX) &&
+        event.target instanceof Element &&
+        stage?.contains(event.target) &&
+        event.target.closest(".ms-lesson-drawing [data-stage]")
+      )
+        event.stopPropagation()
     }
     const key = (event: KeyboardEvent) => {
       if (!event.defaultPrevented && scrollKeys.has(event.key)) interrupt()
@@ -134,7 +160,7 @@ export class LessonReading {
     window.addEventListener("scroll", schedule, options)
     window.addEventListener("scrollend", end, options)
     window.addEventListener("resize", resize, options)
-    window.addEventListener("wheel", interrupt, options)
+    window.addEventListener("wheel", wheel, { ...options, capture: true })
     window.addEventListener("touchstart", interrupt, options)
     window.addEventListener("keydown", key, options)
     return () => {

@@ -303,13 +303,18 @@ ${machineStyles}
       .ms-lesson-context:has(details[open]) { grid-row: auto; justify-self: stretch; max-inline-size: none; }
       .ms-terminology details { display: block; }
       .ms-lesson {
+        --reading-height: clamp(34svh, 100svh - 456px, 39svh);
+        --stage-bottom: calc(100svh - var(--reading-height));
+        --step-offset: var(--stage-bottom);
         display: flex; flex-direction: column; align-items: stretch; gap: 0;
         padding-block-start: 0; margin-block-start: 12px;
       }
-      .ms-lesson-stage { position: static; max-block-size: none; }
-      .ms-lesson-progress { justify-content: space-between; }
-      .ms-lesson-beats section[data-selected="false"] { display: none; }
-      .ms-lesson-panel:not([data-panel="Topology"]) { max-block-size: min(65dvh, 570px); }
+      .ms-lesson-stage {
+        order: -1; inset-block-start: var(--ms-header);
+        block-size: calc(var(--stage-bottom) - var(--ms-header));
+        overflow: auto; scrollbar-width: thin;
+      }
+      .ms-lesson-panel { flex: 1; min-block-size: 96px; }
     }
     @media (max-width: 760px) {
       .ms-boundary-columns { grid-template-columns: minmax(0, 1fr); }
@@ -667,8 +672,11 @@ ${machineStyles}
     }
     .ms-lesson-beats p { font-size: 16px; line-height: 1.58; max-inline-size: 62ch; margin-block-start: 12px; }
     .ms-lesson-beats p.ms-lesson-note { color: var(--ms-ink-muted); font-size: 14px; }
-    .ms-lesson-beats [data-selected="true"] .ms-lesson-note[data-adaptive] {
+    .ms-lesson-beats .ms-lesson-note[data-adaptive] {
       color: var(--ms-ink); padding: 10px 13px; background: var(--ms-accent-subtle); border-radius: var(--ms-key);
+    }
+    @media (width >= 1024px) {
+      .ms-lesson-beats [data-selected="false"] .ms-lesson-note[data-adaptive] { display: none; }
     }
     .ms-lesson-stage-head, .ms-lesson-controls, .ms-lesson-controls-placeholder, .ms-lesson-status,
     .ms-lesson-status > span, .ms-lesson-tabs, .ms-lesson-progress, .ms-lesson-actions, .ms-lesson-trace-head {
@@ -972,12 +980,41 @@ ${machineStyles}
       .ms-lesson-tabs button { padding-inline: 5px; }
     }
     @media (width < 1024px) {
-      .ms-lesson-beats section[data-selected="true"] {
-        border: 0; padding: 4px 0 12px; scroll-margin-block-start: calc(var(--ms-header) + 44px);
+      .ms-lesson-beats:has(.ms-lesson-progress) {
+        --step-offset: calc(var(--stage-bottom) + 45px);
       }
-      .ms-lesson-stage-head { border-block-start: 1px solid var(--ms-hairline); }
+      .ms-lesson-progress { inset-block-start: var(--stage-bottom); margin: 0; padding: 0; }
+      .ms-lesson-progress button, .ms-lesson-tabs button { min-block-size: 44px; }
+      .ms-lesson-tabs button { scroll-margin-block-start: var(--ms-header); }
+      .ms-lesson-beats section, .ms-lesson-beats h2 button { scroll-margin-block-start: var(--step-offset); }
+      /* Keep the next heading below the focus line and leave room to land on the last one. */
+      .ms-lesson-beats section[data-selected] {
+        min-block-size: calc(var(--reading-height) / 2); padding: 18px 0 24px 14px; border-inline-start-width: 2px;
+      }
+      .ms-lesson-beats section:last-of-type { min-block-size: var(--reading-height); }
+      .ms-lesson-controls { max-block-size: 35%; overflow: auto; }
+      .ms-lesson-actions button, .ms-lesson-status .ms-reset {
+        min-inline-size: 44px; min-block-size: 40px; overflow-wrap: anywhere;
+      }
       .ms-lesson-status { gap: 8px; }
-      .ms-lesson-panel { border-block-end: 1px solid var(--ms-hairline); }
+      .ms-lesson-stage-head { gap: 0 6px; padding: 0 6px; }
+      .ms-lesson-topology:has(.ms-call) {
+        display: grid; block-size: 100%; grid-template-rows: minmax(192px, 1fr) auto;
+        & .ms-lesson-drawing { block-size: 100%; }
+        & .ms-call { flex-direction: row; }
+      }
+      @container ms-stage (width < 540px) {
+        /* The monitor already names the active leaf. Evidence lists all reads. */
+        .ms-lesson-configuration:has(.ms-call) {
+          display: block; padding: 6px;
+          & > :not(.ms-call) { display: none; }
+        }
+        .ms-call {
+          display: grid; grid-template-columns: minmax(0, 168px) auto auto;
+          gap: 8px; padding: 4px 6px; margin: 0;
+        }
+        .ms-call-action { min-inline-size: 76px; min-block-size: 40px; padding-inline: 6px; }
+      }
     }
     @media (max-width: 520px) {
       .ms-lesson-drawer > summary { padding-block: 7px; }
@@ -985,16 +1022,12 @@ ${machineStyles}
       .ms-lesson-intro h1 { margin-block: 1px 4px; }
       .ms-lesson-intro .ms-deck { font-size: 15px; line-height: 1.36; }
       .ms-lesson { margin-block-start: 6px; }
-      .ms-lesson-beats section[data-selected="true"] { padding-block: 1px 6px; }
-      .ms-lesson-beats h2 button { gap: 3px; }
-      .ms-lesson-beats p { font-size: 15px; line-height: 1.38; margin-block-start: 5px; }
-      .ms-lesson-beats p.ms-lesson-note { font-size: 13px; }
-      .ms-lesson-drawing { block-size: 192px; }
+      .ms-lesson-beats h2 button { gap: 5px; }
+      .ms-lesson-beats p { font-size: 15px; line-height: 1.5; margin-block-start: 8px; }
+      .ms-lesson-drawing { block-size: clamp(192px, 29svh, 280px); }
       .ms-lesson-tabs button { font-size: 12px; padding-inline: 7px; }
-      .ms-lesson-progress { gap: 2px; padding-block-end: 2px; margin-block-end: 4px; }
-      .ms-lesson-controls, .ms-lesson-stage-head, .ms-lesson-configuration, .ms-lesson-evidence { padding-inline: 10px; }
+      .ms-lesson-controls, .ms-lesson-configuration, .ms-lesson-evidence { padding-inline: 10px; }
       .ms-lesson-controls { padding-block: 4px; row-gap: 4px; }
-      .ms-lesson-tabs button { min-block-size: 34px; }
     }
     @media (width < 420px) {
       .ms-lesson-controls { padding: 2px 8px; gap: 3px 6px; }
@@ -1103,6 +1136,11 @@ ${machineStyles}
 
 [data-motive-site] .ms-lesson-drawing [data-heading] { display: none; }
 [data-motive-site] .ms-lesson-drawing [data-toolbar] { justify-content: flex-end; padding: 1px 6px; }
+@media (width < 1024px) {
+  [data-motive-site] .ms-lesson-drawing [data-motive-chart][data-mode="viewport"] [data-stage] {
+    touch-action: pan-y pinch-zoom;
+  }
+}
 @media (max-width: 520px) {
   [data-motive-site] .ms-lesson-drawing [data-motive-chart][data-mode="viewport"] {
     grid-template-rows: minmax(0,1fr);
