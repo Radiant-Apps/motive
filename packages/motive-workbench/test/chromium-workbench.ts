@@ -450,6 +450,27 @@ async function inspectLive(ui: UI) {
     "exhausted",
     "delivered",
   ])
+  // Constrain the real list so this fixture overflows on every platform.
+  const list = get(outbox + " .mw-list")
+  await ui.evaluate(`${list}.style.maxBlockSize = '60px'; ${list}.focus()`)
+  assert(
+    await ui.evaluate(`document.activeElement === ${list} && ${list}.scrollHeight > ${list}.clientHeight`),
+  )
+  for (const [key, windowsVirtualKeyCode] of [
+    ["End", 35],
+    ["Home", 36],
+    ["ArrowDown", 40],
+    ["ArrowUp", 38],
+  ] as const) {
+    const params = { key, code: key, windowsVirtualKeyCode }
+    await ui.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params })
+    await ui.send("Input.dispatchKeyEvent", { type: "keyUp", ...params })
+    if (key === "End") await ui.wait(`${list}.scrollTop + ${list}.clientHeight >= ${list}.scrollHeight - 1`)
+    if (key === "Home") await ui.wait(`${list}.scrollTop === 0`)
+    await ui.frames()
+    await position(ui, 5, 5, false)
+  }
+  await ui.evaluate(`${list}.blur(); ${list}.style.removeProperty("max-block-size")`)
   const state = await read(ui, ".mw-now")
   for (const text of [
     "Snapshot #5",

@@ -193,7 +193,9 @@ function keyboard(
       if (
         event.key !== "Escape" &&
         (p.availability !== "Ready" ||
-          target.closest('[role="listbox"],[role="slider"],[role="tablist"],[role="separator"],.mw-canvas'))
+          target.closest(
+            '[role="listbox"],[role="slider"],[role="tablist"],[role="separator"],.mw-canvas,.mw-outbox',
+          ))
       )
         return
       p.onCommand(action)
@@ -317,6 +319,7 @@ export const Workbench = Html.component({
                     playing: p.playing ?? false,
                     onCommand: p.onCommand,
                     ...(p.onForkAtStep && { onForkAtStep: p.onForkAtStep }),
+                    ...(p.forkError && { forkError: p.forkError }),
                     ...(panel && { forkPanel: panel }),
                   },
                   onEmit: (event) => event,
@@ -351,7 +354,7 @@ export const Workbench = Html.component({
                 MacrostepList(h, { props: { ...p, disabled } }),
                 p.outbox &&
                   p.outbox.length > 0 &&
-                  EventOutbox(h, { key: "history-outbox", props: { items: p.outbox } }),
+                  EventOutbox(h, { key: "history-outbox", props: { items: p.outbox, docked: true } }),
               ),
             Splitter(h, {
               props: { onCommand: p.onCommand, widthPercent: width, controls: ids.inspector },

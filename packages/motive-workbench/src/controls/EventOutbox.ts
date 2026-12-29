@@ -4,6 +4,7 @@ import { surface } from "../workbench/Html.js"
 
 export interface EventOutboxProps {
   readonly items: readonly WorkbenchOutboxItem[]
+  readonly docked?: boolean
 }
 const marks = { pending: "○", delivering: "→", delivered: "✓", refused: "×", exhausted: "!" }
 
@@ -22,6 +23,8 @@ export const EventOutbox = surface(
           ? h.p.class("mw-meta").children("No deliveries.")
           : h.ol
               .class("mw-list")
+              .attr("tabindex", h.props.docked ? "0" : undefined)
+              .attr("aria-label", h.props.docked ? "Deliveries" : undefined)
               .children(
                 h.props.items.map((item) =>
                   h.li

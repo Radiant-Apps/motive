@@ -395,6 +395,7 @@ export const workbenchStyles = `
 }
 .motive-wb .mw-full { margin: 0; padding: 14px; background: var(--mw-paper); }
 .motive-wb .mw-fork { border-block-end: 1px solid var(--mw-line); }
+.motive-wb .mw-fork-error:not(:empty) { padding: 6px 10px; border-block-end: 1px solid var(--mw-line); }
 .motive-wb .mw-compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .motive-wb .mw-compare section { padding: 12px; }
 .motive-wb .mw-compare section + section { border-inline-start: 1px solid var(--mw-line); }

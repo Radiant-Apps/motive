@@ -1,3 +1,4 @@
+import { Delivery } from "@radiantops/motive/driver"
 import { ReadModel } from "@radiantops/motive-ui"
 import { DateTime, Option, Predicate, Schema } from "effect"
 import { EventOutbox } from "../controls/EventOutbox.js"
@@ -100,17 +101,47 @@ function coordinate(h: Ui, c: Coordinate) {
     )
 }
 
-function workLabels({ selected }: ReadModel.Inspection) {
+function workLabels({ selected, views }: ReadModel.Inspection) {
   const root = selected.identity.chartName
   // The activity key is a Ref, even for a single. Only the saved member
   // tells us the authored family key (which may itself be empty).
   const keys = new Map(selected.snapshot.activities.map((member) => [member.ref, member.key]))
   const label = (path: string, name: string, key?: string) =>
     `${path || root} · ${name}${key === undefined ? "" : `[${JSON.stringify(key)}]`}`
+  // Stopped members no longer appear in the snapshot. Their owner either
+  // left in this step or still owns the replacement in the active tree.
+  const mounts = new Map<string, NonNullable<ReadModel.StateAnatomy["mounts"]>[number]>()
+  const add = (state: ReadModel.StateFact) => {
+    for (const mount of state.anatomy.mounts ?? []) mounts.set(mount.id, mount)
+  }
+  const visit = (node: ReadModel.ConfigurationFact) => {
+    add(node.state)
+    node.children.forEach(visit)
+  }
+  const { canceledTimerKeys, stoppedActivityKeys } = selected.schedule
+  if (selected.matchesChart && (canceledTimerKeys.length || stoppedActivityKeys.length)) {
+    views.now.configuration.forEach(visit)
+    for (const step of views.step.microsteps) for (const exit of step.exited) add(exit.state)
+  }
+  const stopped = (key: string, kind: "Timer" | "Activity") => {
+    if (kind === "Timer" && key.startsWith("timer/")) {
+      const name = ReadModel.timerOccurrenceFromKey(key)
+      if (name) return label(key.split("/")[1]!, name)
+    }
+    const ref = Schema.decodeOption(Delivery.Ref)(key)
+    if (Option.isSome(ref)) {
+      const [, chart, instance, id, member] = ref.value
+      const mount = mounts.get(id)
+      if (chart === root && instance === selected.identity.instanceId && mount?.kind === kind)
+        return label(mount.statePath, mount.name, member ?? undefined)
+    }
+    return `${kind} · occurrence unavailable`
+  }
   return {
     timer: (t: ReadModel.TimerArmedFact) => label(t.statePath, t.timer, t.memberKey),
     activity: (a: ReadModel.ActivityFact | ReadModel.ActivityStartedFact) =>
       label(a.statePath, a.invokeId, keys.get(a.key)),
+    stopped,
   }
 }
 
@@ -433,9 +464,9 @@ export const MacrostepDetails = surface("MotiveMacrostepDetails", props, (h) => 
         "Schedule",
         h.div.children(
           schedule.armed.map((timer) => line(h, "Armed", labels.timer(timer))),
-          schedule.canceledTimerKeys.map((key) => line(h, "Canceled", key)),
+          schedule.canceledTimerKeys.map((key) => line(h, "Canceled", labels.stopped(key, "Timer"))),
           schedule.started.map((a) => line(h, "Started", labels.activity(a))),
-          schedule.stoppedActivityKeys.map((key) => line(h, "Stopped", key)),
+          schedule.stoppedActivityKeys.map((key) => line(h, "Stopped", labels.stopped(key, "Activity"))),
         ),
       ),
     families.armedKeys.length + families.canceledKeys.length > 0 &&

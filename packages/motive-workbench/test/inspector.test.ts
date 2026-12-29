@@ -22,6 +22,7 @@ import {
 import { formatCountdown } from "../src/inspector/Details.js"
 
 const Open = Schema.TaggedStruct("Open", { note: Schema.String })
+const Close = Schema.TaggedStruct("Close", {})
 const Notice = Schema.TaggedStruct("Notice", { message: Schema.String })
 const Wake = Timer.relative("Wake")
 const Family = Timer.relative("Member").each("Reminders")
@@ -59,9 +60,10 @@ class Pending extends State.Atomic<Pending>()("Pending", {
     on(Wake.Done, Idle),
     on(Fetch.Done, Idle),
     on(Family.MemberDone),
+    on(Close, Idle),
   ])
 }
-const chart = Statechart.make(Case, { accepts: [Open] })
+const chart = Statechart.make(Case, { accepts: [Open, Close] })
 const model = ReadModel.projectStatechart(chart)
 const identity = { chartName: chart.name, instanceId: "item-1" }
 const program = compile(chart)
@@ -389,6 +391,27 @@ it.effect("discloses missing predecessor evidence and shows a retry verdict with
     expect(host.querySelectorAll("[data-change]")).toHaveLength(0)
     expect(host.textContent).toContain("Retry · exhausted")
     expect(host.textContent).toContain("Attempt 3")
+  }),
+)
+
+it.effect("labels canceled timers and stopped activities after their owner has left", () =>
+  Effect.gen(function* () {
+    const event = Close.make({})
+    const closed = Kernel.step(program, opened.snapshot, { _tag: "Event", event }, { trace: true })
+    const inspection = inspect({
+      selected: record(closed, event),
+      predecessor: current,
+      coherentHead: undefined,
+    })
+    const page = yield* HtmlServer.renderToHtml(MacrostepDetails, { inspection })
+    expect(page.failures).toEqual([])
+    const text = element(page.html).textContent
+    expect(text).toContain("CanceledPending · Wake")
+    expect(text).toContain('CanceledPending · Checks["x/y"]')
+    expect(text).toContain("StoppedPending · Fetch")
+    expect(text).toContain('StoppedPending · Workers[""]')
+    expect(text).not.toContain("Ref/v1")
+    expect(text).not.toContain("timer/Pending")
   }),
 )
 

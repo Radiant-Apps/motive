@@ -14,7 +14,10 @@ import {
 import { timelineFrame } from "./TimelineFrame.js"
 
 /** Return a native frame or a timeline row addressed with ReadModel.inspectStepRow.
- * Keep the row's identity and rules digest alongside its encoded snapshot. */
+ * Keep the row's identity and rules digest alongside its encoded snapshot.
+ * Rows support running roots with no history or Resources and only armed,
+ * inputless timers. Family keys must be recoverable from the owning state
+ * alone. Supply a native frame when the row cannot prove all active work. */
 export interface ForkSource extends Omit<ForkInput, "snapshot" | "baseSeq" | "label"> {
   readonly snapshotAt: (seq: number) => Frame | ReadModel.InspectStepRow | undefined
   readonly live: () => Frame

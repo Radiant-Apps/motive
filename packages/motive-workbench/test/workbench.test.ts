@@ -995,6 +995,48 @@ it.effect(
     }).pipe(Effect.provide(StatechartEngine.layerMemory)),
 )
 
+it.effect("announces a refused fork without replacing the branch and clears the notice on retry", () =>
+  Effect.gen(function* () {
+    const { client, data, fork } = yield* open
+    const errors: unknown[] = []
+    let available = true
+    const bridge = yield* makeForkBridge({
+      ...fork.source,
+      snapshotAt: (seq) => (available ? fork.source.snapshotAt(seq) : undefined),
+    })
+    yield* bridge.open(2)
+    const previous = yield* bridge.current
+    available = false
+    const controller = yield* bindWorkbenchChart(client, () => data, {
+      fork: bridge,
+      onError: (cause) => errors.push(Cause.squash(cause)),
+    })
+    const { root, get } = yield* mount(yield* controller.read)
+    const notice = get('.mw-fork-error[role="status"]')
+    expect(notice.textContent).toBe("")
+    get(".mw-fork-here").click()
+    const refused = Option.getOrThrow(
+      yield* Stream.runHead(Stream.filter(controller.changes, (view) => !!view.forkError)),
+    )
+    root.setProps(refused)
+    yield* frame
+    expect(notice.textContent).toBe("Cannot fork #3. The step is no longer retained.")
+    expect(get(".mw-fork").textContent).toContain("FORK @ #2")
+    expect(yield* bridge.current).toBe(previous)
+    expect((yield* controller.read).forkError).toBe(refused.forkError)
+    expect(errors).toHaveLength(1)
+    available = true
+    get(".mw-fork-here").click()
+    const retried = Option.getOrThrow(
+      yield* Stream.runHead(Stream.filter(controller.changes, (view) => view.activeFork?.baseSeq === 3)),
+    )
+    root.setProps(retried)
+    yield* frame
+    expect(notice.textContent).toBe("")
+    expect(get(".mw-fork").textContent).toContain("FORK @ #3")
+  }).pipe(Effect.provide(StatechartEngine.layerMemory)),
+)
+
 it.effect("says a step cannot be shown instead of leaving the previous one on screen as live", () =>
   Effect.gen(function* () {
     const { client, data } = yield* open
