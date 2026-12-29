@@ -37,7 +37,7 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
-const references = ["match", "activity-done", "activity-error", "timer-done"]
+const references = ["on", "match", "activity-done", "activity-error", "timer-done"]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
@@ -65,9 +65,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(34)
+  expect(examples).toHaveLength(32)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(34)
+  expect(Object.keys(sources)).toHaveLength(32)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -227,15 +227,6 @@ it("distinguishes a decoded send, a decoding failure and an unknown public tag",
     expect(invalid.seq).toBe(2)
   }
   expect(valueOf(two.dispatch("Ping"), "Response")).toContain("EventTagMustBelongToChartAlphabet")
-})
-
-it("selects only the active listener and first eligible branch", () => {
-  expect(play("on-01", "UnlockDoor").trace.at(-1)).toMatchObject({ outcome: "Refused", seq: 1 })
-  expect(
-    play("on-02", "UnlockDoor", "UnlockDoor")
-      .trace.slice(1)
-      .map((row) => row.outcome),
-  ).toEqual(["Handled", "Refused"])
 })
 
 it("separates a refusal, a targetless receipt, a self-target and reentry", () => {

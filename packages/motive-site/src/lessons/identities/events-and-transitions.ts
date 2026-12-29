@@ -4,10 +4,6 @@ export default {
     "2j.o.25.m.25.m.48.o.1p.8h.2j.o.2k.o.1p.3h.2j.24.2z.n.2k.m.53.o.3w.m.p.p.o.24.23.n.25.m.x.o.2j.25.o.o.o.2j.24.25.2y.25.m.2l.o.25.o.o.o.o.32.o.o.2j.23.n.26.p.1p.m.q.r.u.r.q.12.q.x.r.2z.r.q.p.o.2j.24.48.n.48.m.1r.o.25.m.p.2x.n.2z.p.o",
   "event-schemas-02":
     "2j.o.25.m.25.m.48.o.1p.8h.2j.o.2k:2m.m.2k:c.o.1p.3h.2j:2o.24.5h.n.2k.m.53.o.6e.m.p.2x.n.2k.m.1q.m.26.q.2k.m.49.r.r.q.m.p.o.24:t.23.n.25.m.x.o.2j.25.o.o.o.2j.24.25.2y.25.m.2l.o.25.o.o.o.o.32.m:3g.p.2x.n.2k.m.2k.m.1r.q.2k.m.99.r.2k.m.30.s.3w.s.r.q.m.p.o:1j.o.2j.23.n.26.p.1p.m.q.r.u.r.q.12.q.x:44.r.5h.r.m.2l.r.25.m.s.t.23.t.s.12.s.t.2x.n.23.m.2x.t.s.r.m.q:23.p.o.2j.24.48.n.48.m.1r.o.25.m.p.2x.n.5h:4u.p:2k.o",
-  "on-01":
-    "2j.o.25.m.25.m.48.m.2k.o.1p.8h.2j.o.2k.o.1p.3h.2j.24.48.n.2k.m.53.o.55.m.p.p.o.24.23.n.25.m.x.o.2j.1q.o.o.o.2j.24.1q.2y.25.m.3f.o.1q.o.o.o.o.2n.o.o.2j.2i.n.2k.m.1r.p.q.q.12.q.2k.m.3e.q.p.o.2j.24.2k.2y.25.m.2l.o.2k.o.o.o.o.3h.o.o.o.2j.24.3e.2y.25.m.2l.o.3e.o.o.o.o.4b.o.o.2j.23.n.26.p.1p.m.q.r.u.r.q.12.q.x.r.48.r.q.p.o.2j.24.3t.n.48.m.1r.o.1q.m.p.2x.n.48.p.o",
-  "on-02":
-    "2j.o.25.m.25.m.48.m.2k.o.1p.8h.2j.o.2k.o.1p.3h.2j.24.48.n.2k.m.53.o.55.m.p.p.o.24.23.n.25.m.x.o.2j.1q.o.o.o.2j.24.1q.2y.25.m.3f.o.1q.o.o.o.o.2n.o.o.2j.2i.n.2k.m.1r.p.q.q.12.q.2k.m.3e.q.p.o.2j.24.2k.2y.25.m.2l.o.2k.o.o.o.o.3h.o.o.2j:42.23.n.26.p.1p.m.q.r.u.r.q.12.q.x:3f.r.48.m:4g.3e.r:3i.q:4i.p.o:2k.2j.24.3e.2y.25.m.2l.o.3e.o.o.o.o.4b.o.o.o:3l.2j.24.3t.n.48.m.1r.o.1q.m.p.2x.n.48.p.o",
   "keypad-01":
     "2j.o.25.m.25.m.48.m.2k.o.1p.8h.2j.o.2k.o.1p.3h.2j.24.3t.n.2k.m.53.o.4q.m.p.1o.n.2k.m.2k.p.o.24.23.n.25.m.x.o.2j.2k.o.o.o.2j.24.2k.2y.25.m.3f.o.2k.o.o.o.o.3h.o.o.2j.2i.n.2k.m.1r.p.q.q.12.q.2k.m.3e.q.p.o.2j.24.2k.2y.25.m.2l.o.2k.o.o.o.o.3h.o.o.2j.23.n.26.p.1p.m.q.r.u.r.q.12.q.x.r.3t.m.3e.r.q.p.o.2j.24.3e.2y.25.m.2l.o.3e.o.o.o.o.4b.o.o.o.2j.24.4n.n.48.m.1r.o.2k.m.p.2x.n.q.3t.q.p.o",
   "keypad-02":
