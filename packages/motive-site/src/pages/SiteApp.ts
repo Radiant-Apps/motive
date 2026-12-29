@@ -411,12 +411,14 @@ function page(
       const path = SiteRoute.printPath(route)
       if (!doc && route._tag !== "DocsIndex") return NotFoundPage(h, path)
       const lesson = doc?.lesson
+      const steps = lesson?.beats.map(({ id, title }) => ({ id, heading: title })) ?? []
       const nav = {
         catalog,
         activePath: lesson ? lessonHref(lesson.sectionId, lesson.slug) : path,
-        outline: lesson
-          ? [...lesson.beats.map(({ id, title }) => ({ id, heading: title })), ...lesson.proseSections]
-          : [],
+        outline:
+          lesson && catalog.lessonView.proseLeads(lesson)
+            ? [...lesson.proseSections, ...steps]
+            : [...steps, ...(lesson?.proseSections ?? [])],
       }
       const slots = {
         catalog,

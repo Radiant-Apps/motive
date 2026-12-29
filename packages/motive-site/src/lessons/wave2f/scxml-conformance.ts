@@ -92,7 +92,7 @@ export const scxml = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive replaces SCXML's XML syntax and untyped datamodel with TypeScript `Schema` events, state-scoped data, typestate queries, keyed `.batch`/`.each` work families, typed `Exit` joins, a 256-microstep limit, and durable engine duties. This crosswalk covers execution semantics only, not XML parsing or formal W3C certification.",
+          text: "Motive replaces SCXML's XML syntax and untyped datamodel with TypeScript `Schema` events, state-scoped data, typestate queries, keyed `.batch`/`.each` work families, typed `Exit` joins, a 256-microstep limit, and durable engine duties. Handling `MemberAdded` or `MemberRemoved` counts toward the limit only if the handler itself adds or removes members. This crosswalk covers execution semantics only, not XML parsing or formal W3C certification.",
         },
       ],
     },

@@ -1165,6 +1165,85 @@ ${machineStyles}
     }
     .ms-prose figure .ms-code-frame { margin-block: 0 8px; }
     .ms-prose figure { margin-block: 1.5em; }
+    .ms-exercises summary {
+      color: var(--ms-accent); min-block-size: 32px; padding-block: 5px;
+      font-size: 14px; font-weight: 550;
+    }
+    .ms-exercises summary:is(:hover,:focus-visible) { text-decoration: underline; }
+
+    /* Explicit steps keep one lab mounted without coupling it to article scroll. */
+    [data-page-layout]:not([data-page-layout="story"]) {
+      & .ms-lesson-article { line-height: 1.5; overflow-wrap: anywhere; }
+      & :is(.ms-deck,.ms-lesson-beats p,.ms-lesson-prose p,.ms-exercises p) {
+        max-inline-size: var(--ms-measure); line-height: 1.5;
+      }
+      & .ms-lesson-intro h1, & h2 { text-wrap: balance; }
+      & .ms-lesson { display: block; margin-block-start: 28px; padding-block-start: 16px; }
+      & .ms-lesson-progress { position: static; max-inline-size: 24rem; margin-block-end: 12px; }
+      & .ms-lesson-progress::after, & .ms-lesson-beats::after,
+      & .ms-lesson-beats section[data-selected="false"] { display: none; }
+      & .ms-lesson-beats section[data-selected="true"] {
+        min-block-size: 0; padding: 0 0 16px; border: 0; scroll-margin-block-start: calc(var(--ms-header) + 64px);
+      }
+      & .ms-lesson-stage { position: static; block-size: auto; max-block-size: none; }
+      & .ms-lesson-panel:not([data-panel="Topology"]) { max-block-size: min(65dvh, 640px); }
+      & .ms-lesson-prose:first-child { margin-block-start: 24px; }
+      & .ms-lesson-prose :is(.ms-boundary-card,.ms-table-scroll) { max-inline-size: none; }
+      & .ms-lesson-prose .ms-prose { max-inline-size: none; }
+      & .ms-lesson-prose :is(.ms-inline-code,a) { overflow-wrap: anywhere; }
+    }
+    /* Stack lookup cells at phone widths. Keep column headings in the
+       accessibility tree, and never hide an interactive header. */
+    @media (width < 560px) {
+      .ms-table-scroll table:has(td[data-column]):not(:has(thead a)) {
+        font-size: 14px;
+        & thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+        & tbody, & tr, & td { display: block; }
+        & tr { padding-block: 10px; border-block-start: 1px solid var(--ms-border); }
+        & td[data-column] { min-width: 0; padding: 5px 0; border: 0; }
+        & td::before {
+          display: block; content: attr(data-column) / ""; color: var(--ms-ink-muted);
+          font-size: 12px; font-weight: 555;
+        }
+      }
+    }
+    [data-page-layout="hub"] {
+      & .ms-applications > div {
+        grid-template-columns: repeat(auto-fit,minmax(min(100%, 17rem),1fr)); gap: 16px;
+      }
+      & .ms-applications > div > section {
+        position: relative; padding: 18px; border: 1px solid var(--ms-border);
+        border-radius: var(--ms-inner); background: var(--ms-surface);
+      }
+      & .ms-applications h3 a::after { content: ""; position: absolute; inset: 0; }
+      & .ms-applications p a { position: relative; }
+      & .ms-applications section:has(a:is(:hover,:focus-visible)) { border-color: var(--ms-accent); }
+      & .ms-lesson { max-inline-size: 56rem; }
+    }
+    [data-page-layout="reference"] {
+      & .ms-prose > section + section { border-block-start: 1px solid var(--ms-hairline); padding-block-start: 20px; margin-block-start: 24px; }
+      & .ms-prose h2, & .ms-lesson-beats h2 { font-size: clamp(20px, 2vw, 24px); }
+      & .ms-prose :is(figure,.ms-source-fold) { max-inline-size: 60rem; }
+      & .ms-lesson { max-inline-size: 48rem; }
+      & .ms-lesson-preview { display: none; }
+    }
+    [data-page-layout="explorer"] {
+      & .ms-lesson { margin-block-start: 16px; }
+      & .ms-lesson-stage { border-color: var(--ms-border); }
+      & .ms-lesson-graph[data-layout] .ms-lesson-drawing { block-size: clamp(280px, 46dvh, 580px); }
+      @container ms-stage (min-width: 640px) {
+        & .ms-lesson-topology[data-diagrams="multi"] {
+          display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+          & .ms-lesson-configuration { grid-column: 1 / -1; }
+        }
+      }
+      @container ms-stage (min-width: 1060px) {
+        & .ms-lesson-panel[data-panel="Topology"]:not(:has([data-diagrams="multi"])) {
+          display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+          & .ms-lesson-preview { border-block-start: 0; border-inline-start: 1px solid var(--ms-hairline); }
+        }
+      }
+    }
     .ms-pagination {
       margin-block-start: 40px; padding-block-start: 16px; border-block-start: 1px solid var(--ms-hairline);
       display: flex; align-items: start; justify-content: space-between; gap: 14px; font-size: 14px;

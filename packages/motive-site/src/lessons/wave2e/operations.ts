@@ -127,7 +127,7 @@ export function fulfillment(mode: "head" | "rows" | "triage" | "list" | "inciden
           ),
           ...(visible
             ? [
-                readout("Incident", "#1 · 09:00 UTC · Fail [0]"),
+                readout("Incident", "#1 · 09:00 UTC · Die [0]"),
                 readout("Failed duty", active ? "Check" : "None"),
                 readout(
                   "Exhausted",

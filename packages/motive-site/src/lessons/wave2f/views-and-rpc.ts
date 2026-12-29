@@ -43,12 +43,12 @@ export function operations<I, M>(
   inspect: Effect.Effect<InspectRpc.Reader, never, I>,
   mailbox: OpsRpc.Outbox<I, M>["mailbox"],
   allowRead: InspectRpc.Authorize<never>,
-  { authorize, authorizeRow }: OpsRpc.Policy<never>,
+  policy: OpsRpc.Policy<never>,
 ) {
   return {
     inspection: InspectRpc.toLayer(inspect, allowRead),
     // Use "engine" in place of { inspect, mailbox } to rely on the engine’s row checks alone.
-    commands: OpsRpc.toLayer({ authorize, authorizeRow }, { inspect, mailbox }),
+    commands: OpsRpc.toLayer(policy, { inspect, mailbox }),
   }
 }`
 
@@ -185,7 +185,7 @@ export const viewsAndRpc = defineLesson({
             [
               "`OpsRpc.toLayer`",
               "Incident listing and operational redrive/interrupt commands.",
-              'Authorize the target and each named row. Enable outbox redrive with `"engine"` or add an inspection check with `{ inspect, mailbox }`.',
+              'Authorize the target and each named row. Supply `redactIncident` for incident lookup. Enable outbox redrive with `"engine"` or add an inspection check with `{ inspect, mailbox }`.',
             ],
           ],
         },

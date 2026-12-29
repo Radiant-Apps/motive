@@ -26,6 +26,7 @@ function onboarding(m: typeof spawn02 | typeof spawn03) {
   return pair(m.OnboardingChart, m.IdentityCheckChart, (parent) => {
     const child = new Run(m.IdentityCheckChart, parent)
     return () => ({
+      relatedActivePaths: { 0: parent.childPaths(child) },
       rows: [
         readout("Occurrence", parent.frame.children.length ? "Verification" : "None"),
         ...childRows(parent, child),
@@ -73,6 +74,7 @@ function document(m: typeof inputs01 | typeof inputs02) {
       const revision = (input: unknown) =>
         input ? Schema.decodeUnknownSync(m.ExportInput)(input).revision : "—"
       return {
+        relatedActivePaths: { 0: parent.childPaths(child) },
         rows: [
           readout("Parent revision", exporting?.revision ?? "—"),
           readout("Birth revision", revision(member?.input)),
@@ -133,6 +135,7 @@ function publication(m: typeof done01 | typeof done02) {
       const published = "Published" in m ? Option.getOrUndefined(parent.frame.at(m.Published)) : undefined
       const pending = child.frame._tag === "Done" && parent.frame.children[0]?.status === "Running"
       return {
+        relatedActivePaths: { 0: parent.childPaths(child) },
         rows: [
           ...childRows(parent, child),
           readout("Delivery", pending ? "Held" : child.frame._tag === "Done" ? "Committed" : "Waiting"),
@@ -180,6 +183,7 @@ function missing(m: typeof error01 | typeof error02) {
         "NeedsRevision" in m ? Option.getOrUndefined(parent.frame.at(m.NeedsRevision)) : undefined
       const running = child.frame._tag === "Running"
       return {
+        relatedActivePaths: { 0: parent.childPaths(child) },
         rows: [
           ...childRows(parent, child),
           readout("Activity reasons", running ? "—" : cause.reasons.length),
@@ -224,6 +228,7 @@ function mail(m: typeof mail01 | typeof mail02 | typeof mail03) {
     return () => {
       const running = parent.frame.children[0]?.status === "Running"
       return {
+        relatedActivePaths: { 0: parent.childPaths(child) },
         rows: [
           ...childRows(parent, child),
           readout(
@@ -293,6 +298,7 @@ function emissions(m: typeof emissions01 | typeof emissions02) {
       const member = parent.frame.children[0]!
       const last = facts.at(-1)
       return {
+        relatedActivePaths: { 0: parent.childPaths(child) },
         rows: [
           readout(
             "External observer",

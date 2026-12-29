@@ -17,7 +17,7 @@ import {
   type Decision,
 } from "@radiantops/motive/driver"
 import { type Cause, Effect, Exit, Result, Scope, Predicate } from "effect"
-import type { LessonBeatAction, LessonBeatReadout } from "../../contracts.js"
+import type { LessonBeatAction, LessonBeatReadout, LessonBeatSnapshot } from "../../contracts.js"
 import { action, evidence, experiment, readout } from "../runtime.js"
 
 function auditEffect(value: unknown): value is Effect.Effect<void, never, object> {
@@ -156,6 +156,12 @@ export class Run {
       outcome: step.committed ? "Step" : step.outcome === "Stale" ? "Stale" : "Noop",
     })
   }
+  childPaths(child: Run | undefined) {
+    // A settled child keeps its terminal configuration until its owner exits.
+    return child && this.frame.children.some((member) => Identity.child(member) === child.frame.instanceId)
+      ? child.frame.configuration
+      : []
+  }
   deliver(child: Run, label: string) {
     const member = this.frame.children.find((item) => Identity.child(item) === child.frame.instanceId)
     const { frame } = child
@@ -192,7 +198,7 @@ export function control(
 ) {
   return { button: action(id, label, kind, enabled), apply }
 }
-interface Panel {
+interface Panel extends Pick<LessonBeatSnapshot, "relatedActivePaths"> {
   readonly controls: readonly ReturnType<typeof control>[]
   readonly rows: readonly LessonBeatReadout[]
 }
@@ -203,12 +209,13 @@ export function lab(chart: Chart, setup: (parent: Run) => () => Panel) {
       return { run, panel: setup(run) }
     },
     ({ run, panel }) => {
-      const { controls, rows } = panel()
-      return evidence(
+      const { controls, rows, relatedActivePaths } = panel()
+      const snapshot = evidence(
         { snapshot: run.frame, trace: run.trace },
         controls.map((c) => c.button),
         [readout("State", run.state, "active"), ...rows],
       )
+      return relatedActivePaths ? { ...snapshot, relatedActivePaths } : snapshot
     },
     (session, id) => {
       session

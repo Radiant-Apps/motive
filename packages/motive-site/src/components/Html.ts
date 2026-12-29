@@ -1,4 +1,4 @@
-import type { Component } from "effect/ui"
+import type { Component, View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 
 export type SiteView<Msg> = Component.ViewHelper<unknown, Msg, Html.Elements, {}, never, {}>
@@ -65,10 +65,30 @@ export function scrollRegion<Msg>(h: SiteView<Msg>, selection: string) {
   return h.el(tag).prop("selectionKey", selection)
 }
 
-/** Only paired inline backticks have meaning. Effect UI escapes both text
- * and code, including angle brackets in type arguments. */
+/** Keep unmatched or unsafe markup literal. Code spans take precedence over
+ * links, and Effect UI escapes both the label and the attribute value. */
 export function renderInline<Msg>(h: SiteView<Msg>, text: string) {
-  return text
-    .split(/`([^`\n]+)`/gu)
-    .map((part, index) => (index % 2 ? h.code.class("ms-inline-code").children(part) : part))
+  const parts: Array<string | View.Content<Msg>> = []
+  let start = 0
+  for (const match of text.matchAll(/`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)/gu)) {
+    const [raw, code, label, href] = match
+    if (match.index > start) parts.push(text.slice(start, match.index))
+    start = match.index + raw.length
+    if (code) parts.push(h.code.class("ms-inline-code").children(code))
+    else if (href && label && safeLink(href)) {
+      parts.push(
+        h.a.attrs({ href, rel: href.startsWith("/") ? undefined : "noopener noreferrer" }).children(label),
+      )
+    } else parts.push(raw)
+  }
+  if (start < text.length) parts.push(text.slice(start))
+  return parts
+}
+
+function safeLink(href: string) {
+  if (/[\p{Cc}\\<>"'`]/u.test(href)) return false
+  if (href.startsWith("/") && !href.startsWith("//")) return URL.canParse(href, "https://motive.invalid")
+  if (!/^https:\/\/[^/?#]/iu.test(href) || !URL.canParse(href)) return false
+  const url = new URL(href)
+  return !url.username && !url.password
 }

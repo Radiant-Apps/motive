@@ -4333,6 +4333,10 @@ async function checkMobileEvidence(
     assert(await ui.evaluate(`document.elementFromPoint(${x},${y}) === ${more}`))
     return { x, y, extra }
   })
+  const visible = await ui.evaluate(
+    all(".ms-lesson-configuration .ms-lesson-readouts dt") + ".map(el => el.textContent)",
+  )
+  assert.equal(visible.length, name === "deployment" ? 5 : 6)
   const file = name + "-" + width + "x" + height
   const capture = async (when: string) => {
     if (input !== "tap") return
@@ -4368,7 +4372,7 @@ async function checkMobileEvidence(
     const panel = await ui.rect(".ms-lesson-panel")
     const rows = await ui.evaluate(
       all(".ms-lesson-evidence .ms-lesson-readouts > div") +
-        `.slice(5).map(el => {
+        `.filter(el => !${JSON.stringify(visible)}.includes(el.querySelector("dt").textContent)).map(el => {
     const {top,bottom,left,width} = el.getBoundingClientRect()
     return {label:el.querySelector("dt").textContent,top,bottom,
       visible:el.checkVisibility() && el.contains(document.elementFromPoint(left + width/2, (top+bottom)/2))}

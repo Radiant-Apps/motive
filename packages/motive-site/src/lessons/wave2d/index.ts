@@ -948,7 +948,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
             _tag: "Callout",
             tone: "guarantee",
             title: "Refused slots never spawn a child instance",
-            text: "The parent receives `MemberDefect` with the refused slot's allocated `ref`, while `childOption` returns `None` because no child ever started. On a `.batch` family, a depth refusal also suppresses aggregate `.Done`.",
+            text: "The parent receives `MemberDefect` with the member key, incident, and defect. Inspect the retained member row for the allocated `ref`. No child started, so `childOption` returns `None`. On a `.batch` family, a depth refusal also suppresses aggregate `.Done`.",
           },
         ],
       },

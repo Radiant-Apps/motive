@@ -77,7 +77,7 @@ export const testing = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Good race tests check both outcomes: after expiry, a late resolution returns `Stale` without leaving `Expired`; after resolution, advancing the clock does not fire the canceled timer. `Simulator.fromSnapshot` validates the frame, starts a fresh trace, and rebinds virtual timers.",
+          text: "Test both outcomes. After expiry, a late resolution returns `Stale` without leaving `Expired`. After resolution, advancing the clock leaves the canceled timer silent. `Simulator.fromSnapshot` validates the frame, clears the trace, and starts relative timers at their full durations. Calling `sim.crash()` on the running simulator preserves outstanding deadlines.",
         },
       ],
     },
@@ -99,7 +99,7 @@ export const testing = defineLesson({
             ],
             [
               "`EngineContract`",
-              "40 contract cases (25 common, 6 timer-control, 9 child) executed against fresh Memory, Cluster, and Browser Layers.",
+              "41 contract cases (26 common, 6 timer-control, 9 child) executed against fresh Memory, Cluster, and Browser Layers.",
             ],
             [
               "`SemanticComparison`",
