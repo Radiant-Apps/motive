@@ -99,7 +99,7 @@ export const match = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`match.tag(...)` works on any trigger whose decoded payload is a discriminated union with a required literal `_tag` on every case: a tuple of events like `on([Show, Hide], ...)`, a `Schema.TaggedUnion`, a `Namespace`, `State.done(Compound)` / `State.error(Compound)` (matching on `event.value._tag` or `event.error._tag`), and `Activity` or `Child` `Done` / `Error` channels (also matching on `event.value._tag` or `event.error._tag`).",
+          text: "`match.tag(...)` works on supported `match` triggers whose decoded payload is a discriminated union with a required literal `_tag` on every case: a tuple of events like `on([Show, Hide], ...)`, a `Schema.TaggedUnion`, a `Namespace`, `State.done(Compound)` / `State.error(Compound)` (matching on `event.value._tag` or `event.error._tag`), and `Activity` or `Child` `Done` / `Error` channels (also matching on `event.value._tag` or `event.error._tag`). Passing a plain `Schema.Union([A, B])` directly to `on(...)` selects the `.except(...)` complement builder rather than `match`.",
         },
         {
           _tag: "Paragraph",
@@ -434,7 +434,7 @@ export const ReleaseGateChart = Statechart.make(ReleaseGate, {
         },
         {
           _tag: "Paragraph",
-          text: "Two sibling forms cover the cases around `match`: use [Guards](/docs/events-and-transitions/guards) with `Guard.active(...)` inside `match.when(...)` when an arm needs a strict `Query` proof on a conditionally active child, and use `on(Schema.Union([A, B, C]), Target).except([A], producer)` when you want a single complement rule across a state's entire incoming alphabet excluding specific sibling edges. See also [Activity.Error](/docs/side-effects/activity-error) and [Parallel States](/docs/state-modeling/parallel-states).",
+          text: "Two sibling forms cover the cases around `match`: use [Guards](/docs/events-and-transitions/guards) with `Guard.active(...)` inside `match.when(...)` when an arm needs a strict `Query` proof on a conditionally active child, and use `on(Schema.Union([A, B, C]), Target).except([A], producer)` when you want a single complement rule across the chart's entire incoming alphabet excluding specific sibling edges. See also [Activity.Error](/docs/side-effects/activity-error) and [Parallel States](/docs/state-modeling/parallel-states).",
         },
       ],
     },
