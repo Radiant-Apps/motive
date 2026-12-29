@@ -81,7 +81,7 @@ export const parallelStates = defineLesson({
       focus: ["on(Reset, Closed)", "on(Reset, Unpaid)"],
       title: "Reset both regions in one commit",
       body: "Open the door and pay. Send `Reset` once. The trace shows one new frame with both changes. Try again with just one region away from its initial state.",
-      note: "Sending `Reset` transitions both regions in one commit. Using Reset clears the trace.",
+      note: "Sending `Reset` transitions both regions in one commit. Click `Reset demo` to clear the trace.",
     },
   ],
   proseSections: [

@@ -97,7 +97,7 @@ export const topology = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`HistoryDefault.make` defines the fallback target if a history node is entered before its parent has ever exited. Compound states enter their first child by default; an explicit deep `initial` target must name a strict descendant (never a history node) or validation reports `InitialMustBeDeepDescendant`.",
+          text: "`HistoryDefault.make` defines the fallback target if a history node is entered before its parent has ever exited. A compound state enters its first child by default. An explicit `initial` target must be a grandchild or deeper descendant. A direct child or a history node fails validation with `InitialMustBeDeepDescendant`.",
         },
       ],
     },

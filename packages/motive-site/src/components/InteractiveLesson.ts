@@ -17,7 +17,7 @@ import {
   type TerminologyEntry,
   type SiteCatalog,
 } from "../contracts.js"
-import { projectSource } from "../lessons/sourceProjection.js"
+import { projectSource, type SourceFrame } from "../lessons/sourceProjection.js"
 import { renderInline, scrollRegion, type SiteView } from "./Html.js"
 import {
   LessonDiagram,
@@ -124,7 +124,12 @@ export function LessonExercises<Msg>(h: SiteView<Msg>, props: ExerciseProps<Msg>
           .children(
             h.div.children(
               h.strong(renderInline(h, exercise.prompt)),
-              h.p(renderInline(h, exercise.expected)),
+              exercise.hideExpectedUntilSolved && !passed
+                ? h.details.children(
+                    h.summary("Show expected result"),
+                    h.p(renderInline(h, exercise.expected)),
+                  )
+                : h.p(renderInline(h, exercise.expected)),
               index >= 0 &&
                 h.button
                   .attrs({ type: "button", "data-jump": exercise.beatId })
@@ -143,6 +148,10 @@ export function LessonExercises<Msg>(h: SiteView<Msg>, props: ExerciseProps<Msg>
       }),
     ),
   )
+}
+
+export function proseLeads(lesson: LessonDefinition) {
+  return lesson.pageLayout === "hub" || lesson.pageLayout === "reference"
 }
 
 export interface InteractiveLessonProps {
@@ -591,6 +600,11 @@ function topology(
   stableNested: boolean,
 ) {
   const chart = destinationOf(snapshot?.trace.at(-1)) ?? beat.chart
+  const related = snapshot?.relatedActivePaths
+  const reads = snapshot?.readouts ?? []
+  const primary = reads.filter((item) => item.primary || beat.primaryReadouts?.includes(item.label))
+  const visible = primary.length ? primary : reads.slice(0, 6)
+  const remaining = reads.length - visible.length
   const multi = Boolean(chart && beat.relatedCharts?.length)
   const layoutKind: ChartLayoutKind | undefined =
     chart && !multi && stableNested && chartLayoutKind(chart) === "compact" ? "nested" : undefined
@@ -621,9 +635,18 @@ function topology(
           key: "primary",
           onBrush: (id) => ({ _tag: "Brush", id }),
         }),
-      ...(beat.relatedCharts ?? []).map((chart, i) =>
-        LessonDiagram(h, { chart, live, polarity, key: "related-" + i }),
-      ),
+      ...(beat.relatedCharts ?? []).map((chart, i) => {
+        const activePaths =
+          related && (Object.hasOwn(related, chart.name) ? related[chart.name] : related[i])
+        return LessonDiagram(h, {
+          chart,
+          live,
+          polarity,
+          key: "related-" + i,
+          // A related chart has its own history. Never paint the parent's transitions on it.
+          snapshot: activePaths && { activePaths, trace: [] },
+        })
+      }),
       snapshot &&
         h.div.class("ms-lesson-configuration").children(
           callLevel &&
@@ -642,8 +665,8 @@ function topology(
             ),
             rootLabel(chart),
           ),
-          readouts(h, snapshot.readouts.slice(0, 5), true),
-          snapshot.readouts.length > 5 &&
+          readouts(h, visible, true),
+          remaining > 0 &&
             h.button
               .class("ms-more-reads")
               .attr("type", "button")
@@ -654,7 +677,8 @@ function topology(
                   if (tab?.getAttribute("aria-selected") !== "true") return
                   tab.focus({ preventScroll: true })
                   const panel = tab.closest(".ms-lesson-stage")?.querySelector(".ms-lesson-panel")
-                  const extra = panel?.querySelector(".ms-lesson-readouts > :nth-child(6)")
+                  const firstHidden = reads.findIndex((item) => !visible.includes(item))
+                  const extra = panel?.querySelectorAll(".ms-lesson-readouts > div")[firstHidden]
                   if (panel && extra && window.matchMedia(stacked).matches)
                     panel.scrollTop +=
                       extra.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8
@@ -667,7 +691,9 @@ function topology(
                 })
                 return { _tag: "Tab", tab: "Evidence" }
               })
-              .children("+" + (snapshot.readouts.length - 5) + " more reads in Evidence →"),
+              .children(
+                "+" + remaining + (remaining === 1 ? " more read" : " more reads") + " in Evidence →",
+              ),
         ),
     )
 }
@@ -796,8 +822,7 @@ const morphStates = new Map([
   ["call-07", "wrapped"],
   ["call-08", "consolidated"],
 ])
-function morphBadge(h: SiteView<Message>, beat: LessonBeat) {
-  const mode = morphStates.get(beat.playgroundExampleId)
+function morphBadge(h: SiteView<Message>, mode: string | undefined) {
   return (
     mode &&
     h.span
@@ -816,7 +841,7 @@ function morphBadge(h: SiteView<Message>, beat: LessonBeat) {
 function sourceLines(
   h: SiteView<Message>,
   catalog: SiteCatalog,
-  beat: LessonBeat,
+  beat: SourceFrame,
   preview: boolean,
   hovered: string | null,
   expanded: readonly string[],
@@ -875,7 +900,7 @@ function sourceLines(
     return { ...row, items, content }
   })
   // Only the paint layer is flat. Tokens can cross rows without remounting.
-  return scrollRegion(h, beat.playgroundExampleId)
+  return scrollRegion(h, beat.playgroundExampleId + ":" + reveal)
     .attrs({
       class: "ms-code-scroll",
       role: "region",
@@ -947,6 +972,47 @@ function sourceLines(
     )
 }
 
+// Explicit runtime source is already a full file. Only authored excerpts
+// need rebasing into their Playground program for Source and Copy.
+export function lessonSource(
+  props: InteractiveLessonProps,
+  beat: LessonBeat,
+  snapshot?: LessonBeatSnapshot,
+) {
+  const playgroundExampleId = snapshot?.playgroundExampleId ?? beat.playgroundExampleId
+  const example = props.catalog.getPlaygroundExample(playgroundExampleId)
+  const alternate = playgroundExampleId !== beat.playgroundExampleId
+  // Other lessons have only metadata on a cold visit. Require the same inline
+  // program even after a visit, and check it against the full catalog at SSR.
+  if (alternate && example?.lessonId && example.lessonId !== props.lesson.id) {
+    if (!snapshot?.sourceCode?.trim() || (example.sourceCode && example.sourceCode !== snapshot.sourceCode))
+      throw new Error("Cross-lesson variant requires the complete sourceCode for " + playgroundExampleId)
+  }
+  if (alternate && !example) throw new Error("Unknown Playground example " + playgroundExampleId)
+  const sourceCode =
+    snapshot?.sourceCode ?? (alternate ? example?.sourceCode : undefined) ?? beat.sourceCode
+  const replaced = sourceCode !== beat.sourceCode
+  const inlineSource =
+    snapshot?.sourceCode !== undefined ||
+    (alternate && !props.catalog.sourceIdentities[playgroundExampleId])
+  const preview: SourceFrame =
+    inlineSource || snapshot?.highlightLines || alternate
+      ? {
+          ...beat,
+          inlineSource,
+          playgroundExampleId,
+          sourceCode,
+          highlightLines: snapshot?.highlightLines ?? (replaced ? [] : beat.highlightLines),
+          changedLines: replaced ? [] : beat.changedLines,
+        }
+      : beat
+  return {
+    preview,
+    example,
+    full: () => (inlineSource ? preview : fullSource(preview, example)),
+  }
+}
+
 function stage(
   h: SiteView<Message>,
   props: InteractiveLessonProps,
@@ -961,8 +1027,10 @@ function stage(
   expanded: readonly string[],
   previous: LessonBeat | undefined,
 ) {
-  const example = props.catalog.getPlaygroundExample(beat.playgroundExampleId)
-  const href = SiteRoute.Playground.href({ search: { example: beat.playgroundExampleId } })
+  const { preview, example } = lessonSource(props, beat, snapshot)
+  // The call animation uses declaration boundaries specific to the authored file.
+  const morph = preview === beat ? morphStates.get(beat.playgroundExampleId) : undefined
+  const href = SiteRoute.Playground.href({ search: { example: preview.playgroundExampleId } })
   return h.div
     .class("ms-lesson-stage")
     .attr("id", h.id("stage"))
@@ -1043,13 +1111,13 @@ function stage(
                             h.span.class("ms-file-type").children("TS"),
                             example?.filename ?? "chart.ts",
                           ),
-                        morphBadge(h, beat),
+                        morphBadge(h, morph),
                         h.button
                           .attr("type", "button")
                           .on("click", { _tag: "Tab", tab: "Source" })
                           .children("Full source →"),
                       ),
-                    h.lazy(sourceLines, props.catalog, beat, true, hovered, expanded, previous),
+                    h.lazy(sourceLines, props.catalog, preview, true, hovered, expanded, previous),
                   ),
               ]
             : tab === "Evidence"
@@ -1061,8 +1129,8 @@ function stage(
                   .attr("class", "ms-code-frame ms-lesson-source")
                   .attr("data-language", "ts")
                   .children(
-                    morphBadge(h, beat),
-                    h.lazy(sourceLines, props.catalog, beat, false, hovered, expanded, previous),
+                    morphBadge(h, morph),
+                    h.lazy(sourceLines, props.catalog, preview, false, hovered, expanded, previous),
                   ),
         ),
     )
@@ -1194,16 +1262,18 @@ export const InteractiveLesson = Component.provide(
         case "Tab":
           return { ...model, hovered: null, tab: action.tab }
         case "Copy": {
-          const example = props.catalog.getPlaygroundExample(beat.playgroundExampleId)
-          return $.run(Clipboard.make({ id: beat.id, code: fullSource(beat, example).sourceCode }))
+          const source = lessonSource(props, beat, model.session.get(beat)?.snapshot())
+          return $.run(
+            Clipboard.make({ id: beat.id + ":" + model.revision, code: source.full().sourceCode }),
+          )
         }
         case "Copied":
-          return beat.id === action.id ? { ...model, copy: action.status } : model
+          return beat.id + ":" + model.revision === action.id ? { ...model, copy: action.status } : model
         case "Dispatch":
         case "Reset": {
           if (action._tag === "Reset") model.session.reset(beat)
           else model.session.dispatch(props.lesson, beat, action.id)
-          return { ...model, revision: model.revision + 1 }
+          return { ...model, copy: "Copy", revision: model.revision + 1 }
         }
       }
     },
@@ -1221,10 +1291,22 @@ export const InteractiveLesson = Component.provide(
           Boolean(item.chart) &&
           anatomyFor(chartReadModel(item.chart!)).edges.some((edge) => edge.fact !== undefined),
       )
+      const layout = lesson.pageLayout ?? "story"
+      const proseFirst = proseLeads(lesson)
+      const prose = renderProse && h.lazy(renderProse<Message>)
       return h.div.class("ms-lesson-body").children(
+        proseFirst && prose,
         h.section
           .class("ms-lesson")
-          .attrs({ "data-beat": beat.id, "aria-label": "Interactive lesson" })
+          .attrs({
+            "data-beat": beat.id,
+            "aria-label":
+              layout === "explorer"
+                ? "Interactive lab"
+                : proseFirst
+                  ? "Interactive example"
+                  : "Interactive lesson",
+          })
           .children(
             editorial(h, lesson, index, session),
             stage(
@@ -1242,7 +1324,7 @@ export const InteractiveLesson = Component.provide(
               lesson.beats[previous],
             ),
           ),
-        renderProse && h.lazy(renderProse<Message>),
+        !proseFirst && prose,
         lesson.exercises.length > 0 &&
           LessonExercises(h, { lesson, beat, session, onJump: (target) => select(target, true) }),
       )

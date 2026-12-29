@@ -68,7 +68,7 @@ const verbs = { Activity: "invoke", Timer: "arm", Child: "spawn", Provider: "pro
 
 export function lessonSignals(
   { index, edges }: DiagramAnatomy,
-  snapshot?: LessonBeatSnapshot,
+  snapshot?: Pick<LessonBeatSnapshot, "activePaths" | "trace">,
 ): DiagramModel.SelectedDiagramSignals {
   if (!snapshot) return initialSignals(index)
   const last = snapshot.trace.at(-1)
@@ -126,7 +126,7 @@ export function lessonSignals(
 
 interface LessonDiagramProps<Msg> {
   readonly chart: Statechart.AnyStatechart
-  readonly snapshot?: LessonBeatSnapshot | undefined
+  readonly snapshot?: Pick<LessonBeatSnapshot, "activePaths" | "trace"> | undefined
   readonly polarity: ResolvedPolarity
   readonly live: boolean
   readonly layoutKind?: ChartLayoutKind | undefined

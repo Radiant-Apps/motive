@@ -835,7 +835,12 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       "Share RenderAsset across a hero image and a thumbnail, then restart the thumbnail without discarding the hero.",
     keywords: ["Artwork", "hero", "thumbnail", "singular", "implementation"],
     symbols: ["RenderAsset.as", "invoke", "Thumbnail.Done", ".reenter"],
-    diagnostics: ["InvalidOccurrenceName", "DuplicateOccurrence", "OccurrenceMountsAtMostOnce"],
+    diagnostics: [
+      "InvalidOccurrenceName",
+      "OccurrenceNameReserved",
+      "DuplicateOccurrence",
+      "OccurrenceMountsAtMostOnce",
+    ],
     steps: [
       {
         program: "named01",
@@ -869,7 +874,11 @@ export const wave2cLessons: readonly PublishedLesson[] = [
             _tag: "Table",
             headers: ["Invalid declaration", "Diagnostic"],
             rows: [
-              ['`RenderAsset.as("RenderAsset")` (or empty/dotted name)', "`InvalidOccurrenceName`."],
+              [
+                '`RenderAsset.as("RenderAsset")`',
+                "`InvalidOccurrenceName` at compile time and `OccurrenceNameReserved` at runtime.",
+              ],
+              ["Empty or dotted alias", "`InvalidOccurrenceName`."],
               [
                 "Two mounts resolving to the same compiled identity",
                 "`DuplicateOccurrence` (shared across Activities and children).",
@@ -972,7 +981,8 @@ export const wave2cLessons: readonly PublishedLesson[] = [
           "on(Watchers.Empty",
           "on(Watchers.Settled",
         ],
-        prompt: "Remove the last running watcher to trigger both `Settled` and `Empty`.",
+        prompt:
+          "Remove the only mounted watcher while it is running to trigger both `Settled` and `Empty`.",
         expected: "`Mounted` is `∅` and `Lifecycle` ends with `Settled → Empty`.",
         check: (s) =>
           valueOf(s, "Mounted") === "∅" && valueOf(s, "Lifecycle")?.endsWith("Settled → Empty") === true,
@@ -989,13 +999,18 @@ export const wave2cLessons: readonly PublishedLesson[] = [
             rows: [
               ["Key added or removed", "`MemberAdded` or `MemberRemoved` with the key."],
               ["Last running member completes", "`Settled` (completed members can stay mounted)."],
-              ["Last running member removed", "`Settled` followed by `Empty`."],
+              [
+                "Last running member removed, settled members still mounted",
+                "`MemberRemoved` → `Settled`.",
+              ],
+              ["Only mounted member removed while running", "`MemberRemoved` → `Settled` → `Empty`."],
+              ["Only mounted member removed after settling", "`MemberRemoved` → `Empty`."],
               ["Mounted initially empty", "Neither `Settled` nor `Empty` fires."],
             ],
           },
           {
             _tag: "Paragraph",
-            text: "An `.each` family has no aggregate `.Done` because membership stays open. Cover every reachable `MemberError`; `MemberDone` and `MemberDefect` are optional.",
+            text: "`Settled` fires when the running count drops to zero. `Empty` fires independently when the mounted count drops to zero. An `.each` family has no aggregate `.Done` because membership stays open. Cover every reachable `MemberError`; `MemberDone` and `MemberDefect` are optional.",
           },
           {
             _tag: "Paragraph",

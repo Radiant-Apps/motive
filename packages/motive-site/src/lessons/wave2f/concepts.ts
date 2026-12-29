@@ -115,7 +115,7 @@ export const concepts = defineLesson({
               "Determinism, Canonical Form, and Identity",
             ],
             [
-              "Deterministic simulation and 40-case conformance suite",
+              "Deterministic simulation and 41-case engine contract suite",
               "Testing, Simulation, and Conformance",
             ],
             ["Compile-time, ingress, and runtime diagnostics", "Diagnostics"],

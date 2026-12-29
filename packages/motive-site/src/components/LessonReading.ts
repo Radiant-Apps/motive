@@ -68,6 +68,10 @@ export class LessonReading {
       const target = document.getElementById(id)
       if (!target) return this.#release()
       if (focus) target.querySelector("button")?.focus({ preventScroll: true })
+      if (target.closest('[data-page-layout]:not([data-page-layout="story"])')) {
+        target.scrollIntoView({ block: "nearest" })
+        return this.#release()
+      }
       const behavior =
         smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant"
       const from = window.scrollY
@@ -169,7 +173,7 @@ export class LessonReading {
       this.#frame = window.requestAnimationFrame(() => this.#release())
     }
     window.addEventListener("wheel", wheel, { ...options, capture: true })
-    if (sections.length > 1) {
+    if (sections.length > 1 && !column.closest('[data-page-layout]:not([data-page-layout="story"])')) {
       window.addEventListener("popstate", pop, { ...options, capture: true })
       window.addEventListener("scroll", schedule, options)
       window.addEventListener("scrollend", end, options)

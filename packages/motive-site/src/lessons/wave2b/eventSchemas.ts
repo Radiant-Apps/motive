@@ -100,7 +100,7 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Keep `_tag` stable across clients and stored messages. Ordinary event tags are plain string literals without `/` or reserved prefixes (`motive.`, `done.`, `error.`, `defect.`). `Schema.TaggedStruct` supplies `_tag` automatically in `.make()`, while raw JSON must include it.",
+          text: "Keep `_tag` stable across clients and stored messages. Ordinary event tags are string literals without `/`. Unqualified tags and namespace heads cannot start with any of these 13 prefixes. They are `motive.`, `done.`, `error.`, `defect.`, `retrying.`, `memberadded.`, `memberremoved.`, `memberdone.`, `membererror.`, `memberdefect.`, `empty.`, `settled.`, and `emit.`. `Schema.TaggedStruct` supplies `_tag` automatically in `.make()`, while raw JSON must include it.",
         },
         {
           _tag: "Paragraph",

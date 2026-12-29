@@ -52,7 +52,7 @@ export const timersAndArm = defineLesson({
       source: sources.timersAndArm03,
       focus: ["on(IdleDeadline.Done, Expired)", "on(Complete, Completed)"],
       title: "Automatic cancellation on state exit",
-      body: "Click `Begin waiting`, `Advance 800 ms`, and `Complete`. Advance another `1000 ms`, then click `Fire retired ref`: leaving `Waiting` canceled the timer, so the old ref returns `Stale · NotArmed`. Reset and click `Advance 1600 ms` to see `Expired` instead.",
+      body: "Click `Begin waiting`, `Advance 800 ms`, and `Complete`. Advance another `1000 ms`, then click `Fire retired ref`: leaving `Waiting` canceled the timer, so the old ref returns `Stale · NotArmed`. Click `Reset`, then `Begin waiting` and `Advance 1600 ms` to see `Expired`.",
     },
   ],
   proseSections: [

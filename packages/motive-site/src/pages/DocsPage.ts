@@ -4,6 +4,7 @@ import { curriculumGroups, lessonHref, sectionLinks } from "../components/DocsSi
 import { CodeFrame } from "../components/CodeFrame.js"
 import { DeployInstrument } from "../components/DeployInstrument.js"
 import { renderInline, type SiteView } from "../components/Html.js"
+import { plainText } from "../search/index.js"
 import { serverCode } from "../data/deployTargets.js"
 import {
   SiteRoute,
@@ -25,25 +26,12 @@ export interface DocsProps<Msg> {
   readonly polarity: ResolvedPolarity
 }
 
-function tableCell<Msg>(h: SiteView<Msg>, cell: string) {
-  // Keep code spans literal. A cell may mix prose with several guide links.
-  const parts: Array<string | View.Content<Msg>> = []
-  const tokens = /`[^`\n]+`|\[([^\]\n]+)\]\((\/(?!\/)[\w/?=&.#-]+|https:\/\/github\.com\/[\w/.-]+)\)/gu
-  let start = 0
-  for (const match of cell.matchAll(tokens)) {
-    parts.push(cell.slice(start, match.index))
-    if (match[2]) parts.push(h.a.attr("href", match[2]).children(match[1]!))
-    else parts.push(...renderInline(h, match[0]))
-    start = match.index + match[0].length
-  }
-  return h.td(...parts, cell.slice(start))
-}
-
 function blockView<Msg>(
   h: SiteView<Msg>,
   block: DocBlock,
   key: string,
   heading: string,
+  layout: NonNullable<LessonDefinition["pageLayout"]>,
 ): View.Content<Msg> {
   switch (block._tag) {
     case "Paragraph":
@@ -57,7 +45,7 @@ function blockView<Msg>(
           block.caption && h.figcaption(renderInline(h, block.caption)),
         )
       const lines = block.code.split("\n").length
-      if (lines <= 20 || !block.filename) return figure
+      if (block.expand || lines <= 20 || !block.filename) return figure
       return h.details
         .class("ms-source-fold")
         .key(key)
@@ -76,7 +64,20 @@ function blockView<Msg>(
             h.thead(
               h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(renderInline(h, cell)))),
             ),
-            h.tbody(block.rows.map((row) => h.tr(row.map((cell) => tableCell(h, cell))))),
+            h.tbody(
+              block.rows.map((row) =>
+                h.tr(
+                  row.map((cell, index) =>
+                    h.td
+                      .attr(
+                        "data-column",
+                        layout === "story" ? undefined : plainText(block.headers[index] ?? ""),
+                      )
+                      .children(renderInline(h, cell)),
+                  ),
+                ),
+              ),
+            ),
           ),
         )
     case "List":
@@ -107,6 +108,7 @@ const lessonUrl = ({ sectionId, slug }: LessonDefinition) => lessonHref(sectionI
 
 export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Content<Msg> {
   const { catalog, lesson, section, sidebar, mobileSidebar } = props
+  const layout = lesson.pageLayout ?? "story"
   const { lessons } = catalog
   const { ApplicationsGrid, BoundaryDiagramCards, InteractiveLesson, TerminologyCard } = catalog.lessonView
   const current = lessons.findIndex((item) => item.id === lesson.id)
@@ -115,31 +117,35 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
   const companion = lesson.companionScenario
   const workbench = companion === "migration" ? "incident" : companion
   function renderProse<M>(view: SiteView<M>) {
-    return view.div.class("ms-lesson-prose").children(
-      lesson.boundaryCards && BoundaryDiagramCards(view, lesson.boundaryCards),
+    const cards = [
+      ...BoundaryDiagramCards(view, lesson.boundaryCards ?? []),
       lesson.applications?.length
         ? ApplicationsGrid(view, lesson.applications, lesson.applicationsHeading)
         : undefined,
-      view.div.class("ms-prose").children(
-        lesson.proseSections.map((section) =>
-          view.section
-            .key(section.id)
-            .attr("id", section.id)
-            .children(
-              view.h2(section.heading),
-              section.blocks.map((block, i) =>
-                blockView(view, block, lesson.id + ":" + section.id + ":" + i, section.heading),
-              ),
+    ]
+    const sections = view.div.class("ms-prose").children(
+      lesson.proseSections.map((section) =>
+        view.section
+          .key(section.id)
+          .attr("id", section.id)
+          .children(
+            view.h2(section.heading),
+            section.blocks.map((block, i) =>
+              blockView(view, block, lesson.id + ":" + section.id + ":" + i, section.heading, layout),
             ),
-        ),
+          ),
       ),
     )
+    return view.div
+      .class("ms-lesson-prose")
+      .children(layout === "reference" ? [sections, ...cards] : [...cards, sections])
   }
   return h.main
     .key(lesson.id)
     .class("ms-lesson-page")
     .attrs({
       "data-lesson": lesson.id,
+      "data-page-layout": layout,
       "data-polarity": props.polarity,
     })
     .children(

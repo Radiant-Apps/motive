@@ -47,6 +47,7 @@ export const events = defineLesson({
     "EventRefused",
     "InstanceNotStarted",
     "InstanceEnded",
+    "AlreadyTerminal",
     "ListenerMustHaveSource",
   ],
   beats: [
@@ -94,7 +95,12 @@ export const events = defineLesson({
               "`NotStarted`",
               "The chart needs startup input, so call `start(input)` first. Without input, the first event starts the machine, even if the ID is mistyped or the event is refused.",
             ],
-            ["Any send", "`InstanceEnded`", "The instance has already reached a terminal status."],
+            ["Engine send", "`InstanceEnded`", "The instance has already ended."],
+            [
+              "Simulator send",
+              "`AlreadyTerminal`",
+              "The trace records the send without committing another step.",
+            ],
             [
               "Rule selection",
               "`Refused` / `Unhandled`",

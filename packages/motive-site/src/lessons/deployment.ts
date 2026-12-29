@@ -55,7 +55,13 @@ function desk(target: DeployTargetId, compare = false) {
       return { run: Result.getOrThrow(state.run.send(event)), target: state.target }
     },
   )
-  return { chart: DeskChart, createRuntime, mode: "host" as const }
+  return {
+    chart: DeskChart,
+    createRuntime,
+    mode: "host" as const,
+    // Leave room for the whole source excerpt beside the parallel Desk diagram.
+    primaryReadouts: ["Plan", "SqlClient", "snapshot.at(Suspended)", "Storage", "Replicas"],
+  }
 }
 
 export const deploymentSections = [

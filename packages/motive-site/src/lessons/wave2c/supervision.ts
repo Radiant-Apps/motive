@@ -192,6 +192,10 @@ function childDefect(m: typeof childDefect01 | typeof childDefect02) {
     return () => {
       const halted = "Halted" in m ? Option.getOrUndefined(root.frame.at(m.Halted)) : undefined
       return {
+        relatedActivePaths: {
+          [m.PublicationChart.name]: root.childPaths(publication),
+          [m.RenderJobChart.name]: publication.childPaths(job),
+        },
         rows: [
           readout("RenderJob", job.frame._tag),
           readout("Publication", publication.frame._tag),

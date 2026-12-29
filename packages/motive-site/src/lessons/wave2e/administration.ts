@@ -198,7 +198,7 @@ export function interrupt({ target, incidentId }: Engine.Incident, requestId: st
     companionScenario: "migration",
     deck: "Compare compiled manifests and release lineage before deploying chart upgrades, and require Migration.make whenever persisted codecs change.",
     summary:
-      "Compare four Fulfillment chart revisions (rename, stableId, field rename, nested child) and inspect bidirectional message compatibility.",
+      "Compare four Order chart revisions (rename, stableId, field rename, nested child) and inspect bidirectional message compatibility.",
     keywords: ["release", "codec", "rollback", "stableId", "lineage"],
     symbols: [
       "Migration.Manifest",

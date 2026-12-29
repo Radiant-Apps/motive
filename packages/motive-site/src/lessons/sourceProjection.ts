@@ -1,9 +1,31 @@
 import type { LessonBeat, SiteCatalog } from "../contracts.js"
-import { decodeSource, type SourceRole } from "./sourceTokens.js"
+import { tokenizeTypeScript } from "../components/CodeFrame.js"
+import { decodeSource, type SourceRole, type SourceTokenIdentity } from "./sourceTokens.js"
 import { fullSource, previewRange } from "./authoring.js"
 
+export interface SourceFrame extends LessonBeat {
+  readonly inlineSource?: boolean
+}
+
+// Runtime replacements can differ from the linked program or come from a
+// section that has not loaded. Never apply another file's AST offsets to them.
+function inlineProgram(full: LessonBeat) {
+  const tokens: SourceTokenIdentity[] = []
+  let start = 0
+  for (const line of tokenizeTypeScript(full.sourceCode)) {
+    for (const { kind, text } of line) {
+      const end = start + text.length
+      if (text.trim()) tokens.push({ kind, start, end, key: "inline-" + start })
+      start = end
+    }
+    start += full.sourceCode.startsWith("\r\n", start) ? 2 : 1
+  }
+  return { tokens, folds: [], full, keys: new Set(tokens.map(({ key }) => key)) }
+}
+
 const cache = new WeakMap<LessonBeat, ReturnType<typeof program>>()
-function program(beat: LessonBeat, catalog: SiteCatalog) {
+function program(beat: SourceFrame, catalog: SiteCatalog) {
+  if (beat.inlineSource) return inlineProgram(beat)
   const id = beat.playgroundExampleId
   const full = fullSource(beat, catalog.getPlaygroundExample(id))
   const { sourceCode } = full
@@ -13,7 +35,7 @@ function program(beat: LessonBeat, catalog: SiteCatalog) {
   return { ...data, full, keys: new Set(data.tokens.map(({ key }) => key)) }
 }
 
-function read(beat: LessonBeat, catalog: SiteCatalog) {
+function read(beat: SourceFrame, catalog: SiteCatalog) {
   let value = cache.get(beat)
   if (!value) {
     value = program(beat, catalog)
@@ -33,7 +55,7 @@ interface Token {
 
 export function projectSource(
   catalog: SiteCatalog,
-  beat: LessonBeat,
+  beat: SourceFrame,
   preview: boolean,
   expanded: readonly string[],
   previous?: LessonBeat,
@@ -44,7 +66,7 @@ export function projectSource(
   const raw = frame.sourceCode.split("\n")
   const range = preview ? previewRange(beat) : { start: 0, end: raw.length }
   const id = beat.playgroundExampleId
-  const wrapping = /^call-0[678]$/u.test(id)
+  const wrapping = !beat.inlineSource && /^call-0[678]$/u.test(id)
   if (preview && wrapping && id !== "call-06") {
     range.start = raw.findIndex((line) => line.startsWith("export class Connected "))
     range.end = raw.findIndex((line) => line.startsWith("export class Muted ")) + 3

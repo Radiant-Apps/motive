@@ -11,6 +11,7 @@ interface Example extends Pick<
   | "presets"
   | "chart"
   | "relatedCharts"
+  | "primaryReadouts"
   | "guardLabels"
   | "runtimeKey"
   | "createRuntime"

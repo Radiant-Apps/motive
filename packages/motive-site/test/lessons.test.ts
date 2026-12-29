@@ -14,6 +14,7 @@ import {
   type LessonBeat,
   type LessonBeatSnapshot,
   type LessonDefinition,
+  type SiteCatalog,
 } from "../src/contracts.js"
 import {
   inventory,
@@ -30,6 +31,7 @@ import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
 import { DocsSidebar } from "../src/components/DocsSidebar.js"
+import { lessonSource } from "../src/components/InteractiveLesson.js"
 import { lessonSignals } from "../src/components/LessonDiagram.js"
 import { buildSearchIndex } from "../src/search/index.js"
 import { DocsPage } from "../src/pages/DocsPage.js"
@@ -755,7 +757,16 @@ it("requires evidence for every exercise and clears it on reset", () => {
 // Exercise the public page slot directly. The site host owns URL dispatch.
 const Page = Html.component({
   name: "LessonPageFixture",
-  props: Schema.Struct({ id: Schema.String, custom: Schema.Boolean }),
+  props: Schema.Struct({
+    item: Schema.declare<LessonDefinition>(
+      (value): value is LessonDefinition => typeof value === "object" && value !== null && "beats" in value,
+    ),
+    custom: Schema.Boolean,
+    catalog: Schema.declare<SiteCatalog>(
+      (value): value is SiteCatalog =>
+        typeof value === "object" && value !== null && "getPlaygroundExample" in value,
+    ),
+  }),
   model: Schema.Null,
   message: Schema.Literal("Ignore"),
   restore: false,
@@ -763,9 +774,8 @@ const Page = Html.component({
   init: () => null,
   update: () => null,
   view(h) {
-    const { id, custom } = h.props
-    const item = lesson(id)
-    const nav = { catalog, activePath: "/docs/" + id }
+    const { item, custom, catalog } = h.props
+    const nav = { catalog, activePath: "/docs/" + item.id }
     return h.div.attr("data-motive-site", "").children(
       DocsPage(h, {
         catalog,
@@ -788,7 +798,7 @@ function element(host: ParentNode, selector: string) {
 }
 
 async function render(item: LessonDefinition, custom = false) {
-  const props = { id: item.id, custom }
+  const props = { item, custom, catalog }
   const result = await Effect.runPromise(HtmlServer.renderToHtml(Page, props))
   expect(result.failures).toEqual([])
   const host = document.createElement("div")
@@ -796,7 +806,7 @@ async function render(item: LessonDefinition, custom = false) {
   return { host, props, result }
 }
 
-async function mount(item: LessonDefinition) {
+async function mount(item: LessonDefinition, browserCatalog = catalog) {
   const { host, props, result } = await render(item, true)
   document.body.append(host)
   const stage = element(host, ".ms-lesson-stage")
@@ -809,7 +819,9 @@ async function mount(item: LessonDefinition) {
     window.history.replaceState(null, "", "/")
   })
   const root = await Effect.runPromise(
-    HtmlHydrate.hydrateEffect(Page, props, host, result.state).pipe(Scope.provide(scope)),
+    HtmlHydrate.hydrateEffect(Page, { ...props, catalog: browserCatalog }, host, result.state).pipe(
+      Scope.provide(scope),
+    ),
   )
   await Effect.runPromise(root.adopted)
   expect(element(host, ".ms-lesson-stage")).toBe(stage)
@@ -1000,6 +1012,13 @@ it("uses separate arrow keys for steps and roving tabs, copies the displayed dif
   await expect.poll(selected).toBe("beat-2")
 })
 
+async function expandImports(host: ParentNode) {
+  for (const button of host.querySelectorAll<HTMLButtonElement>('.ms-import-fold[aria-expanded="false"]')) {
+    button.click()
+    await expect.poll(() => button.getAttribute("aria-expanded")).toBe("true")
+  }
+}
+
 it.each(catalog.lessons)(
   "shows and copies each complete $title program with its excerpt markings",
   async (item) => {
@@ -1011,12 +1030,7 @@ it.each(catalog.lessons)(
       if (index) click("[data-next]")
       await expect.poll(selected).toBe(frame.id)
       const program = catalog.getPlaygroundExample(frame.playgroundExampleId)!.sourceCode
-      for (const button of host.querySelectorAll<HTMLButtonElement>(
-        '.ms-import-fold[aria-expanded="false"]',
-      )) {
-        button.click()
-        await expect.poll(() => button.getAttribute("aria-expanded")).toBe("true")
-      }
+      await expandImports(host)
       const lines = [...host.querySelectorAll(".ms-lesson-source .ms-code-line")]
       const source = (line: Element) => element(line, ".ms-source").textContent
       expect(lines.map(source).join("\n")).toBe(program)
@@ -1038,8 +1052,7 @@ it.each(catalog.lessons)(
 it("returns from a source-only beat to the next chart's topology", async () => {
   const { chart, createRuntime, ...source } = beat(call, 1)
   expect(chart && createRuntime).toBeDefined()
-  vi.spyOn(catalog, "getLesson").mockReturnValue({ ...call, beats: [source, beat(call, 2)] })
-  const { panel, click } = await mount(call)
+  const { panel, click } = await mount({ ...call, beats: [source, beat(call, 2)] })
   expect(panel()).toBe("Source")
   click("[data-next]")
   await expect.poll(panel).toBe("Topology")
@@ -1297,4 +1310,342 @@ it("labels complete checkout runs separately from individual sends and names tim
   expect(element(timers.host, ".ms-prose").textContent).toContain(
     ".restart(Reminder) or .cancel(Expiration)",
   )
+})
+
+it.each(["story", "hub", "reference", "explorer"] as const)(
+  "adopts the %s layout with one stage, prose in reading order and intact pagination",
+  async (pageLayout) => {
+    const item = lesson("understand/testing-simulation-and-conformance")
+    const { host, get, panel } = await mount({ ...item, pageLayout })
+    expect(get("main").dataset.pageLayout).toBe(pageLayout)
+    expect(host.querySelectorAll("article > .ms-lesson-body .ms-lesson-stage")).toHaveLength(1)
+    const order = [...get(".ms-lesson-body").children].map((child) => child.className)
+    const proseFirst = pageLayout === "hub" || pageLayout === "reference"
+    expect(order.slice(0, 2)).toEqual(
+      proseFirst ? ["ms-lesson-prose", "ms-lesson"] : ["ms-lesson", "ms-lesson-prose"],
+    )
+    expect(get(".ms-lesson-prose").firstElementChild?.className).toBe(
+      pageLayout === "reference" ? "ms-prose" : "ms-applications",
+    )
+    expect(get(".ms-applications a").getAttribute("href")).toBe(item.applications![0]!.href)
+    expect(host.querySelectorAll('nav[aria-label="More lessons"] a')).toHaveLength(2)
+    const source = get('.ms-lesson-tabs [role="tab"]:nth-child(2)')
+    expect(source.textContent).toBe("Source")
+    source.click()
+    await expect.poll(panel).toBe("Source")
+  },
+)
+
+it("escapes link text and code and rejects unsafe destinations", async () => {
+  const { host } = await render({
+    ...checkout,
+    proseSections: [
+      {
+        id: "lookup",
+        heading: "Lookup",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "[<b>label</b>](/docs?a=1&b=2#top) `[literal](/ignore)` [site](https://example.com/a?b=c#d)",
+          },
+          {
+            _tag: "Paragraph",
+            text: "[js](javascript:alert(1)) [data](data:text/html,x) [host](//example.com) [slash](/\\example.com) [bad](https://?) [http](http://example.com) [user](https://a@b.test) <script>no</script>",
+          },
+          {
+            _tag: "Table",
+            headers: ["Where"],
+            rows: [["[First](/docs) and `T<A>` [Next](/docs/start#overview)"]],
+          },
+        ],
+      },
+    ],
+  })
+  expect(element(host, "main").dataset.pageLayout).toBe("story")
+  const section = element(host, "#lookup")
+  expect([...section.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+    "/docs?a=1&b=2#top",
+    "https://example.com/a?b=c#d",
+    "/docs",
+    "/docs/start#overview",
+  ])
+  expect(element(section, "a").textContent).toBe("<b>label</b>")
+  expect(element(section, 'a[href^="https"]').getAttribute("rel")).toBe("noopener noreferrer")
+  expect(section.querySelector("script,b")).toBeNull()
+  expect(section.textContent).toContain("[js](javascript:alert(1))")
+  expect(element(section, "p code").textContent).toBe("[literal](/ignore)")
+  expect(element(section, "td code").textContent).toBe("T<A>")
+})
+
+it("keeps the complete strict sibling read compiler witness open only when requested", async () => {
+  // docs-compile.test.ts checks this exact program for StrictReadMustBeProvablyActive.
+  const item = lesson("data-and-queries/query-option")
+  const sibling = item.proseSections
+    .flatMap((section) => section.blocks)
+    .find((block) => block._tag === "Code" && block.filename === "illegal-read.ts")
+  if (sibling?._tag !== "Code") throw new Error("Missing strict sibling read")
+  const code = catalog.getPlaygroundExample("packing-02")!.sourceCode + "\n" + sibling.code
+  expect(code.split("\n").length).toBeGreaterThan(20)
+  const { host } = await render({
+    ...item,
+    proseSections: [
+      {
+        id: "witness",
+        heading: "Strict sibling read",
+        blocks: [
+          { ...sibling, code, expand: true },
+          { ...sibling, code, filename: "fold.ts" },
+        ],
+      },
+    ],
+  })
+  const section = element(host, "#witness")
+  const open = element(section, ":scope > figure")
+  expect(open.textContent).toContain("illegal-read.ts")
+  expect(open.textContent).toContain("PackingListChart.at(Ready).select(")
+  expect(open.textContent).toContain("(yield* Collecting).items")
+  expect([...open.querySelectorAll(".ms-source")].map((line) => line.textContent).join("\n")).toBe(code)
+  expect(section.querySelectorAll("details.ms-source-fold")).toHaveLength(1)
+  expect(element(section, "summary").textContent).toContain("fold.ts")
+})
+
+it("keeps nominated reads and child paths live, reveals solved exercises and copies only the selected variant", async () => {
+  const original = beat(checkout, 1)
+  const child = beat(lesson("understand/concepts"), 1).chart!
+  const alternate = beat(checkout, 2)
+  const code = "const version = 2\nconst enabled = true"
+  const createRuntime = () => {
+    let active = false
+    const initial = original.createRuntime!().snapshot()
+    const snapshot = (): LessonBeatSnapshot => ({
+      ...initial,
+      actions: [{ id: "switch", label: "Switch", kind: "preset", enabled: true }],
+      readouts: Array.from({ length: 9 }, (_, i) => ({
+        label: "Read " + i,
+        value: String(i),
+        primary: i >= 3,
+      })),
+      relatedActivePaths: active ? { 0: ["", "Off"] } : { [child.name]: ["", "On"] },
+      ...(active && {
+        sourceCode: code,
+        playgroundExampleId: alternate.playgroundExampleId,
+        highlightLines: [{ startLine: 2, endLine: 2, label: "Enabled" }],
+      }),
+    })
+    return {
+      snapshot,
+      dispatch: () => {
+        active = true
+        return snapshot()
+      },
+      reset: () => {
+        active = false
+        return snapshot()
+      },
+    }
+  }
+  const item: LessonDefinition = {
+    ...checkout,
+    pageLayout: "explorer",
+    beats: [{ ...original, primaryReadouts: ["Read 1"], relatedCharts: [child], createRuntime }, alternate],
+    exercises: [
+      {
+        prompt: "Choose a version",
+        expected: "Version two",
+        hideExpectedUntilSolved: true,
+        beatId: original.id,
+        check: (s) => s.sourceCode === code,
+      },
+    ],
+  }
+  const { host, get, click, key, panel, selected } = await mount(item)
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
+  const tab = '.ms-lesson-tabs [aria-selected="true"]'
+  const childOn = () => get('[data-state-path="On"]').dataset.active
+  const reads = () => [...host.querySelectorAll(".ms-lesson-readouts dt")].map((el) => el.textContent)
+  expect(reads()).toEqual([1, 3, 4, 5, 6, 7, 8].map((i) => "Read " + i))
+  expect(childOn()).toBe("true")
+  expect(get(".ms-exercises details").hasAttribute("open")).toBe(false)
+  expect(get(".ms-exercises summary").textContent).toBe("Show expected result")
+  expect(get(".ms-more-reads").textContent).toContain("+2")
+  click(".ms-more-reads")
+  await expect.poll(panel).toBe("Evidence")
+  expect(reads()).toHaveLength(9)
+  key(tab, "Home")
+  await expect.poll(panel).toBe("Topology")
+  click('[data-action="switch"]')
+  await expect.poll(childOn).toBe("false")
+  expect(get('[data-state-path="Off"]').dataset.active).toBe("true")
+  expect(get(".ms-lesson-playground").getAttribute("href")).toBe(
+    "/playground?example=" + alternate.playgroundExampleId,
+  )
+  expect(get(".ms-lesson-preview [data-highlight] .ms-source").textContent).toBe("const enabled = true")
+  expect(get(".ms-exercises [data-passed=true] p").textContent).toBe("Version two")
+  expect(host.querySelector(".ms-exercises details")).toBeNull()
+  key(tab, "ArrowRight")
+  await expect.poll(panel).toBe("Source")
+  expect(get(".ms-lesson-source [data-highlight]").dataset.line).toBe("2")
+  click(".ms-lesson .ms-copy")
+  await expect.poll(() => write.mock.calls[0]?.[0]).toBe(code)
+  click(".ms-lesson .ms-reset")
+  await expect
+    .poll(() => get(".ms-lesson-playground").getAttribute("href"))
+    .toBe("/playground?example=" + original.playgroundExampleId)
+  expect(get(".ms-exercises details").hasAttribute("open")).toBe(false)
+  click(".ms-lesson .ms-copy")
+  await expect
+    .poll(() => write.mock.calls[1]?.[0])
+    .toBe(catalog.getPlaygroundExample(original.playgroundExampleId)!.sourceCode)
+  click("[data-next]")
+  await expect.poll(selected).toBe(alternate.id)
+  window.dispatchEvent(new Event("scroll"))
+  await new Promise(requestAnimationFrame)
+  expect(selected()).toBe(alternate.id)
+})
+
+it("lets a runtime replace the animated call excerpt without changing its Playground link", async () => {
+  const original = beat(call, 7)
+  const initial = original.createRuntime!().snapshot()
+  const sourceCode = "const alternate = true\nconst answer = 42\nexport { answer }"
+  const snapshot = () => ({
+    ...initial,
+    sourceCode,
+    highlightLines: [{ startLine: 2, endLine: 2, label: "Result" }],
+  })
+  const createRuntime = () => ({ snapshot, dispatch: snapshot, reset: snapshot })
+  const { host } = await render({ ...call, beats: [{ ...original, createRuntime }] })
+  expect(host.querySelector("[data-morph-state]")).toBeNull()
+  expect(
+    [...host.querySelectorAll(".ms-lesson-preview [data-token=keyword]")].map((el) => el.textContent),
+  ).toEqual(["const", "true", "const", "export"])
+  expect(element(host, ".ms-lesson-preview [data-highlight] .ms-source").textContent).toBe(
+    "const answer = 42",
+  )
+  expect(element(host, ".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=call-07")
+})
+
+it("defaults to six reads and retains the rest in Evidence", async () => {
+  const item = lesson("time/timers-and-arm")
+  const { host } = await render({ ...item, beats: [beat(item, 3)] })
+  expect(host.querySelectorAll(".ms-lesson-readouts dt")).toHaveLength(6)
+  expect(element(host, ".ms-more-reads").textContent).toContain("+1 more read")
+})
+
+it.each(["cold", "visited"])(
+  "hydrates and switches a cross-lesson variant with a %s catalog",
+  async (visit) => {
+    const browser = createBrowserCatalog()
+    const foreign = catalog.getPlaygroundExample("packing-02")!
+    if (visit === "visited")
+      await browser.loader(SiteRoute.Playground({ search: { example: foreign.id } }))?.()
+    await browser.loader(Option.getOrThrow(SiteRoute.parse("/docs/" + checkout.id)))?.()
+    expect(browser.catalog.getPlaygroundExample(foreign.id)?.sourceCode).toBe(
+      visit === "cold" ? "" : foreign.sourceCode,
+    )
+    const original = beat(checkout, 1)
+    const local = catalog.getPlaygroundExample(beat(checkout, 2).playgroundExampleId)!
+    const base = runtime(checkout, 1).snapshot()
+    const missing = { ...base, playgroundExampleId: foreign.id }
+    for (const view of [catalog, browser.catalog]) {
+      expect(() => lessonSource({ lesson: checkout, catalog: view }, original, missing)).toThrow(
+        /complete sourceCode for packing-02/u,
+      )
+    }
+    expect(() =>
+      lessonSource({ lesson: checkout, catalog }, original, { ...missing, sourceCode: "incomplete" }),
+    ).toThrow(/complete sourceCode/u)
+    const createRuntime = () => {
+      let crossLesson = true
+      const snapshot = (): LessonBeatSnapshot => ({
+        ...base,
+        actions: [{ id: "switch", label: "Switch", kind: "preset", enabled: true }],
+        ...(crossLesson
+          ? { sourceCode: foreign.sourceCode, playgroundExampleId: foreign.id }
+          : { playgroundExampleId: local.id }),
+      })
+      return {
+        snapshot,
+        dispatch: () => {
+          crossLesson = !crossLesson
+          return snapshot()
+        },
+        reset: () => {
+          crossLesson = true
+          return snapshot()
+        },
+      }
+    }
+    const item = { ...checkout, beats: [{ ...original, createRuntime }] }
+    const ssr = await render(item)
+    const preview = (host: ParentNode) => element(host, ".ms-lesson-preview").textContent
+    expect(preview(ssr.host)).toContain(foreign.filename)
+    expect(preview(ssr.host)).toContain("PackingList")
+    const { host, get, click, panel } = await mount(item, browser.catalog)
+    expect(preview(host)).toBe(preview(ssr.host))
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
+    click('.ms-lesson-tabs [role="tab"]:nth-child(2)')
+    await expect.poll(panel).toBe("Source")
+    for (const [index, example] of [foreign, local, foreign].entries()) {
+      if (index) click('[data-action="switch"]')
+      await expect
+        .poll(() => get(".ms-lesson-playground").getAttribute("href"))
+        .toBe("/playground?example=" + example.id)
+      expect(get(".ms-lesson-stage-head .ms-file").textContent).toContain(example.filename)
+      await expandImports(host)
+      expect(
+        [...host.querySelectorAll(".ms-lesson-source .ms-source")]
+          .map((line) => line.textContent)
+          .join("\n"),
+      ).toBe(example.sourceCode)
+      click(".ms-lesson .ms-copy")
+      await expect.poll(() => write.mock.calls[index]?.[0]).toBe(example.sourceCode)
+    }
+  },
+)
+
+it("tracks the page diagram through edits, Back and a fresh notes scope", async () => {
+  const { get, click } = await mount(lesson("recipes/nested-routing"))
+  const active = (path: string) => get('[data-state-path="' + path + '"]').dataset.active === "true"
+  const page = () => [active("Clean"), active("Dirty")]
+  expect(page()).toEqual([true, false])
+  click('[data-action="type"]')
+  await expect.poll(page).toEqual([false, true])
+  click('[data-action="assign"]')
+  await expect.poll(() => active("Assigned")).toBe(true)
+  expect(page()).toEqual([false, true])
+  click('[data-action="back"]')
+  await expect.poll(page).toEqual([false, false])
+  click('[data-action="open"]')
+  await expect.poll(page).toEqual([true, false])
+  expect(active("Assigned")).toBe(true)
+})
+
+it.each([
+  ["child-done", "render", "Rendered", "Published"],
+  ["child-error", "translate", "RenderFailed", "NeedsRevision"],
+])("tracks the %s diagram through settlement and retirement", async (slug, action, terminal, target) => {
+  const { get, click, selected, seq } = await mount(lesson("child-charts/" + slug))
+  const active = (path: string) => get('[data-state-path="' + path + '"]').dataset.active === "true"
+  const child = () => [active("Rendering"), active(terminal)]
+  for (const retire of [false, true]) {
+    if (retire) click("[data-next]")
+    await expect.poll(selected).toBe(retire ? "beat-2" : "beat-1")
+    expect(child()).toEqual([true, false])
+    click('[data-action="' + action + '"]')
+    await expect.poll(child).toEqual([false, true])
+    expect(active("Preparing")).toBe(true)
+    const before = seq()
+    click('[data-action="deliver"]')
+    await expect.poll(seq).not.toBe(before)
+    expect(active(retire ? target : "Preparing")).toBe(true)
+    expect(child()).toEqual([false, !retire])
+  }
+})
+
+it("clears the retired export worker before the next birth", () => {
+  const run = runtime(lesson("child-charts/child-inputs-and-lifecycle"), 2)
+  expect(run.snapshot().relatedActivePaths?.[0]).toEqual([])
+  expect(run.dispatch("begin").relatedActivePaths?.[0]).toContain("Uploading")
+  expect(run.dispatch("cancel").relatedActivePaths?.[0]).toEqual([])
+  expect(run.dispatch("begin").relatedActivePaths?.[0]).toContain("Uploading")
 })

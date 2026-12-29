@@ -57,6 +57,7 @@ export type DocBlock =
   | { readonly _tag: "Paragraph"; readonly text: string }
   | {
       readonly _tag: "Code"
+      readonly expand?: boolean
       readonly filename?: string
       readonly language: "ts" | "bash" | "sql"
       readonly code: string
@@ -136,6 +137,7 @@ export interface BoundaryDiagram {
 }
 
 export interface LessonBeatReadout {
+  readonly primary?: boolean
   readonly label: string
   readonly value: string
   readonly tone?: TelemetryEntry["tone"]
@@ -171,6 +173,13 @@ export interface LessonLogEntry {
 
 export interface LessonBeatSnapshot {
   readonly logs?: readonly LessonLogEntry[]
+  /** A complete replacement for the authored source, with 1-based line ranges. */
+  readonly sourceCode?: string
+  readonly highlightLines?: ReadonlyArray<SourceHighlightRange>
+  /** For an example owned by another lesson, include its full program in sourceCode. */
+  readonly playgroundExampleId?: string
+  /** By chart name or zero-based relatedCharts index. An empty array means inactive. */
+  readonly relatedActivePaths?: Readonly<Record<string, ReadonlyArray<string>>>
   readonly seq: number
   readonly activePaths: ReadonlyArray<string>
   readonly actions: ReadonlyArray<LessonBeatAction>
@@ -187,6 +196,8 @@ export interface LessonBeatRuntime {
 }
 
 export interface LessonBeat {
+  /** Readout labels to keep visible on Topology alongside runtime nominations. */
+  readonly primaryReadouts?: ReadonlyArray<string>
   /** Beats with the same key share one cursor within this lesson. */
   readonly runtimeKey?: string
   /** Display names for opaque predicates, keyed by the compiler's transition trace ID. */
@@ -208,6 +219,7 @@ export interface LessonBeat {
 }
 
 export interface LessonExercise {
+  readonly hideExpectedUntilSolved?: boolean
   readonly prompt: string
   readonly expected: string
   readonly beatId?: string
@@ -215,6 +227,7 @@ export interface LessonExercise {
 }
 
 export interface LessonDefinition extends CurriculumPageRef {
+  readonly pageLayout?: "story" | "hub" | "explorer" | "reference"
   readonly sectionId: SectionId
   readonly deck: string
   readonly summary: string

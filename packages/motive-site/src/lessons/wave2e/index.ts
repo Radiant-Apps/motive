@@ -621,7 +621,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
         heading: "Clock bounds, tie-breaking, and manual firing",
         blocks: [
           paragraph(
-            "`advance` adds a duration and `advanceTo` jumps to a UTC instant, firing due timers in timestamp order with ties broken by mount index and member ordinal. Moving backward throws `CannotReverseClock`.",
+            "`advance` adds a duration and `advanceTo` jumps to a UTC instant, firing due timers in timestamp order with ties broken by mount index and member ordinal. Calling `advanceTo` with an earlier instant returns a failed `Result` with `CannotReverseClock`.",
           ),
           paragraph(
             "More than 256 timer firings in a single advance triggers `CascadeLimitExceeded` (separate from the kernel's 256-microstep `MicrostepLimitExceeded` bound).",

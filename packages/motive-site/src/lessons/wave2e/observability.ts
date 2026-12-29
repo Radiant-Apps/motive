@@ -146,7 +146,7 @@ export const head = Effect.gen(function* () {
               ["`steps`", "Retained decision history", "Inclusive `fromSeq` and `toSeq`"],
               [
                 "`outboxPending`",
-                "Pending or delivering outbox rows",
+                "Pending, delivering, or exhausted outbox rows",
                 "Exclusive `after: (seq, actionIndex)`",
               ],
               [

@@ -27,7 +27,7 @@ const createRuntime = experiment(
     const url = local ? "/tickets/42/notes?filter=mine" : "/tickets/42"
     const route = Option.getOrThrow(Routes.parse(url))
     const page = local && Effect.runSync(local.page.snapshot)
-    return evidence(
+    const snapshot = evidence(
       ticket,
       [
         action("type", "Type note", "send", !!page?.configuration.includes("Clean")),
@@ -41,6 +41,7 @@ const createRuntime = experiment(
         readout("Ticket", ticket.snapshot.configuration.at(-1) + " #" + ticket.snapshot.seq),
       ],
     )
+    return { ...snapshot, relatedActivePaths: { [PageChart.name]: page?.configuration ?? [] } }
   },
   (state, id) => {
     if (id === "back") {
