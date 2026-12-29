@@ -77,7 +77,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(37)
+  expect(programs).toHaveLength(35)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples).toHaveLength(lesson.beats.length)
@@ -256,19 +256,6 @@ it("distinguishes an inactive Activity slot, an unexpected interruption and canc
   run.reset()
   expect(valueOf(run.dispatch("reverse"), "Evidence")).toBe("0 Die · 1 Fail")
   expect(valueOf(run.snapshot(), "State")).toBe("Halted")
-})
-it("selects the guarded remedy, the fallback, the exact supervisor and its scope", () => {
-  const run = start("dispositions02")
-  for (const [action, state] of [
-    ["done", "Live"],
-    ["typo", "NeedsChanges"],
-    ["other", "Blocked"],
-    ["die", "Halted"],
-    ["index", "IndexOffline"],
-  ] as const) {
-    run.reset()
-    expect(valueOf(run.dispatch(action), "State")).toBe(state)
-  }
 })
 
 for (const kind of ["fixed", "instance"] as const) {

@@ -83,7 +83,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "supervision/causes-and-defect-channels": composition,
   "supervision/retry-policies-and-exhaustion": async () =>
     (await import("../lessons/supervision/retryPolicies.js")).retryPolicies,
-  "supervision/required-and-optional-defect-dispositions": composition,
+  "supervision/required-and-optional-defect-dispositions": async () =>
+    (await import("../lessons/supervision/defectDispositions.js")).defectDispositions,
   "multiplicity/named-occurrences": composition,
   "multiplicity/fixed-families": async () =>
     (await import("../lessons/wave2c/fixedFamilies.js")).fixedFamilies,
