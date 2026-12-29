@@ -180,7 +180,11 @@ export const samAssigned = TicketChart.when(
         },
         {
           _tag: "Paragraph",
-          text: 'The same split shows up in `workingHeader`. At `TicketChart.at(Working)`, read the ancestor `Ticket` strictly and the child `Assigned` optionally. In `Unassigned` you get `Some({ id: "42", assignee: None })`. If a component only renders while assigned, anchor at `TicketChart.at(Assigned)` so the inner `Option` disappears.',
+          text: 'The same split shows up in `workingHeader`. At `TicketChart.at(Working)`, read the ancestor `Ticket` strictly and the child `Assigned` optionally. In `Unassigned` you get `Some({ id: "42", assignee: None })`.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "If the component only renders while assigned, `TicketChart.at(Assigned)` proves that `Assigned` is active. You can then replace `Query.option(Assigned)` and its mapping with `(yield* Assigned).assignee`, as `assignedBanner` does. That strict read removes the inner `Option`.",
         },
         {
           _tag: "Code",
@@ -212,7 +216,7 @@ export const workingHeader = ${examples.workingHeader}`,
         },
         {
           _tag: "Paragraph",
-          text: "TypeScript rejects the generator below because it returns a composed `Query.Of` instead of a single-subject `Query.Reference`. At runtime, Motive rejects composed queries from `Query.gen`, `Query.map`, `Query.flatMap`, `Query.zip`, `Query.all` and `Query.of` with `InvalidQuerySubject`. Even a shallow copy of `Query.substate(Working)` loses its identity. In 0.1.3, `Query.option(Query.of(1))` fits the numeric depth overload but still throws at runtime.",
+          text: "TypeScript rejects the generator below because it returns a composed `Query.Of` instead of a single-subject `Query.Reference`. At runtime, Motive rejects composed queries from `Query.gen`, `Query.map`, `Query.flatMap`, `Query.zip`, `Query.all` and `Query.of` with `InvalidQuerySubject`. Even a shallow copy of `Query.substate(Working)` loses its identity.",
         },
         {
           _tag: "Paragraph",
@@ -309,6 +313,10 @@ export const optionalWorkSubstate = TicketChart.select(
       id: "entry-and-interrupted-families",
       heading: "Entry actions and Interrupted snapshots",
       blocks: [
+        {
+          _tag: "Paragraph",
+          text: "An entry action can run before another region enters, and an `Interrupted` snapshot can retain a state after its child family has stopped.",
+        },
         {
           _tag: "Subheading",
           text: "Parallel entry order",

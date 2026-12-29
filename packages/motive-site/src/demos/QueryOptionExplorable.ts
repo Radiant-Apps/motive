@@ -9,31 +9,38 @@ import { styles } from "./queryOption/styles.js"
 export const examples = {
   optionalAssignee: `TicketChart.at(Working).select(
   Query.gen(function* () {
-    const assigned = yield* Query.option(Assigned)
-    return Option.map(assigned, (s) => s.assignee)
+    const assigned =
+      yield* Query.option(Assigned)
+    return Option.map(
+      assigned,
+      (s) => s.assignee,
+    )
   }),
 )`,
   workingHeader: `TicketChart.at(Working).select(
   Query.gen(function* () {
-    const id = (yield* Ticket).ticketId
-    const a = yield* Query.option(Assigned)
-    return {
-      id,
-      assignee: Option.map(a, (s) => s.assignee),
-    }
+    const id =
+      (yield* Ticket).ticketId
+    const assignee = Option.map(
+      yield* Query.option(Assigned),
+      (s) => s.assignee,
+    )
+    return { id, assignee }
   }),
 )`,
   assignedBanner: `TicketChart.at(Assigned).select(
   Query.gen(function* () {
-    return {
-      id: (yield* Ticket).ticketId,
-      assignee: (yield* Assigned).assignee,
-    }
+    const id =
+      (yield* Ticket).ticketId
+    const assignee =
+      (yield* Assigned).assignee
+    return { id, assignee }
   }),
 )`,
   rejected: `TicketChart.at(Assigned).select(
   Query.gen(function* () {
-    return (yield* Paused).reason
+    const paused = yield* Paused
+    return paused.reason
   }),
 )`,
 }
@@ -77,7 +84,13 @@ class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>("Qu
   readonly seen = new Set<Case>([absenceCase(this.current.snapshot)])
 }
 
-const title = "3-Case Absence Lab"
+function formatField(value: unknown): string {
+  if (typeof value !== "object" || value === null) return JSON.stringify(value)
+  const fields = Object.entries(value).map(([key, field]) => key + ": " + JSON.stringify(field))
+  return "{ " + fields.join(", ") + " }"
+}
+
+const title = "Strict and optional reads on TicketChart"
 const Panel = Html.component({
   name: "QueryOptionLab",
   props: Schema.Struct({}),
@@ -145,7 +158,10 @@ const Panel = Html.component({
           ),
         h.div.class("qo-pair").children(
           h.div.class("qo-live").children(
-            h.h3.children("Snapshot #" + snapshot.seq, h.span(snapshot._tag)),
+            h.h3.children(
+              "Snapshot #" + snapshot.seq,
+              h.span.attr("data-status", snapshot._tag).children(snapshot._tag),
+            ),
             h.ul
               .class("qo-tree")
               .attr("aria-label", "Active path")
@@ -156,17 +172,23 @@ const Panel = Html.component({
                     h.strong(tag),
                     Object.entries(state)
                       .filter(([key]) => key !== "_tag")
-                      .map(([key, value]) => h.span(key + ": " + JSON.stringify(value))),
+                      .map(([key, value]) => h.span(key + ": " + formatField(value))),
                   )
                 }),
               ),
             h.h3("Selection.option"),
             h.ul.class("qo-results").children(
               Object.entries(values).map(([key, value]) =>
-                h.li
-                  .attr("data-read", key)
-                  .attr("data-selected", String(key === lens))
-                  .children(h.span(key), h.code(value)),
+                h.li.children(
+                  h.button
+                    .attrs({
+                      type: "button",
+                      "data-read": key,
+                      "aria-pressed": key === lens ? "true" : "false",
+                    })
+                    .on("click", key)
+                    .children(h.span(key), h.code(value)),
+                ),
               ),
             ),
           ),
@@ -204,7 +226,9 @@ const Panel = Html.component({
                     ? "× Not evaluated (rejected before runtime)"
                     : "✓ Compiles · Snapshot #" + snapshot.seq,
                 ),
-                h.code(rejected ? 'StrictReadMustBeProvablyActive<"Paused", "perspective">' : values[lens]),
+                rejected
+                  ? h.code.children("StrictReadMustBeProvablyActive", h.wbr, '<"Paused", "perspective">')
+                  : h.code(values[lens]),
                 h.span(explain(lens, result)),
               ),
           ),

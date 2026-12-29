@@ -701,9 +701,12 @@ it("hydrates the typestate lab and switches snapshots without losing the query",
   const lab = '[data-explorable="absence-lab"] '
   const select = (id: string) => click(lab + '[data-command="' + id + '"]')
   const value = () => get(lab + '[role="status"] code').textContent
+  expect(get(".qo-lab").getAttribute("aria-label")).toBe("Strict and optional reads on TicketChart")
   expect(value()).toBe("Some(None)")
   select("Resolve")
   await expect.poll(value).toBe("None")
+  expect(get(lab + '[data-status="Done"]').textContent).toBe("Done")
+  expect(get(lab + ".qo-tree").textContent).toContain('{ assignee: "Sam", summary: "done" }')
   select("workingHeader")
   select("Assign")
   await expect.poll(value).toBe('Some({ id: "42", assignee: Some("Sam") })')
@@ -711,6 +714,13 @@ it("hydrates the typestate lab and switches snapshots without losing the query",
   select("rejected")
   await expect.poll(value).toBe('StrictReadMustBeProvablyActive<"Paused", "perspective">')
   expect(get(lab + 'button[data-command="rejected"]').getAttribute("aria-pressed")).toBe("true")
+  for (const key of ["optionalAssignee", "assignedBanner", "workingHeader"]) {
+    const row = lab + 'button[data-read="' + key + '"]'
+    click(row)
+    await expect.poll(value).toBe(get(row + " code").textContent)
+    expect(get(row).getAttribute("aria-pressed")).toBe("true")
+    expect(get(lab + '[data-command="' + key + '"]').getAttribute("aria-pressed")).toBe("true")
+  }
   select("Reset")
   await expect.poll(value).toBe("Some(None)")
   expect(host.querySelectorAll(lab + ".qo-cases small")).toHaveLength(1)
