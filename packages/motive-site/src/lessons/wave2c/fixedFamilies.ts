@@ -186,7 +186,7 @@ export const runPreflight = Effect.gen(function* () {
         },
         {
           _tag: "Paragraph",
-          text: "Toggle `webhooks` while `Checking` stays active. The desired list changes, but the captured keys, inputs, and results stay fixed. Reentering with `.reenter()` captures a fresh cohort. On recovery, a durable runner restores the committed cohort and resumes only unfinished members. Completed members keep their recorded `Exit`.",
+          text: "Toggle `webhooks` while `Checking` stays active. The desired list changes, but the captured keys, inputs, and results stay fixed. Reentering with `.reenter()` captures a fresh cohort with new member refs. If you toggle once after Reset and then reenter, the ref for `auth` changes from `[1,1,1]` to `[3,1,1]`. On recovery, a durable runner restores the committed cohort and resumes only unfinished members. Completed members keep their recorded `Exit`.",
         },
         {
           _tag: "Callout",
@@ -202,11 +202,19 @@ export const runPreflight = Effect.gen(function* () {
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'A batch collects each member’s outcome. When `billing` fails with `"rate_limited"`, its slot holds `Exit.fail("rate_limited")` and the batch keeps waiting for `search`. Modeled failures from the handler and Resource acquisition or preparation failures stay inside that member’s `Exit`. A defect handled in place contributes `Exit.die(defect)`.',
+          text: 'When `billing` fails with `"rate_limited"`, its slot holds `Exit.fail("rate_limited")` and the batch keeps waiting for `search`. With Record in Done selected, a crash in `search` contributes `Exit.die("crash")`.',
         },
         {
           _tag: "Paragraph",
-          text: "Once the last member settles, `Checks.Done` carries `event.value` as a `Readonly<Record<string, Exit.Exit<A, E>>>`. The keys follow the captured roster regardless of finish order. Omitting unconditional coverage gives `WorkOutcomeNeedsHandler`, even for an Activity with `success: Schema.Never`. An empty cohort can still complete.",
+          text: "These examples each have one reason. In general, Motive records the full `Cause` as `Exit.failCause(cause)`, including failures during Resource acquisition or preparation. If a cause combines `Fail` and `Die`, handling the defect in place with `MemberDefect` or `State.defect(...)` preserves both reasons.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Once the last member settles, `Checks.Done` carries `event.value` as a `Readonly<Record<string, Exit.Exit<A, E>>>`. Every captured key has a result, regardless of finish order. Omitting unconditional coverage gives `WorkOutcomeNeedsHandler`, even for an Activity with `success: Schema.Never`. An empty cohort can still complete.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'JavaScript enumerates the result record in property order. For example, Motive captures `["", "10", "2"]` in UTF-16 code unit order, but `Object.keys(event.value)` returns `["2", "10", ""]`. Array-index keys come first in numeric order.',
         },
         {
           _tag: "Paragraph",
@@ -237,22 +245,22 @@ export const runPreflight = Effect.gen(function* () {
             ],
             [
               "Modeled failure (`MemberError`)",
-              "Stores `Exit.fail(...)` and keeps peers running",
+              "Stores `Exit.failCause(cause)` and keeps peers running",
               "Yes, once the last running member settles",
             ],
             [
               "Handled defect (targetless `MemberDefect` or `State.defect(...)`)",
-              "Stores `Exit.die(...)` and keeps peers running",
+              "Stores `Exit.failCause(cause)` and keeps peers running",
               "Yes, once the last running member settles",
             ],
             [
               "Owner exits or reenters early",
               "Cancels running members and releases their Resource grants",
-              "No. The previous cohort token is no longer valid.",
+              "No, the previous cohort token is no longer valid",
             ],
             [
               "Unhandled defect",
-              "Peers cancel. The simulator escalates the root. A live engine can park it.",
+              "A committed escalation cancels running peers. A parked root can still have running peers",
               "No",
             ],
             [
@@ -261,6 +269,10 @@ export const runPreflight = Effect.gen(function* () {
               "No, suppressed for that pass",
             ],
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "In the `Simulator`, an unhandled defect commits an escalation that cancels the other checks. The same cancellation happens when a child commits an escalation to its parent. A live engine can park a root before the escalation plan commits, so parking alone does not guarantee cancellation.",
         },
         {
           _tag: "Paragraph",
@@ -283,7 +295,7 @@ export const runPreflight = Effect.gen(function* () {
             [
               "`.as(name)`",
               "Activity, Timer, Child",
-              "Compile time (fixed single slot)",
+              "One fixed slot at declaration",
               "`Done` (required when reachable)",
               "Named concurrent slots like `Hero` and `Thumbnail`",
             ],
@@ -309,7 +321,7 @@ export const runPreflight = Effect.gen(function* () {
         },
         {
           _tag: "Paragraph",
-          text: "To read in-flight progress, use `yield* Checks` or `Query.each(Checks)` where `Checking` is provably active. From a parent like `Preflight`, use `Query.option(Checks)`. Each key maps to `{ ref, exit: Option<Exit<A, E>> }`, with `Option.none()` while running and `Option.some(exit)` once settled. The outer option becomes `None` when the family unmounts.",
+          text: "To read in-flight progress, use `yield* Checks` or `Query.each(Checks)` where `Checking` is provably active. From a parent like `Preflight`, use `Query.option(Checks)`. Each key maps to `{ ref, exit: Option<Exit<A, E>> }`, with `Option.none()` while running and `Option.some(exit)` once settled. A member that produces a Resource can already expose `Some(exit)` while `Publishing`. Aggregate `Done` waits for publication to finish. The outer option becomes `None` when the family unmounts.",
         },
         {
           _tag: "Paragraph",
@@ -317,7 +329,7 @@ export const runPreflight = Effect.gen(function* () {
         },
         {
           _tag: "Paragraph",
-          text: "See [Membership Epochs](/docs/multiplicity/membership-epochs) for bounded queues, [Dynamic Families with `.each`](/docs/multiplicity/dynamic-families) for live membership, and [Member Outcomes and Aggregate Barriers](/docs/multiplicity/member-outcomes-and-aggregate-barriers) for keyed mail and barrier inspection.",
+          text: "See [Membership Epochs](/docs/multiplicity/membership-epochs) for bounded queues, [Dynamic Families with .each](/docs/multiplicity/dynamic-families) for live membership, and [Member Outcomes and Aggregate Barriers](/docs/multiplicity/member-outcomes-and-aggregate-barriers) for keyed mail and barrier inspection.",
         },
       ],
     },

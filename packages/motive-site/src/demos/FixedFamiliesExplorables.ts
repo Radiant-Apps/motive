@@ -9,12 +9,18 @@ type UI = SiteView<string>
 type Reading = ReturnType<typeof readBatch>
 const title = "Batch cohorts, mixed Exits, and barrier cancellation"
 
-function button(h: UI, command: string, label: string, enabled = true, pressed?: boolean) {
+function button(
+  h: UI,
+  command: string,
+  label: string,
+  { enabled = true, pressed, primary }: { enabled?: boolean; pressed?: boolean; primary?: boolean } = {},
+) {
   const key = command.split(":")[1]
   return h.button
     .attrs({
       type: "button",
       "data-command": command,
+      "data-emphasis": primary ? "primary" : undefined,
       "aria-label": key ? label + " · " + key : undefined,
       "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
     })
@@ -23,37 +29,38 @@ function button(h: UI, command: string, label: string, enabled = true, pressed?:
     .children(label)
 }
 
-function controls(h: UI, { policy }: BatchLab, { phase, desired }: Reading) {
+function controls(h: UI, { policy }: BatchLab, { phase, desired, drift }: Reading) {
   const live = phase !== "Escalated"
+  const reenter = drift || (live && phase !== "Checking" && desired.length > 0)
+  const reset = !live || (phase === "Reviewed" && desired.length === 0)
   return [
-    h.div
-      .class("ff-bar")
-      .children(
-        button(h, "Toggle", 'Toggle "webhooks"', live, desired.includes("webhooks")),
-        button(h, "Rearm", policy === "Escalate" ? "Reenter Unsupervised" : "Reenter Checking", live),
-        button(h, "Empty", "Run empty []", live),
-        button(h, "Duplicate", "Try duplicate", live),
-        button(h, "Abort", "Abort early", phase === "Checking"),
-        button(h, "Reset", "Reset"),
-      ),
+    h.div.class("ff-bar").children(
+      button(h, "Toggle", 'Toggle "webhooks"', { enabled: live, pressed: desired.includes("webhooks") }),
+      button(h, "Rearm", policy === "Escalate" ? "Reenter Unsupervised" : "Reenter Checking", {
+        enabled: live,
+        primary: reenter,
+      }),
+      button(h, "Empty", "Run empty []", { enabled: live }),
+      button(h, "Duplicate", "Try duplicate", { enabled: live }),
+      button(h, "Abort", "Abort early", { enabled: phase === "Checking" }),
+      button(h, "Reset", "Reset", { primary: reset }),
+    ),
     h.div.class("ff-policy").children(
       h.strong("Defect policy"),
       h.div
         .class("ff-switch")
         .attrs({ role: "group", "aria-label": "Defect policy" })
         .children(
-          button(h, "Record", "Record in Done", true, policy === "Record"),
-          button(h, "Halt", "Halt on defect", true, policy === "Halt"),
-          button(h, "Escalate", "Escalate (unhandled)", true, policy === "Escalate"),
+          button(h, "Record", "Record in Done", { pressed: policy === "Record" }),
+          button(h, "Halt", "Halt on defect", { pressed: policy === "Halt" }),
+          button(h, "Escalate", "Escalate (unhandled)", { pressed: policy === "Escalate" }),
         ),
-      h.small("Switching to or from Escalate starts a new run."),
+      policy === "Escalate" && h.small("Entering or leaving Escalate starts a new run."),
     ),
   ]
 }
 
-function roster(h: UI, { desired, members, phase, optional }: Reading) {
-  const captured = members.map(({ key }) => key)
-  const changed = phase === "Checking" && desired.join() !== captured.join()
+function roster(h: UI, { desired, captured, drift, members, phase, optional }: Reading) {
   return h.div.class("ff-roster").children(
     h.div
       .class("ff-keys")
@@ -63,7 +70,7 @@ function roster(h: UI, { desired, members, phase, optional }: Reading) {
         h.strong("Captured"),
         h.span(captured.join(", ") || "[]"),
       ),
-    changed && h.div.class("ff-drift").children("Waiting for reentry to capture the new list."),
+    drift && h.div.class("ff-drift").children("Waiting for reentry to capture the new list."),
     members.map(({ key, ref, exit }) => {
       const outcome = exit && describeExit(exit)
       return h.div
@@ -213,7 +220,7 @@ export const explorables = {
     _tag: "Explorable",
     title,
     outcome:
-      "Adding webhooks leaves the captured cohort frozen until reentry. An empty cohort fires Checks.Done with {} in the arming step. Targetless member listeners run before Checks.Done collects the keyed Exits. Aborting, leaving on MemberDefect, or letting a defect escape cancels remaining members and suppresses Checks.Done.",
+      "Adding webhooks leaves the captured cohort frozen until reentry. An empty cohort fires Checks.Done with {} in the arming step. Targetless member listeners run before Checks.Done collects the keyed Exits. In this simulator, aborting, leaving on MemberDefect, or letting a defect escape cancels remaining members and suppresses Checks.Done.",
     render: (h, key) => Panel(h, { key, props: {} }),
   } satisfies Explorable,
 }

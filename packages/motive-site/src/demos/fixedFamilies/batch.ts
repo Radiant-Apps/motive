@@ -71,7 +71,8 @@ class Checking extends State.Atomic<Checking>()("Checking", {
       match
         .when(
           ({ state }) => state.exitOnDefect,
-          (then) => then(Halted, ({ event }) => ({ key: event.key })),
+          (then) =>
+            then(Halted, ({ event }) => ({ key: event.key })).update(Preflight, log("MemberDefect")),
         )
         .orElse((then) => then.update(Preflight, log("MemberDefect"))),
     ),
@@ -172,6 +173,10 @@ export function readBatch({ run: { snapshot, trace }, policy }: BatchLab) {
         exit: Option.getOrUndefined(exit),
       }))
     : Object.entries(reviewed ?? {}).map(([key, exit]) => ({ key, ref: undefined, exit }))
+  const captured = members.map(({ key }) => key)
+  const drift =
+    phase === "Checking" &&
+    (desired.length !== captured.length || desired.some((key, i) => key !== captured[i]))
   const triggers =
     trace.at(-1)?.step?.trace?.map(({ trigger }) => {
       const [kind, name, channel] = trigger.split(":")
@@ -180,6 +185,8 @@ export function readBatch({ run: { snapshot, trace }, policy }: BatchLab) {
     }) ?? []
   return {
     desired,
+    captured,
+    drift,
     memberLog,
     optional,
     reviewed,
@@ -219,7 +226,11 @@ export function stepBatch(lab: BatchLab, command: string): BatchLab {
     const keys = command === "Empty" ? [] : command === "Duplicate" ? ["auth", "auth"] : desired
     const next = run.send(Rearm.make({ keys, exitOnDefect: policy === "Halt" }))
     if (Result.isFailure(next) && next.failure._tag === "DuplicateMember" && "detail" in next.failure)
-      return { policy, run, diagnostic: next.failure._tag + ": " + next.failure.detail }
+      return {
+        policy,
+        run,
+        diagnostic: `Rearm([${keys.map((key) => JSON.stringify(key)).join(", ")}]) → ${next.failure._tag}: ${next.failure.detail}`,
+      }
     return { policy, run: Result.getOrThrow(next) }
   }
   if (phase !== "Checking") return lab

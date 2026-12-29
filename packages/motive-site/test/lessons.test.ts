@@ -1056,6 +1056,13 @@ it("adopts the fixed family lab before the folded source and reports the real ba
   expect(get("#declare-and-run-batch > p + [data-explorable]").dataset.explorable).toBe("batchBarrierLab")
   expect(get(".ms-source-fold").hasAttribute("open")).toBe(false)
   expect(get("article").textContent).not.toMatch(/\*\*|\u2014/u)
+  const primary = () =>
+    host.querySelector<HTMLElement>('.ff-bar [data-emphasis="primary"]')?.dataset.command
+  expect(primary()).toBeUndefined()
+  click('[data-command="Toggle"]')
+  await expect.poll(primary).toBe("Rearm")
+  click('[data-command="Toggle"]')
+  await expect.poll(primary).toBeUndefined()
   click('[data-command="Fail:billing"]')
   await expect.poll(() => get(".ff-badge").textContent).toContain("1/3 settled")
   click('[data-command="Done:auth"]')
@@ -1064,6 +1071,9 @@ it("adopts the fixed family lab before the folded source and reports the real ba
   await expect.poll(() => get(".ff-badge").textContent).toBe("Reviewed")
   expect(get(".ff-result").textContent).toContain('search: Exit.die("crash")')
   expect(get(".ff-trace").textContent).toContain("Checks.MemberDefect → Checks.Done → Reviewed")
+  expect(primary()).toBe("Rearm")
+  click('[data-command="Empty"]')
+  await expect.poll(primary).toBe("Reset")
 })
 
 it("adopts both dynamic families labs without a stepper and copies every inline example", async () => {

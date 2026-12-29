@@ -31,7 +31,7 @@ it("captures desired keys only on entry and gives the next cohort fresh refs", (
 it("rejects duplicate keys without committing even the edit, and joins an empty cohort in one step", () => {
   const prior = batch("Done:search")
   const failure = stepBatch(prior, "Duplicate")
-  expect(failure.diagnostic).toBe("DuplicateMember: auth")
+  expect(failure.diagnostic).toBe('Rearm(["auth", "auth"]) → DuplicateMember: auth')
   expect(failure.run).toBe(prior.run)
   const empty = readBatch(stepBatch(failure, "Empty"))
   expect(empty.seq).toBe(prior.run.snapshot.seq + 1)
@@ -61,6 +61,11 @@ it("logs in arrival order but delivers keyed Exits in roster order after the las
     billing: Exit.fail("rate_limited"),
     search: Exit.die("crash"),
   })
+})
+
+it("logs the defect that transitions to Halted and leaves unhandled defects out of the log", () => {
+  expect(readBatch(batch("Halt", "Die:auth")).memberLog).toEqual(["auth MemberDefect(crash)"])
+  expect(readBatch(batch("Escalate", "Die:auth")).memberLog).toEqual([])
 })
 
 it.each([

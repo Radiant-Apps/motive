@@ -20,7 +20,6 @@ export const styles = `
       display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
     }
     .ff-bar { padding: 16px var(--pad) 12px; }
-    .ff-bar [data-command="Abort"] { margin-inline-start: auto; }
     .ff-lab button {
       scroll-margin-block-start: calc(var(--ms-header) + 12px);
       min-block-size: 38px; min-inline-size: 42px; padding: 5px 12px;
@@ -28,17 +27,20 @@ export const styles = `
       background: var(--ms-surface-raised); border: 1px solid var(--ms-border);
       border-radius: 6px; box-shadow: var(--ms-key-shadow);
     }
-    .ff-lab button:hover:enabled { border-color: var(--ms-accent); background: var(--ms-accent-subtle); color: var(--ms-accent); }
+    .ff-lab button:hover:where(:enabled) { border-color: var(--ms-accent); background: var(--ms-accent-subtle); color: var(--ms-accent); }
     .ff-lab button:active:enabled { box-shadow: none; transform: translateY(1px); }
     .ff-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 1; }
     .ff-lab button:disabled { box-shadow: none; border-style: dashed; color: var(--ms-ink-muted); background: var(--ms-well); }
     .ff-policy { gap: 8px 14px; padding: 0 var(--pad) 16px; }
     .ff-switch { background: var(--ms-well); border-radius: 10px; padding: 3px; gap: 2px; border: 1px solid var(--ms-hairline); }
     .ff-switch button { background: transparent; box-shadow: none; border-color: transparent; }
-    .ff-lab button:is([aria-pressed="true"],[data-command="Rearm"]:enabled) {
+    .ff-bar button[aria-pressed="true"] {
+      color: var(--ms-accent); background: var(--ms-accent-subtle); border-color: var(--ms-accent);
+    }
+    .ff-bar button[data-emphasis="primary"], .ff-switch button[aria-pressed="true"] {
       color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent);
     }
-    .ff-lab button:is([aria-pressed="true"],[data-command="Rearm"]:enabled):hover { text-decoration: underline; text-underline-offset: 3px; }
+    .ff-lab button:is([aria-pressed="true"],[data-emphasis="primary"]):hover { text-decoration: underline; text-underline-offset: 3px; }
     .ff-lab small, .ff-note, .ff-trace, .ff-query { font-size: 13px; color: var(--ms-ink-muted); }
     .ff-policy small { flex: 1 1 12rem; text-wrap: pretty; }
     .ff-grid { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr); border-block: 1px solid var(--ms-hairline); }
@@ -69,7 +71,7 @@ export const styles = `
     .ff-zero { padding-block: 10px 18px; }
     .ff-barrier { background: var(--ms-well); border-inline-start: 1px solid var(--ms-hairline); }
     .ff-line { justify-content: space-between; font-size: 16px; }
-    .ff-badge { font: 590 13px/1.5 var(--ms-font); border-radius: 99px; padding: 4px 10px; color: var(--ms-error); background: var(--ms-error-soft); }
+    .ff-badge { border: 1px solid transparent; font: 590 13px/1.5 var(--ms-font); border-radius: 99px; padding: 4px 10px; color: var(--ms-error); background: var(--ms-error-soft); }
     .ff-badge[data-phase="Checking"] { color: var(--ms-accent); background: var(--ms-accent-soft); }
     .ff-badge[data-phase="Reviewed"] { color: var(--ms-ok); background: var(--ms-ok-soft); }
     .ff-progress { display: flex; gap: 5px; margin-block: 18px 12px; }
@@ -89,6 +91,9 @@ export const styles = `
       .ff-actions button { padding-inline: 7px; }
       .ff-bar button { flex: 1 0 auto; }
     }
+    @container ff (width >= 740px) {
+      .ff-bar [data-command="Abort"] { margin-inline-start: auto; }
+    }
     @container ff (width < 740px) {
       .ff-bar { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
       .ff-bar button { inline-size: 100%; }
@@ -99,6 +104,8 @@ export const styles = `
       .ff-member { grid-template-columns: 1fr auto 1.6fr; }
     }
     @container ff (width < 540px) {
+      .ff-bar, .ff-policy { gap: 6px; padding-block: 10px 8px; }
+      .ff-policy { padding-block-start: 0; }
       .ff-bar, .ff-switch { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
       .ff-bar button, .ff-switch button { margin: 0; padding-inline: 4px; inline-size: 100%; }
       .ff-switch { inline-size: 100%; }
@@ -117,8 +124,19 @@ export const styles = `
     @media (forced-colors: active) {
       .ff-lab { --ms-accent: CanvasText; }
       .ff-lab button:focus-visible { outline-color: CanvasText; }
-      .ff-lab button:is([aria-pressed="true"],[data-command="Rearm"]:enabled) {
-        forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; outline-color: CanvasText;
+      .ff-badge { border: 1px solid CanvasText; }
+      .ff-status::before {
+        forced-color-adjust: none; color: CanvasText; box-sizing: border-box;
+        border: 3.5px solid currentColor; background: currentColor;
+      }
+      [data-state="Running"] .ff-status::before { border-width: 1.5px; background: transparent; }
+      .ff-bar button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+      .ff-switch button:not([aria-pressed="true"]) {
+        forced-color-adjust: none; background: Canvas; color: CanvasText; border-color: transparent;
+      }
+      .ff-switch button:hover { text-decoration: underline; text-underline-offset: 3px; }
+      .ff-bar button[data-emphasis="primary"], .ff-switch button[aria-pressed="true"] {
+        forced-color-adjust: none; background: SelectedItem; color: SelectedItemText; border-color: SelectedItem;
       }
       .ff-progress span { forced-color-adjust: none; background: CanvasText; }
       .ff-progress [data-state="Running"] { border: 1px dashed CanvasText; background: Canvas; }
