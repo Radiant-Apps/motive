@@ -44,8 +44,7 @@ function instrument<S>(
   return { _tag: "Explorable", title, outcome, render: (h, key) => Panel(h, { key, props: {} }) }
 }
 
-function button(h: UI, id: string, label: string, pressed?: boolean, disabled = false) {
-  const split = label.indexOf("(") + 1
+function button(h: UI, id: string, label: string | Content, pressed?: boolean, disabled = false) {
   return h.button
     .attrs({
       type: "button",
@@ -54,7 +53,7 @@ function button(h: UI, id: string, label: string, pressed?: boolean, disabled = 
     })
     .disabled(disabled)
     .on("click", id)
-    .children(split ? h.span.children(label.slice(0, split), h.wbr, label.slice(split)) : label)
+    .children(label)
 }
 function choices(h: UI, label: string, ...buttons: Content[]) {
   return h.div
@@ -64,7 +63,7 @@ function choices(h: UI, label: string, ...buttons: Content[]) {
 }
 function identifier(h: UI, text: string) {
   return h.code.children(
-    text.split(/(?<=[a-z])(?=[A-Z])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part])),
+    text.split(/(?<=[a-z])(?=[A-Z])|(?<=\()/u).flatMap((part, i) => (i ? [h.wbr, part] : [part])),
   )
 }
 function lane(
@@ -90,7 +89,9 @@ function lane(
           .attr("role", "row")
           .attr("data-outside", String(depth === "None"))
           .children(
-            h.div.attr("role", "rowheader").children(h.strong(name), detail),
+            h.div
+              .attr("role", "rowheader")
+              .children(h.strong(name), depth === "None" && h.small("Outside group"), detail),
             h.b.attr("role", "cell").children(String(depth)),
             h.span.attr("role", "cell").children(String(ancestryDepth)),
           ),
@@ -102,7 +103,7 @@ const stack = instrument(
   "mutual-stack",
   "Planner ↔ Executor call stack and depth limit",
   "With maximumDepth: 3 and subtasksRemaining: 1, Planner@0 → Executor@1 → Planner@2 → Executor@3 returns a four-step WorkReport. With two sub-tasks, the guard stops at depth 3. Without it, planner.Defect carries RecursiveDepthExceeded for Planner at depth 4. Catch it for a capped report or let it escalate to the root.",
-  () => new TaskStack(1, "catch").finish(),
+  () => new TaskStack(2, "catch").finish(),
   (run, id) => {
     if (id === "Reset") return new TaskStack(run.subtasks, run.strategy)
     if (id === "sub-0" || id === "sub-1" || id === "sub-2")
@@ -127,7 +128,12 @@ const stack = instrument(
             h,
             "Task depth",
             ...[0, 1, 2].map((n) =>
-              button(h, "sub-" + n, n + " sub-task" + (n === 1 ? "" : "s"), subtasks === n),
+              button(
+                h,
+                "sub-" + n,
+                h.span.children(n + " ", h.span(n === 1 ? "sub-task" : "sub-tasks")),
+                subtasks === n,
+              ),
             ),
           ),
           choices(
@@ -144,7 +150,7 @@ const stack = instrument(
           h.div
             .class("mr-buttons")
             .children(
-              button(h, "Reset", "Step by step"),
+              button(h, "Reset", done ? "Replay step by step" : "Restart"),
               button(h, "step", "Step next", undefined, done),
               button(h, "run", "Run to end", undefined, done),
             ),
@@ -157,7 +163,7 @@ const stack = instrument(
           h.div.class("mr-flow").children(
             lane(
               h,
-              frames.map(({ snapshot, depth, ancestryDepth }) => ({
+              frames.map(({ snapshot, depth, ancestryDepth, task }) => ({
                 name: snapshot.chartName,
                 depth,
                 ancestryDepth,
@@ -166,7 +172,9 @@ const stack = instrument(
                   .children(
                     h.span.attr("data-status", snapshot._tag).children(snapshot._tag),
                     h.span.class("mr-state").children(snapshot.configuration.at(-1)),
-                    h.small(snapshot.children.length ? "Child mounted" : "No child mounted"),
+                    h.small(task),
+                    snapshot.children.length > 0 && h.small("Child mounted"),
+                    snapshot === leaf && hit && h.small.class("mr-defect").children("Spawn refused"),
                   ),
               })),
             ),
@@ -197,7 +205,7 @@ const stack = instrument(
                             hit.depth,
                         ),
                       )
-                  : h.div("None"),
+                  : h.div(done && subtasks < 2 ? "None (depth stayed within maximumDepth 3)" : "None"),
               ),
               h.div.children(
                 h.strong("Root Planner · " + root._tag),
@@ -252,19 +260,21 @@ const boundaries = instrument<Boundaries>(
             ),
         ),
       selected
-        ? h.div
-            .class("mr-probes")
-            .children(
-              h.div
-                .class("mr-buttons")
-                .children(
-                  Object.entries(probes).map(([id, label]) => button(h, id, label, id === selected)),
-                ),
-              h.div
-                .class("mr-verdict")
-                .attr("role", "status")
-                .children(h.strong("Rejected"), identifier(h, result!)),
-            )
+        ? h.div.class("mr-probes").children(
+            h.div
+              .class("mr-buttons")
+              .children(
+                Object.entries(probes).map(([id, { label }]) => button(h, id, label, id === selected)),
+              ),
+            h.div
+              .class("mr-verdict")
+              .attr("role", "status")
+              .children(
+                h.div.class("mr-call").children(identifier(h, probes[selected].code)),
+                h.strong("Rejected · " + probes[selected].stage),
+                identifier(h, result!),
+              ),
+          )
         : h.div.children(
             h.div
               .class("mr-controls")
@@ -294,7 +304,8 @@ const boundaries = instrument<Boundaries>(
                       h.div.children(
                         h.strong("Inside Wrapper"),
                         h.div.children(h.code("Query.option(planner.depth)"), " = None"),
-                        h.div.children(h.code("planner.depth"), " throws ", identifier(h, strict)),
+                        h.div.children(h.code("planner.depth"), " throws"),
+                        h.div.class("mr-defect").children(identifier(h, strict)),
                       ),
                   ),
               ),

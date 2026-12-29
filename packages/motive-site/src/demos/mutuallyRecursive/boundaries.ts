@@ -88,11 +88,23 @@ export function detour(wrap: boolean) {
 }
 
 export const probes = {
-  empty: "Empty members",
-  omit: "Omit Executor",
-  swap: "Swap members",
-  negative: "maximumDepth: -1",
-  rename: 'Statechart.named(group.Planner, "Alt")',
+  empty: { label: "Empty members", stage: "Statechart.contract", code: "members: {}" },
+  omit: { label: "Omit Executor", stage: "Builder return check", code: "return { Planner }" },
+  swap: {
+    label: "Swap members",
+    stage: "Builder return check",
+    code: "return { Planner: Executor, Executor: Planner }",
+  },
+  negative: {
+    label: "Negative depth",
+    stage: "Statechart.contract",
+    code: "recursive: { maximumDepth: -1 }",
+  },
+  rename: {
+    label: "Rename member",
+    stage: "Statechart.named",
+    code: 'Statechart.named(group.Planner, "Alt")',
+  },
 }
 export type Probe = keyof typeof probes
 

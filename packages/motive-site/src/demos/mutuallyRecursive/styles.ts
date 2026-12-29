@@ -20,6 +20,7 @@ export const styles = `@layer site-components {
   .mr-choices,.mr-bar,.mr-buttons,.mr-refusal {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .mr-choices > strong {font-size:14px;flex:0 0 105px}
   .mr-buttons {gap:6px;min-inline-size:0;align-items:stretch}
+  .mr-buttons:has([aria-pressed]) {background:var(--ms-well);padding:3px;gap:4px;border:1px solid var(--ms-hairline);border-radius:calc(var(--ms-key) + 4px)}
   .mr-lab button {
     display:inline-flex;justify-content:center;align-items:center;min-block-size:38px;
     scroll-margin-block:calc(var(--ms-header) + 16px) 24px;
@@ -30,9 +31,10 @@ export const styles = `@layer site-components {
   .mr-lab button:disabled {border-style:dashed;color:var(--ms-ink-muted);background:var(--ms-well)}
   .mr-lab button:enabled:is(:hover,:focus-visible) {background:var(--ms-accent-subtle);color:var(--ms-accent);border-color:var(--ms-accent)}
   .mr-lab button:focus-visible {outline:2px solid var(--ms-accent);outline-offset:2px}
-  .mr-lab button[aria-pressed=true] {color:var(--ms-on-accent);background:var(--ms-accent);border-color:var(--ms-accent)}
-  .mr-lab button[aria-pressed=false] {padding-inline:21px}
+  .mr-lab button[aria-pressed=true] {color:var(--ms-accent);background:var(--ms-accent-subtle);border-color:var(--ms-accent)}
+  .mr-lab button[aria-pressed=false] {padding-inline:21px;background:transparent;border-color:transparent}
   .mr-lab button[aria-pressed=true]::before {content:"✓" / "";flex:none;inline-size:12px;margin-inline-end:6px}
+  .mr-lab button[data-command^="sub-"] span span {white-space:nowrap}
   .mr-bar {justify-content:space-between;padding:14px var(--pad)}
   .mr-controls + .mr-bar,.mr-bar + div {border-block-start:1px solid var(--ms-hairline)}
   .mr-bar > span,.mr-track:first-child,.mr-detail,.mr-lab small {color:var(--ms-ink-muted);font-size:13px}
@@ -62,11 +64,22 @@ export const styles = `@layer site-components {
   .mr-report {margin-block-start:10px;color:var(--ms-ok)}
   .mr-report pre {margin:4px 0 0;color:var(--ms-ink)}
   .mr-verdict {gap:4px}
+  .mr-call {color:var(--ms-ink);margin-block-end:6px}
+  .mr-probes .mr-buttons {display:grid;grid-template-columns:repeat(5,auto)}
+  .mr-probes button[aria-pressed] {padding-inline:2px;font-size:13px}
+  .mr-probes button[aria-pressed=true]::before {inline-size:10px;margin-inline-end:2px}
+  .mr-probes button[aria-pressed=false] {padding-inline:8px}
+  .mr-probes,.mr-verdict {grid-template-columns:minmax(0,1fr)}
   @container mr (width < 710px) {
     .mr-output {grid-template-columns:minmax(0,1fr)}
     .mr-choices > strong {flex-basis:100%}
     .mr-choices .mr-buttons {flex:1}
     .mr-buttons button {flex:auto}
+  }
+  @container mr (width < 650px) {
+    .mr-probes .mr-buttons {grid-template-columns:repeat(6,minmax(0,1fr))}
+    .mr-probes button {grid-column:span 2}
+    .mr-probes button:nth-last-child(-n+2) {grid-column:span 3}
   }
   @container mr (width < 460px) {
     .mr-choices .mr-buttons,.mr-bar .mr-buttons {flex-basis:100%}
@@ -74,20 +87,28 @@ export const styles = `@layer site-components {
     .mr-track > :first-child {padding-inline-start:12px}
     .mr-detail span {display:block}
     .mr-state::before {content:none}
-    .mr-choices:has([data-command="sub-0"]) .mr-buttons {grid-template-columns:repeat(3,minmax(0,1fr))}
-    .mr-choices button[data-command^="sub-"] {font-size:13px;padding-inline:2px}
+    .mr-choices:has([data-command="sub-0"]) .mr-buttons {grid-template-columns:repeat(3,auto)}
+    .mr-choices button[data-command^="sub-"] {font-size:13px;padding-inline:0}
     .mr-choices button[data-command^="sub-"][aria-pressed=true]::before {inline-size:10px;margin-inline-end:2px}
-    .mr-choices button[data-command^="sub-"][aria-pressed=false] {padding-inline:8px}
-    .mr-bar .mr-buttons:has([data-command="step"]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .mr-choices button[data-command^="sub-"][aria-pressed=false] {padding-inline:6px}
+    .mr-bar .mr-buttons:has([data-command="step"]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .mr-bar button[data-command="Reset"] {grid-column:1/-1}
     .mr-bar button:not([aria-pressed]) {padding-inline:4px}
     .mr-result {padding:12px}
+    .mr-report pre {font-size:12px}
+    .mr-probes .mr-buttons {grid-template-columns:minmax(0,1fr)}
+    .mr-probes .mr-buttons button {grid-column:auto}
+  }
+  @container mr (width < 360px) {
+    .mr-choices:has([data-command="sub-0"]) .mr-buttons {gap:2px}
+    .mr-choices button[data-command^="sub-"] {font-size:12px}
   }
   @media (prefers-reduced-motion:no-preference) {
     .mr-lab button {transition:background-color .12s ease,color .12s ease}
   }
   @media (forced-colors:active) {
-    .mr-lab button[aria-pressed=true] {border:2px solid Highlight}
-    .mr-lab button:focus-visible {outline-color:Highlight}
+    .mr-lab button[aria-pressed=true]:enabled {background:ButtonFace;color:ButtonText;outline:2px solid Highlight;outline-offset:-3px}
+    .mr-lab button:enabled:focus-visible {outline:2px solid Highlight;outline-offset:2px}
     .mr-track:not(:first-child)::after {border-color:CanvasText;background:Canvas;forced-color-adjust:none}
     .mr-track:not(:first-child)::before,.mr-lab button {border-color:CanvasText}
   }

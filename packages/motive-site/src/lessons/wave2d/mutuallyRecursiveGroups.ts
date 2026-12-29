@@ -115,12 +115,12 @@ export const mutuallyRecursiveGroups = defineLesson({
           rows: [
             [
               "`RecursiveDepthMustBeNatural`",
-              "`Statechart.contract(...)`",
+              "`Statechart.contract`",
               "`maximumDepth` is negative, fractional, or not a safe integer.",
             ],
             [
               "`RecursiveGroupNeedsMembers`",
-              "`Statechart.contract(...)`",
+              "`Statechart.contract`",
               "`members` is empty or no builder callback was passed.",
             ],
             [
@@ -135,17 +135,17 @@ export const mutuallyRecursiveGroups = defineLesson({
             ],
             [
               "`ContractOutputMustMatchClosure`",
-              "`planner.make(Planner, ...)`",
-              "The root’s success schema differs from the contract’s `output`.",
+              "`member.make`",
+              "The root's success schema differs from the contract's `output`.",
             ],
             [
               "`ContractErrorMustMatchClosure`",
-              "`planner.make(Planner, ...)`",
-              "Root's boundary error (including `.escalate()`) does not match the contract's `error`.",
+              "`member.make`",
+              "The root's boundary error (including `.escalate()`) does not match the contract's `error`.",
             ],
             [
               "`NamedRecursiveChartRequiresGroupRebinding`",
-              "`Statechart.named(chart, name)`",
+              "`Statechart.named`",
               "Attempted to rename one member of a recursive group in isolation.",
             ],
           ],
@@ -159,7 +159,7 @@ export const mutuallyRecursiveGroups = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Inside an application package, keeping `class Planner` and `class Executor` inside the `Statechart.contract` builder callback works out of the box. If you publish a library package with TypeScript `declaration: true` (`.d.ts` emit), exporting the inferred group directly can fail. Try `export const group = makeTaskGroup(3, "catch")` in this example. TypeScript reports `TS4023` because it cannot name every type in the local state class constructors.',
+          text: "Inside an application package, keeping `class Planner` and `class Executor` inside the `Statechart.contract` builder callback works out of the box. If you publish a library package with TypeScript `declaration: true` (`.d.ts` emit), exporting the inferred group directly can fail. Try adding `export` to `const group = Statechart.contract(...)` in this example. TypeScript reports `TS4023` because it cannot name every type in the local state class constructors.",
         },
         {
           _tag: "Paragraph",

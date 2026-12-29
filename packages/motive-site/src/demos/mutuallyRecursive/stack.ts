@@ -1,13 +1,8 @@
 import { Query, Simulator, type Frame } from "@radiantops/motive"
 import { Identity } from "@radiantops/motive/driver"
 import { Cause, Effect, Predicate, Result, Schema } from "effect"
-import {
-  DepthExceeded,
-  taskMachines,
-  WorkItem,
-  type Strategy,
-  type TaskMachine,
-} from "./plannerExecutor.js"
+import { DepthExceeded, WorkItem } from "./plannerExecutor.js"
+import { taskMachines, type Strategy, type TaskMachine } from "./taskMachines.js"
 
 export function childOptions(parent: Frame): {
   name: string
@@ -54,7 +49,7 @@ export class TaskStack {
     this.runs = [
       born(this.machines.Planner, {
         name: "release-1",
-        input: { task: "ship-release", subtasksRemaining: subtasks },
+        input: { task: "release", subtasksRemaining: subtasks },
       }),
     ]
   }
@@ -66,6 +61,7 @@ export class TaskStack {
       const read = Query.snapshotArgs(snapshot.program.chart, snapshot)
       return {
         snapshot,
+        task: Schema.decodeUnknownSync(WorkItem)(snapshot.states[0]).task,
         depth: Query.evaluateSnapshot(this.machines.Planner.depth, read),
         ancestryDepth: Query.evaluateSnapshot(Query.ancestryDepth, read),
       }
