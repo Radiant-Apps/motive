@@ -159,9 +159,11 @@ export function gauntlet() {
           sim.send({ _tag: address })
         : sim.send(address === "Probe" ? { _tag: address, ...fields } : { _tag: address })
     const replies = dispatch((handles ??= open()), command, fields)
+    let stage: "admission" | "selection"
     let simulator: Response
     let rows: Reading[]
     if (Result.isFailure(result)) {
+      stage = "admission"
       const error = result.failure
       simulator = {
         channel: "Result.fail",
@@ -182,6 +184,7 @@ export function gauntlet() {
       const entry = sim.trace.at(-1)!
       const step = entry.step!
       const terminal = entry.outcome === "AlreadyTerminal"
+      stage = terminal ? "admission" : "selection"
       simulator = {
         channel: "Result.succeed",
         label: entry.outcome,
@@ -199,7 +202,7 @@ export function gauntlet() {
           ]
         : walk(before, address, fields, step)
     }
-    return { ...replies, simulator, rows, address, from: before.seq, to: sim.snapshot.seq }
+    return { ...replies, simulator, rows, address, stage, from: before.seq, to: sim.snapshot.seq }
   }
   return {
     send,

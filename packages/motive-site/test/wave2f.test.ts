@@ -250,6 +250,7 @@ it("walks from the active leaf and commits a raised audit in the same step", () 
   onTestFinished(run.close)
   const both = { local: true, fallback: true }
   const refusal = {
+    stage: "selection",
     simulator: { channel: "Result.succeed", label: "Unhandled" },
     client: { channel: "Effect.succeed", label: "Refused" },
     view: { channel: "Effect.fail", label: "EventRefused" },
@@ -257,6 +258,7 @@ it("walks from the active leaf and commits a raised audit in the same step", () 
   expect(run.send("Return", both)).toMatchObject({ ...refusal, from: 1, to: 1 })
   const local = run.send("Probe", both)
   expect(local).toMatchObject({
+    stage: "selection",
     from: 1,
     to: 2,
     client: { label: "Handled", detail: "position.seq = 2" },
@@ -288,6 +290,7 @@ it("checks admission before lifecycle and distinguishes terminal sends from refu
   function admission(seq: number) {
     const malformed = { channel: "Effect.fail", label: "MalformedEvent", detail: 'Probe · field: "note"' }
     expect(run.send("Bad", guards)).toMatchObject({
+      stage: "admission",
       from: seq,
       to: seq,
       simulator: { channel: "Result.fail", label: "SimulatorDefect" },
@@ -297,6 +300,7 @@ it("checks admission before lifecycle and distinguishes terminal sends from refu
     for (const tag of ["InternalAudit", "Bogus"] as const) {
       const violation = { label: "EventTagMustBelongToChartAlphabet", detail: tag }
       expect(run.send(tag, guards)).toMatchObject({
+        stage: "admission",
         from: seq,
         to: seq,
         raw: true,
@@ -311,6 +315,7 @@ it("checks admission before lifecycle and distinguishes terminal sends from refu
   admission(2)
   const ended = { channel: "Effect.fail", label: "InstanceEnded", detail: 'status: "done"' }
   expect(run.send("Return", guards)).toMatchObject({
+    stage: "admission",
     from: 2,
     to: 2,
     simulator: { channel: "Result.succeed", label: "AlreadyTerminal", detail: "committed: false" },

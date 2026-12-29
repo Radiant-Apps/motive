@@ -60,7 +60,7 @@ export const events = defineLesson({
   proseSections: [
     {
       id: "gauntlet",
-      heading: "The admission gauntlet, in exact order",
+      heading: "How the memory engine admits a command",
       blocks: [
         {
           _tag: "Paragraph",
@@ -124,7 +124,11 @@ export const ReceiverChart = Statechart.make(Receiver, {
         },
         {
           _tag: "Paragraph",
-          text: "Before the state machine checks a guard, Motive decides whether to admit the command. Here is the order for an awaited send to the memory engine. The typed client and View construct and encode the event with the caller’s services first. Raw `engine.send` expects plain encoded data with a string `_tag`. A decoded class instance can fail here with `MalformedEvent`.",
+          text: "The typed client and View construct and encode the event with the caller’s services. Raw `engine.send` expects plain encoded data with a string `_tag`. A decoded class instance can fail here with `MalformedEvent`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "For an awaited send, the memory engine checks registration, runtime liveness, and the wire envelope before it looks up the tag. With those checks passed and a valid target ID, admission proceeds in this order.",
         },
         {
           _tag: "List",
@@ -133,7 +137,7 @@ export const ReceiverChart = Statechart.make(Receiver, {
             {
               lead: "Public vocabulary.",
               detail:
-                "`Statechart.make(Receiver, { accepts: [Probe, Return, Close] })` names the public commands. Omit `accepts` and no external commands get in. A private listener can still respond to `.raise(...)` or an Activity’s `sends`. An unknown tag, a reserved prefix such as `done.`, or a private tag fails with `EventTagMustBelongToChartAlphabet` before the payload decoder runs.",
+                "In `ReceiverChart`, `accepts` lists `Probe`, `Return`, and `Close` as public commands. Omit `accepts` and no external commands get in. A private listener can still respond to `.raise(...)` or an Activity’s `sends`. An unknown tag, a reserved prefix such as `done.`, or a private tag fails with `EventTagMustBelongToChartAlphabet` before the payload decoder runs.",
             },
             {
               lead: "Schema.",
@@ -143,12 +147,12 @@ export const ReceiverChart = Statechart.make(Receiver, {
             {
               lead: "Key size.",
               detail:
-                'The JSON encoding of a `PrimaryKey` or `messageId` can take up to 1,100 UTF-8 bytes. Larger keys fail with `KeyTooLong` (`kind: "MessageId"`) before the command takes a mailbox turn.',
+                'The JSON encoding of a `PrimaryKey` or `messageId` can take up to 1,100 UTF-8 bytes. Larger keys fail with `KeyTooLong` (`kind: "MessageId"`) before the command takes a mailbox turn. For a new root, the engine validates the instance ID after checking key size and before looking up a receipt.',
             },
             {
               lead: "Receipt replay.",
               detail:
-                "Inside the instance’s mailbox, Motive looks up the pair `(address, key)` before checking whether the instance is parked or terminal. After a commit, resending the same canonical JSON replays the original `Handled` receipt and position. Different content under a live key gives `Conflict`. An expired receipt gives `ReceiptExpired`.",
+                "For a keyed command, Motive checks `(address, key)` in the instance’s mailbox before checking its lifecycle. After a commit, resending the same canonical JSON recovers the original `Handled` position. Raw `engine.send` returns a compact `CommandReceipt` without the original `meta` and `result`. Different content under a live key gives `Conflict`. An expired receipt gives `ReceiptExpired`.",
             },
             {
               lead: "Instance lifecycle.",
@@ -173,7 +177,11 @@ export const ReceiverChart = Statechart.make(Receiver, {
         },
         {
           _tag: "Paragraph",
-          text: "For each candidate, Motive checks any `match.tag(...)` filter, required active states such as parallel outcome pins, then the guards in `.when(...)` or `Guard` combinators in order. Guards read the configuration left by the previous microstep. A false guard allows the next rule on this state to try, then the parent. A non-boolean result gives `GuardMustReturnBoolean`. A thrown exception aborts the macrostep and rolls back uncommitted writes.",
+          text: "For each candidate, Motive checks any `match.tag(...)` filter, required active states such as parallel outcome pins, then the guards in order. Guards read the configuration left by the previous microstep. A false guard lets the next rule on this state try, then the parent.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Motive checks the final result of each guard. A non-boolean result violates `GuardMustReturnBoolean`. Combinators such as `Guard.and` use JavaScript truthiness for their operands. If a guard throws, the macrostep aborts and uncommitted writes roll back.",
         },
         {
           _tag: "Paragraph",
@@ -181,7 +189,11 @@ export const ReceiverChart = Statechart.make(Receiver, {
         },
         {
           _tag: "Paragraph",
-          text: "Each leaf in a `Parallel` can contribute one candidate. Two candidates conflict when their exit sets overlap. A targetless rule exits nothing, so it can run alongside a transition in another region. If its `.update` would patch a state that the other rule exits, the step fails with `UpdateTargetMustRemainActive`.",
+          text: "Each leaf in a `Parallel` can contribute one candidate. Two candidates conflict when their exit sets overlap. A targetless rule exits nothing, so it can run alongside a transition in another region. If its `.update` would patch a state that the other rule exits, it violates `UpdateTargetMustRemainActive`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`Simulator` reports either violation directly. With `StatechartEngine.layerMemory`, awaited sends through the engine, `StatechartClient`, and `View` fail with `StepDefect`. Its `law` field names the violation. The last committed sequence stays unchanged.",
         },
         {
           _tag: "List",
@@ -243,7 +255,7 @@ export const ReceiverChart = Statechart.make(Receiver, {
     },
     {
       id: "matrix",
-      heading: "Complete rejection and outcome reference",
+      heading: "Rejections and outcomes",
       blocks: [
         {
           _tag: "Table",
@@ -257,7 +269,7 @@ export const ReceiverChart = Statechart.make(Receiver, {
             [
               "State machine assembly",
               "`InternalEventCannotBeAccepted`",
-              "An event marked `internal(...)` via `@radiantops/motive/experimental` was listed in `accepts`. Remove it from `accepts` or declare it as a public event.",
+              "`on(internal(X))` makes the listener private. Keep its address out of `accepts`. With plain `on(X)`, listing `internal(X)` in `accepts` alone does not trigger this check.",
             ],
             [
               "Ingress / Simulator send",
@@ -267,7 +279,7 @@ export const ReceiverChart = Statechart.make(Receiver, {
             [
               "Simulator send",
               "`AmbiguousEventAddress`",
-              "A bare event matches multiple component placements in `accepts`. Wrap it with `Namespace.prepare(ref, value)`.",
+              "Multiple accepted addresses share a bare tag, for example across namespaces or component placements. Choose one with `Namespace.prepare(ref, value)`.",
             ],
             [
               "Client / View / Engine send",
@@ -282,7 +294,7 @@ export const ReceiverChart = Statechart.make(Receiver, {
             [
               "Engine send",
               "`StepDefect`",
-              "A decoder or a step threw. Inspect the cause and the last committed snapshot.",
+              "A decoder or a step failed unexpectedly. Check `law` for a named violation and inspect the last committed snapshot.",
             ],
             [
               "Engine ingress / step",
@@ -327,7 +339,7 @@ export const ReceiverChart = Statechart.make(Receiver, {
             [
               "Guard / action evaluation",
               "`GuardMustReturnBoolean` / `UpdateTargetMustRemainActive`",
-              "A guard returned a non-boolean, or a parallel targetless `.update` targeted a state exited by a peer transition. Both abort the macrostep with zero committed changes.",
+              "Check the guard’s final result or whether a parallel rule exits the update target. `Simulator` returns the violation directly. Awaited memory engine, client, and View sends report it in `StepDefect.law`. Neither failure advances `seq`.",
             ],
             [
               "Rule selection",

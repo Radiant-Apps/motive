@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Command, Component } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
+import { breakLongIdentifier } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
 import { commands, gauntlet, phases, type Response } from "./eventsSelection/gauntlet.js"
 import { styles } from "./eventsSelection/styles.js"
@@ -88,9 +89,8 @@ const Panel = Component.provide(
           h.div
             .class("cc-mono")
             .children(
-              row
-                ? [h.span.attr("data-tone", row.tone).children(row.label), row.detail && " · " + row.detail]
-                : method,
+              row ? h.span.attr("data-tone", row.tone).children(breakLongIdentifier(h, row.label)) : method,
+              row?.detail && breakLongIdentifier(h, " · " + row.detail),
             ),
         )
       const verdict = !last
@@ -160,7 +160,12 @@ const Panel = Component.provide(
                   h.div
                     .class("cc-body")
                     .children(
-                      h.h3(last ? "Candidate walk · " + last.address : "Candidate walk for Probe"),
+                      h.h3(
+                        last
+                          ? (last.stage === "admission" ? "Admission stop · " : "Candidate walk · ") +
+                              last.address
+                          : "Candidate walk for Probe",
+                      ),
                       h.ul
                         .class("es-walk")
                         .children(
@@ -169,7 +174,10 @@ const Panel = Component.provide(
                               .attr("data-tone", tone)
                               .children(
                                 h.span.class("es-number").children(String(i + 1)),
-                                h.div.children(h.div.class("cc-mono").children(label), h.span(detail)),
+                                h.div.children(
+                                  h.div.class("cc-mono").children(breakLongIdentifier(h, label)),
+                                  h.span.children(breakLongIdentifier(h, detail)),
+                                ),
                               ),
                           ),
                         ),
@@ -177,9 +185,9 @@ const Panel = Component.provide(
                   h.div
                     .class("cc-body")
                     .children(
-                      h.h3(
-                        last?.raw ? "TypeScript blocks both handles · raw engine.send" : "Caller results",
-                      ),
+                      h.h3(last?.raw ? "Caller results · raw engine.send" : "Caller results"),
+                      last?.raw &&
+                        h.p.class("es-caption").children("TypeScript rejects this tag on typed handles."),
                       h.ul
                         .class("es-results")
                         .children(
