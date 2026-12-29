@@ -5,14 +5,14 @@ import { NotificationChart } from "./charts/notification.js"
 import { TicketChart } from "./charts/ticket.js"
 import { causes, notifications } from "./causes.js"
 import { checkpoint, inspectAll } from "./durable.js"
-import { chooseRead, inspectTicket, questions } from "./inspection.js"
+import { inspectTicket } from "./inspection.js"
 import { fulfillment } from "./operations.js"
 import { page, paragraph, shows, snippet } from "./page.js"
 import { sources } from "./sources.js"
 
 const section = "observability"
 const ticket = sources.ticket + "\n" + sources.archive
-export const observability = [
+export const inspection = [
   page({
     section,
     slug: "overview",
@@ -177,77 +177,9 @@ export const head = Effect.gen(function* () {
       },
     ],
   }),
-  page({
-    section,
-    slug: "inspect-an-instance",
-    title: "Inspect an Instance",
-    chart: TicketChart,
-    deck: "Match each caller and operational question to the narrowest read API, from customer Views to privileged storage inspection and StatechartOps.",
-    summary: "Compare seven read scenarios on Ticket 42 and map each absence or error code to its cause.",
-    keywords: ["permissions", "inspection", "absence", "ledger"],
-    symbols: [
-      "View.client",
-      "client.timeline",
-      "Engine.Driver.changes",
-      "observeLedger",
-      "Simulator.fromSnapshot",
-    ],
-    diagnostics: [
-      "InstanceNotStarted",
-      "ChangesHistoryGap",
-      "ReadModelProjectionError",
-      "AccessDenied",
-      "InstanceParked",
-    ],
-    steps: [
-      {
-        title: "Match the question to the reader",
-        source: sources.ticket,
-        createRuntime: chooseRead,
-        body: "Select each operational question to see which reader to expose and what field to verify in its response.",
-        focus: ["View.client", "after: receipt.position", "client.timeline"],
-        prompt:
-          "Select the question that checks whether a repair request finished without issuing another one.",
-        expected: "`Read` selects `StatechartOps.disposition`.",
-        check: shows({ Read: "StatechartOps.disposition" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "authority",
-        heading: "Choosing a reader by caller privilege",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Question", "Reader", "Check"],
-            rows: questions.map((row) => [...row]),
-          },
-          paragraph(
-            "Give customers a `View` over `ViewRpc` or `/http` (using `after: receipt.position, positioned: true` to confirm writes). Give trusted services `client.snapshot` or `client.timeline`. Use `Engine.Driver.changes` for exclusive cursor streams, `InspectRpc` for fleet/storage reads, `resourceLedger`/`observeLedger` for live permit grants, `StatechartOps.disposition` for park repairs, and `Simulator.fromSnapshot` for hypothetical runs.",
-          ),
-        ],
-      },
-      {
-        id: "absence",
-        heading: "Interpreting empty results and read errors",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Result or error", "Meaning"],
-            rows: [
-              ["`InstanceNotStarted`", "No instance has been started for that ID."],
-              ["`Option.none()`", "The selection's anchor state or guard is currently inactive."],
-              ["Empty page", "No retained steps match the requested range."],
-              ["`ChangesHistoryGap`", "Retained stream history was pruned; re-read snapshot and resume."],
-              ["`ReadModelProjectionError`", "Snapshot, step, and exported diagram build do not align."],
-              ["`AccessDenied`", "Authorization policy rejected the read without leaking existence."],
-              ["`InstanceParked`", "An unresolved operational incident fences ordinary client access."],
-            ],
-          },
-        ],
-      },
-    ],
-  }),
+]
+
+export const tracing = [
   page({
     section,
     slug: "provenance-causation-and-tracing",

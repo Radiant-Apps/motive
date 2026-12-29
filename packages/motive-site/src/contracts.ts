@@ -87,7 +87,11 @@ export type DocBlock =
   | {
       readonly _tag: "List"
       readonly ordered?: boolean
-      readonly items: ReadonlyArray<{ readonly lead: string; readonly detail: string }>
+      readonly items: ReadonlyArray<{
+        readonly lead?: string
+        readonly detail: string
+        readonly points?: readonly string[]
+      }>
     }
   | {
       /** Runs on the page. The lesson brings the view, so no other page loads it. */

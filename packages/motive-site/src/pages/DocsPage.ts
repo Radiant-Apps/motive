@@ -100,6 +100,7 @@ function blockView<Msg>(
             item.lead && h.strong(renderInline(h, item.lead, overview)),
             item.lead && " ",
             renderInline(h, item.detail, wrapMembers),
+            item.points && h.ul(item.points.map((point) => h.li(renderInline(h, point, wrapMembers)))),
           ),
         ),
       )
@@ -186,6 +187,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
               h.header.children(
                 !lesson.opening &&
                   lesson.id !== "operations/incidents-and-parking" &&
+                  lesson.id !== "observability/inspect-an-instance" &&
                   (layout !== "hub" || section.title !== lesson.title) &&
                   h.div.class("ms-eyebrow").children(section.title),
                 h.h1(lesson.title),

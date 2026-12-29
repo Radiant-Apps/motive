@@ -15,7 +15,7 @@ function group(load: () => Promise<readonly PublishedLesson[]>) {
 }
 const composition = group(async () => (await import("../lessons/wave2c/index.js")).wave2cLessons)
 const resources = group(async () => (await import("../lessons/wave2d/index.js")).wave2dLessons)
-const runtime = group(async () => (await import("../lessons/wave2e/index.js")).wave2eLessons)
+const runtime = group(async () => (await import("../lessons/wave2e/index.js")).runtimeLessons)
 const platform = group(async () => (await import("../lessons/wave2f/platform.js")).platformLessons)
 
 const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
@@ -126,7 +126,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "run-and-observe/model-checking": async () => (await import("../lessons/modelChecking.js")).modelChecking,
   "observability/overview": runtime,
   "observability/committed-inspection-and-provenance": runtime,
-  "observability/inspect-an-instance": runtime,
+  "observability/inspect-an-instance": async () =>
+    (await import("../lessons/wave2e/inspect-an-instance.js")).inspectInstance,
   "observability/provenance-causation-and-tracing": runtime,
   "observability/explorer": runtime,
   "operations/overview": runtime,

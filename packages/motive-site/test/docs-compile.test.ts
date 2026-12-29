@@ -547,9 +547,6 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "snapshot.at",
     "snapshot.value",
     "client.send.UnlockDoor",
-    "client.timeline",
-    "client.changes",
-    "client.awaitPresent",
     "motive-lint",
   ])
   function valid(name: string, source: string) {
@@ -562,6 +559,8 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
       return reference.has(word) || declarations.has(word) || roots.has(word) || source.includes(word)
     }
     if (root === "ops") return roots.get("Engine")!.some((s) => resolves(s, ["Ops", ...parts]))
+    if (root === "client" && parts.length === 1)
+      return roots.get("RootClient")!.some((s) => resolves(s, parts))
     if (root === "run" || root === "simulator")
       return roots.get("Simulator")!.some((s) => resolves(s, ["Simulator", ...parts]))
     // Non-exported aliases in a checked program (for example Renderer.Done)
@@ -594,6 +593,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "Simulator.fireTimer",
     "run.missing",
     "ops.missing",
+    "client.missing",
   ])
     expect(valid(name, "")).toBe(false)
 }, 30000)

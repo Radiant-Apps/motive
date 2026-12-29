@@ -93,8 +93,11 @@ function blockText(block: DocBlock, section: DocSection, href: string, program: 
     case "List":
       return block.items
         .map(
-          ({ lead, detail }, i) =>
-            (block.ordered ? String(i + 1) + ". " : "- ") + (lead ? "**" + lead + "** " : "") + detail,
+          ({ lead, detail, points }, i) =>
+            (block.ordered ? String(i + 1) + ". " : "- ") +
+            (lead ? "**" + lead + "** " : "") +
+            detail +
+            (points?.map((point) => "\n   - " + point).join("") ?? ""),
         )
         .join("\n")
     case "Explorable":

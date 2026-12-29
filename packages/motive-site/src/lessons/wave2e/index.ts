@@ -14,7 +14,7 @@ import { sources } from "./sources.js"
 import { tickets } from "./tickets.js"
 import { migrationCommit } from "./durable.js"
 import { page, shows, paragraph, snippet } from "./page.js"
-import { observability } from "./observability.js"
+import { inspection, tracing } from "./observability.js"
 import { administration } from "./administration.js"
 
 const ticket = { source: sources.ticket }
@@ -22,7 +22,7 @@ const door = { source: sources.door, createRuntime: doors }
 const clock = { source: sources.serviceWindow, createRuntime: windows }
 const work = { source: sources.coordinator, createRuntime: outcomes }
 
-export const wave2eLessons: readonly PublishedLesson[] = [
+const runAndObserve: readonly PublishedLesson[] = [
   defineLesson({
     id: "run-and-observe/overview",
     title: "Run & Observe",
@@ -867,9 +867,11 @@ export const desk = Simulator.make(Statechart.make(Desk), {
       },
     ],
   }),
-  ...observability,
-  ...administration,
 ]
+
+export const beforeInspection = [...runAndObserve, ...inspection]
+export const afterInspection = [...tracing, ...administration]
+export const runtimeLessons = [...beforeInspection, ...afterInspection]
 
 export const wave2eExtraExamples: readonly PlaygroundExample[] = [
   {
