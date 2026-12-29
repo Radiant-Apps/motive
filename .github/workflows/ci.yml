@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
   # The release workflow runs these jobs before it publishes.
   workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,7 +60,12 @@ jobs:
       matrix:
         # The oldest supported Node and the workspace pin.
         node: ["24.12.0", "26.15.1"]
-        shard: [1, 2, 3, 4, 5, 6, stacks, examples]
+        shard: [1, 2, 3, 4, 5, 6]
+        include:
+          - node: "26.15.1"
+            shard: stacks
+          - node: "26.15.1"
+            shard: examples
     steps:
       - *checkout
       - *pnpm
@@ -66,8 +75,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - *install
       - run: pnpm run build
-      # This one file took over 200s. Run its two independent compiler suites
-      # separately, with complementary filters so new cases are included too.
+      # Split the two expensive compiler suites on Node 26. Keep the copied
+      # programs, browser bundle and Node entry points on both runtimes.
       - shell: bash
         run: |
           docs=packages/motive-site/test/docs-compile.test.ts
@@ -77,6 +86,9 @@ jobs:
             examples) pnpm exec vitest run "$docs" -t "^(?!.*$stacks)" ;;
             *) pnpm exec vitest run --maxWorkers=3 --shard=${{ matrix.shard }}/6 --exclude "$docs" ;;
           esac
+          if [[ "${{ matrix.node }}" == 24.* && "${{ matrix.shard }}" == 1 ]]; then
+            pnpm exec vitest run "$docs" -t '^(?!.*(checks all seven stacks|compiles every lesson program))'
+          fi
 
   test-postgres:
     runs-on: ubuntu-latest
@@ -104,9 +116,7 @@ jobs:
       - *node
       - *install
       - run: pnpm run build
-      - run: >-
-          pnpm exec vitest run --maxWorkers=2 --shard=${{ matrix.shard }}/7
-          packages/motive-storage packages/motive-cluster packages/motive-alchemy packages/motive-ui-effect
+      - run: node scripts/shard.ts --postgres --shard ${{ matrix.shard }}/7
         env:
           MOTIVE_DISPOSABLE: "1"
           PGHOST: "127.0.0.1"
@@ -141,6 +151,29 @@ jobs:
       - run: pnpm run build
       - if: matrix.verify_release
         run: pnpm run verify:release
+        env:
+          ARTIFACTS: ${{ runner.temp }}/verified
+      - name: Select the verified archives
+        if: matrix.verify_release && inputs.release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release
+          version=$(jq -r .version packages/motive/package.json)
+          for path in "$RUNNER_TEMP"/verified/motive-release-*/motive*/*.tgz; do
+            tar -xOf "$path" package/package.json | jq -e --arg v "$version" '.version == $v and .private != true'
+            cp "$path" release/
+          done
+          archives=(release/*.tgz)
+          test "${#archives[@]}" -eq 11
+          node scripts/publish-release.ts release --dry-run
+      - if: matrix.verify_release && inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: release/*.tgz
+          if-no-files-found: error
+          retention-days: 7
       - if: matrix.compiler
         run: pnpm run alchemy:pack ${{ matrix.compiler }}
       # cluster:pack also compiles and runs the examples in the storage and Cluster READMEs.
@@ -157,36 +190,34 @@ jobs:
           done
 
   alchemy-falsify:
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - *pnpm
-      - *node
-      - *install
-      - run: pnpm run build
-      - name: Check that the Alchemy and release hygiene tests catch planted regressions
-        run: pnpm run alchemy:falsify --shard ${{ matrix.shard }}/7
+    needs: changes
+    if: needs.changes.outputs.alchemy == 'true'
+    uses: ./.github/workflows/alchemy-falsify.yml
 
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       cluster: ${{ steps.changes.outputs.cluster }}
+      alchemy: ${{ steps.changes.outputs.alchemy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Decide whether to run the Cluster proof
+      - name: Decide which planted faults to run
         id: changes
         shell: bash
         run: |
           # The first parent of the PR merge is its base. If Git cannot compare them, run the proof.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            packages/motive packages/motive-{alchemy,storage,cluster,rpc,browser,ui} \
+            scripts starters .github/workflows package.json pnpm-lock.yaml pnpm-workspace.yaml \
+            'tsconfig*.json' 'vitest.config.*' .npmrc mise.toml CHANGELOG.md RELEASING.md; then
+            echo "alchemy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "alchemy=true" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
             echo "cluster=false" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
@@ -199,11 +230,8 @@ jobs:
           fi
 
   core-falsify:
-    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    outputs:
-      cluster: ${{ needs.changes.outputs.cluster }}
     steps:
       - *checkout
       - *pnpm
@@ -272,6 +300,8 @@ jobs:
 
   chromium:
     needs: site-build
+    env: &diagnostics
+      MOTIVE_SCREENSHOT_DIR: ${{ github.workspace }}/chromium-diagnostics
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -302,13 +332,11 @@ jobs:
           node-version: "26.15.1"
           package-manager-cache: false
       - &site
-        if: runner.os == 'Linux' || matrix.viewport
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: chromium-site
           path: packages/motive-site/dist-site
       - &chrome
-        if: runner.os == 'Linux' || matrix.viewport
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: chrome
         with:
@@ -324,53 +352,70 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+      - name: Verify the site upload
+        if: matrix.extra
+        run: node packages/motive-site/test/verify-upload.ts
+      - if: matrix.extra
+        run: pnpm run site:plan
+      - if: matrix.extra
+        run: |
           pnpm run browser:chromium
           pnpm run elk:chromium
           pnpm run diagram:chromium
           pnpm run workbench:chromium
-          pnpm run site:plan
-          node packages/motive-site/test/verify-upload.ts
       - if: matrix.parts
         env:
           MOTIVE_VIEWPORT_SHARD: ${{ matrix.viewport }}
         run: node packages/motive-site/test/chromium-site.ts ${{ matrix.parts }}
+      - &upload-diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: chromium-diagnostics
+          if-no-files-found: warn
+          retention-days: 7
+
+  site-build-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *browser-node
+      - *pnpm
+      - *install
+      - run: pnpm run build
+      - run: pnpm --filter @radiantops/motive-site run build:site
 
   chromium-machine:
     needs: site-build
+    env: *diagnostics
     runs-on: macos-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # Keep the native macOS build as a check alongside the two WebGL proofs.
-        include:
-          - build: true
-          - viewport: 1
-          - viewport: 2
+        viewport: [1, 2]
     steps:
       - *checkout
       - *browser-node
-      - if: matrix.build
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: matrix.build
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build
-          pnpm --filter @radiantops/motive-site run build:site
       - *site
       - *chrome
       - *install-chrome
-      - if: matrix.viewport
-        env:
+      - env:
           MOTIVE_VIEWPORT_SHARD: ${{ matrix.viewport }}
         run: node packages/motive-site/test/chromium-site.ts machine
+      - *upload-diagnostics
 
   complete:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
+      - changes
       - quality
+      - site-build
+      - site-build-macos
       - test-sqlite
       - test-postgres
       - release-verify
@@ -385,6 +430,10 @@ jobs:
       - name: Verify required checks
         shell: bash
         env:
+          CHANGES: ${{ needs.changes.result }}
+          SITE_BUILD: ${{ needs.site-build.result }}
+          SITE_BUILD_MACOS: ${{ needs.site-build-macos.result }}
+          ALCHEMY_REQUIRED: ${{ needs.changes.outputs.alchemy }}
           QUALITY: ${{ needs.quality.result }}
           TEST_SQLITE: ${{ needs.test-sqlite.result }}
           TEST_POSTGRES: ${{ needs.test-postgres.result }}
@@ -392,27 +441,38 @@ jobs:
           ALCHEMY_FALSIFY: ${{ needs.alchemy-falsify.result }}
           CORE_FALSIFY: ${{ needs.core-falsify.result }}
           UI_FALSIFY: ${{ needs.ui-falsify.result }}
-          CLUSTER_REQUIRED: ${{ needs.core-falsify.outputs.cluster }}
+          CLUSTER_REQUIRED: ${{ needs.changes.outputs.cluster }}
           CLUSTER_FALSIFY: ${{ needs.cluster-falsify.result }}
           DOCKER_REPLACEMENT: ${{ needs.docker-replacement.result }}
           CHROMIUM: ${{ needs.chromium.result }}
           CHROMIUM_MACHINE: ${{ needs.chromium-machine.result }}
         run: |
           set -euo pipefail
-          for check in QUALITY TEST_SQLITE TEST_POSTGRES RELEASE_VERIFY ALCHEMY_FALSIFY CORE_FALSIFY UI_FALSIFY CHROMIUM CHROMIUM_MACHINE; do
+          for check in CHANGES SITE_BUILD SITE_BUILD_MACOS QUALITY TEST_SQLITE TEST_POSTGRES RELEASE_VERIFY CORE_FALSIFY UI_FALSIFY CHROMIUM CHROMIUM_MACHINE; do
             if [ "${!check}" != "success" ]; then
               echo "$check failed with result: ${!check}" >&2
               exit 1
             fi
           done
-          case "$CLUSTER_REQUIRED:$CLUSTER_FALSIFY" in
-            *:success|false:skipped) ;;
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$ALCHEMY_REQUIRED" != true ]; then
+            echo "Alchemy must run outside pull requests" >&2
+            exit 1
+          fi
+          for proof in ALCHEMY CLUSTER; do
+            required=${proof}_REQUIRED
+            result=${proof}_FALSIFY
+            case "${!required}:${!result}" in
+              true:success|false:success|false:skipped) ;;
+              *)
+                echo "$result failed with result: ${!result} (required: ${!required})" >&2
+                exit 1
+                ;;
+            esac
+          done
+          case "$GITHUB_EVENT_NAME:$DOCKER_REPLACEMENT" in
+            *:success|pull_request:skipped|schedule:skipped) ;;
             *)
-              echo "CLUSTER_FALSIFY failed with result: $CLUSTER_FALSIFY" >&2
+              echo "DOCKER_REPLACEMENT failed with result: $DOCKER_REPLACEMENT" >&2
               exit 1
               ;;
           esac
-          if [ "$DOCKER_REPLACEMENT" != "success" ] && [ "$DOCKER_REPLACEMENT" != "skipped" ]; then
-            echo "DOCKER_REPLACEMENT failed with result: $DOCKER_REPLACEMENT" >&2
-            exit 1
-          fi

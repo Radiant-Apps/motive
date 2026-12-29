@@ -518,7 +518,7 @@ describe("Witness diary", () => {
     expect(views.step.causeKind).toEqual({ _tag: "External", tag: "BeginDiary" })
     expect(views.now.activities[0]?.attempt).toEqual(Option.some(1))
     expect(views.now.configuration[0]?.children[0]?.children).toHaveLength(2)
-    expect(views.now.mountedFamilies).toMatchObject([
+    expect(views.now.mountedFamilies, "empty timer family disappeared").toMatchObject([
       { site: "Active.Right.Armed.Extras", kind: "Timer", keys: [] },
     ])
     expect(inspect(startRow).views.now.mountedFamilies).toEqual([])
@@ -663,7 +663,10 @@ describe("Historical joins", () => {
       ...beginRow,
       trace: [{ ...needed(beginRow.trace[0]), winners: [{ source: 1, position: 77 }] }],
     }
-    expect(ReadModel.projectSelectedMacrostep(stale, model)).toMatchObject({
+    expect(
+      ReadModel.projectSelectedMacrostep(stale, model),
+      "missing winner matched the chart",
+    ).toMatchObject({
       success: { matchesChart: false, microsteps: [{ transitions: [] }] },
     })
     expect(inspect(stale).views.step.candidates).toEqual([])
@@ -707,9 +710,10 @@ describe("Historical joins", () => {
       [beginRow, ["Pause", "NudgeRight"]],
     ] satisfies Array<[ReadModel.InspectStepRow, string[]]>) {
       const selection = success(ReadModel.projectSelectedMacrostep(row, model))
-      expect(ReadModel.projectAcceptedEvents(model, selection.configuration).map((e) => e.tag)).toEqual(
-        expected,
-      )
+      expect(
+        ReadModel.projectAcceptedEvents(model, selection.configuration).map((e) => e.tag),
+        "event selectors exposed a private channel",
+      ).toEqual(expected)
       expect(ReadModel.projectAcceptedEventTags(diary, selection.configuration)).toEqual(expected)
     }
     const candidates = success(ReadModel.projectStepCandidates(beginRow, model))
@@ -866,7 +870,7 @@ describe("Activation and head coherence", () => {
       "timer//Tick/99999999999999999",
       "activity//Tick/2",
     ]) {
-      expect(ReadModel.timerOccurrenceFromKey(key)).toBeUndefined()
+      expect(ReadModel.timerOccurrenceFromKey(key), "invalid timer key resolved").toBeUndefined()
     }
   })
 })

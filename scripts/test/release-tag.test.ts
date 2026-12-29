@@ -12,7 +12,7 @@ const workflow = readFileSync(
 
 it("accepts only a tagged commit on the default branch, whatever other tags are called", () => {
   // Run the step exactly as the workflow has it.
-  const script = /name: Check the tag[\s\S]*?run: \|\n([\s\S]*?)\n {6}- /u.exec(workflow)?.[1] ?? ""
+  const script = /name: Check the tag[\s\S]*?run: \|\n([\s\S]*?)\n\n/u.exec(workflow)?.[1] ?? ""
   expect(script).toContain("merge-base")
   const cwd = mkdtempSync(join(tmpdir(), "motive-release-tag-"))
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
