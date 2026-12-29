@@ -10,7 +10,7 @@ export function Footer<Msg>(h: SiteView<Msg>) {
       .children(
         h.a.class("ms-brand").attr("href", SiteRoute.Home.href()).children(MotiveMark(h), "Motive"),
         h.span("Built by RadiantOps"),
-        h.small("MIT · v0.1.2"),
+        h.small("MIT · v0.1.3"),
       ),
     h.nav.attr("aria-label", "Footer").children(
       h.a.attr("href", SiteRoute.DocsIndex.href()).children("Docs"),

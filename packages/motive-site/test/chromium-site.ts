@@ -979,7 +979,7 @@ async function serveSite() {
   assert.equal(declarations.size, manifest.declarations)
   for (const file of ["/llms.txt", "/llms-full.txt"]) {
     const text = await (await fetch(url + file)).text()
-    assert.match(text, /Motive 0\.1\.2/)
+    assert.match(text, /Motive 0\.1\.3/)
     assert.doesNotMatch(text, /Transitions\.make|StatechartProxy/)
   }
   assert.deepEqual(

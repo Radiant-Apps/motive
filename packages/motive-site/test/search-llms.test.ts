@@ -523,7 +523,7 @@ describe("machine-readable documentation", () => {
   it("covers the public packages, boundaries, current APIs and complete authored corpus", () => {
     const { summary, full } = generateLlmsTxt(rich())
     expect(generateLlmsTxt(rich())).toEqual({ summary, full })
-    expect(summary.startsWith("# Motive 0.1.2")).toBe(true)
+    expect(summary.startsWith("# Motive 0.1.3")).toBe(true)
     for (const name of [
       "motive",
       "motive-storage",

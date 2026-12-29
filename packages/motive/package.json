@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Typed state machines for Effect",
   "keywords": [
     "durable-execution",

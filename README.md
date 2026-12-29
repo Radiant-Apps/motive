@@ -21,7 +21,7 @@ pnpm add @radiantops/motive effect
 
 ## Assign a ticket
 
-Install `@radiantops/motive@0.1.2` and `effect@4.2.1` in an ESM project. Save this as `ticket.ts` and run `node ticket.ts` with Node 24.12 or later.
+Install `@radiantops/motive@0.1.3` and `effect@4.2.1` in an ESM project. Save this as `ticket.ts` and run `node ticket.ts` with Node 24.12 or later.
 
 ```ts
 import { Query, Rules, State, Statechart, StatechartEngine, States, View } from "@radiantops/motive"
@@ -71,7 +71,7 @@ Try changing `chart.at(Assigned)` to `chart.at(Unassigned)` while keeping `(yiel
 
 ## Starters
 
-Both starters are standalone templates pinned to Motive `0.1.2`:
+Both starters are standalone templates pinned to Motive `0.1.3`:
 
 - **[Ticket over WebSocket](starters/ticket-alchemy/README.md):** Adds pause, deep history, and resolution on a durable SQLite server with authenticated WebSocket RPC clients and interchangeable Alchemy deployment layers for local, Docker, AWS, and Fly.
 - **[Browser Workbench](starters/browser-workbench/README.md):** Shares one durable ticket across two browser tabs in a SharedWorker backed by IndexedDB, with an embedded diagram, timeline inspector, and simulation forks.
