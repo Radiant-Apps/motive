@@ -220,7 +220,6 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
   "activity-and-child-outcomes-01": ["Inspect"],
   "activity-and-child-outcomes-02": ["Replace", "Late", "Reject"],
   "activity-and-child-outcomes-03": ["Error"],
-  "observability-overview-01": ["Retained step", "Outbox duty"],
   "committed-inspection-and-provenance-01": ["Missing", "SQL", "Browser"],
   "committed-inspection-and-provenance-02": ["outboxPending", "Next"],
   "committed-inspection-and-provenance-03": ["Advance", "Other", "Refresh", "Original"],

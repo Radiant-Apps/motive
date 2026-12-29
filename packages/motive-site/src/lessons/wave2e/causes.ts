@@ -1,4 +1,3 @@
-import { investigate } from "./charts/notification.js"
 import { Provenance } from "@radiantops/motive"
 import { type Engine, evidence as sanitize } from "@radiantops/motive/driver"
 import { Effect, Option, Result } from "effect"
@@ -90,31 +89,3 @@ export function causes(mode: "admission" | "intent" | "context") {
     },
   )
 }
-
-const lenses = [
-  ["Client snapshot", "Requested", "No delivery count"],
-  ["Retained step", "ExternalAdmission · Notify", "One decision, delivery unconfirmed"],
-  ["Outbox duty", "MailRequested", "Outstanding · receiver may already have accepted it"],
-  ["Ambient telemetry", "Two sample attempts", "Check the receiver’s idempotency record"],
-] as const
-
-export const notifications = experiment(
-  () => ({ ...Effect.runSync(investigate), index: 0 }),
-  ({ sent, actionIndex, seq, index }) => {
-    const [lens, finding, limit] = lenses[index]!
-    return evidence(
-      sent,
-      lenses.map(([id]) => action(id, id, "preset")),
-      [
-        readout("Lens", lens),
-        readout("chartName", sent.snapshot.chartName),
-        readout("instanceId", sent.snapshot.instanceId),
-        readout("seq", index === 3 ? "Unverified" : seq),
-        readout("actionIndex", index === 2 ? actionIndex : "—"),
-        readout("Evidence", finding),
-        readout("Limit", limit),
-      ],
-    )
-  },
-  (s, id) => ({ ...s, index: lenses.findIndex(([v]) => v === id) }),
-)
