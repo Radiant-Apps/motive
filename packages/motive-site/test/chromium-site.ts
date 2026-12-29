@@ -1395,6 +1395,7 @@ async function visual(
   }
   if (chart) await checkDiagramFit(ui, ".site-workbench")
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
+  else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
   if (
