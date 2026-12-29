@@ -18,6 +18,7 @@ import { wave2aLessons } from "./wave2a/index.js"
 import { wave2bLessons } from "./wave2b/index.js"
 import { childDefect } from "./supervision/childDefect.js"
 import { retryPolicies } from "./supervision/retryPolicies.js"
+import { fixedFamilies } from "./wave2c/fixedFamilies.js"
 import { dynamicFamilies } from "./wave2c/dynamicFamilies.js"
 import { wave2cLessons } from "./wave2c/index.js"
 import { resourceOverview } from "./wave2d/resourceOverview.js"
@@ -46,6 +47,7 @@ const publications = [
   ...wave2cLessons,
   childDefect,
   retryPolicies,
+  fixedFamilies,
   dynamicFamilies,
   resourceOverview,
   mutuallyRecursiveGroups,

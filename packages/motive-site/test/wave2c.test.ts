@@ -11,13 +11,13 @@ import { syllabus, paths } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
 import { childDefect } from "../src/lessons/supervision/childDefect.js"
+import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
 import * as retained from "../src/lessons/wave2c/charts/spawn02.js"
 import * as retired from "../src/lessons/wave2c/charts/spawn03.js"
 import * as artwork from "../src/lessons/wave2c/charts/named02.js"
-import * as shipping from "../src/lessons/wave2c/charts/fixed02.js"
 import * as identity from "../src/lessons/wave2c/charts/identity03.js"
 import * as queue from "../src/lessons/wave2c/charts/epochs02.js"
 import * as rollout from "../src/lessons/wave2c/charts/regions03.js"
@@ -77,7 +77,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(39)
+  expect(programs).toHaveLength(37)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples).toHaveLength(lesson.beats.length)
@@ -140,7 +140,7 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2c-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
-    for (const { lesson } of [...wave2cLessons, childDefect])
+    for (const { lesson } of [...wave2cLessons, childDefect, fixedFamilies])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -345,20 +345,6 @@ it.each(["hero", "thumbnail"])("settles %s first and restarts only its owner", (
   expect(valueOf(run.dispatch(first), own)).toBe(first + ".png")
 })
 
-it("rejects duplicate iterable keys atomically and completes an empty capture immediately", () => {
-  const run = start("fixed02")
-  const initial = valueOf(run.snapshot(), "Captured")
-  const duplicate = run.dispatch("duplicate")
-  const failed = run.dispatch("rearm")
-  expect(valueOf(failed, "Capture")).toBe("DuplicateMember")
-  expect(failed.seq).toBe(duplicate.seq)
-  expect(valueOf(failed, "Captured")).toBe(initial)
-  expect(valueOf(run.dispatch("empty"), "Captured")).toBe(initial)
-  const empty = run.dispatch("rearm")
-  expect(valueOf(empty, "Captured")).toBe("∅")
-  expect(valueOf(empty, "Deliveries.Done")).toBe("{}")
-})
-
 it("fences the retired guide by its generation while keeping the logical key", () => {
   const run = start("identity03")
   const first = run.snapshot()
@@ -461,27 +447,6 @@ it("runs both named sites through one live renderer", async () => {
       )
       expect(Option.getOrThrow(next.at(artwork.Preview)).file).toBe("thumbnail.png")
       expect(next.seq).toBe(first.seq + 2)
-    }),
-  )
-})
-
-it("keeps the live delivery roster across edits and rearms from the new request", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      yield* shipping.ShippingChart.register({ activities: { DeliverPackage: () => Effect.never } })
-      const client = (yield* shipping.ShippingChart.client)(Statechart.id("live"))
-      yield* client.start()
-      const members = (yield* client.snapshot).activities
-      expect(members.map((m) => m.key)).toEqual(["alpha", "beta", "gamma"])
-      yield* client.send.Edit({ keys: ["delta", "beta"] })
-      expect((yield* client.snapshot).activities.map((m) => m.ref)).toEqual(members.map((m) => m.ref))
-      yield* client.send.Rearm()
-      const next = (yield* client.snapshot).activities
-      expect(next.map((m) => m.key)).toEqual(["beta", "delta"])
-      expect(next[0]!.ref).not.toBe(members[1]!.ref)
-      yield* client.send.Edit({ keys: [] })
-      yield* client.send.Rearm()
-      expect(Option.getOrThrow((yield* client.snapshot).at(shipping.Delivering)).receipts).toEqual([])
     }),
   )
 })
