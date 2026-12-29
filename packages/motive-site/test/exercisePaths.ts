@@ -233,7 +233,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
   reference: [],
   "views-and-rpc": [["equal"], ["revoke"], ["socket"]],
   "effect-ui": [["failure", "unmount"], ["audit"]],
-  lint: [["clean", "pay"], ["api"]],
+  lint: [],
   "build-a-machine": [["Assign"]],
   "nested-routing": [["type", "assign", "back"]],
 }

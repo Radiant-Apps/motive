@@ -168,10 +168,7 @@ it("renders both incident instruments on the server without the old host exercis
 })
 
 it("labels action groups, companion diagrams and reference links in the rendered guides", async () => {
-  for (const [path, labels] of [
-    ["lint", ["Presets", "Rule repairs", "Chart event"]],
-    ["effect-ui", ["Read state", "Chart action"]],
-  ] as const) {
+  for (const [path, labels] of [["effect-ui", ["Read state", "Chart action"]]] as const) {
     const page = await render("/docs/" + path + "/overview")
     const groups = page.querySelectorAll('.ms-lesson-action-group[role="group"]')
     expect([...groups].map((group) => group.getAttribute("aria-label"))).toEqual(labels)

@@ -12,7 +12,6 @@ import { routing } from "./nested-routing.js"
 import { reference } from "./reference.js"
 import { viewsAndRpc } from "./views-and-rpc.js"
 import { effectUi } from "./effect-ui.js"
-import { lint } from "./lint.js"
 
 // Only the static catalog supplies lessons with their own browser chunks.
 export function platformLessons(extras?: {
@@ -39,6 +38,5 @@ export function platformLessons(extras?: {
     reference,
     viewsAndRpc,
     effectUi,
-    lint,
   ]
 }

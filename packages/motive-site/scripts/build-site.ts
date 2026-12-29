@@ -89,7 +89,7 @@ async function browserBundle(input: Readonly<Record<string, string>>) {
     {
       name: "lazy-playground",
       resolveId(id: string) {
-        if (/(?:^|\/)(?:monaco-editor|typescript-ts6|typescript)(?:\/|$)/u.test(id))
+        if (/(?:^|\/)(?:monaco-editor|typescript-ts6|typescript|oxc-parser)(?:\/|$)/u.test(id))
           throw new Error("Editor dependency in eager browser bundle: " + id)
       },
     },

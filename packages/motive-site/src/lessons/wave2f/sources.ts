@@ -1,22 +1,5 @@
 // Generated from wave2f/charts. Refresh with wave2f.test.ts --update.
 export const sources = {
-  authority: `import { Rules, State, Statechart } from "@radiantops/motive"
-import { Effect, Schema } from "effect"
-
-export const Permit = Schema.TaggedStruct("Permit", { api: Schema.Boolean, identity: Schema.Boolean })
-const rules = Rules.of<typeof Revision>()
-export class Revision extends State.Atomic<Revision>()("Revision", {
-  api: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-  identity: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-}) {
-  static rules = rules(this, ({ on }) => [
-    on(Permit).update(Revision, ({ event }) => ({
-      api: event.api,
-      identity: event.identity,
-    })),
-  ])
-}
-export const chart = Statechart.make(Revision, { accepts: [Permit] })`,
   badge: `import { Query, Rules, State, Statechart, StatechartEngine, View } from "@radiantops/motive"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 
@@ -823,23 +806,6 @@ export const repaint = Effect.gen(function* () {
   const next = Result.getOrThrow(east.send(Paint.make({ color: "cobalt" })))
   return [color(saved), color(next.snapshot), color(west.snapshot)]
 })`,
-  style: `import { Component, Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-const Pay = Schema.TaggedStruct("Pay", {})
-export const Stamp = Component.make(() => {
-  class Stamp extends State.Atomic<Stamp>()("Stamp") {}
-  return Stamp
-})
-const rules = Rules.of<typeof Invoice>()
-export class Invoice extends State.Compound<Invoice>()("Invoice") {
-  static states = States.make(() => [Pending, Paid])
-}
-class Pending extends State.Atomic<Pending>()("Pending") {
-  static rules = rules(this, ({ on }) => [on(Pay, Paid)])
-}
-class Paid extends State.Atomic<Paid>()("Paid") {}
-export const chart = Statechart.make(Invoice, { accepts: [Pay] })`,
   switch: `import { StatechartEngine, Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
 import { Effect, Layer, Option, Schema } from "effect"
 

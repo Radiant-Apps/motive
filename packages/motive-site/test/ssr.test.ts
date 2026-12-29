@@ -411,7 +411,7 @@ it("refuses builtins and unresolved imports in real browser bundle graphs", asyn
         "Node dependency in browser bundle: " + id,
       )
     }
-    for (const id of ["typescript", "typescript-ts6"]) {
+    for (const id of ["typescript", "typescript-ts6", "monaco-editor", "oxc-parser"]) {
       await writeFile(path, 'export const lazy = () => import("' + id + '")')
       await expect(bundleBrowser({ probe: path })).rejects.toThrow(
         "Editor dependency in eager browser bundle: " + id,
