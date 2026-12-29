@@ -282,7 +282,7 @@ export const ExtendedVaultChart = Statechart.make(Vault, {
             [
               "`on(E, Target)`",
               "Enters the target path and its defaults. Self-targets and moves from a compound state to its descendants retain the source.",
-              "Omit if no entered state needs input. A non-void terminal result still needs a producer in TypeScript.",
+              "Omit if no entered state needs input. A terminal whose decoded result excludes `undefined` still needs a producer in TypeScript.",
               "[Internal Descendant Transitions](/docs/events-and-transitions/internal-descendant-transitions)",
             ],
             [
@@ -351,7 +351,7 @@ export const ExtendedVaultChart = Statechart.make(Vault, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Explicit entry producers run after exit and transition actions, before any entry action. A child’s constructor defaults run when Motive installs that child, after the parent’s entry actions. A producer can be a callback `({ state, event, meta }) => input`, a `Query`, a `Query.fn` or a callback returning a `Query`. A positional producer must justify strict reads from the source configuration. In a `match.when` arm it can also use the guard’s proof.",
+          text: "Explicit entry producers run after exit and transition actions, before any entry action (including defaults for omitted fields on that state). When a child has no explicit producer, its constructor defaults run when Motive installs that child, after the parent’s entry actions. A producer can be a callback `({ state, event, meta }) => input`, a `Query`, a `Query.fn` or a callback returning a `Query`. A positional producer must justify strict reads from the source configuration. In a `match.when` arm it can also use the guard’s proof.",
         },
         {
           _tag: "List",
@@ -369,7 +369,7 @@ export const ExtendedVaultChart = Statechart.make(Vault, {
             {
               lead: "Terminal payloads.",
               detail:
-                "For a non-void result, supply a producer even if the schema has a constructor default. A `State.Done` with a defaulted `Schema.String` result can be constructed at runtime, but omitting its producer gives `EnteredStatesNeedProducers` in TypeScript.",
+                "For a terminal whose decoded result type excludes `undefined`, supply a producer even if the schema has a constructor default. A `State.Done` with a defaulted `Schema.String` result can be constructed at runtime, but omitting its producer gives `EnteredStatesNeedProducers` in TypeScript (whereas a defaulted `Schema.UndefinedOr(Schema.String)` or void terminal can omit it).",
             },
             {
               lead: "Exact shape.",
@@ -481,7 +481,7 @@ export const ExtendedVaultChart = Statechart.make(Vault, {
             [
               "`EnteredStatesNeedProducers`",
               "TypeScript",
-              "A producer is missing for a required field or a non-void terminal payload.",
+              "A producer is missing for a required field or a terminal payload whose decoded type excludes `undefined`.",
               "Pass a single producer for the target or a pair list covering every entered state that needs input.",
             ],
             [
