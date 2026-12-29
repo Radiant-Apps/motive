@@ -9,7 +9,7 @@ export const styles = `@layer site-components {
   .ms-pagination { flex-wrap: wrap; overflow-wrap: break-word; }
   /* Let long expressions wrap between syntax tokens, keeping each identifier intact. */
   @container depth-page (width < 480px) {
-    .ms-source [data-token]:not([data-token="comment"]) { display: inline-block; }
+    .ms-source [data-token]:not([data-token="comment"]) { display: inline-block; text-indent: 0; }
   }
   .ms-prose .ms-table-scroll { margin-block: 24px; }
   .ms-prose .ms-table-scroll table :is(th,td):nth-child(n) { min-width: 0; overflow-wrap: break-word; }

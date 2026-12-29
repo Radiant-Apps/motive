@@ -47,7 +47,7 @@ it("distinguishes simulator escalation, live supervision and refused identities 
       /client[.]childOption.*Option[.]none.*client[.]child[(].*ChildClientTargetMustExist/u,
     )
     expect(row[table.headers.indexOf("If unhandled")]).toBe(
-      "In Simulator, parent ends `Escalated` with `Cause.die(defect)`; on live engines, propagates up as the outer parent's `Defect` / `MemberDefect`, or parks an unhandled root on a post-boot step.",
+      "In Simulator, parent ends `Escalated` with `Cause.die(defect)`. On live engines, a child propagates up as the outer parent's `Defect` / `MemberDefect` (parking an unhandled root); a root's own refusal commits `Escalated` at birth, and on a post-boot step parks in `Memory` or commits `Escalated` on Cluster and Browser.",
     )
   }
 })
