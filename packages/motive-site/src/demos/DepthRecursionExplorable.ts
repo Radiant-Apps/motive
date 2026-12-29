@@ -36,8 +36,8 @@ function controls(h: UI, session: Session) {
       .class("dq-options")
       .attrs({ role: "group", "aria-label": "Starting instance" })
       .children(
-        button(h, "direct", "Direct root (WorkNode)", rootKind === "direct"),
-        button(h, "wrapper", "Outer parent (Wrapper → WorkNode)", rootKind === "wrapper"),
+        button(h, "direct", "Direct root", rootKind === "direct"),
+        button(h, "wrapper", "Outer Wrapper parent", rootKind === "wrapper"),
       ),
     h.div
       .class("dq-options")
@@ -96,9 +96,15 @@ function stack(h: UI, session: Session) {
 }
 
 function field(h: UI, label: string, value: string | number, error = false) {
-  return h.div
-    .class("dq-field")
-    .children(h.span(label), h.strong.attr("data-error", String(error)).children(String(value)))
+  // Keep copied values exact while letting long hashes wrap in eight-digit groups.
+  const parts = String(value).split(/(?<=[,:/])|(?<=[a-z])(?=[A-Z])|(?<=[a-f0-9])(?=(?:[a-f0-9]{8})+\b)/u)
+  return h.div.class("dq-field").children(
+    h.span(label),
+    h.strong.attr("data-error", String(error)).children(
+      error && h.b.class("dq-error-label").children(label === "defect" ? "Refusal" : "Error"),
+      parts.flatMap((part, index) => (index ? [h.wbr, part] : [part])),
+    ),
+  )
 }
 
 function inspector(h: UI, { chain, focus, mode }: Session) {
@@ -109,10 +115,15 @@ function inspector(h: UI, { chain, focus, mode }: Session) {
   const exit = row && Option.getOrUndefined(row.exit)
   const died = exit && Exit.isFailure(exit) && Cause.hasDies(exit.cause)
   const returned = snapshot._tag === "Done" ? Schema.decodeSync(Ancestry)(snapshot.value) : undefined
+  const group = Option.getOrElse(optional, () => "None")
+  const outcome = refusal ? (row ? "Refused " : "Cleared ") + refusal.key : "No refusal"
   return h.div
     .class("dq-inspector")
-    .attrs({ role: "status", "aria-atomic": "true" })
     .children(
+      h.div
+        .class("dq-summary")
+        .attrs({ role: "status", "aria-atomic": "true" })
+        .children(`${snapshot.chartName} · Ancestry ${q.ancestryDepth} · Group ${group} · ${outcome}`),
       h.div
         .class("dq-depths")
         .children(

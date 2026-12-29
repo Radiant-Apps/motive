@@ -70,7 +70,7 @@ function descend(mode: Mode, rootKind: RootKind) {
     expect(read.rootInstanceId).toBe(root.instanceId)
     expect(read.ancestryDepth).toBe(i)
     expect(read.ancestry).toEqual(
-      session.chain.map(({ snapshot }) => ({
+      session.chain.slice(0, i + 1).map(({ snapshot }) => ({
         chartName: snapshot.chartName,
         instanceId: snapshot.instanceId,
       })),
@@ -80,7 +80,7 @@ function descend(mode: Mode, rootKind: RootKind) {
     expect(actions(session).spawn).toBe(i < 3 + offset)
     if (i === 3 + offset) break
     const member = pendingStart(run)!
-    session = step(session, "spawn")
+    if (i === session.chain.length - 1) session = step(session, "spawn")
     expect(session.chain.at(-1)!.snapshot.instanceId).toBe(Identity.child(member))
   }
   const tip = session.chain.at(-1)!
@@ -89,7 +89,9 @@ function descend(mode: Mode, rootKind: RootKind) {
   const selected = step(session, root.instanceId)
   expect(selected.focus).toBe(0)
   expect(selected.chain).toBe(session.chain)
-  expect(step(session, "Reset").chain).toHaveLength(1)
+  const reset = step(session, "Reset")
+  expect(reset.focus).toBe(offset)
+  expect(reset.chain).toHaveLength(1 + offset)
   return session
 }
 
@@ -179,6 +181,7 @@ it("delivers a single Defect with no member key or child client", async () => {
   const chart = Self.make(Single)
   await inMemory(
     Effect.gen(function* () {
+      const engine = yield* StatechartEngine.StatechartEngine
       yield* chart.register()
       const root = (yield* chart.client)(Statechart.id("single"))
       yield* root.start()
@@ -189,6 +192,9 @@ it("delivers a single Defect with no member key or child client", async () => {
         status: "Settled",
         refusal: { _tag: "RecursiveDepthExceeded", chart: "Single", depth: 1, maximumDepth: 0 },
       })
+      expect(
+        (yield* Effect.flip(engine.snapshot(chart.name, Identity.child(frame.children[0]!))))._tag,
+      ).toBe("InstanceNotStarted")
       expect(yield* root.childOption(Next)).toEqual(Option.none())
       expect((yield* Effect.flip(root.child(Next)))._tag).toBe("ChildClientTargetMustExist")
     }),
@@ -208,6 +214,9 @@ it("retains the batch refusal without a client, child instance or aggregate Done
       const refused = refusal(yield* parent.snapshot, "batch")
       expect(yield* parent.childOption(BatchChildren, "depth-4")).toEqual(Option.none())
       expect((yield* parent.children(BatchChildren)).size).toBe(0)
+      expect((yield* Effect.flip(parent.child(BatchChildren, "depth-4")))._tag).toBe(
+        "ChildClientTargetMustExist",
+      )
       expect((yield* Effect.flip(engine.snapshot(batch.name, Identity.child(refused))))._tag).toBe(
         "InstanceNotStarted",
       )
@@ -218,15 +227,22 @@ it("retains the batch refusal without a client, child instance or aggregate Done
 it("removes the refused each key without a running-to-settled transition", async () => {
   await inMemory(
     Effect.gen(function* () {
+      const engine = yield* StatechartEngine.StatechartEngine
       yield* each.register()
       const root = (yield* each.client)(Statechart.id("live"))
       yield* root.start()
       const first = yield* root.child(EachChildren, "depth-1")
       const second = yield* first.child(EachChildren, "depth-2")
       const parent = yield* second.child(EachChildren, "depth-3")
-      refusal(yield* parent.snapshot, "each")
+      const refused = refusal(yield* parent.snapshot, "each")
+      expect((yield* Effect.flip(engine.snapshot(each.name, Identity.child(refused))))._tag).toBe(
+        "InstanceNotStarted",
+      )
       expect(yield* parent.childOption(EachChildren, "depth-4")).toEqual(Option.none())
       expect((yield* parent.children(EachChildren)).size).toBe(0)
+      expect((yield* Effect.flip(parent.child(EachChildren, "depth-4")))._tag).toBe(
+        "ChildClientTargetMustExist",
+      )
       yield* parent.send.ClearRefused()
       const frame = yield* parent.snapshot
       expect(frame.children).toEqual([])

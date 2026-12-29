@@ -1,6 +1,11 @@
 import { depthRecursionExplorable } from "../../demos/DepthRecursionExplorable.js"
 import { defineLesson } from "../authoring.js"
 
+const ifUnhandled =
+  "In Simulator, parent ends `Escalated` with `Cause.die(defect)`; on live engines, propagates up as the outer parent's `Defect` / `MemberDefect`, or parks an unhandled root on a post-boot step."
+const refusedMember =
+  "`engine.snapshot(chartName, Identity.child(row))` fails `InstanceNotStarted`; `client.childOption(Children, key)` returns `Option.none()`; `client.child(Children, key)` fails `ChildClientTargetMustExist`; `client.children(Children)` omits the refused key"
+
 export const depthAndRecursionQueries = defineLesson({
   id: "recursive-systems/depth-and-recursion-queries",
   title: "Depth & Recursion Queries",
@@ -40,19 +45,15 @@ export const depthAndRecursionQueries = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive exposes five built-in reads for recursive trees, and keeping the first four separate from the fifth saves a lot of bugs when a recursive machine runs under an outer orchestrator. Four live on `Query`: `Query.ancestry` returns `readonly { readonly chartName: string; readonly instanceId: string }[]` ordered root first through self, `Query.instanceId` returns the current instance ID, `Query.rootInstanceId` returns the root ancestor's ID (or self at the root), and `Query.ancestryDepth` returns `ancestors.length` (`0` at the root, `+1` for every spawn hop regardless of chart name).",
+          text: "Motive exposes five built-in reads for recursive trees, and separating the first four from the fifth avoids subtle bugs whenever a recursive machine runs under an outer orchestrator. Four live on `Query`: `Query.ancestry` lists every ancestor from root through self, `Query.instanceId` and `Query.rootInstanceId` return the current and root IDs, and `Query.ancestryDepth` counts every spawn hop from zero regardless of chart name.",
         },
         {
           _tag: "Paragraph",
-          text: "The fifth lives on the contract handle itself as `contract.depth` (for example `Self.depth`, `Planner.depth`, or `Executor.depth`). It is a `Query.Of<number>` that counts consecutive ancestors belonging to that exact recursive group, starting at `0` when execution first enters the group. If an unrelated `Wrapper` machine at the root spawns `WorkNode`, `Wrapper` sees `Query.ancestryDepth` as `0`, and `WorkNode` sees `Query.ancestryDepth` as `1` while its `Self.depth` starts at `0`.",
+          text: "The fifth lives on the contract handle as `contract.depth` (for example `Self.depth` or `Planner.depth`). It counts only consecutive ancestors belonging to that exact recursive group, starting at zero when execution first enters the group. If an unrelated `Wrapper` spawns `WorkNode`, `WorkNode` sees an ancestry depth of 1 while its `Self.depth` starts at 0. Mutually recursive contracts created with `Statechart.contract({ recursive, members }, build)` share one group, so `Planner` spawning `Executor` spawning `Planner` climbs to depth 2, whereas routing through an unrelated `Wrapper` resets the consecutive streak back to 0.",
         },
         {
           _tag: "Paragraph",
-          text: "The same consecutive rule governs mutually recursive groups created with `Statechart.contract({ recursive, members }, build)`. Because `Planner` and `Executor` share one recursive group handle, `Planner` (`0`) spawning `Executor` (`1`) spawning `Planner` (`2`) increments `contract.depth` on every hop even though the chart names alternate. If `Planner` spawns an unrelated `Wrapper` that then spawns `Executor`, the consecutive streak breaks: `Executor` sees `Query.ancestryDepth` equal to `2`, while its group depth resets to `0`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'Reading strict `Self.depth` outside `Self`\'s recursive group (for instance on `Wrapper`, in a non-recursive machine, or from a different recursive group) throws a `Violation` tagged `ContractDepthRequiresRecursiveGroup`. When a shared query or selection can run both inside and outside the group, wrap it in `Query.option(Self.depth)` (`Query.Of<Option.Option<number>>`). `Query.option` catches only `Violation` errors with `_tag === "ContractDepthRequiresRecursiveGroup"`, turning them into `Option.none()` while preserving `Option.some(0)` at group entry and rethrowing any unrelated failure.',
+          text: "Reading strict `Self.depth` outside `Self`'s recursive group throws `ContractDepthRequiresRecursiveGroup`. When a shared query or selection can run both inside and outside the group, wrap it in `Query.option(Self.depth)`: it turns `ContractDepthRequiresRecursiveGroup` into `Option.none()`, keeps `Option.some(0)` at group entry, and rethrows any unrelated failure.",
         },
         {
           _tag: "Table",
@@ -65,34 +66,41 @@ export const depthAndRecursionQueries = defineLesson({
           ],
           rows: [
             [
-              "Query.ancestry",
-              "readonly { chartName, instanceId }[]",
+              "`Query.ancestry`",
+              "`readonly { chartName, instanceId }[]`",
               "[Wrapper]",
               "[Wrapper, WorkNode]",
               "[Planner, Executor, Planner]",
             ],
-            ["Query.instanceId", "string", "Wrapper ID", "WorkNode ID", "Leaf Planner ID"],
-            ["Query.rootInstanceId", "string", "Wrapper ID", "Wrapper ID", "Root Planner ID"],
-            ["Query.ancestryDepth", "number", "0", "1", "2"],
+            ["`Query.instanceId`", "`string`", "Wrapper ID", "WorkNode ID", "Leaf Planner ID"],
+            ["`Query.rootInstanceId`", "`string`", "Wrapper ID", "Wrapper ID", "Root Planner ID"],
+            ["`Query.ancestryDepth`", "`number`", "0", "1", "2"],
             [
-              "Self.depth (strict)",
-              "number",
-              "Throws ContractDepthRequiresRecursiveGroup",
+              "`Self.depth` (strict)",
+              "`number`",
+              "Throws `ContractDepthRequiresRecursiveGroup`",
               "0",
-              "2 (via Planner.depth)",
+              "2 (via `Planner.depth`)",
             ],
             [
-              "Query.option(Self.depth)",
-              "Option.Option<number>",
-              "Option.none()",
-              "Option.some(0)",
-              "Option.some(2) (via Planner.depth)",
+              "`Query.option(Self.depth)`",
+              "`Option.Option<number>`",
+              "`Option.none()`",
+              "`Option.some(0)`",
+              "`Option.some(2)` (via `Planner.depth`)",
             ],
           ],
         },
         {
+          _tag: "Explorable",
+          ...depthRecursionExplorable,
+          outcome:
+            "Compares Query.ancestryDepth against Self.depth and Query.option(Self.depth) from a direct WorkNode root or under an unrelated Wrapper parent, runs a guarded depth-3 base case to completion with zero refusals, and exercises unguarded .batch and .each depth-4 RecursiveDepthExceeded refusals showing the MemberDefect payload without ref, the allocated ref on the retained member row, zero Start intents, suppressed aggregate Done on .batch, and MemberAdded / MemberRemoved / Empty lifecycle behavior on .each.",
+        },
+        {
           _tag: "Code",
           language: "ts",
+          expand: true,
           filename: "wrapper-vs-group-depth.ts",
           code: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -142,6 +150,7 @@ export const wrapper = Statechart.make(Wrapper)`,
         {
           _tag: "Code",
           language: "ts",
+          expand: true,
           filename: "base-case-guard.ts",
           code: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -229,41 +238,29 @@ export const workNode = Self.make(WorkNode)`,
               "`Site.Defect` (or ancestor `State.defect(scope)`)",
               "`{ incident, defect }` (no `key`, no `ref`)",
               'Retained member row in `snapshot.children` (`status: "Settled"`, `exit: Exit.die(...)`)',
-              "None started; `client.childOption(Site)` returns `Option.none()`; `client.child(Site)` fails `ChildClientTargetMustExist`",
+              "`engine.snapshot(chartName, Identity.child(row))` fails `InstanceNotStarted`; `client.childOption(Site)` returns `Option.none()`; `client.child(Site)` fails `ChildClientTargetMustExist`",
               "None (single occurrence)",
-              "Parent ends `Escalated` with `Cause.die(defect)`; propagates up as the outer parent's `Defect` / `MemberDefect`, or parks an unhandled root on a post-boot step",
+              ifUnhandled,
             ],
             [
               '.batch: spawn(Self.batch("Children"), producer)',
               "`Children.MemberDefect` (or ancestor `State.defect(scope)`)",
               "`{ key, incident, defect }` (no `ref`)",
               "Retained member row via `(yield* Children)[event.key].ref` (`exit: Option.some(Exit.die(...))`) or `snapshot.children`",
-              "None started; `client.childOption(Children, key)` returns `Option.none()`; `client.children(Children)` omits the refused key",
+              refusedMember,
               "Aggregate `Children.Done` is suppressed whenever any batch member has a recursive depth refusal",
-              "Parent ends `Escalated` with `Cause.die(defect)`",
+              ifUnhandled,
             ],
             [
               '.each: spawn(Self.each("Children"), producer)',
               "`Children.MemberDefect` (or ancestor `State.defect(scope)`)",
               "`{ key, incident, defect }` (no `ref`)",
               "Retained member row via `(yield* Children)[event.key].ref` (`exit: Option.some(Exit.die(...))`) or `snapshot.children`",
-              "None started; `client.childOption(Children, key)` returns `Option.none()`; `client.children(Children)` omits the refused key",
+              refusedMember,
               "`MemberAdded` still fires in the same macrostep; `Settled` does not fire (the slot started settled); no aggregate `Done` exists; keeping the key retains the settled row without re-arming; removing the key fires `MemberRemoved` (and `Empty` if the roster becomes empty)",
-              "Parent ends `Escalated` with `Cause.die(defect)`",
+              ifUnhandled,
             ],
           ],
-        },
-        {
-          _tag: "Explorable",
-          ...depthRecursionExplorable,
-          outcome:
-            "Compares Query.ancestryDepth against Self.depth and Query.option(Self.depth) from a direct WorkNode root or under an unrelated Wrapper parent, runs a guarded depth-3 base case to completion with zero refusals, and exercises unguarded .batch and .each depth-4 RecursiveDepthExceeded refusals showing the MemberDefect payload without ref, the allocated ref on the retained member row, zero Start intents, suppressed aggregate Done on .batch, and MemberAdded / MemberRemoved / Empty lifecycle behavior on .each.",
-        },
-        {
-          _tag: "Callout",
-          tone: "guarantee",
-          title: "No child identity ever starts on a refused slot",
-          text: "Because Motive rejects the spawn before emitting a `Start` intent, `Identity.child(row)` never corresponds to a running or terminal child instance. Calling `engine.snapshot(chartName, Identity.child(row))` fails with `InstanceNotStarted`, and `client.childOption` returns `Option.none()`.",
         },
       ],
     },
@@ -277,11 +274,12 @@ export const workNode = Self.make(WorkNode)`,
         },
         {
           _tag: "Paragraph",
-          text: "Keep storage codecs in mind if you persist defect information in a state field. Once narrowed with `Schema.is(RecursiveDepthExceeded)`, you can store the typed `RecursiveDepthExceeded` struct (or selected fields plus the `ref` read from `yield* Children`) directly in state. If you also need to store arbitrary fallback `event.defect` values, type that fallback field with `Schema.Defect()` rather than `Schema.Unknown`: ordinary runtime defects can be `Error` instances, which `Schema.Unknown` cannot JSON-encode across durable checkpoints. When you need the unsquashed `Cause.Cause<unknown>` (for example to distinguish mixed failures from dies or inspect incident provenance), read `event.incident.cause`.",
+          text: "Keep storage codecs in mind if you persist defect information in a state field. Once narrowed with `Schema.is(RecursiveDepthExceeded)`, you can store the typed `RecursiveDepthExceeded` struct (or selected fields plus the `ref` read from `yield* Children`) directly in state. If you also need to store arbitrary fallback `event.defect` values, type that fallback field with `Schema.Defect()` rather than `Schema.Unknown`: ordinary runtime defects can be `Error` instances, which `Schema.Unknown` cannot JSON-encode across durable checkpoints. When you need the unsquashed `Cause.Cause<unknown>` (for example to distinguish mixed failures from dies), read `event.incident.cause`; for incident provenance, read `event.incident.provenance`.",
         },
         {
           _tag: "Code",
           language: "ts",
+          expand: true,
           filename: "narrow-recursive-defect.ts",
           code: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
 import { Schema } from "effect"

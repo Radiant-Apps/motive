@@ -208,12 +208,13 @@ function startNode(mode: Mode, options: Simulator.Options): Run {
     : run
 }
 
-export function start(mode: Mode = "guarded", rootKind: RootKind = "direct"): Session {
+export function start(mode: Mode = "guarded", rootKind: RootKind = "wrapper"): Session {
   const root =
     rootKind === "wrapper"
       ? Effect.runSync(Simulator.make(wrappers[mode], { name: "wrapper-1" }))
       : startNode(mode, { name: "node-0" })
-  return { mode, rootKind, chain: [root], focus: 0 }
+  const session = { mode, rootKind, chain: [root], focus: 0 }
+  return rootKind === "wrapper" ? step(session, "spawn") : session
 }
 
 export function pendingStart(run: Run) {
