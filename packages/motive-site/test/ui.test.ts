@@ -698,6 +698,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
         lesson.id === "events-and-transitions/on" ||
         lesson.id === "understand/events-selection-and-refusal" ||
         lesson.id === "understand/determinism-canonical-ir-and-identity" ||
+        lesson.id === "understand/scxml-conformance" ||
         lesson.id === "understand/laws" ||
         (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
         ? undefined

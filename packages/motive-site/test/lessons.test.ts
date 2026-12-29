@@ -2368,3 +2368,53 @@ it("hydrates the recursive overview and steps a refusal and both replies without
   await expect.poll(status).toContain("capped: false")
   expect(get('.ro-scenarios [aria-pressed="true"]').textContent).toBe("Base case (stop at 2)")
 })
+
+it("hydrates the SCXML reference and runs all four conflict cases without a lesson beat", async () => {
+  const browser = createBrowserCatalog()
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "understand", slug: "scxml-conformance" } }),
+  )?.()
+  const item = browser.catalog.getLesson("understand/scxml-conformance")!
+  expect(item).toBe(lesson(item.id))
+  const { host: server } = await render(item)
+  expect(server.querySelector(".ms-eyebrow, .ms-lesson")).toBeNull()
+  expect(
+    element(server, '[data-page-layout="reference"] [data-explorable="parallel-conflict-lab"]').textContent,
+  ).toContain("Snapshot #1")
+  expect(element(server, "#crosswalk a").textContent).toBe("selectTransitions")
+  expect(element(server, ".cc-rules").textContent).toMatch(/Left → Sent.*Right → Archived/u)
+  expect(element(server, ".cc-legend").textContent).toContain("○ Inactive")
+
+  const { get, click } = await mount(item, browser.catalog)
+  const selector = (id: string) => '[data-explorable="parallel-conflict-lab"] [data-command="' + id + '"]'
+  const command = async (id: string, text: string) => {
+    expect(get(selector(id)).hasAttribute("disabled")).toBe(false)
+    click(selector(id))
+    await expect.poll(() => get(".cc-readout").textContent).toContain(text)
+  }
+  const settled = () => get(".cc-instrument").dataset.settled
+  expect(settled()).toBe("false")
+  await command("Advance", "Cold → Draft")
+  expect(settled()).toBe("false")
+  expect(get(".cc-readout").textContent).toContain("Ready → Warm")
+  for (const id of ["Advance", "Pin"]) expect(get(selector(id)).hasAttribute("disabled")).toBe(true)
+  await command("Reset", "Initial entry")
+  await command("Leave", "Left · domain = Desk")
+  expect(settled()).toBe("true")
+  expect(get('[data-state="Sent"]').dataset.entered).toBe("true")
+  await command("Reset", "Initial entry")
+  await command("Escalate", "Cold · domain = Right")
+  expect(get('[data-state="Cold"]').dataset.exited).toBe("true")
+  await command("Escalate", "Pair · domain = Desk")
+  expect(get('[data-state="Archived"]').dataset.active).toBe("true")
+  await command("Reset", "Initial entry")
+  await command("Pin", "Emit Pinned from Pair.Right.Cold (transition)")
+  expect(settled()).toBe("true")
+  expect(get(".cc-readout").textContent).toContain("Draft\u00A0→\u00A0Sent")
+  expect(get(".cc-metrics").textContent).toContain("Desk.notes: 1")
+  for (const id of ["Advance", "Leave", "Escalate", "Pin"])
+    expect(get(selector(id)).hasAttribute("disabled")).toBe(true)
+  await command("Reset", "Initial entry")
+  expect(settled()).toBe("false")
+  expect(get(".cc-metrics").textContent).toContain("Desk.notes: 0")
+})
