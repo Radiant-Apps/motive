@@ -1809,11 +1809,16 @@ async function checkWorkbenchLink(ui: UI, path: string) {
             ["Try the Workbench →", "/workbench?scenario=ticket", null],
             ["Live WorkbenchInspect a running machine, step by step.→", "/workbench", null],
           ]
-        : expected.map((id) => [
-            "Open Workbench →",
-            id ? "/workbench?scenario=" + id : "/workbench",
-            id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
-          ]),
+        : path === "/docs/observability/explorer"
+          ? [
+              ["Open Workbench →", "/workbench?scenario=ticket", "Open Ticket in Workbench"],
+              ["Ticket Workbench", "/workbench?scenario=ticket", null],
+            ]
+          : expected.map((id) => [
+              "Open Workbench →",
+              id ? "/workbench?scenario=" + id : "/workbench",
+              id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
+            ]),
       path,
     )
   })
