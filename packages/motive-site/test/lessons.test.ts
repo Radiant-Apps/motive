@@ -1971,3 +1971,43 @@ it("mounts independent match instruments and replays the last outcome in the new
   await expect.poll(() => outcome(gate)).toContain("Ship")
   expect(outcome(gate)).toContain('"editorial": "ready"')
 })
+
+it("reruns Child.Defect in one click and compares the prior policy across fresh engines", async () => {
+  const { host, click, get } = await mount(lesson("supervision/child-defect"))
+  const tree = '[data-explorable="escalation"]'
+  const lab = '[data-explorable="precedence"]'
+  const fire = (action: string) => click(tree + ' [data-command="' + action + '"]')
+  const read = () => get(tree + " .cd-report").textContent
+  const current = () => get(tree + " .cd-record .cd-mono").textContent
+  const last = () => get(tree + " .cd-previous .cd-id").title
+  await expect.poll(() => get(tree).getAttribute("aria-busy")).toBe("false")
+  fire("die")
+  await expect.poll(read).toContain("Missing glyph table")
+  const first = current()
+  fire("mixed")
+  await expect.poll(read).toContain("FontMissing")
+  expect(last()).toBe(first)
+  expect(read()).toContain("Last run (Catch at Root)")
+  const second = current()
+  expect(second).not.toBe(first)
+  fire("nobody")
+  await expect.poll(read).toContain("Ready")
+  fire("die")
+  await expect.poll(read).toContain("InstanceParked")
+  expect(last()).toBe(second)
+  expect(read()).toContain("Last run (Catch at Root)")
+  expect(get(tree + " .cd-result").dataset.parked).toBe("true")
+  const parked = current()
+  fire("die")
+  await expect
+    .poll(() => host.querySelector<HTMLElement>(tree + " .cd-previous .cd-id")?.title)
+    .toBe(parked)
+  expect(current()).not.toBe(parked)
+  expect(read()).toContain("Last run (Nobody catches (park Root))")
+  fire("reset")
+  await expect.poll(read).toContain("Ready")
+  click(lab + ' [data-command="die"]')
+  await expect.poll(() => get(lab + " .cd-report").textContent).toContain("Pipeline → CaughtExact")
+  expect(get(lab + ' [data-rule="winner"] .cd-owner').textContent).toBe("Compiling")
+  expect(get(lab + " .cd-hierarchy").textContent).toMatch(/Active.*Build.*Compiling.*Caught here.*Audit/su)
+})

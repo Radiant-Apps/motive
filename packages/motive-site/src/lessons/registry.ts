@@ -16,6 +16,7 @@ import { operationsOverview } from "./operations/overview.js"
 import { curriculum } from "./curriculum.js"
 import { wave2aLessons } from "./wave2a/index.js"
 import { wave2bLessons } from "./wave2b/index.js"
+import { childDefect } from "./supervision/childDefect.js"
 import { retryPolicies } from "./supervision/retryPolicies.js"
 import { dynamicFamilies } from "./wave2c/dynamicFamilies.js"
 import { wave2cLessons } from "./wave2c/index.js"
@@ -42,6 +43,7 @@ const publications = [
   ...wave2aLessons,
   ...wave2bLessons,
   ...wave2cLessons,
+  childDefect,
   retryPolicies,
   dynamicFamilies,
   resourceOverview,

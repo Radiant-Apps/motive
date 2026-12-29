@@ -10,6 +10,7 @@ import { expect, it, onTestFinished } from "vitest"
 import { syllabus, paths } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
+import { childDefect } from "../src/lessons/supervision/childDefect.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
@@ -76,7 +77,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(41)
+  expect(programs).toHaveLength(39)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples).toHaveLength(lesson.beats.length)
@@ -139,7 +140,7 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2c-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
-    for (const { lesson } of wave2cLessons)
+    for (const { lesson } of [...wave2cLessons, childDefect])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -255,19 +256,6 @@ it("distinguishes an inactive Activity slot, an unexpected interruption and canc
   run.reset()
   expect(valueOf(run.dispatch("reverse"), "Evidence")).toBe("0 Die · 1 Fail")
   expect(valueOf(run.snapshot(), "State")).toBe("Halted")
-})
-it("shows occurrence references and the supervising handler’s fresh incident ID", () => {
-  const run = start("childDefect02")
-  run.dispatch("die")
-  run.dispatch("renderer")
-  const last = run.dispatch("publisher")
-  const id = valueOf(last, "Publisher incident")
-  expect(id).toMatch(/^incident-[0-9a-f-]{36}$/u)
-  expect(new Set([valueOf(last, "RenderEdition ref"), valueOf(last, "Renderer ref"), id, "—"]).size).toBe(4)
-  run.reset()
-  run.dispatch("die")
-  run.dispatch("renderer")
-  expect(valueOf(run.dispatch("publisher"), "Publisher incident")).not.toBe(id)
 })
 it("selects the guarded remedy, the fallback, the exact supervisor and its scope", () => {
   const run = start("dispositions02")

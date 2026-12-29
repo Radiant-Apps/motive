@@ -565,52 +565,6 @@ export const wave2cLessons: readonly PublishedLesson[] = [
     ],
   }),
   page({
-    id: "supervision/child-defect",
-    title: "Child.Defect",
-    deck: "Catch a child chart's escaping defect on its immediate parent with Child.Defect, or let it escalate up the supervision tree.",
-    summary:
-      "Handle Renderer.Defect locally inside Publication, then remove that listener to watch the defect escalate to Workspace.",
-    keywords: ["RenderJob", "Publication", "Workspace", "escalation", "incidentId"],
-    symbols: ["Renderer.Defect", "Publisher.Defect", "spawn"],
-    diagnostics: ["ListenerCannotBeActive"],
-    steps: [
-      {
-        program: "childDefect01",
-        title: "Catch Renderer.Defect in Publication",
-        body: "Break `RenderEdition` and deliver the escaping cause. `Publication` handles `Renderer.Defect` targetlessly, keeping `Publication` running while `Renderer` settles.",
-        focus: ["on(Renderer.Defect)"],
-        prompt: "Deliver the renderer defect to `Publication`.",
-        expected: "`Renderer` is `Settled` and `Publication` stays `Running`.",
-        check: shows({ Renderer: "Settled", Publication: "Running" }),
-      },
-      {
-        program: "childDefect02",
-        title: "Escalate through Publication to Workspace",
-        body: "Deliver the same defect step by step. Without a `Renderer.Defect` handler, `Publication` escalates, and `Workspace` catches `Publisher.Defect` to transition to `Halted`.",
-        focus: ["on(Publisher.Defect, Halted", "spawn(Renderer)"],
-        prompt: "Deliver the defect through `Publication` up to `Workspace`.",
-        expected: "`Workspace` is `Halted` with a `Child` incident and `Publication` is `Escalated`.",
-        check: shows({ State: "Halted", Origin: "Child", Publication: "Escalated" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "hop",
-        heading: "Per-hop incident IDs",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Each hop receives a fresh incident ID. The first two rows identify the failing occurrences by their work references. The Workspace handler saves the incident ID that arrives with `Publisher.Defect`.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "The underlying `Die` cause travels intact from `RenderEdition` through `Publication` to `Workspace`.",
-          },
-        ],
-      },
-    ],
-  }),
-  page({
     id: "supervision/causes-and-defect-channels",
     title: "Causes and Defect Channels",
     deck: "Any Die reason anywhere in an Effect Cause routes the outcome to .Defect, even if the Cause also contains a modeled Fail.",
