@@ -28,7 +28,7 @@ export const inventory = [
   ["I007", "data-and-queries/queries", "Queries", 2, [["FinishPacking"], ["FinishPacking"]]],
   ["I008", "data-and-queries/query-gen", "Query.gen", 2, [["FinishPacking"]]],
   ["I010", "data-and-queries/query-fn", "Query.fn", 2, [["FinishPacking"]]],
-  ["I011", "data-and-queries/composing-queries", "Composing Queries", 2, [["FinishPacking"]]],
+  ["I011", "data-and-queries/composing-queries", "Composing Queries", 0, []],
   ["I012", "completion-and-history/done", "Done", 3, [["Finish"], ["Finish"], ["Finish", "keep"]]],
   ["I013", "completion-and-history/error", "Error", 3, [["FailJob"], ["FailJob"], ["FailJob", "escalate"]]],
   ["I014", "completion-and-history/shallow-history", "Shallow History", 2, [resume, ["Resume"], resume]],

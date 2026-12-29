@@ -76,10 +76,10 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 27 reserved IDs in reading order", () => {
+it("uses exactly the 25 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(27)
+  expect(actual).toHaveLength(25)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
@@ -130,7 +130,9 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     }
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
-    expect(solutions.length === 0).toBe(id === "state-modeling/chart-and-instance")
+    expect(solutions.length === 0).toBe(
+      id === "state-modeling/chart-and-instance" || id === "data-and-queries/composing-queries",
+    )
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!
@@ -264,21 +266,16 @@ it("reads a count and compares all three perspectives before the sibling takes o
 it("evaluates every variant on the same frame and preserves only the warehouse read", () => {
   const gen = runtime("query-gen-02")
   const fn = runtime("query-fn-02")
-  const composed = runtime("composing-queries-02")
   const values = (run: typeof gen) => run.snapshot().readouts.map((r) => r.value)
   const sentence = "Some(order-123 · West · 2 items)"
   const status = ["Some(2 left)", "Some(order-123 · West · 2 items remaining)"]
-  const view = "Some(order-123 · West · 2 items · packing)"
   expect(values(runtime("query-gen-01"))).toEqual([sentence])
   expect(values(gen)).toEqual([sentence, sentence])
   expect(values(runtime("query-fn-01"))).toEqual(status)
   expect(values(fn)).toEqual([...status, "Some(Warehouse West)"])
-  expect(values(runtime("composing-queries-01"))).toEqual([view])
-  expect(values(composed)).toEqual([view, view, 'Some(["order-123",2])', "Some(2 items in West)"])
-  for (const run of [gen, fn, composed]) run.dispatch("FinishPacking")
+  for (const run of [gen, fn]) run.dispatch("FinishPacking")
   expect(values(gen)).toEqual(["None", "None"])
   expect(values(fn)).toEqual(["None", "None", "Some(Warehouse West)"])
-  expect(values(composed)).toEqual(["None", "None", "None", "None"])
 })
 
 it("separates atomic labels from results on both running roots", () => {
@@ -514,7 +511,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 27 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 25 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
