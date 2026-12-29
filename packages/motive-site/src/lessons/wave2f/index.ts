@@ -4,10 +4,11 @@ import { honestComparison } from "./honest-comparison.js"
 import { identity } from "./determinism-canonical-ir-and-identity.js"
 import { laws } from "./laws.js"
 import { lint } from "./lint.js"
+import { scxml } from "./scxml-conformance.js"
 import { platformLessons } from "./platform.js"
 
 export const wave2fLessons = [
   concepts,
-  ...platformLessons({ honestComparison, events, identity, laws }),
+  ...platformLessons({ honestComparison, events, identity, laws, scxml }),
   lint,
 ] as const

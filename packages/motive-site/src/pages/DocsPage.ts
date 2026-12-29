@@ -212,6 +212,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "events-and-transitions/on" &&
                   lesson.id !== "understand/events-selection-and-refusal" &&
                   lesson.id !== "understand/determinism-canonical-ir-and-identity" &&
+                  lesson.id !== "understand/scxml-conformance" &&
                   !isAtlas &&
                   (layout !== "hub" || section.title !== lesson.title) &&
                   h.div.class("ms-eyebrow").children(section.title),
