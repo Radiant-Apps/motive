@@ -1,11 +1,10 @@
-import { Selection, Simulator, type Frame } from "@radiantops/motive"
+import { Selection, type Frame } from "@radiantops/motive"
 import { Effect, Exit, Layer, Option, Result, Scope, Stream } from "effect"
 import type { LessonBeatTraceEntry } from "../../contracts.js"
 import { action, experiment, readout } from "../runtime.js"
 import * as T from "./charts/ticket.js"
 
-type Task = "overview" | "birth" | "changes" | "timeline" | "proof" | "options" | "terminal"
-const lenses = ["Local client", "Constrained View", "Retained evidence", "Simulator branch"]
+type Task = "birth" | "changes" | "timeline" | "proof" | "options" | "terminal"
 
 function start(task: Task) {
   const scope = Scope.makeUnsafe()
@@ -31,7 +30,6 @@ function start(task: Task) {
     scope,
     frame,
     trace,
-    lens: lenses[0]!,
     read: "—",
     result: "—",
     delivery: "—",
@@ -42,7 +40,6 @@ function start(task: Task) {
     next: 1,
   }
 }
-type Session = ReturnType<typeof start>
 function project(frame: Frame) {
   return Effect.runSync(T.surface.project("owner", frame))
 }
@@ -53,36 +50,6 @@ function describe(option: Option.Option<Option.Option<string>>) {
       ? "Some(None)"
       : "Some(Some(" + option.value.value + "))"
 }
-function overview({ client, lens }: Session, frame: Frame) {
-  if (lens === lenses[1]) return [readout("Encoded owner", JSON.stringify(project(frame)))]
-  if (lens === lenses[2]) {
-    const rows = Effect.runSync(client.timeline())
-    return [
-      readout(
-        "Committed steps",
-        rows.entries.map((row) => "#" + row.seq + " " + JSON.stringify(row.event)).join(" · "),
-      ),
-    ]
-  }
-  if (lens === lenses[3]) {
-    const branch = Effect.runSync(Simulator.fromSnapshot(T.TicketChart, frame))
-    const hypothetical = Result.getOrThrow(branch.send(T.Resolve.make({})))
-    return [
-      readout("What if Resolve?", hypothetical.trace.at(-1)!.outcome),
-      readout("Branch", hypothetical.snapshot.configuration.at(-1)! + " #" + hypothetical.snapshot.seq),
-      readout("Live client", frame.configuration.at(-1)! + " #" + frame.seq),
-    ]
-  }
-  const data = Selection.option(T.details, frame)
-  return [
-    readout("Assignee", Option.isSome(data) ? data.value.assignee : "—"),
-    readout(
-      "Private note",
-      Option.isSome(data) ? Option.getOrElse(data.value.note, () => "Empty") : "No assignment",
-    ),
-  ]
-}
-
 export function tickets(task: Task) {
   return experiment(
     () => start(task),
@@ -101,10 +68,6 @@ export function tickets(task: Task) {
       const readouts = [readout("Ticket 42", frame?.configuration.at(-1) ?? "No instance", "active")]
       if (task === "birth") readouts.push(readout("Snapshot read", s.read), readout("Command", s.result))
       if (frame) {
-        if (task === "overview") {
-          actions.push(...lenses.map((name) => action(name, name, "preset")))
-          readouts.push(readout("Lens", s.lens), ...overview(s, frame))
-        }
         if (task === "changes") {
           const current = Option.getOrThrow(Effect.runSync(Stream.runHead(s.client.changes)))
           readouts.push(
@@ -172,7 +135,6 @@ export function tickets(task: Task) {
     },
     (s, id) => {
       const { client, view } = s
-      if (lenses.includes(id)) return { ...s, lens: id }
       if (id === "Read") {
         const read = Effect.runSync(Effect.result(client.snapshot))
         return { ...s, read: Result.isFailure(read) ? read.failure._tag : "#" + read.success.seq }

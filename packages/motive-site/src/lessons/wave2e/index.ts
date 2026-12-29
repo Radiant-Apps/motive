@@ -1,5 +1,6 @@
 import type { PlaygroundExample } from "../../contracts.js"
-import type { PublishedLesson } from "../authoring.js"
+import { explorables } from "../../demos/RunAndObserveHubExplorables.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { observed, valueOf } from "../runtime.js"
 import { TicketChart } from "./charts/ticket.js"
 import { DocumentChart } from "./charts/document.js"
@@ -22,64 +23,294 @@ const clock = { source: sources.serviceWindow, createRuntime: windows }
 const work = { source: sources.coordinator, createRuntime: outcomes }
 
 export const wave2eLessons: readonly PublishedLesson[] = [
-  page({
-    slug: "overview",
+  defineLesson({
+    id: "run-and-observe/overview",
     title: "Run & Observe",
-    chart: TicketChart,
-    deck: "See how one live Ticket machine looks through a trusted client, a customer-scoped View, a retained timeline, and an isolated simulation fork.",
+    pageLayout: "hub",
+    examplePrefix: "run-and-observe-overview",
+    beats: [],
+    exercises: [],
+    deck: "Take a compiled state machine from `Statechart.make` to running instances, durable checkpoint recovery, typed client reads, and isolated `Simulator` rehearsals.",
     summary:
-      "Compare private fields, customer projections, step history, and side-effect-free forks on the same running Ticket.",
-    keywords: ["Run", "Recover", "Read", "Rehearse", "Ticket", "private note"],
-    symbols: ["View.make", "Selection.option", "Simulator.fromSnapshot"],
-    diagnostics: [],
-    steps: [
-      {
-        ...ticket,
-        createRuntime: tickets("overview"),
-        title: "Four perspectives on one assigned ticket",
-        body: "Assign Mina and add a private note, then switch panels. The trusted client reads the note; the customer `View` exposes only the assignee name; the timeline shows prior commits; and the fork tests `Resolve` without mutating the live instance.",
-        focus: ["surface.project", "Selection.option(details", "edited.send(Resolve"],
-        prompt: "Resolve the ticket in the Simulator fork while leaving the live ticket assigned.",
-        expected: "`Branch` reaches `Resolved` while `Live client` stays `Assigned`.",
-        check: (s) =>
-          valueOf(s, "Branch")?.startsWith("Resolved #") === true &&
-          valueOf(s, "Live client")?.startsWith("Assigned #") === true,
-      },
+      "Follow one Ticket instance across live execution, encoded timeline snapshots and planned emits, trusted selections and scoped Views, and side-effect-free Simulator forks.",
+    keywords: [
+      "Run",
+      "Persist",
+      "Recover",
+      "Read",
+      "Rehearse",
+      "Ticket",
+      "Layer",
+      "checkpoint",
+      "View",
+      "Simulator",
+      "timeline",
     ],
+    symbols: [
+      "Statechart.make",
+      "Statechart.id",
+      "StatechartEngine.layerMemory",
+      "View.make",
+      "View.client",
+      "Selection.option",
+      "client.timeline",
+      "Simulator.fromSnapshot",
+      "ModelCheck",
+    ],
+    diagnostics: ["InstanceNotStarted", "InstanceEnded", "ChangesHistoryGap"],
     proseSections: [
       {
-        id: "four-questions",
-        heading: "Execution, durability, reads, and simulation",
+        id: "from-value-to-live",
+        heading: "From Statechart.make to a running system",
         blocks: [
+          paragraph(
+            "`Statechart.make` hands you an immutable description. It has no running fibers, no open database connections, and no active instances. Drive `Ticket/42` live on the in-memory engine below and switch across all four lenses to inspect the same instance through Run, Persist, Read, and Rehearse.",
+          ),
           {
-            _tag: "Table",
-            headers: ["Stage", "Where it runs", "Guarantee"],
-            rows: [
-              [
-                "Execution",
-                "Scoped Memory, resident SharedWorker, or Cluster runner",
-                "Runs the state machine and its Activities, timers, and child machines.",
-              ],
-              [
-                "Durability",
-                "IndexedDB or host SQL database",
-                "Commits checkpoints and pending outbox duties in one transaction.",
-              ],
-              [
-                "Reads",
-                "Trusted client or authorized remote View",
-                "Snapshots expose full state; a `View` returns only its declared projection; the retained timeline records prior commits.",
-              ],
-              [
-                "Simulation",
-                "Local Simulator",
-                "Evaluates alternate commands from any snapshot without side effects.",
-              ],
+            _tag: "Explorable",
+            ...explorables["ticket-lifecycle"],
+            outcome:
+              'One `TicketChart` instance (`Ticket/42`) runs live on `StatechartEngine.layerMemory` across four lenses: Run reports `SendResult` outcomes (`NotStarted`, `Handled` with `position`, and `Refused`) and `InstanceEnded` failures after completion; Persist shows the encoded timeline snapshot from `client.timeline()` alongside the planned `AssignedNotice` emit from the transition; Read compares full `Selection.option(details, frame)` (including the private `note`) against scoped `View.client(surface, "42")` positioned reads (`position #3`, `owner: "Mina"`) and retained timeline rows; and Rehearse forks the live snapshot via `Simulator.fromSnapshot` to test `Resolve` locally (`Done #3`) while leaving the live instance `Running` at `#2` with zero side effects.',
+          },
+        ],
+      },
+      {
+        id: "run-and-recover",
+        heading: "Run on any engine and recover from checkpoints",
+        blocks: [
+          paragraph(
+            "Wiring a state machine to an engine takes two Layers: `chart.toLayer(...)` registers the machine and its bindings by definition tag, and the engine Layer supplies the execution and storage host. Swap `StatechartEngine.layerMemory` for `BrowserStatechartEngine.layer` (SharedWorker plus IndexedDB) or `ClusterStatechartEngine.layerSingle` (Effect Cluster plus SQLite or PostgreSQL) without rewriting your states, queries, or rules.",
+          ),
+          paragraph(
+            'Binding a handle with `(yield* TicketChart.client)(Statechart.id("42"))` never creates an instance on its own. When a state machine declares `input` (even when every field is optional), reading `client.snapshot` before `client.start()` fails with `InstanceNotStarted`. An awaited send succeeds with a three-case `SendResult`:',
+          ),
+          {
+            _tag: "List",
+            items: [
+              {
+                lead: "`Handled`",
+                detail: "includes `position` (`{ chart, instance, seq }`) after the macrostep commits.",
+              },
+              {
+                lead: "`Refused`",
+                detail:
+                  "means no active state had an enabled rule for that command; `seq` stays put and nothing is written to the timeline.",
+              },
+              {
+                lead: "`NotStarted`",
+                detail:
+                  "means the state machine declares `input` and has not been started with `client.start()` yet.",
+              },
             ],
           },
           paragraph(
-            "On a server, expose public projections through `ViewRpc` with caller and instance authorization. Keep raw snapshots and storage inspection private, since retained timeline entries still contain private notes even after `Assigned` exits.",
+            "Terminal instances use the Effect failure channel rather than `SendResult`: a fresh send to an ended instance fails with `InstanceEnded`, while a retained keyed replay of a previously accepted command can still return its original `Handled` result.",
           ),
+          paragraph(
+            "For host wiring across all three runtimes, see [Engines](/docs/run-and-observe/engines). For deciding which machines belong in Memory, a browser worker, or Cluster (and how `PrimaryKey` handles lost network replies), continue to [Choose an Engine](/docs/run-and-observe/choose-an-engine).",
+          ),
+          paragraph(
+            "When an accepted command commits on a durable engine, the updated checkpoint head (active states, state-scoped data, history bookmarks, and armed timers or child work) commits in the same transaction as its planned outbox duties (wired emits, child births, child sends, and timer wakeups). Side-effect handlers run only after that transaction succeeds. If the process crashes mid-flight, a successor loads the committed checkpoint and drains unfinished duties rather than replaying every past event from `#1`, so recovery still works even when old timeline rows have been pruned.",
+          ),
+          paragraph(
+            "See [Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery) for transaction boundaries, `stepRetention`, and `RecoveryReadiness`, [Infrastructure as Effects](/docs/deployment/overview) for turnkey Node and cloud hosts, and [Versioning & Migrations](/docs/versioning-and-migrations/overview) when a new release changes persisted state shapes.",
+          ),
+        ],
+      },
+      {
+        id: "read-and-rehearse",
+        heading: "Read cleanly across trust boundaries and rehearse safely",
+        blocks: [
+          paragraph("Not every caller should see the full snapshot. Keep two read surfaces separate:"),
+          {
+            _tag: "List",
+            items: [
+              {
+                lead: "Trusted in-process reads.",
+                detail:
+                  "`client.snapshot`, `client.changes`, `client.read(selection)`, `client.observe(selection)`, and `client.timeline({ fromSeq, limit })` expose the full state tree and retained step history. Anchor queries at a specific state with `TicketChart.at(Assigned).select(...)` so TypeScript proves the fields exist, and keep the outer `Option` (is `Assigned` active?) distinct from any inner `Option` (does `note` have text?).",
+              },
+              {
+                lead: "Scoped client Views.",
+                detail:
+                  'Wrap public selections in `View.make(TicketChart).withView("owner", owner, ...)` and serve them over `ViewRpc` for remote callers or bind `View.client` in-process. Over `ViewRpc`, the server evaluates the projection before encoding, so unprojected fields such as the private `note` never cross the network wire. (By contrast, the resident browser client receives full snapshots from the SharedWorker and runs `View.client` projections locally in the tab.) Unchanged projections suppress duplicate stream frames, and `view.read("owner", { after: { chart: TicketChart.name, instance: view.id, seq: noted.position.seq }, positioned: true })` confirms a commit at `#3` even when `owner` stayed `"Mina"`.',
+              },
+            ],
+          },
+          paragraph(
+            "See [Client Reads & Timeline](/docs/run-and-observe/client-reads-and-timeline) and [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) for cursor recovery, nested `Option` reads, and `awaitPresent`, [Views & RPC](/docs/views-and-rpc/overview) and [Effect UI & ChartUI](/docs/effect-ui/overview) for remote transport and UI binding, and [Observability](/docs/observability/overview) when you need end-to-end delivery provenance or cold storage inspection without waking idle instances.",
+          ),
+          paragraph(
+            "To test edge cases before deploying, run the exact same kernel in `Simulator.make(chart, options)`. No Activity or emit handlers execute, virtual time advances only when you call `advance` or `advanceTo` (`fireTimer` fires a timer immediately at the current virtual instant), and every operation returns a fresh immutable simulator value so you can branch competing races from one saved state. When investigating a live bug, `Simulator.fromSnapshot(TicketChart, frame, options)` forks any compatible decoded snapshot (passing `timers` bindings whenever timers are armed) into a local sandbox without touching the running instance. Keep one difference in mind: `fromSnapshot` restarts relative timer durations from its start instant and resolves absolute timer bindings to their specified UTC instant, whereas a recovering durable engine preserves the original committed deadlines.",
+          ),
+          paragraph(
+            "When targeted unit tests are not enough, add `ModelCheck` to explore reachable states within your bounds and return a concrete counterexample trace for deadlocks, broken invariants, or unfinished paths.",
+          ),
+          snippet(
+            "run-and-observe-lifecycle",
+            `import {
+  Query,
+  Rules,
+  Selection,
+  Simulator,
+  State,
+  Statechart,
+  StatechartEngine,
+  States,
+  View,
+} from "@radiantops/motive"
+import { Effect, Layer, Option, Result, Schema } from "effect"
+
+const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
+const AddNote = Schema.TaggedStruct("AddNote", { text: Schema.String })
+const Resolve = Schema.TaggedStruct("Resolve", {})
+const AssignedNotice = Schema.TaggedStruct("AssignedNotice", { assignee: Schema.String })
+const rules = Rules.of<typeof Ticket>()
+
+class Ticket extends State.Compound<Ticket>()("Ticket", { subject: Schema.String }) {
+  static states = States.make(() => [Unassigned, Assigned, Resolved])
+}
+class Unassigned extends State.Atomic<Unassigned>()("Unassigned") {
+  static rules = rules(this, ({ on }) => [
+    on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee, note: Option.none() })).emit(
+      AssignedNotice,
+      ({ event }) => ({ assignee: event.assignee }),
+    ),
+  ])
+}
+class Assigned extends State.Atomic<Assigned>()("Assigned", {
+  assignee: Schema.String,
+  note: Schema.Option(Schema.String),
+}) {
+  static rules = rules(this, ({ on }) => [
+    on(AddNote).update(Assigned, ({ event }) => ({ note: Option.some(event.text) })),
+    on(Resolve, Resolved, ({ state }) => state.assignee),
+  ])
+}
+class Resolved extends State.Done<Resolved>()("Resolved", Schema.String) {}
+
+const TicketChart = Statechart.make(Ticket, {
+  accepts: [Assign, AddNote, Resolve],
+  input: Schema.Struct({ subject: Schema.optionalKey(Schema.String) }),
+  init: ({ input }) => [new Ticket({ subject: input.subject ?? "Missing receipt" })],
+})
+
+const details = TicketChart.at(Assigned).select()
+const owner = TicketChart.at(Assigned).select(
+  Query.gen(function* () {
+    return (yield* Assigned).assignee
+  }),
+)
+const surface = View.make(TicketChart).withView("owner", owner, {
+  schema: Schema.String,
+  error: Schema.Never,
+})
+
+const live = TicketChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+
+export const lifecycle = Effect.gen(function* () {
+  // 1. Run: address an instance, start it, and send typed commands.
+  const client = (yield* TicketChart.client)(Statechart.id("42"))
+  const view = yield* View.client(surface, "42")
+  yield* client.start()
+  yield* client.send.Assign({ assignee: "Mina" })
+  const noted = yield* client.send.AddNote({ text: "Call after lunch" })
+
+  // 2. Persist & 3. Read: inspect the committed snapshot, scoped View, and timeline.
+  const frame = yield* client.snapshot
+  const trusted = Selection.option(details, frame)
+  const confirmed =
+    noted.outcome === "Handled"
+      ? yield* view.read("owner", {
+          after: { chart: TicketChart.name, instance: view.id, seq: noted.position.seq },
+          positioned: true,
+        })
+      : undefined
+  const history = yield* client.timeline({ fromSeq: 1, limit: 10 })
+
+  // 4. Rehearse: fork the live snapshot locally without touching Ticket/42.
+  const fork = yield* Simulator.fromSnapshot(TicketChart, frame)
+  const resolved = Result.getOrThrow(fork.send(Resolve.make({})))
+
+  return {
+    liveSeq: frame.seq,
+    trusted,
+    confirmed,
+    snapshotAtHead: history.entries.at(-1)?.snapshot,
+    forkStatus: resolved.snapshot._tag,
+  }
+}).pipe(Effect.provide(live), Effect.scoped)`,
+          ),
+        ],
+      },
+      {
+        id: "roadmap",
+        heading: "Lifecycle and operations roadmap",
+        blocks: [
+          paragraph(
+            "Follow each stage from live execution through persistence, reads, and rehearsal, then continue into production observability and incident operations.",
+          ),
+          {
+            _tag: "Table",
+            headers: ["Stage", "Topic", "What you get there"],
+            rows: [
+              [
+                "Run",
+                "[Engines](/docs/run-and-observe/engines)",
+                "Runnable Layer setups for Memory, Cluster plus SQLite or PostgreSQL, and the browser SharedWorker runtime.",
+              ],
+              [
+                "Run",
+                "[Choose an Engine](/docs/run-and-observe/choose-an-engine)",
+                "How to split an app across all three engines and retry commands safely with `PrimaryKey` after lost replies.",
+              ],
+              [
+                "Recover",
+                "[Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery)",
+                "Crash-before vs. crash-after commit boundaries, delta checkpoints, `stepRetention`, `RecoveryReadiness`, and `ProviderFence`.",
+              ],
+              [
+                "Recover",
+                "[Versioning & Migrations](/docs/versioning-and-migrations/overview) and [Infrastructure as Effects](/docs/deployment/overview)",
+                "Safe schema evolution across deploys (`Migration.Manifest`, `Migration.make`) and host deployment Layers.",
+              ],
+              [
+                "Read",
+                "[Client Reads & Timeline](/docs/run-and-observe/client-reads-and-timeline)",
+                "Startup rules, `Engine.Driver.changes` cursors, `ChangesHistoryGap` recovery, inclusive `client.timeline` paging, and causal `view.read`.",
+              ],
+              [
+                "Read",
+                "[Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives)",
+                "Compile-time `at()` and `when()` proofs, nested `Option<Option<T>>` reads, `awaitPresent`, and `ChartUI.render`.",
+              ],
+              [
+                "Read",
+                "[Views & RPC](/docs/views-and-rpc/overview) and [Effect UI & ChartUI](/docs/effect-ui/overview)",
+                "Authorized remote View transports (WebSocket, NDJSON, unary HTTP) and shared reactive UI subscriptions.",
+              ],
+              [
+                "Rehearse",
+                "[Simulation & Trace](/docs/run-and-observe/simulation-and-trace)",
+                "Immutable branching on `Simulator.make`, `Simulator.TraceEntry`, and forking retained snapshots via `Simulator.fromSnapshot`.",
+              ],
+              [
+                "Rehearse",
+                "[Virtual Time](/docs/run-and-observe/virtual-time) and [Activity & Child Outcomes](/docs/run-and-observe/activity-and-child-outcomes)",
+                "Deterministic timer advancement, tie-breaking, ref fencing, and injecting Activity or child completions without running handlers.",
+              ],
+              [
+                "Rehearse",
+                "[Model Checking](/docs/run-and-observe/model-checking)",
+                "Exhaustive state-space checks for deadlocks, invariants, and liveness with concrete counterexample witnesses.",
+              ],
+              [
+                "Observe & Operate",
+                "[Observability](/docs/observability/overview), [Inspect an Instance](/docs/observability/inspect-an-instance), [Explorer](/docs/observability/explorer), and [Operations](/docs/operations/overview)",
+                "End-to-end provenance and outbox tracking, cold storage inspection, visual timeline scrubbing, and authorized incident repair.",
+              ],
+            ],
+          },
         ],
       },
     ],

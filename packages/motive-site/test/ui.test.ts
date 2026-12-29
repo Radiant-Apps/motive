@@ -678,8 +678,9 @@ it("navigates published lessons with matching desktop and mobile outlines and li
       expect(get(nav + " [aria-current]").getAttribute("href")).toBe(href)
       expect(get(nav + ' .ms-outline a[href="#reads"]').textContent).toBe("Compare the reads")
     }
-    expect(text(".ms-lesson-intro .ms-eyebrow")).toBe(
-      catalog.curriculum.find((s) => s.id === lesson.sectionId)?.title,
+    const sectionTitle = catalog.curriculum.find((s) => s.id === lesson.sectionId)!.title
+    expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")?.textContent).toBe(
+      lesson.pageLayout === "hub" && sectionTitle === lesson.title ? undefined : sectionTitle,
     )
     expect(text(".ms-prose p")).toContain("unassigned")
     expect(text(".ms-prose figure figcaption")).toContain("perspective")

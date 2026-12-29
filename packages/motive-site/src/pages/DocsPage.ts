@@ -32,8 +32,10 @@ function blockView<Msg>(
   key: string,
   heading: string,
   layout: NonNullable<LessonDefinition["pageLayout"]>,
-  wrapMembers: boolean,
+  lessonId: string,
 ): View.Content<Msg> {
+  const overview = lessonId === "run-and-observe/overview"
+  const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   switch (block._tag) {
     case "Paragraph":
       return h.p(renderInline(h, block.text, wrapMembers))
@@ -63,10 +65,14 @@ function blockView<Msg>(
         .children(
           h.table.children(
             h.thead(
-              h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(renderInline(h, cell)))),
+              h.tr(
+                block.headers.map((cell) =>
+                  h.th.attr("scope", "col").children(renderInline(h, cell, overview)),
+                ),
+              ),
             ),
             h.tbody(
-              block.rows.map((row) =>
+              block.rows.map((row, rowIndex) =>
                 h.tr(
                   row.map((cell, index) =>
                     h.td
@@ -74,7 +80,11 @@ function blockView<Msg>(
                         "data-column",
                         layout === "story" ? undefined : plainText(block.headers[index] ?? ""),
                       )
-                      .children(renderInline(h, cell)),
+                      .children(
+                        overview && index === 0 && cell === block.rows[rowIndex - 1]?.[0]
+                          ? h.span.class("ms-repeated-label").children(renderInline(h, cell, true))
+                          : renderInline(h, cell, overview),
+                      ),
                   ),
                 ),
               ),
@@ -84,7 +94,11 @@ function blockView<Msg>(
     case "List":
       return (block.ordered ? h.ol : h.ul).children(
         block.items.map((item) =>
-          h.li(h.strong(renderInline(h, item.lead)), " ", renderInline(h, item.detail, wrapMembers)),
+          h.li(
+            h.strong(renderInline(h, item.lead, overview)),
+            " ",
+            renderInline(h, item.detail, wrapMembers),
+          ),
         ),
       )
     case "Explorable":
@@ -140,7 +154,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 lesson.id + ":" + section.id + ":" + i,
                 section.heading,
                 layout,
-                lesson.id === "run-and-observe/choose-an-engine",
+                lesson.id,
               ),
             ),
           ),
@@ -167,7 +181,8 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
             .class("ms-lesson-intro")
             .children(
               h.header.children(
-                h.div.class("ms-eyebrow").children(section.title),
+                (layout !== "hub" || section.title !== lesson.title) &&
+                  h.div.class("ms-eyebrow").children(section.title),
                 h.h1(lesson.title),
                 h.p.class("ms-deck").children(renderInline(h, lesson.deck)),
               ),
