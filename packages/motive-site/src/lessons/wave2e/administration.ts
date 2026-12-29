@@ -232,7 +232,7 @@ export function interrupt({ target, incidentId }: Engine.Incident, requestId: st
         heading: "Manifests, stableId, and release lineage",
         blocks: [
           paragraph(
-            "`Migration.formatVersion` is `1` in Motive 0.1.1. A `Migration.Manifest` captures state paths, IDs, fields, topology, mounts, and event addresses. `static stableId` preserves a state's identity across a class rename without automatically verifying decoders or rule changes.",
+            "`Migration.formatVersion` is `1` in Motive 0.1.2. A `Migration.Manifest` captures state paths, IDs, fields, topology, mounts, and event addresses. `static stableId` preserves a state's identity across a class rename without automatically verifying decoders or rule changes.",
           ),
           paragraph(
             "`Migration.versioned` attaches a `Migration.Lineage` (`{ release, build }`) to the manifest. List compatible peer releases in `readsMessagesFrom`, version Resource contracts with `providers`, and compare manifests deterministically via `Migration.canonical`.",

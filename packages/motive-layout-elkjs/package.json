@@ -1,6 +1,6 @@
 {
   "name": "@radiantops/motive-layout-elkjs",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "ELK layout provider for Motive state machine UI contracts",
   "keywords": [
     "effect",

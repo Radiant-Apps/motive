@@ -454,7 +454,7 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
 // "API" in llms-full.txt comes from LessonDefinition.symbols. Check namespace
 // members against the public declarations, including type-only exports, and
 // keep chart-specific receivers separate from library namespaces.
-it("resolves the published API metadata against Motive 0.1.1 and the example receivers", () => {
+it("resolves the published API metadata against Motive 0.1.2 and the example receivers", () => {
   const entryPoints = [
     "motive/dist/index",
     "motive/dist/driver",

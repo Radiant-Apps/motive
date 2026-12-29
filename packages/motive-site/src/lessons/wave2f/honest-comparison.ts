@@ -140,7 +140,7 @@ export const live = (
         },
         {
           _tag: "Table",
-          headers: ["Dimension", "Flat Effect reducer", "effect/workflow", "Motive 0.1.1"],
+          headers: ["Dimension", "Flat Effect reducer", "effect/workflow", "Motive 0.1.2"],
           rows: [
             [
               "Control flow",
@@ -186,7 +186,7 @@ export const live = (
         },
         {
           _tag: "Table",
-          headers: ["Dimension", "XState v5", "Motive 0.1.1"],
+          headers: ["Dimension", "XState v5", "Motive 0.1.2"],
           rows: [
             [
               "Pause and resume",

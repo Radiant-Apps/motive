@@ -2,6 +2,36 @@
 
 All notable changes to Motive are documented in this file.
 
+## 0.1.2
+
+### Core, runtime and queues
+
+- Bounded the in-memory engine (`mailboxCapacity`, default 4,096) and browser worker queues (inbox 4,096, 1,024 unanswered requests and 256 open streams per tab), returning `RequestCapacityExceeded` when full.
+- Bounded the Workbench command mailbox (default 256), coalescing queued scrubs, window requests and resizes and reporting `CommandCapacityExceeded` when full.
+- Batched durable SQL reads for oversized history, migration providers and parked owners, and locked migration heads from leaf to root before taking lifecycle locks.
+- Preserved mixed Activity defect and interruption causes across encoding failures, and sanitized internal details in provider and CLI error messages.
+- Gave explicit `Schema.Void` terminal states the same default constructor behavior as omitted terminal results while keeping their encoded field required.
+- Preserved verified migration aliases on decoded snapshots so Simulator forks keep retained timers bound to their original references across mount renames.
+- Exported inferred state machine, migration, runner and HTTP declaration types directly so re-exported definitions pass declaration emit across package boundaries.
+- Reported the original child sender when a held child outcome re-parks its parent on redrive.
+
+### Operator RPC, inspection and deployment
+
+- Added authorized `disposition` and `incident` reads to `@radiantops/motive-rpc` operator RPC and HTTP endpoints, with required host redaction for individual incident reads and preflight target checks that hide foreign-machine details on outbox redrives.
+- Fixed Workbench and inspection state-data diffs to compare encoded values structurally and qualify repeated state names with the shortest distinct path suffix.
+- Resolved configured browser origins before declaring AWS and Fly resources in `@radiantops/motive-alchemy`.
+
+### Linting and diagnostics
+
+- Moved the three opt-in diagnostics (`ListenerMustHaveSource`, `ShadowedHandler`, `UnconditionalSelfLoop`) to `@radiantops/motive-lint` (CLI flags, Oxlint rules, `analyzeChartSource`, and `@radiantops/motive-lint/graph`'s `analyzeChart`). Core `check` and `issues` remain available for 0.1.x compatibility.
+- Added recursive directory argument expansion and generated/dependency directory filtering to `motive-lint`.
+
+### Documentation and site
+
+- Expanded the browser, Workbench and HTTP package guides, and updated site lessons on durable recovery and `motive-lint` diagnostics.
+- Improved site keyboard navigation, accessible names and step descriptions relative to the live head.
+- Updated Monaco's DOMPurify dependency to `3.5.2`.
+
 ## 0.1.1
 
 ### Runtime and tools
