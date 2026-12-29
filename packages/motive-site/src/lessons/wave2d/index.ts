@@ -1,3 +1,4 @@
+import { depthAndRecursionQueries } from "./depthAndRecursionQueries.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
@@ -822,69 +823,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  page({
-    id: "recursive-systems/depth-and-recursion-queries",
-    title: "Depth & Recursion Queries",
-    deck: "Distinguish total ancestry depth (Query.ancestryDepth) from recursive group depth (Self.depth) and inspect RecursiveDepthExceeded refusals.",
-    summary:
-      "Compare depth counters inside a Wrapper parent, finish cleanly at depth 3, and inspect a refused depth-4 spawn request.",
-    keywords: ["wrapper", "ancestry", "refusal", "generation"],
-    symbols: ["Query.ancestryDepth", "Self.depth", "Query.option", "Children.MemberDefect", "Exit.die"],
-    diagnostics: ["ContractDepthRequiresRecursiveGroup", "RecursiveDepthExceeded"],
-    proseSections: [
-      {
-        id: "depth-boundary",
-        heading: "What happens when a spawn exceeds maximumDepth",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: 'The parent allocates a work `ref` before checking the depth limit. When the spawn exceeds `maximumDepth`, that slot settles immediately as refused with `Exit.die({ _tag: "RecursiveDepthExceeded", chart, maximumDepth, depth })`.',
-          },
-          {
-            _tag: "Callout",
-            tone: "guarantee",
-            title: "Refused slots never spawn a child instance",
-            text: "The parent receives `MemberDefect` with the member key, incident, and defect. Inspect the retained member row for the allocated `ref`. No child started, so `childOption` returns `None`. On a `.batch` family, a depth refusal also suppresses aggregate `.Done`.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "depth01",
-        title: "Wrapper depth vs. group-local Self.depth",
-        body: "In `Wrapper` (outside the recursive group), strict `Self.depth` throws `ContractDepthRequiresRecursiveGroup` while `Query.option(Self.depth)` returns `None`. Inside `WorkNode`, `Query.ancestryDepth` is `1` while `Self.depth` starts at `0`.",
-        focus: ["Query.option(Self.depth)", "Query.ancestryDepth"],
-        prompt: "Enter `WorkNode` under `Wrapper`.",
-        expected: "`Ancestry depth` is `1` and `Optional depth` is `Some(0)`.",
-        check: shows({ "Ancestry depth": "1", "Optional depth": "Some(0)" }),
-      },
-      {
-        program: "depth02",
-        title: "Clean base case at depth 3",
-        body: "Stopping at `depth < 3` completes all four instances with zero depth refusals.",
-        focus: ["depth < 3", "Query.ancestry"],
-        prompt: "Complete all four instances at depth 0 through 3.",
-        expected: "`Completed` is `4` and `Refusals` is `0`.",
-        check: shows({ Completed: "4", Refusals: "0" }),
-      },
-      {
-        program: "depth03",
-        title: "Trigger RecursiveDepthExceeded at depth 4",
-        body: "This batch always requests another child. After three valid spawns, the depth-4 request settles with `RecursiveDepthExceeded`, emits `MemberDefect`, creates no child instance, and suppresses aggregate `Done`.",
-        focus: ["on(Children.MemberDefect", "on(Children.Done"],
-        prompt: "Advance to the depth-4 refusal.",
-        expected:
-          "`Member` is `Settled`, `Outcome` is `MemberDefect`, `Child birth` is `None`, and `Aggregate Done` is `Suppressed`.",
-        check: shows({
-          Member: "Settled",
-          Outcome: "MemberDefect",
-          "Child birth": "None",
-          "Aggregate Done": "Suppressed",
-        }),
-      },
-    ],
-  }),
+  depthAndRecursionQueries,
   page({
     id: "recursive-systems/child-lifecycle-and-restart",
     title: "Child Lifecycle & Restart",

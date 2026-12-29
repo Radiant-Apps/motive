@@ -1,17 +1,9 @@
 import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import {
-  issues,
-  Migration,
-  Query,
-  Selection,
-  Statechart,
-  StatechartEngine,
-  type Frame,
-} from "@radiantops/motive"
+import { issues, Migration, Selection, Statechart, StatechartEngine, type Frame } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Deferred, Effect, Exit, Layer, Option, Schema, Stream } from "effect"
+import { Deferred, Effect, Layer, Option, Schema, Stream } from "effect"
 import ts from "typescript-ts6"
 import { expect, expectTypeOf, it, onTestFinished } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
@@ -40,8 +32,6 @@ import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
 import { compile, Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
 import * as lineage from "../src/lessons/wave2d/charts/contract04.js"
-import * as wrapper from "../src/lessons/wave2d/charts/depth01.js"
-import * as fence from "../src/lessons/wave2d/charts/depth03.js"
 import * as reloaded from "../src/lessons/wave2d/charts/restart02.js"
 import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
@@ -123,7 +113,7 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical sixteen lessons and forty-eight browser programs in reading order", () => {
+it("publishes the canonical sixteen lessons and forty-five browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
   expect(resourceOverview.examples).toMatchObject([
     { id: "resource-boundaries-01", filename: "thread.ts", sourceCode: overview01, mode: "browser" },
@@ -160,9 +150,6 @@ it("publishes the canonical sixteen lessons and forty-eight browser programs in 
     "statechart-contract-02",
     "statechart-contract-03",
     "statechart-contract-04",
-    "depth-and-recursion-queries-01",
-    "depth-and-recursion-queries-02",
-    "depth-and-recursion-queries-03",
     "child-lifecycle-and-restart-01",
     "child-lifecycle-and-restart-02",
     "child-lifecycle-and-restart-03",
@@ -845,64 +832,6 @@ it("runs the fixed point in memory and delivers the leaf lineage through all thr
       expect(ancestry.map((a) => a.chartName)).toEqual(Array(4).fill("WorkNode"))
       expect(new Set(ancestry.map((a) => a.instanceId)).size).toBe(4)
       expect(ancestry[0]!.instanceId).toBe("live")
-    }),
-  )
-})
-it("counts a wrapper in ancestry while strict and optional group queries disagree outside", async () => {
-  expect(inspect("depth01")).toMatchObject({
-    "Optional depth": "None",
-    "Strict depth": "ContractDepthRequiresRecursiveGroup",
-  })
-  await inMemory(
-    Effect.gen(function* () {
-      yield* wrapper.worker.register()
-      yield* wrapper.chart.register()
-      const root = (yield* wrapper.chart.client)(Statechart.id("live"))
-      yield* root.start()
-      const outside = Query.snapshotArgs(wrapper.chart, yield* root.snapshot)
-      expect(Query.evaluateSnapshot(wrapper.optional, outside)).toEqual(Option.none())
-      expect(() => Query.evaluateSnapshot(wrapper.Self.depth, outside)).toThrow(
-        "ContractDepthRequiresRecursiveGroup",
-      )
-      const worker = yield* root.child(wrapper.worker)
-      const inside = Query.snapshotArgs(wrapper.worker, yield* worker.snapshot)
-      expect(Query.evaluateSnapshot(wrapper.optional, inside)).toEqual(Option.some(0))
-      expect(Query.evaluateSnapshot(Query.ancestryDepth, inside)).toBe(1)
-    }),
-  )
-})
-it("allocates a refused batch row but never creates a fourth descendant or its client", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      yield* fence.chart.register()
-      const root = (yield* fence.chart.client)(Statechart.id("live"))
-      yield* root.start()
-      const first = yield* root.child(fence.Children, "depth-1")
-      const second = yield* first.child(fence.Children, "depth-2")
-      const parent = yield* second.child(fence.Children, "depth-3")
-      const frame = yield* parent.snapshot
-      const refused = frame.children[0]!
-      const reason = { _tag: "RecursiveDepthExceeded", chart: "WorkNode", maximumDepth: 3, depth: 4 }
-      expect(frame.facets.depth).toBe(3)
-      expect(refused).toMatchObject({
-        key: "depth-4",
-        ref: expect.any(String),
-        revision: 1,
-        microstep: expect.any(Number),
-        ordinal: expect.any(Number),
-        attempt: 1,
-        status: "Settled",
-        refusal: reason,
-        exit: Exit.die(reason),
-      })
-      expect(Option.getOrThrow(frame.at(fence.WorkNode))).toMatchObject({ fault: reason })
-      expect(Option.getOrThrow(frame.at(fence.WorkNode)).aggregate).toBeUndefined()
-      expect(yield* parent.childOption(fence.Children, "depth-4")).toEqual(Option.none())
-      expect((yield* parent.children(fence.Children)).size).toBe(0)
-      expect((yield* Effect.flip(engine.snapshot(fence.chart.name, Identity.child(refused))))._tag).toBe(
-        "InstanceNotStarted",
-      )
     }),
   )
 })

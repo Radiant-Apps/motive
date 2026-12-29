@@ -112,7 +112,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "recursive-systems/overview": async () =>
     (await import("../lessons/wave2d/recursiveOverview.js")).recursiveOverview,
   "recursive-systems/statechart-contract": resources,
-  "recursive-systems/depth-and-recursion-queries": resources,
+  "recursive-systems/depth-and-recursion-queries": async () =>
+    (await import("../lessons/wave2d/depthAndRecursionQueries.js")).depthAndRecursionQueries,
   "recursive-systems/child-lifecycle-and-restart": resources,
   "recursive-systems/mutually-recursive-groups": async () =>
     (await import("../lessons/wave2d/mutuallyRecursiveGroups.js")).mutuallyRecursiveGroups,
