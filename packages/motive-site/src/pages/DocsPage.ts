@@ -190,6 +190,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
             .children(
               h.header.children(
                 !lesson.opening &&
+                  lesson.id !== "events-and-transitions/match" &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&
