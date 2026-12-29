@@ -34,7 +34,7 @@ function button(h: UI, id: string, label = id, enabled = true, pressed?: boolean
     })
     .disabled(!enabled)
     .on("click", id)
-    .children(label)
+    .children(h.span(label))
 }
 
 function literal(value: unknown): string {
@@ -65,17 +65,18 @@ function evaluation(h: UI, cursor: Cursor) {
         h.strong("Query.Of requirements"),
         h.div(
           h.span("Strict (S): "),
-          query.strict.length
-            ? query.strict.map((name, i) =>
-                h.span.children(
-                  i > 0 && " | ",
-                  h.span.attr("data-ink", missing.includes(name) ? "error" : undefined).children(name),
-                ),
-              )
-            : "never",
+          h.span.children(
+            query.strict.length
+              ? query.strict.map((name, i) =>
+                  h.span.children(
+                    i > 0 && " | ",
+                    h.span.attr("data-ink", missing.includes(name) ? "error" : undefined).children(name),
+                  ),
+                )
+              : "never",
+          ),
         ),
-        h.div(h.span("Optional (O): "), query.optional.join(" | ") || "never"),
-        h.div(h.span("Event (E): "), "never"),
+        h.div(h.span("Optional (O): "), h.span(query.optional.join(" | ") || "never")),
       ),
     h.div
       .class("cq-verdict")
@@ -92,7 +93,7 @@ function evaluation(h: UI, cursor: Cursor) {
               .children(
                 results?.map((result, i) =>
                   h.div.children(
-                    results.length > 1 && h.small(query.expression.split("\n")[i]),
+                    query.resultNames && h.small(query.resultNames[i]),
                     h.div
                       .attr("data-ink", Option.isSome(result) ? "ok" : "muted")
                       .children(
@@ -146,12 +147,14 @@ const Panel = Html.component({
             button(h, "FinishPacking", "FinishPacking", collecting),
             button(h, "ReopenPacking", "ReopenPacking", ready),
             button(h, "Ship", "Ship", ready),
+          ),
+          h.div.class("cq-snapshot").children(
+            h.div
+              .class("cq-path")
+              .attr("role", "status")
+              .children(h.strong("Snapshot #" + snapshot.seq), h.div(path.join(" → "))),
             button(h, "Reset"),
           ),
-          h.div
-            .class("cq-path")
-            .attr("role", "status")
-            .children(h.strong("Snapshot #" + snapshot.seq), h.div(path.join(" → "))),
         ),
         h.div.class("cq-workspace").children(
           h.div.class("cq-state").children(

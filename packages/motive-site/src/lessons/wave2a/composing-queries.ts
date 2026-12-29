@@ -6,9 +6,9 @@ export const composingQueries = defineLesson({
   title: "Composing Queries",
   pageLayout: "reference",
   examplePrefix: "composing-queries",
-  deck: "Combine reusable Query values with Query.all, Query.map, Query.flatMap, Query.zip, and Query.zipWith, track strict and optional requirement unions across every channel, and know when Query.gen reads cleaner.",
+  deck: "Combine several reads into one Query. Choose `flatMap`, then `Items: []`. Why does the label still require `Packing`?",
   summary:
-    "Reference for 0.1.3 Query combinators: verified signatures, strict and optional requirement unions, empty tuples and records, and when to choose Query.gen over piped combinators.",
+    "Combine queries with map, flatMap, zip, zipWith and all. Try strict and optional reads at different anchors and compare the same reads in Query.gen.",
   keywords: [
     "composition",
     "combinators",
@@ -54,72 +54,88 @@ export const composingQueries = defineLesson({
   opening: [],
   proseSections: [
     {
+      id: "packing-list",
+      heading: "Which states must be active?",
+      blocks: [
+        {
+          _tag: "Explorable",
+          ...composingQueriesExplorable,
+          outcome:
+            'With no items, itemLabel returns "Empty" without reading warehouse. Its strict requirements still include Packing and Collecting. Only the Collecting anchor proves both active. At Packing, deskSummary reads Collecting optionally and returns "West (ready)" after FinishPacking. Ship exits Packing, so Selection.option returns None there. At PackingList, the empty tuple and record still return Some([]) and Some({}).',
+        },
+      ],
+    },
+    {
       id: "combinators",
       heading: "Combinators and signatures",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every `Query` is a lazy, synchronous read typed as `Query.Of<A, S = never, O = never, C = unknown, E = never>`. `A` is the output value, `S` is the union of strict state or family reads, `O` is the union of optional state or family reads, `C` is context, and `E` is the union of event reads. You can extract any channel in generic code with `Query.ResultOf`, `Query.StrictReadsOf`, `Query.OptionalReadsOf`, `Query.ContextOf`, and `Query.EventReadsOf`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Building a composed query never reads a snapshot or runs a generator. `Query.map`, `Query.flatMap`, `Query.zip`, and `Query.zipWith` are dual functions (via Effect `Function.dual`), so you can call them data-first or chain them through `.pipe(...)`. Every combinator preserves the read channels of its inputs according to the table below.",
+          text: "A Query reads synchronously when you evaluate it. In `Query.Of<A, S, O, C, E>`, A is the result and C is the context. The remaining parameters track strict reads (S), optional reads (O) and event reads (E).",
         },
         {
           _tag: "Table",
-          headers: ["Combinator", "Signature", "Requirement channels & behavior"],
+          headers: ["Combinator", "Signature", "Result and requirements"],
           rows: [
             [
-              "[Query.of](/docs/reference/overview)",
-              "`of<A>(value: A): Query.Of<A>`",
-              "Returns a constant value with `S = never`, `O = never`, and `E = never`. Safe at any anchor; useful for static record fields in `Query.all` or fallback arms in `Query.flatMap`.",
+              "`Query.of`",
+              "`of<A>(value: A): Of<A>`",
+              "Returns a constant with no read requirements. Use it for a fixed field or a fallback value.",
             ],
             [
               "[Query.map](/docs/data-and-queries/queries)",
-              "`map(q, f)` / `q.pipe(Query.map(f))` -> `Of<B, S, O, C, E>`",
-              "Transforms A to B synchronously against the same snapshot or step. Leaves S, O, C, and E untouched.",
+              "`map(q, f)` `q.pipe(Query.map(f))` `→ Of<B, S, O, C, E>`",
+              "Transforms the result from A to B. All four other parameters stay the same.",
             ],
             [
               "[Query.zip](/docs/data-and-queries/queries)",
-              "`zip(left, right)` / `left.pipe(Query.zip(right))` -> `Of<readonly [A, B], SL | SR, OL | OR, CL | CR, EL | ER>`",
-              "Evaluates left then right against the same reader, returning a readonly pair and unioning strict, optional, and event reads.",
+              "`zip(left, right)` `left.pipe(Query.zip(right))` `→ Combined<readonly [A, B], L | R>`",
+              "Reads left then right from the same snapshot or step and returns a readonly pair.",
             ],
             [
               "[Query.zipWith](/docs/data-and-queries/queries)",
-              "`zipWith(left, right, f)` / `left.pipe(Query.zipWith(right, f))` -> `Of<B, SL | SR, OL | OR, CL | CR, EL | ER>`",
-              "Evaluates left then right and passes both straight to `f(left, right)`. Unions S, O, and E without allocating an intermediate tuple.",
+              "`zipWith(left, right, f)` `left.pipe(Query.zipWith(right, f))` `→ Combined<B, L | R>`",
+              "Passes both results to `f` in order, without building a pair.",
             ],
             [
-              "[Query.all](/docs/data-and-queries/composing-queries)",
-              "`all<const C>(items: C)` -> `Of<{ readonly [K in keyof C]: ResultOf<C[K]> }, SUnion, OUnion, CUnion, EUnion>`",
-              "Preserves positional tuple types for arrays and readonly keyed records for objects. Unions S, O, and E across every entry; empty `[]` and `{}` infer never for all read channels.",
+              "`Query.all`",
+              "`all<const C>(items: C)` `→ Combined<{ readonly [K in keyof C]: ResultOf<C[K]> }, Queries<C>>`",
+              "Keeps each tuple position or record key and combines the requirements of all entries.",
             ],
             [
-              "[Query.flatMap](/docs/data-and-queries/composing-queries)",
-              "`flatMap(q, f)` / `q.pipe(Query.flatMap(f))` -> `Of<B, S | T, O | U, C & D, E | F>`",
-              "Evaluates q, picks a follow-up query with `f(a)`, and runs it on the same reader. Intersects context (C & D) and unions S, O, and E across every branch f can return.",
+              "`Query.flatMap`",
+              "`flatMap(q, f)` `q.pipe(Query.flatMap(f))` `→ Of<B, S | T, O | U, C & D, E | F>`",
+              "Runs the query chosen by `f` on the same reader. Unions the read requirements and intersects the contexts.",
             ],
             [
               "[Query.option](/docs/data-and-queries/query-option)",
-              "`option(subject)` -> `Of<Option<A>, never, S>`",
-              "Moves a single state, family, hierarchy helper (substate, substates, compound, parallel), or recursive depth read from S into O. Composed queries are rejected with `InvalidQuerySubject`.",
+              "`option(subject)` `→ Of<Option<A>, never, S>`",
+              "Moves one state, family or hierarchy read from S to O. Recursive depth has its own overload.",
             ],
             [
-              "[Query.substate](/docs/state-modeling/compound-states) / [Query.compound](/docs/state-modeling/compound-states)",
-              "`substate(C): Reference<ChildData<C>, Meta<C>>`; `compound(C): Reference<{ state, substate }, Meta<C>>`",
-              "Strict read of a compound state's active immediate child union, or parent paired with that child. Wrappable in `Query.option(...)` and composable with any combinator.",
+              "[Query.substate](/docs/state-modeling/compound-states) [Query.compound](/docs/state-modeling/compound-states)",
+              "`substate(C)` `→ Reference<ChildData<C>, Meta<C>>` `compound(C)` `→ Reference<{ state, substate }, Meta<C>>`",
+              "Reads the active child of a compound state, alone or paired with its parent.",
             ],
             [
-              "[Query.substates](/docs/state-modeling/parallel-states) / [Query.parallel](/docs/state-modeling/parallel-states)",
-              "`substates(P): Reference<Regions<P>, Meta<P>>`; `parallel(P): Reference<{ state, substates }, Meta<P>>`",
-              "Strict read of a parallel state's immediate region record, or parent paired with those regions. Wrappable in `Query.option(...)` and composable with any combinator.",
+              "[Query.substates](/docs/state-modeling/parallel-states) [Query.parallel](/docs/state-modeling/parallel-states)",
+              "`substates(P)` `→ Reference<Regions<P>, Meta<P>>` `parallel(P)` `→ Reference<{ state, substates }, Meta<P>>`",
+              "Reads the immediate regions of a parallel state as a record, alone or paired with their parent.",
             ],
             [
-              "[Query.gen](/docs/data-and-queries/query-gen) / [Query.fn](/docs/data-and-queries/query-fn)",
-              "`gen(() => Generator<Y, A>)`; `fn((...args) => Generator<Y, A>)`",
-              "Linear generator composition. Every Query implements `Symbol.iterator`, so yielding a composed query inside `Query.gen` or `Query.fn` merges its S, O, and E channels automatically.",
+              "[Query.gen](/docs/data-and-queries/query-gen) [Query.fn](/docs/data-and-queries/query-fn)",
+              "`gen(() => Generator<Y, A>)` `fn((...args) => Generator<Y, A>)`",
+              "Combines the requirements of every yielded read. The function form accepts arguments at the call site.",
             ],
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "The signatures use Motive’s internal shorthand `Combined<A, Q>` for a result of type A. It takes the union of each channel (S, O, C and E) across the input queries. For a pair, Q is `L | R`. For a collection, `Queries<C>` covers every entry.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "To inspect the five types in order, use `Query.ResultOf`, `Query.StrictReadsOf`, `Query.OptionalReadsOf`, `Query.ContextOf` and `Query.EventReadsOf`.",
         },
       ],
     },
@@ -129,25 +145,27 @@ export const composingQueries = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Strict reads (`S`) and optional reads (`O`) stay in separate channels all the way through composition. When you combine `warehouse` (`S: Packing`, `O: never`) with `Query.option(Collecting)` (`S: never`, `O: Collecting`) using `Query.zip`, `Query.zipWith`, `Query.all`, or `Query.flatMap`, the resulting query has `S: Packing` and `O: Collecting`. The optional read never weakens `Packing`, and the strict read never promotes `Collecting` to strict.",
+          text: "In `deskSummary`, `warehouse` requires `Packing` and the item count uses `Query.option(Collecting)`. Combining them with `Query.zipWith` keeps `Packing` strict and `Collecting` optional. After `FinishPacking`, the desk can still show the warehouse beside the word “ready”.",
         },
         {
           _tag: "Paragraph",
-          text: "At selection time, `.select(query)` checks both channels independently. Every state in `S | O` must belong to the chart (`ReadMustBelongToChart` if a foreign state slips in), while only states in `S` must be provably active at the chosen anchor (otherwise TypeScript fails with `StrictReadMustBeProvablyActive`). Because `deskSummary` below keeps `Collecting` in `O` and only `Packing` in `S`, anchoring it at `Packing` compiles and keeps returning `Option.some(...)` after `FinishPacking` enters `Ready`.",
+          text: "At `.select(query)`, both sets of states must belong to the chart (`ReadMustBelongToChart`). The anchor must also prove every strict state active (`StrictReadMustBeProvablyActive`). See [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) for how an inactive anchor affects the result.",
         },
         {
           _tag: "Paragraph",
-          text: '`Query.flatMap` is the one combinator whose runtime execution and compile-time requirements can diverge. Suppose `itemLabel` reads `itemCount` (`S: Collecting`) and returns `Query.of("Empty")` when `count === 0`, or `Query.map(warehouse, ...)` (`S: Packing`) when items exist. When `Collecting.items` is empty, `warehouse` never runs at runtime. At compile time, TypeScript cannot know which branch a snapshot will take, so `Query.flatMap` unions the requirements of every branch `f` can return (`S: Packing | Collecting`). The same rule applies if one branch reads a state strictly while another reads it optionally: the strict branch puts that state into `S`, so the anchor must prove it active.',
+          text: 'In `itemLabel`, `Query.flatMap` reads `itemCount` first. An empty list takes the `Query.of("Empty")` branch and skips `warehouse`. TypeScript still requires `Packing | Collecting` because it counts reads from both branches. An early return in `Query.gen` skips the same read and keeps the same requirements.',
+        },
+        {
+          _tag: "Subheading",
+          text: "What can be optional?",
         },
         {
           _tag: "Paragraph",
-          text: "Only individual `Reference` reads can be passed to `Query.option`: a state class, a family site or `Query.each(family)`, a hierarchy read (`Query.substate`, `Query.substates`, `Query.compound`, `Query.parallel`), or recursive `Self.depth`. Passing a composed query like `Query.all(...)` or `Query.of(1)` to `Query.option` fails typechecking and throws `InvalidQuerySubject` at runtime because a multi-state query has no single absent subject. Wrap the uncertain leaf in `Query.option(...)` first, then compose it with `map`, `zip`, `zipWith`, `all`, or `flatMap`. See [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) for outer vs. inner `Option` behavior at read time.",
+          text: "Wrap the individual read before composing it. `Query.option` accepts a state, a family site, `Query.each(family)` or a hierarchy read. TypeScript rejects `Query.option(fields)` because the combined record has no single subject.",
         },
         {
-          _tag: "Explorable",
-          ...composingQueriesExplorable,
-          outcome:
-            'Toggling Collecting.items between ["label", "seal"] and [] reaches both branches of Query.flatMap ("2 items in West" vs. "Empty") while keeping Strict: Packing | Collecting. Sending FinishPacking moves to Ready, where strict Collecting queries return Option.none() while the mixed Query.zipWith(warehouse, Query.option(Collecting), ...) anchored at Packing stays Option.some("West (ready)"). Sending Ship exits Packing so deskSummary returns Option.none(), while empty Query.all([]) and Query.all({}) anchored at PackingList keep returning Option.some([]) and Option.some({}). Anchoring a strict Collecting query at Packing or PackingList is rejected at compile time with StrictReadMustBeProvablyActive.',
+          _tag: "Paragraph",
+          text: "Recursive depth is a separate case. Both `Self.depth` and `Query.option(Self.depth)` have `S = O = never`. The optional form returns `Some(0)` at the recursive root and `None` outside its group. The depth overload accepts `Query.Of<number>`, so `Query.option(Query.of(1))` compiles. The call throws `InvalidQuerySubject` because the constant has no registered reference.",
         },
         {
           _tag: "Code",
@@ -246,13 +264,15 @@ export const labelSelection = PackingListChart.at(Collecting).select(itemLabel)
 export const deskSelection = PackingListChart.at(Packing).select(deskSummary)
 
 // Strict: never, Optional: never (valid at any active anchor, including root)
-export const emptyTupleSelection = PackingListChart.at(PackingList).select(Query.all([]))
-export const emptyRecordSelection = PackingListChart.at(PackingList).select(Query.all({}))
+export const emptyTuple = Query.all([])
+export const emptyRecord = Query.all({})
+export const emptyTupleSelection = PackingListChart.at(PackingList).select(emptyTuple)
+export const emptyRecordSelection = PackingListChart.at(PackingList).select(emptyRecord)
 
 // StrictReadMustBeProvablyActive<"Collecting", "perspective">
 // export const illegal = PackingListChart.at(Packing).select(itemLabel)`,
           caption:
-            "`deskSummary` compiles at `Packing` because `Collecting` stays in the optional channel. Uncomment the last line: `itemLabel` puts `Collecting` in the strict channel, so TypeScript rejects anchoring it at `Packing`.",
+            "`deskSummary` compiles at `Packing` because `Collecting` stays in the optional channel. Uncomment the last line. `itemLabel` puts `Collecting` in the strict channel, so TypeScript rejects anchoring it at `Packing`.",
         },
       ],
     },
@@ -262,15 +282,11 @@ export const emptyRecordSelection = PackingListChart.at(PackingList).select(Quer
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`Query.all` declares its collection parameter as `<const C extends readonly Any[] | Readonly<Record<string, Any>>>`. The `const` modifier keeps tuple positions and literal record keys intact without writing `as const`. For example, `Query.all([orderId, itemCount])` returns `Query.Of<readonly [string, number], ...>`, and `Query.all({ phase, orderId, warehouse, itemCount })` returns a readonly record with those four exact keys.",
+          text: "`Query.all` preserves tuple positions and record keys without `as const`. For example, `scannerTuple` returns a `readonly [string, number]`. With no entries to read, S, O, C and E all reduce to `never`. The result type is `readonly []` for `Query.all([])` and `{}` for `Query.all({})`.",
         },
         {
           _tag: "Paragraph",
-          text: "Empty collections are valid and follow the same projection rules without special cases. In `Query.all([])`, `C[number]` is `never`, so every requirement channel (`StrictReadsOf`, `OptionalReadsOf`, and `EventReadsOf`) collapses to `never`, and the return type is `Query.Of<readonly [], never, never, never, never>`. In `Query.all({})`, `C[keyof C]` is `never`, giving `Query.Of<{}, never, never, never, never>`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "At runtime, `Query.all([])` produces a fresh `[]` and `Query.all({})` produces a fresh `{}` on each evaluation. Because neither carries any state or event requirements, both compile under any perspective in the chart (`PackingList`, `Packing`, `Collecting`, `Ready`, or `Shipped`), and `Selection.option` returns `Option.some([])` or `Option.some({})` whenever that anchor is active (and `Option.none()` only if the anchor itself is inactive).",
+          text: "Each evaluation creates a fresh tuple or record. Try `Ship` after `FinishPacking`. At `PackingList`, the selections still give `Some([])` and `Some({})`. Move the anchor to `Packing` and both give `None` because that state has exited.",
         },
       ],
     },
@@ -280,7 +296,7 @@ export const emptyRecordSelection = PackingListChart.at(PackingList).select(Quer
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Combinators and generators compile to the same `Query.Of` type with identical static checking, so pick whichever makes the data flow easiest to scan.",
+          text: "A generator preserves the strict, optional and event requirements of its reads. Its context can differ. A generator that yields `Query.all([])` has context `unknown`, while the empty tuple query itself has context `never`.",
         },
         {
           _tag: "List",

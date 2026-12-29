@@ -136,6 +136,7 @@ interface Combinator {
   readonly id: string
   readonly label: string
   readonly expression: string
+  readonly resultNames?: readonly string[]
   readonly strict: readonly Anchor[]
   readonly optional: readonly Anchor[]
   readonly selections: Partial<Record<Anchor, readonly Read[]>>
@@ -146,24 +147,26 @@ interface Combinator {
 export const combinators = [
   {
     id: "all-record",
-    label: "Query.all (record)",
-    expression: "Query.all({ phase, orderId, warehouse, itemCount })",
+    label: "all (record)",
+    expression: "const fields = Query.all({ phase, orderId, warehouse, itemCount })",
     strict: ancestry,
     optional: [],
     selections: { Collecting: [collecting.select(fields)] },
   },
   {
     id: "all-tuple",
-    label: "Query.all (tuple) / zip",
-    expression: "Query.all([orderId, itemCount])\nQuery.zip(orderId, itemCount)",
+    resultNames: ["scannerTuple", "zippedPair"],
+    label: "all (tuple) / zip",
+    expression:
+      "const scannerTuple = Query.all([orderId, itemCount])\nconst zippedPair = Query.zip(orderId, itemCount)",
     strict: ["PackingList", "Collecting"],
     optional: [],
     selections: { Collecting: [collecting.select(scannerTuple), collecting.select(zippedPair)] },
   },
   {
     id: "map",
-    label: "Query.map",
-    expression: `fields.pipe(Query.map(
+    label: "map",
+    expression: `const formatted = fields.pipe(Query.map(
   ({ phase, orderId, warehouse, itemCount }) =>
     \`\${orderId} · \${warehouse} · \${itemCount} items · \${phase}\`
 ))`,
@@ -173,8 +176,8 @@ export const combinators = [
   },
   {
     id: "flatMap",
-    label: "Query.flatMap",
-    expression: `Query.flatMap(itemCount, (count) =>
+    label: "flatMap",
+    expression: `const itemLabel = Query.flatMap(itemCount, (count) =>
   count === 0 ? Query.of("Empty")
     : Query.map(warehouse, (name) => \`\${count} items in \${name}\`)
 )`,
@@ -184,8 +187,9 @@ export const combinators = [
   },
   {
     id: "zipWith-mixed",
-    label: "Query.zipWith + option",
-    expression: `Query.zipWith(warehouse, Query.option(Collecting),
+    label: "zipWith + option",
+    expression: `const deskSummary = Query.zipWith(
+  warehouse, Query.option(Collecting),
   (name, collecting) => Option.match(collecting, {
     onNone: () => \`\${name} (ready)\`,
     onSome: ({ items }) => \`\${name} (\${items.length} items)\`,
@@ -197,8 +201,9 @@ export const combinators = [
   },
   {
     id: "all-empty",
-    label: "Query.all ([]) / ({})",
-    expression: "Query.all([])\nQuery.all({})",
+    resultNames: ["emptyTuple", "emptyRecord"],
+    label: "all ([]) / ({})",
+    expression: "const emptyTuple = Query.all([])\nconst emptyRecord = Query.all({})",
     strict: [],
     optional: [],
     selections: {

@@ -44,10 +44,19 @@ it("preserves separate read channels and positional types through composition", 
   expectTypeOf<Query.ContextOf<Empty>>().toBeNever()
   expectTypeOf<Query.ResultOf<typeof emptyTuple>>().toEqualTypeOf<readonly []>()
   expectTypeOf<Query.ResultOf<typeof emptyRecord>>().toEqualTypeOf<{}>()
+  const generated = Query.gen(function* () {
+    return yield* emptyTuple
+  })
+  expectTypeOf<Query.ContextOf<typeof generated>>().toBeUnknown()
+  expectTypeOf<Query.StrictReadsOf<typeof generated>>().toBeNever()
+  expectTypeOf<Query.OptionalReadsOf<typeof generated>>().toBeNever()
+  expectTypeOf<Query.EventReadsOf<typeof generated>>().toBeNever()
   // @ts-expect-error StrictReadMustBeProvablyActive<"Collecting", "perspective">
   PackingListChart.at(Packing).select(itemLabel)
   // @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "perspective">
   PackingListChart.at(PackingList).select(deskSummary)
+  // The numeric overload accepts this, but only depth has a registered reference.
+  expect(() => Query.option(Query.of(1))).toThrow("InvalidQuerySubject")
   // @ts-expect-error A composed record is not an individual read.
   expect(() => Query.option(fields)).toThrow("InvalidQuerySubject")
 })
@@ -125,20 +134,28 @@ it("reports only unproven strict reads and never evaluates an invalid selection"
     }
 })
 
-it("publishes one indexed reference lab and links every combinator to a real lesson", () => {
+it("opens with one indexed lab and links to other lessons", () => {
   const site = createSiteCatalog()
   const lesson = site.getLesson("data-and-queries/composing-queries")!
   expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   const labs = blocks.filter((b) => b._tag === "Explorable")
   expect(labs).toHaveLength(1)
+  expect(blocks[0]).toBe(labs[0])
+  const listing = blocks.find((b) => b._tag === "Code")!.code
+  for (const { expression } of combinators) {
+    expect(expression).toMatch(/^const \w+ = /u)
+    for (const [binding] of expression.matchAll(/^const \w+ = /gmu)) expect(listing).toContain(binding)
+  }
   const { outcome } = labs[0]!
   expect(buildSearchIndex(site).records.some((r) => r.body.includes(plainText(outcome)))).toBe(true)
   const { summary, full } = generateLlmsTxt(site)
   expect(summary).toContain(outcome)
   expect(full).toContain(outcome)
   expect(blocks.find((b) => b._tag === "Table")?.rows).toHaveLength(10)
-  const paths = site.lessons.map((l) => "/docs/" + l.sectionId + "/" + l.slug)
+  const paths = site.lessons
+    .filter((l) => l.id !== lesson.id)
+    .map((l) => "/docs/" + l.sectionId + "/" + l.slug)
   for (const [, path] of JSON.stringify(blocks).matchAll(/\]\((\/docs\/[^)]+)\)/gu))
     expect(paths).toContain(path)
 })
