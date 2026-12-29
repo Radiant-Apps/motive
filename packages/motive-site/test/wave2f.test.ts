@@ -427,14 +427,20 @@ it.each([
     }
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     function checkPeer() {
-      expect([...ui.keys()]).toEqual(["routing-routes-and-surface.ts", "effect-ui-01", "effect-ui-02"])
-      for (const [id, code] of ui) write(id + ".ts", code)
+      expect([...ui.keys()]).toEqual([
+        "routing-routes-and-surface.ts",
+        "routing-chartui-wiring.ts",
+        "effect-ui-01",
+        "effect-ui-02",
+      ])
+      const filename = (id: string) => (id.endsWith(".ts") ? id : id + ".ts")
+      for (const [id, code] of ui) write(filename(id), code)
       const peer = compile()
       expect(peer.status).not.toBe(0)
       expect(peer.diagnostics.trim()).toMatch(
         /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
       )
-      for (const id of ui.keys()) rmSync(join(dir, id + ".ts"))
+      for (const id of ui.keys()) rmSync(join(dir, filename(id)))
     }
     if (compiler === "typescript-ts6") checkPeer()
     write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))

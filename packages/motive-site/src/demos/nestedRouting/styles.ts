@@ -1,14 +1,18 @@
 export const styles = `@layer site-components {
  @scope ([data-lesson="recipes/nested-routing"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
   .ms-lesson-article .ms-lesson-prose { max-inline-size: 896px; margin-block-start: 1.5rem; }
-  .ms-prose :is(p,li) a { display: inline-block; min-block-size: 24px; }
+  .ms-prose :is(p,li) a { display: inline; padding-block: 3px; text-underline-offset: 3px; box-decoration-break: clone; overflow-wrap: normal; }
   .ms-prose > section + section { padding-block-start: 2rem; border-block-start: 1px solid var(--ms-hairline); }
-  .ms-prose > p + section { margin-block-start: 2rem; }
+  .ms-lesson-prose .ms-prose .ms-inline-code { overflow-wrap: normal; word-break: normal; }
   .ms-lesson-prose h2 { font-size: clamp(23px,2.1vw,29px); letter-spacing: -.025em; max-inline-size: 42ch; }
-  .ms-lesson-prose .ms-prose :is(p,ol,ul) { max-inline-size: 72ch; font-size: clamp(16px,1.2vw,17px); line-height: 1.56; }
+  .ms-lesson-prose .ms-prose :is(p,ol,ul) { max-inline-size: 66ch; font-size: clamp(16px,1.2vw,17px); line-height: 1.56; }
+  .ms-lesson-prose .ms-prose .ms-inline-code:not(:has(wbr)) { white-space: nowrap; }
+  .ms-lesson-prose figure .ms-source [data-token=punct] { display: inline-block; text-indent: 0; }
+  .ms-lesson-prose figure .ms-source [data-token] { overflow-wrap: normal; }
   .ms-prose li + li { margin-block-start: 1em; }
   .ms-prose li::marker { color: var(--ms-accent); font-weight: 620; }
-  .ms-lesson-prose .ms-table-scroll :is(th,td) { min-inline-size: 0; overflow-wrap: anywhere; }
+  .ms-lesson-prose .ms-table-scroll :is(th,td) { min-inline-size: 0; overflow-wrap: break-word; }
+  .ms-lesson-prose .ms-prose .ms-table-scroll { max-inline-size: none; }
   .ms-lesson-prose .ms-table-scroll td:first-child { font-weight: 620; }
   .ms-lesson-prose .ms-prose figure { max-inline-size: none; }
   .nr-instrument {
@@ -17,7 +21,7 @@ export const styles = `@layer site-components {
     margin-block-start: 1.6rem; background: var(--ms-surface); border: 1px solid var(--ms-hairline);
     border-radius: var(--ms-radius); box-shadow: var(--ms-shadow);
     font: 500 15px/1.5 var(--ms-font); font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere; text-wrap: pretty;
+    overflow-wrap: normal; text-wrap: pretty;
   }
   .nr-instrument :is(button,code,dd,dl,dt,h3) { min-inline-size: 0; margin: 0; }
   .nr-instrument h3 { font: 650 19px/1.28 var(--ms-font); text-wrap: balance; }
@@ -36,16 +40,22 @@ export const styles = `@layer site-components {
     border: 1px solid var(--ms-border); border-radius: var(--ms-key); box-shadow: var(--ms-key-shadow);
     scroll-margin-block: calc(var(--ms-header) + 16px) 24px;
   }
-  .nr-heading button { color: var(--ms-ink-muted); background: none; box-shadow: none; border-color: transparent; }
+  .nr-heading button { color: var(--ms-ink-muted); background: none; box-shadow: none; border-color: var(--ms-hairline); }
   .nr-instrument button:disabled { background: var(--ms-well); color: var(--ms-ink-muted); border-style: dashed; box-shadow: none; }
-  .nr-instrument button:enabled:is(:hover,:focus-visible) { border-color: var(--ms-accent); background: var(--ms-accent-subtle); color: var(--ms-accent); }
+  .nr-instrument button:enabled:is(:hover,:focus-visible,[aria-current=page]) { border-color: var(--ms-accent); background: var(--ms-accent-subtle); color: var(--ms-accent); }
   .nr-instrument button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
   .nr-instrument button:enabled[aria-pressed=true] { background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent); }
+  .nr-instrument button[aria-pressed] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .nr-instrument button[aria-pressed=false] { padding-inline: 21px; }
-  .nr-instrument button[aria-pressed=true]::before { content: "✓" / ""; display: inline-block; inline-size: 18px; flex: none; }
+  .nr-instrument button[aria-pressed=true]::before { content: "✓" / ""; display: inline-block; inline-size: 12px; flex: none; }
+  .nr-instrument dd { text-wrap: balance; }
+  .nr-html { display: inline-block; }
   .nr-instrument :is(dd,.nr-top span) { font: 500 13px/1.55 var(--ms-mono); }
   .nr-instrument dt { color: var(--ms-ink-muted); font: 550 13px/1.5 var(--ms-font); margin-block-end: 3px; }
   .nr-instrument dl { display: grid; gap: 13px; }
+  .nr-summary { padding: 10px var(--pad); border-block-start: 1px solid var(--ms-hairline); background: var(--ms-well); font-size: 14px; }
+  .nr-caption { padding: 9px var(--pad); color: var(--ms-ink-muted); font-size: 13px; }
+  .nr-instrument [data-tone=neutral] { color: var(--ms-ink-muted); }
   .nr-instrument [data-tone=ok] { color: var(--ms-ok); }
   .nr-instrument [data-tone=error] { color: var(--ms-error); }
   .nr-instrument [data-tone=warn] { color: var(--ms-warn); }
@@ -54,7 +64,13 @@ export const styles = `@layer site-components {
   .nr-lane { min-inline-size: 0; display: flex; flex-direction: column; gap: 18px; }
   .nr-lane .nr-bar { margin-block-start: auto; }
   .nr-lane + .nr-lane { border-inline-start: 1px solid var(--ms-hairline); }
-  .nr-lanes .nr-lane button { padding-inline: 9px; font-size: 13px; }
+  .nr-lanes .nr-lane button { padding-inline: 6px; font-size: 13px; }
+  @container nr (width >= 720px) {
+    .nr-lanes .nr-lane { padding-inline: 14px; gap: 12px; }
+    .nr-lanes .nr-bar { gap: 5px; }
+    .nr-controls,.nr-owner { padding-block: 12px; }
+    .nr-controls { gap: 8px; }
+  }
   @container nr (width < 720px) {
     .nr-lanes { grid-template-columns: minmax(0,1fr); }
     .nr-lanes .nr-lane + .nr-lane { border-inline-start: none; border-block-start: 1px solid var(--ms-hairline); }
@@ -69,10 +85,13 @@ export const styles = `@layer site-components {
   }
   @media (forced-colors: active) {
     .nr-instrument { border-radius: 0; }
-    .nr-instrument, .nr-instrument * { forced-color-adjust: none; color: CanvasText !important; background: Canvas; border-color: CanvasText !important; box-shadow: none; }
-    .nr-instrument button:enabled, .nr-instrument button:enabled:is(:hover,:focus-visible) { color: CanvasText !important; background: Canvas; outline-color: CanvasText; }
-    .nr-instrument button:disabled { color: GrayText !important; background: Canvas; }
-    .nr-instrument button:enabled[aria-pressed=true] { color: SelectedItemText !important; background: SelectedItem; }
+    .nr-location code { color: CanvasText; }
+    .nr-instrument button:enabled { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
+    .nr-instrument button:disabled { color: GrayText; border-color: GrayText; background: ButtonFace; }
+    .nr-instrument button:enabled:is([aria-pressed=true],[aria-current=page]) {
+      forced-color-adjust: none; background: SelectedItem; color: SelectedItemText; border-color: Highlight; box-shadow: none;
+    }
+    .nr-instrument button:enabled:is(:hover,:focus-visible) { border-color: Highlight; outline: 2px solid Highlight; outline-offset: 3px; }
   }
  }
 }`

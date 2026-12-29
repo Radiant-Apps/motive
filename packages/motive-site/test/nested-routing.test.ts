@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs"
-import { Effect } from "effect"
+import { Effect, Exit, Schema, Scope } from "effect"
+import { Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, it } from "vitest"
+import { nestedRoutingExplorables } from "../src/demos/NestedRoutingExplorables.js"
 import { hydrateTicket, initialServer, serverPass } from "../src/demos/nestedRouting/hydration.js"
 import { createRoutingSession, notesUrl } from "../src/demos/nestedRouting/model.js"
 import { routing } from "../src/lessons/wave2f/nested-routing.js"
@@ -40,77 +42,81 @@ it("replaces a filter, pops through earlier URLs and refuses invalid destination
   )
 })
 
-it("keeps a shared note and positioned assignment across Back and isolates ticket 99", async () => {
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { dispatch } = yield* createRoutingSession
-        yield* dispatch("type")
-        const assigned = yield* dispatch("assign")
-        expect(assigned.receipt).toBe('Handled #2 · banner #2 {"id":"42","who":"Sam"}')
-        const retained = {
-          ticketStatus: "Running #2",
-          ticketPath: "Working.Assigned",
-          draftStatus: "Running #2",
-          leaf: { _tag: "Dirty", text: "Call customer after deploy", edits: 1 },
-        }
-        expect(yield* dispatch("back")).toMatchObject({
-          ...retained,
-          draftSubscribers: 0,
-          ticketSubscribers: 1,
-        })
-        expect(yield* dispatch("back")).toMatchObject({
-          ...retained,
-          draftSubscribers: 0,
-          ticketSubscribers: 0,
-        })
-        expect(yield* dispatch(notesUrl("99"))).toMatchObject({
-          id: "99",
-          leaf: { _tag: "Clean" },
-          ticketPath: "Working.Unassigned",
-          receipt: undefined,
-        })
-        expect(yield* dispatch(notesUrl("42"))).toMatchObject({
-          ...retained,
-          draftSubscribers: 1,
-          ticketSubscribers: 1,
-        })
-        expect((yield* dispatch("pause")).receipt).toBe("Handled #3 · banner #3 None")
-        expect((yield* dispatch("resume")).receipt).toBe('Handled #4 · banner #4 {"id":"42","who":"Sam"}')
-        expect((yield* dispatch("clear")).leaf?._tag).toBe("Clean")
-      }),
-    ),
-  )
+const Lab = Html.component({
+  name: "RoutingTest",
+  props: Schema.Struct({}),
+  model: Schema.Null,
+  message: Schema.Never,
+  restore: false,
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) => h.main(nestedRoutingExplorables.lifetimes.render(h, "lab")),
 })
 
-it("interrupts a route draft and creates a fresh instance on return", async () => {
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { dispatch } = yield* createRoutingSession
-        yield* dispatch("route")
-        yield* dispatch("type")
-        expect((yield* dispatch("filter")).leaf?._tag).toBe("Dirty")
-        expect((yield* dispatch(notesUrl("42"))).leaf?._tag).toBe("Dirty")
-        expect((yield* dispatch("back")).leaf?._tag).toBe("Dirty")
-        expect(yield* dispatch("back")).toMatchObject({
-          draftStatus: "Interrupted #3",
-          draftSubscribers: 0,
-        })
-        expect(yield* dispatch(notesUrl("42"))).toMatchObject({
-          draftStatus: "Running #1",
-          leaf: { _tag: "Clean" },
-        })
-        yield* dispatch("type")
-        yield* dispatch(notesUrl("99"))
-        expect(yield* dispatch("back")).toMatchObject({
-          id: "42",
-          draftStatus: "Running #1",
-          leaf: { _tag: "Clean" },
-        })
-      }),
-    ),
-  )
+it("mounts a borrowed Notes view and releases the private draft on Back and ticket changes", async () => {
+  const scope = Scope.makeUnsafe()
+  const host = document.createElement("div")
+  document.body.append(host)
+  try {
+    const rendered = await Effect.runPromise(HtmlServer.renderToHtml(Lab, {}))
+    host.innerHTML = rendered.html
+    const root = await Effect.runPromise(
+      HtmlHydrate.hydrateEffect(Lab, Effect.succeed({}), host, rendered.state).pipe(Scope.provide(scope)),
+    )
+    await Effect.runPromise(root.adopted)
+    const control = (key: string) => host.querySelector<HTMLButtonElement>('[data-command="' + key + '"]')
+    const lanes = () => host.querySelectorAll(".nr-lanes .nr-lane")
+    const draft = () => lanes()[1]?.textContent
+    const click = async (key: string, expected: string) => {
+      await expect.poll(() => control(key)?.disabled).toBe(false)
+      control(key)!.click()
+      await expect.poll(() => host.textContent).toContain(expected)
+    }
+    await expect.poll(() => control("type")?.disabled).toBe(false)
+    const summary = host.querySelector('[role="status"]')
+    expect(host.querySelectorAll('[role="status"]')).toHaveLength(1)
+    expect(control(notesUrl("42"))?.getAttribute("aria-current")).toBe("page")
+    await click("type", "1 edit")
+    await click("assign", 'Handled #2 · banner #2 { "id": "42", "who": "Sam" }')
+    await click("back", "DetailView(42)")
+    expect(draft()).toContain("Dirty")
+    expect(draft()).toContain("Unmounted")
+    expect(summary).toBe(host.querySelector('[role="status"]'))
+    expect(summary?.textContent).toContain("resident draft Dirty")
+    await click("back", "dropped on Inbox")
+    await click(notesUrl("99"), "NotesView(99)")
+    await expect.poll(draft).toContain("Clean")
+    await click(notesUrl("42"), "NotesView(42)")
+    await expect.poll(draft).toContain("1 edit")
+    await click("pause", "Handled #3 · banner #3 None")
+    await click("resume", 'Handled #4 · banner #4 { "id": "42", "who": "Sam" }')
+    await click("assign", '"who": "Ada"')
+    await click("assign", '"who": "Sam"')
+    await click("route", "Clean")
+    await click("type", "1 edit")
+    await click("filter", "Filter: all")
+    expect(draft()).toContain("Dirty")
+    const active = notesUrl("42", "all")
+    expect(control(active)?.getAttribute("aria-current")).toBe("page")
+    await click(active, "Filter: all")
+    await click("back", "NotesView(99)")
+    await expect.poll(draft).toContain("Clean")
+    await click("type", "1 edit")
+    await click("back", "Interrupted #3")
+    expect(draft()).toContain("Released")
+    await click(notesUrl("42"), "NotesView(42)")
+    await expect.poll(draft).toContain("Clean")
+    await click("shared", "1 edit")
+    await click("clear", "Clean")
+    await click("type", "1 edit")
+    await click("Reset", "No commands yet")
+    await expect.poll(() => control("type")?.disabled).toBe(false)
+    expect(draft()).toContain("Clean")
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void))
+    host.remove()
+  }
 })
 
 it("renders the positioned preview with no draft birth", async () => {

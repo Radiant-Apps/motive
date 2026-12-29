@@ -41,7 +41,8 @@ function blockView<Msg>(
       lessonId === "operations/overview" ||
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "lint/overview" ||
-      lessonId === "observability/explorer"
+      lessonId === "observability/explorer" ||
+      lessonId === "recipes/nested-routing"
     )
       return renderInline(h, text, "identifiers")
     if (lessonId === "versioning-and-migrations/migrations" || lessonId === "events-and-transitions/on")

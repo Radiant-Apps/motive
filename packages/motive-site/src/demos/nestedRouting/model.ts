@@ -8,11 +8,10 @@ import {
   View,
   type Frame,
 } from "@radiantops/motive"
-import { fromClient } from "@radiantops/motive-ui-effect"
-import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
-import { AtomRegistry } from "effect/reactivity"
+import { Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
 import { Routes, TicketChart, TicketSurface } from "./routesAndSurface.js"
 
+export const spacedJson = (value: object) => JSON.stringify(value, null, 2).replace(/\n\s*/gu, " ")
 export const notesUrl = (id: string, filter = "mine") =>
   Routes.Notes.href({ params: { id }, search: { filter } })
 export const detailUrl = Routes.Detail.href({ params: { id: "42" } })
@@ -156,8 +155,7 @@ export const createRoutingSession = Effect.gen(function* () {
   let id = "42"
   let pageScope: Scope.Closeable | undefined
   let draft: Statechart.Client<typeof DraftChart> | undefined
-  let interrupted: Frame | undefined
-  let draftSubscribers = 0
+
   let ticketSubscribers = 0
   const page = Effect.gen(function* () {
     const snapshot = yield* navigation.snapshot
@@ -171,7 +169,6 @@ export const createRoutingSession = Effect.gen(function* () {
     const { route } = yield* page
     if (route._tag !== "Inbox" && route.ticketId !== id) {
       id = route.ticketId
-      interrupted = undefined
     }
     if (!tickets.has(id)) tickets.set(id, yield* Effect.provide(startTicket(id), server))
     if (route._tag !== "Inbox") {
@@ -195,50 +192,26 @@ export const createRoutingSession = Effect.gen(function* () {
       )
     }
 
-    if (owner === "shared") draft = yield* Effect.provide(startDraft(id), shared)
-    else if (route._tag === "TicketNotes") {
-      const local = yield* Layer.buildWithScope(draftLayer, pageScope)
-      const client = yield* Effect.provide(startDraft(id), local)
-      draft = client
-      interrupted = undefined
-      yield* Scope.addFinalizer(
-        pageScope,
-        Effect.gen(function* () {
-          interrupted = yield* Effect.orDie(client.interrupt)
-          draft = undefined
-        }),
-      )
-    } else draft = undefined
-    if (route._tag === "TicketNotes" && draft) {
-      const source = fromClient(draft)
-      const registry = Context.get(
-        yield* Layer.buildWithScope(AtomRegistry.layer, pageScope),
-        AtomRegistry.AtomRegistry,
-      )
-      const unsubscribe = registry.mount(source.observe(draftRead).atom)
-      draftSubscribers++
-      yield* Scope.addFinalizer(
-        pageScope,
-        Effect.sync(() => {
-          unsubscribe()
-          draftSubscribers--
-        }),
-      )
-    }
+    // The Notes component owns the route draft. Only the resident client
+    // belongs to this session and can be inspected while Notes is closed.
+    draft = owner === "shared" ? yield* Effect.provide(startDraft(id), shared) : undefined
   })
   yield* mount
   const read = Effect.gen(function* () {
     const tab = yield* page
-    const ticket = yield* tickets.get(id)!.ticket.snapshot
+    const { ticket: client, view } = tickets.get(id)!
+    const ticket = yield* client.snapshot
+    const assignee = Option.getOrUndefined(yield* view.read("banner"))?.who
     const note = draft ? yield* draft.snapshot : undefined
     const leaf = note && Option.getOrThrow(Selection.option(draftRead, note)).substate
     return {
       tab,
       id,
       owner,
-      draftSubscribers,
+      draft,
+      assignee,
       ticketSubscribers,
-      draftStatus: note ? status(note) : interrupted ? status(interrupted) : "Unmounted",
+      draftStatus: note ? status(note) : "Unmounted",
       leaf,
       ticketStatus: status(ticket),
       ticketPath: ticket.configuration.at(-1)!,
@@ -253,22 +226,17 @@ export const createRoutingSession = Effect.gen(function* () {
       case "route":
         if (command !== owner) {
           owner = command
-          interrupted = undefined
-          yield* mount
+          draft = owner === "shared" ? yield* Effect.provide(startDraft(id), shared) : undefined
         }
-        break
-      case "type":
-        if (draft && draftSubscribers) yield* draft.send.TypeNote({ text: "Call customer after deploy" })
-        break
-      case "clear":
-        if (draft && draftSubscribers) yield* draft.send.ClearDraft()
         break
       case "assign":
       case "pause":
       case "resume": {
         if (!ticketSubscribers) break
         const receipt = yield* command === "assign"
-          ? view.send.Assign({ assignee: "Sam" })
+          ? view.send.Assign({
+              assignee: Option.getOrUndefined(yield* view.read("banner"))?.who === "Sam" ? "Ada" : "Sam",
+            })
           : command === "pause"
             ? view.send.Pause({ reason: "waiting" })
             : view.send.Resume()
@@ -281,7 +249,7 @@ export const createRoutingSession = Effect.gen(function* () {
             " · banner #" +
             banner.position.seq +
             " " +
-            Option.match(banner.value, { onNone: () => "None", onSome: (value) => JSON.stringify(value) }),
+            Option.match(banner.value, { onNone: () => "None", onSome: spacedJson }),
         )
         break
       }
@@ -292,7 +260,8 @@ export const createRoutingSession = Effect.gen(function* () {
         break
       }
       default: {
-        const previous = (yield* page).route
+        const { route: previous, history } = yield* page
+        if (command === history.at(-1)) break
         const result = yield* command === "back"
           ? navigation.send.GoBack()
           : navigation.send.PushUrl({ url: command })

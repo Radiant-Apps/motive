@@ -408,14 +408,20 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     // Effect 4.2.1's UI declarations exceed the stock TS6 instantiation limit.
     // Keep the entire TS7 graph intact and pin the sole TS6 diagnostic separately.
     function checkUiPeer() {
-      expect([...ui.keys()]).toEqual(["routing-routes-and-surface.ts", "effect-ui-01", "effect-ui-02"])
-      for (const [id, code] of ui) write("program-" + id + ".ts", code)
+      expect([...ui.keys()]).toEqual([
+        "routing-routes-and-surface.ts",
+        "routing-chartui-wiring.ts",
+        "effect-ui-01",
+        "effect-ui-02",
+      ])
+      const filename = (id: string) => (id.endsWith(".ts") ? id : "program-" + id + ".ts")
+      for (const [id, code] of ui) write(filename(id), code)
       const peer = compile()
       expect([1, 2]).toContain(peer.status)
       expect(peer.diagnostics.trim()).toMatch(
         /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
       )
-      for (const id of ui.keys()) rmSync(join(dir, "program-" + id + ".ts"))
+      for (const id of ui.keys()) rmSync(join(dir, filename(id)))
     }
     if (compiler === "typescript-ts6") checkUiPeer()
 

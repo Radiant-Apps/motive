@@ -6883,7 +6883,65 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           [],
           name,
         )
+        for (const selector of [lifetime, hydration])
+          assert.equal(await ui.evaluate(all(selector + ' [role="status"]') + ".length"), 1)
+        assert.equal(
+          await ui.evaluate(get(lifetime + ' [aria-current="page"]:enabled') + ".textContent"),
+          "Notes #42",
+        )
+        assert.equal(await ui.evaluate(all(hydration + ' .nr-top [data-tone="neutral"]') + ".length"), 2)
+        await ui.wait(get(hydration) + '.textContent.includes("OK · #2")')
+        await ui.wait(get(lifetime + " [data-command=type]:enabled") + " != null")
         await ui.capture(name, width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const table = await ui.evaluate(
+          get("#three-lifetimes .ms-table-scroll") + ".getBoundingClientRect().toJSON()",
+        )
+        const extent = Math.ceil(table.height) + 48
+        await ui.capture(name + "-table", width, extent, screenshots, {
+          x: 0,
+          y: Math.floor(table.top) - 24,
+          width,
+          height: extent,
+          scale: 1,
+        })
+        assert.deepEqual(
+          await ui.evaluate(`[...document.querySelectorAll(".ms-inline-code, .ms-source [data-token], .nr-instrument dd")].flatMap(el => {
+          const broken = []
+          for (const node of el.childNodes) {
+            if (node.nodeType !== Node.TEXT_NODE) continue
+            for (const match of node.data.matchAll(/[a-zA-Z0-9_$]+/g)) {
+              const range = document.createRange()
+              range.setStart(node, match.index)
+              range.setEnd(node, match.index + match[0].length)
+              if (new Set([...range.getClientRects()].map(rect => rect.top)).size > 1) broken.push(match[0])
+            }
+          }
+          return broken
+        })`),
+          [],
+          name,
+        )
+        if (width === 1440) {
+          assert.ok(
+            await ui.evaluate(
+              get(lifetime + " [data-command=type]") + ".getBoundingClientRect().bottom < innerHeight",
+            ),
+          )
+          assert.equal(
+            await ui.evaluate(
+              "new Set([...document.querySelectorAll('.nr-lanes > :last-child button')].map(el => el.offsetTop)).size",
+            ),
+            1,
+          )
+        }
         for (const [selector, suffix] of [
           [lifetime, "lifetimes"],
           [hydration, "hydration"],
@@ -6915,8 +6973,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await ui.capture(file, width, height)
           }
           if (selector === lifetime) {
+            await click("assign", "Handled #3")
+            await click("assign", "Handled #4")
             await click("/tickets/42/notes?filter=mine", "NotesView(42)")
             await click("route", "Clean")
+            await ui.wait(get(lifetime + " [data-command=type]:enabled") + " != null")
             await click("type", "Dirty")
             await click("back", "Interrupted #3")
             await click("Reset", "No commands yet")
