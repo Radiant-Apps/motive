@@ -37,7 +37,8 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
-const references = ["match", "activity-done", "timer-done"]
+const references = ["match", "activity-done", "activity-error", "timer-done"]
+const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug)) return []
@@ -64,9 +65,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(36)
+  expect(examples).toHaveLength(34)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(36)
+  expect(Object.keys(sources)).toHaveLength(34)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -74,6 +75,7 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
     const count = references.includes(lesson.slug) ? 0 : triples.includes(lesson.slug) ? 3 : 2
+    expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
     expect(programs).toHaveLength(count)
     expect(lesson.beats).toHaveLength(count)
     for (const [index, beat] of lesson.beats.entries()) {
@@ -113,6 +115,13 @@ it("keeps all lesson modules and control variants clean under the chart style ru
   for (const file of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (file.isFile()) check(file.name, readFileSync(join(file.parentPath, file.name), "utf8"))
   }
+  check("payment.ts", payment)
+  for (const { lesson } of wave2bLessons) {
+    for (const block of lesson.proseSections.flatMap((section) => section.blocks)) {
+      if (block._tag === "Code" && block.language === "ts")
+        check(block.filename ?? lesson.slug + ".ts", block.code)
+    }
+  }
   for (const example of examples) check(example.id + ".ts", example.sourceCode)
 })
 
@@ -121,6 +130,7 @@ it.each(["typescript-ts6", "typescript"])(
   (compiler) => {
     const dir = mkdtempSync(join(site, ".wave2b-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    writeFileSync(join(dir, "payment.ts"), payment)
     for (const example of examples) writeFileSync(join(dir, example.id + ".ts"), example.sourceCode)
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)
@@ -175,7 +185,6 @@ it("proves each exercise through its controls and forgets the result on reset", 
     always: "cycle",
     update: "platform",
     raise: "reverse",
-    "activity-error": "unavailable",
   }
   for (const { lesson } of wave2bLessons) {
     expect(lesson.exercises.length > 0).toBe(!references.includes(lesson.slug))
@@ -385,29 +394,6 @@ it("publishes Activity.Done as an explorable reference without Playground steps"
   const blocks = lesson.proseSections.flatMap((section) => section.blocks)
   expect(blocks.filter((block) => block._tag === "Explorable")).toHaveLength(1)
   expect(blocks.filter((block) => block._tag === "Code" && block.language === "ts")).toHaveLength(2)
-})
-
-it("keeps the modeled error, cause and destination fields distinct", () => {
-  for (const id of ["activity-error-01", "activity-error-02"]) {
-    const run = runtime(id)
-    for (const [choice, reason] of [
-      ["unavailable", "risk service unavailable"],
-      ["limited", "provider rate limited"],
-    ] as const) {
-      const failed = run.dispatch(choice)
-      expect(failed.activePaths).toContain("NeedsReview")
-      expect(failed.trace.at(-1)?.trigger).toBe("ReviewOrder.Error")
-      expect(valueOf(failed, "Mounted activities")).toBe("0")
-      expect(valueOf(failed, "event.error._tag")).toBe("ReviewUnavailable")
-      expect(valueOf(failed, "event.error.reason")).toBe(reason)
-      expect(valueOf(failed, "event.cause")).toBe("Fail")
-      expect(valueOf(failed, "NeedsReview.reason")).toBe(id.endsWith("01") ? "None retained" : reason)
-    }
-    const accepted = run.dispatch("approved-42")
-    expect(accepted.activePaths).toContain("Accepted")
-    expect(valueOf(accepted, "event.error.reason")).toBe("None")
-    expect(valueOf(accepted, "NeedsReview.reason")).toBe("Absent")
-  }
 })
 
 it("distinguishes a host command, a spent timer and exit before expiry", () => {

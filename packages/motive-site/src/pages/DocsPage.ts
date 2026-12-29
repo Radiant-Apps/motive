@@ -199,6 +199,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&
                   lesson.id !== "recursive-systems/recursive-resource-propagation" &&
                   lesson.id !== "side-effects/activity-done" &&
+                  lesson.id !== "side-effects/activity-error" &&
                   lesson.id !== "supervision/child-defect" &&
                   lesson.id !== "understand/determinism-canonical-ir-and-identity" &&
                   !isAtlas &&

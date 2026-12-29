@@ -3687,8 +3687,35 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
   assert(later.top > earlier.top, JSON.stringify({ later, earlier }))
 }
 
+async function checkActivityError(ui: UI, chrome: Chrome) {
+  await chrome.navigate("/docs/side-effects/activity-error")
+  const lab = '[data-explorable="activityError"]'
+  const click = (id: string) => ui.click(lab + ' [data-command="' + id + '"]')
+  const expectText = (text: string) =>
+    ui.wait(get(lab + ' [role="status"]') + ".textContent.includes(" + JSON.stringify(text) + ")")
+  await expectText("Payment → Charging")
+  assert((await ui.rect(lab)).bottom <= 900)
+  for (const [id, outcome] of [
+    ["rate-limited", "Cooldown.reasonCount: 1"],
+    ["card-declined", "NeedsNewCard.code"],
+    ["multi-fail", "Cooldown.reasonCount: 2"],
+    ["resource-unavailable", "Escalated (terminal)"],
+    ["die", "Halted.incidentId"],
+    ["mixed", "1: Die"],
+  ] as const) {
+    await click(id)
+    await expectText(outcome)
+  }
+  await click("on")
+  await click("rate-limited")
+  await expectText("WaitRetry (Charge.Error held)")
+  await click("retry")
+  await expectText("Retired · attempt 2")
+  await expectText("Payment → Cooldown")
+}
+
 async function checkLongPreview(ui: UI, chrome: Chrome) {
-  const path = "/docs/side-effects/activity-error"
+  const path = "/docs/multiplicity/fixed-families"
   const visible = () =>
     ui.evaluate(`(() => {
     const pane = document.querySelector("[data-long-preview]")
@@ -3708,7 +3735,7 @@ async function checkLongPreview(ui: UI, chrome: Chrome) {
   await ui.frames()
   assert.notEqual(await ui.evaluate("document.documentElement.dataset.hydrated"), "true")
   const initial = await visible()
-  assert.deepEqual(initial, [23, 24, 25, 26, 27, 28, 29, 30, 31])
+  assert.deepEqual(initial, [13, 14, 15, 16, 17, 18, 19, 20, 21])
   await chrome.navigate(path)
   await ui.settleLesson()
   assert.deepEqual(await visible(), initial)
@@ -3836,6 +3863,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
     return stats.textContrast
   }
   await ui.viewport(1440, 900, "light")
+  await checkActivityError(ui, chrome)
   await checkLongPreview(ui, chrome)
   await checkImportFold(ui, chrome)
   await chrome.navigate("/docs/state-modeling/atomic-states")

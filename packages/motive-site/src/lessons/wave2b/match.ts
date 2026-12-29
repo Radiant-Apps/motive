@@ -177,6 +177,7 @@ const InvalidMarkup = Schema.TaggedStruct("InvalidMarkup", { line: Schema.Int })
 const RateLimited = Schema.TaggedStruct("RateLimited", { retryAfterSec: Schema.Int })
 const Unreadable = Schema.TaggedStruct("Unreadable", { key: Schema.String })
 const Conflict = Schema.TaggedStruct("Conflict", { at: Schema.Int })
+const Begin = Schema.TaggedStruct("Begin", { key: Schema.String })
 
 const Draft = Resource.make("Draft", {
   key: Schema.String,
@@ -197,7 +198,6 @@ const Publish = Activity.make("Publish", {
   error: Schema.Union([InvalidMarkup, RateLimited]),
 })
 
-const Begin = Schema.TaggedStruct("Begin", { key: Schema.String })
 const rules = Rules.of<typeof Publisher>()
 
 class Publisher extends State.Compound<Publisher>()("Publisher") {
