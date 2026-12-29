@@ -6,7 +6,7 @@ export const timerDone = defineLesson({
   title: "Timer.Done",
   pageLayout: "reference",
   examplePrefix: "timer-done",
-  deck: "What arrives on Timer.Done, why every singular timer requires an unguarded handler, how on(T.Done).restart(T) builds a durable heartbeat in place, and how ref fencing drops stale firings.",
+  deck: "When a singular timer fires, `Timer.Done` delivers `{ value: undefined }` to a required unguarded handler. Spend it in place, transition out, or chain `.restart(T)` for a durable heartbeat while ref fencing drops late wakes.",
   summary:
     "Inspect the { value: undefined } event shape on singular Timer.Done, satisfy total coverage (including parallel peers), run durable heartbeats with .restart(T) without re-entry, and verify Stale · NotArmed vs. Stale · Superseded with zero sequence increment.",
   keywords: [
@@ -40,17 +40,17 @@ export const timerDone = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'When a singular timer fires `on(Timeout.Done)`, `event` is `{ value: undefined }`, statically typed as `{ readonly value: void }`. `Timeout.Done` is `WorkOutcome<"Timeout", "Done", void>`, so it follows the exact same `{ value }` wrapper as `Activity.Done`, `Child.Done`, and `State.done(...)`, with `void` inside. Only `event.value` is `undefined`. The handler still receives an `event` object.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Neither `_tag` nor the timer's captured input travels on `event`. The channel reference (`Timeout.Done`, or an alias such as `Reminder.Done` vs. `Expiration.Done`) tells you which timer fired, and any domain data your handler needs comes from `state`, `meta` (`instanceId`, `messageId`, `seq`, `receivedAt`), or a `Query` reading active states. Singular timers expose no `Error` or `Defect` channels because a timer cannot fail or die. (Dynamic `.each` timer families use `MemberDone` instead, where `event` is `{ readonly key: string; readonly value: void }` and handling it is optional.)",
+          text: '`on(Timeout.Done)` delivers `{ value: undefined }` (`Timeout.Done` is typed as `WorkOutcome<"Timeout", "Done", void>`), matching the `{ value }` shape of `Activity.Done`, `Child.Done`, and `State.done(...)`. The channel reference identifies which timer fired, while any domain fields come from `state`, `meta`, or a `Query`. Singular timers never fail or die, so they expose no `Error` or `Defect` channels.',
         },
         {
           _tag: "Explorable",
           ...timerDoneExplorable,
           outcome:
             "Transition moves Waiting to Expired and captures { value: undefined } from the real event object. Silent spend clears Timeout in place with bare on(Timeout.Done). Heartbeat keeps Waiting entered once (waitingEntries stays 1) while advancing beats and arming a new generation. Replaying a retired ref returns Stale · NotArmed after transition or silent spend, and Stale · Superseded against the restarted heartbeat, with zero sequence increment.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Dynamic `.each` timer families use `MemberDone` instead, delivering `{ key, value: undefined }` with optional handling.",
         },
       ],
     },
@@ -99,7 +99,7 @@ class Monitor extends State.Atomic<Monitor>()("Monitor", {
 
 export const SessionChart = Statechart.make(Session)`,
           caption:
-            "`Request` arms `Timeout` and its mandatory parallel peer `Monitor` satisfies `Timeout.Done` coverage unconditionally. Moving `Monitor` into an exclusive sibling compound branch would fail with `ListenerCannotBeActive` and `WorkOutcomeNeedsHandler`.",
+            "`Request` arms `Timeout` while its mandatory parallel peer `Monitor` handles `Timeout.Done` unconditionally.",
         },
       ],
     },
@@ -113,7 +113,11 @@ export const SessionChart = Statechart.make(Session)`,
         },
         {
           _tag: "Paragraph",
-          text: "During the transition actions, `.restart(Heartbeat)` arms a fresh occurrence even though the firing just cleared the previous row. It re-evaluates any `arm` input producer against current state data (including earlier `.update(...)` patches on the same rule), assigns a new generation and `ref`, and stamps the next deadline from `meta.receivedAt` in the same atomic commit. On durable engines (`ClusterStatechartEngine` and `BrowserStatechartEngine`), a crash after beat 2 resumes with beat 3's committed deadline. `.restart(T)` must live on the arming state or a descendant (calling it from a parallel peer fails with `ActionRequiresAncestorMount`, even though a peer can listen to `T.Done`), and a heartbeat that resolves to `0 ms` hits `CascadeLimitExceeded` after 256 firings in the simulator’s `run.advance(0)`. See [.restart and .cancel](/docs/time/restart-and-cancel) for explicit mid-flight resets.",
+          text: "During transition actions, `.restart(Heartbeat)` arms a fresh occurrence even though the firing just cleared the previous row. It re-evaluates any `arm` input producer against current state data (including earlier `.update(...)` patches on the same rule), assigns a new generation and `ref`, and stamps the next deadline from `meta.receivedAt` in the same atomic commit. On durable engines (`ClusterStatechartEngine` and `BrowserStatechartEngine`), a crash after beat 2 resumes with beat 3's committed deadline.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`.restart(T)` must live on the arming state or a descendant; calling it from a parallel peer fails with `ActionRequiresAncestorMount`, even though a peer can listen to `T.Done`. A heartbeat resolving to `0 ms` hits `CascadeLimitExceeded` after 256 firings in the simulator's `run.advance(0)`. See [.restart and .cancel](/docs/time/restart-and-cancel) for explicit mid-flight resets.",
         },
         {
           _tag: "Code",
@@ -162,22 +166,6 @@ export const PollingChart = Statechart.make(Polling)`,
         {
           _tag: "Paragraph",
           text: "If the ref does not match, the kernel rejects the delivery as `Stale` without running any handler, mutating any state, incrementing `seq`, or appending a timeline row. In the simulator, `run.fireTimer(Beat, { ref })` records a trace entry that distinguishes why it was rejected. You get `Stale · NotArmed` when no timer is currently armed at that mount (it already spent, exited, or was cancelled), and `Stale · Superseded` when a newer timer generation is armed at the same mount (for example after `on(Beat.Done).restart(Beat)`).",
-        },
-        {
-          _tag: "Table",
-          headers: ["Outcome in `run.fireTimer`", "When it happens", "Committed change"],
-          rows: [
-            [
-              "`Stale · NotArmed`",
-              "Mount has no running timer (spent silently, left arming state, or cancelled).",
-              "None (`seq` unchanged, no timeline row)",
-            ],
-            [
-              "`Stale · Superseded`",
-              "Mount has a running timer whose `ref` is newer than the delivered `ref` (restarted or heartbeat-rearmed).",
-              "None (`seq` unchanged, live timer untouched)",
-            ],
-          ],
         },
         {
           _tag: "Code",

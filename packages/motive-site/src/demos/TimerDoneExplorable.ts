@@ -14,9 +14,13 @@ import { styles } from "./timerDone/styles.js"
 const title = "Compare Timer.Done dispositions and stale-ref fencing"
 const labels = { transition: "Transition", silent: "Silent spend", heartbeat: "Heartbeat" }
 const rules = {
-  transition: ["on(Timeout.Done, Expired, capture)"],
+  transition: ["on(Timeout.Done, Expired, ", "({ meta }) => ({ firedAt: meta.receivedAt }))"],
   silent: ["on(Timeout.Done)"],
-  heartbeat: ["on(Timeout.Done)", ".update(Waiting, recordBeat)", ".restart(Timeout)"],
+  heartbeat: [
+    "on(Timeout.Done)",
+    ".update(Waiting, ({ target }) => ({ beats: target.beats + 1 }))",
+    ".restart(Timeout)",
+  ],
 }
 
 class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>("TimerDoneCursor")({}) {
@@ -42,7 +46,14 @@ const Panel = Html.component({
     const { path, waitingEntries, beats, firedAt, event, clock, seq, live, retired, last } =
       describeTimerDone(cursor.runs[mode], mode)
     const result = last.op === "make" ? "Boot" : last.outcome === "Step" ? "Fired" : last.outcome
-    const generation = (timer: { readonly revision: number }) => "Timeout · gen " + timer.revision
+    const primary = live ? "Advance" : "Replay"
+    const active = cursor.runs[mode].snapshot.configuration.at(-1)
+    const state = (name: string) =>
+      h.span
+        .class("td-state")
+        .attr("aria-current", active === name ? "step" : undefined)
+        .children(name, mode === "heartbeat" && h.span.class("td-arrow").children(" ↺"))
+    const arrow = () => h.span.class("td-arrow").attr("aria-hidden", "true").children("→")
     const row = (label: string, value: string | number, ink?: string) =>
       h.div(h.dt(label), h.dd.attr("data-ink", ink).children(String(value)))
     const button = (command: Mode | "Advance" | "Replay" | "Reset", label: string, pressed?: boolean) =>
@@ -50,6 +61,7 @@ const Panel = Html.component({
         .attrs({
           type: "button",
           "data-command": command,
+          "data-primary": command === primary ? "true" : undefined,
           "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
         })
         .disabled(command === "Replay" && !retired)
@@ -68,7 +80,10 @@ const Panel = Html.component({
             .class("td-clock")
             .children(h.span.class("ms-sr-only").children("Virtual clock "), clock + " ms · seq " + seq),
         ),
-        h.code.class("td-rule").children(rules[mode].map((part) => h.span(part))),
+        h.code
+          .class("td-rule")
+          .attr("data-mode", mode)
+          .children(rules[mode].map((part) => h.span(part))),
         h.div
           .class("td-actions")
           .children(
@@ -80,25 +95,47 @@ const Panel = Html.component({
           .class("td-evidence")
           .attr("role", "status")
           .children(
-            h.dl(
-              row("Active path", path, "accent"),
-              row("Waiting entries", waitingEntries),
-              beats === undefined
-                ? row("Fired at", firedAt == null ? "Pending" : firedAt + " ms")
-                : row("Beats", beats),
-              row(
-                "Handler event",
-                event ??
-                  (mode === "silent" && retired ? "Bare on(Timeout.Done) (no callback)" : "Not fired yet"),
-                event ? "ok" : undefined,
+            h.div.class("td-strip").children(
+              h.div
+                .class("td-states")
+                .attrs({ role: "group", "aria-label": "Active path: " + path })
+                .children(
+                  mode === "transition" && h.span("Session"),
+                  mode === "transition" && arrow(),
+                  state("Waiting"),
+                  mode === "transition" && arrow(),
+                  mode === "transition" && state("Expired"),
+                ),
+              h.div.class("td-refs").children(
+                retired &&
+                  h.span
+                    .key(String(revision))
+                    .class("td-retired")
+                    .attr("data-result", last.reason ? "Stale" : undefined)
+                    .children(
+                      "gen " + retired.revision,
+                      last.reason ? h.span("↩ Fenced") : h.span("retired"),
+                    ),
+                live
+                  ? h.span
+                      .class("td-live")
+                      .children(
+                        retired && arrow(),
+                        h.span
+                          .class("td-armed")
+                          .children("gen " + live.revision, h.span("armed · " + live.deadline + " ms")),
+                      )
+                  : h.span("Disarmed"),
               ),
             ),
             h.dl(
-              row("Armed timer", live ? generation(live) : "None (disarmed)", live ? "accent" : undefined),
-              row("Deadline", live ? live.deadline + " ms" : "None"),
-              row("Retired ref", retired ? generation(retired) : "None"),
+              row(
+                "Handler event",
+                event ?? (mode === "silent" && retired ? "None (no callback)" : "Not fired yet"),
+                event ? "ok" : undefined,
+              ),
               h.div(
-                h.dt("Last trace entry"),
+                h.dt("Last trace"),
                 h.dd
                   .key(String(revision))
                   .attrs({
@@ -106,10 +143,15 @@ const Panel = Html.component({
                     "data-ink": last.reason ? "warn" : result === "Fired" ? "ok" : undefined,
                   })
                   .children(
-                    result + (last.reason ? " · " + last.reason : "") + " · seq " + seq,
+                    result + (last.reason ? " · " + last.reason : ""),
+                    h.span.class("td-seq").children(" · seq " + seq),
                     !last.step?.committed && h.span.class("td-delta").children("+0"),
                   ),
               ),
+              mode !== "transition" &&
+                row("Waiting entries", waitingEntries + (waitingEntries === 1 ? " (no re-entry)" : "")),
+              beats !== undefined && row("Beats", beats),
+              firedAt != null && firedAt !== clock && row("Fired at", firedAt + " ms"),
             ),
           ),
       )

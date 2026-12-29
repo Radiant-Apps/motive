@@ -156,7 +156,11 @@ it("publishes the live comparison and diagnostics in the reference, search and l
   const blocks = lesson.proseSections.flatMap((section) => section.blocks)
   const labs = blocks.filter((b) => b._tag === "Explorable")
   expect(labs).toHaveLength(1)
-  expect(lesson.proseSections[0]!.blocks[2]).toBe(labs[0])
+  expect(lesson.proseSections[0]!.blocks.map((block) => block._tag)).toEqual([
+    "Paragraph",
+    "Explorable",
+    "Paragraph",
+  ])
   const code = blocks.filter((b) => b._tag === "Code")
   expect(code).toHaveLength(3)
   for (const block of code) expect(analyzeChartStyleSource(block.filename!, block.code)).toEqual([])
