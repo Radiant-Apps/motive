@@ -1180,6 +1180,10 @@ it("loads only the requested lesson for section, lesson and example links", asyn
   expect(browser.catalog.lessons.filter((item) => item.beats[0]?.chart)).toEqual([call])
   await browser.loader(SiteRoute.Playground({ search: { example: "packing-02" } }))?.()
   expect(browser.catalog.getPlaygroundExample("packing-02")?.sourceCode).toContain("Query.option")
+  await browser.loader(SiteRoute.Playground({ search: { example: "resource-boundaries-01" } }))?.()
+  expect(browser.catalog.getPlaygroundExample("resource-boundaries-01")?.sourceCode).toContain(
+    "ThreadChart",
+  )
   await browser.loader(SiteRoute.Playground({ search: { example: "choose-an-engine-01" } }))?.()
   expect(browser.catalog.getPlaygroundExample("choose-an-engine-01")?.sourceCode).toContain("ThreadChart")
   for (const item of catalog.lessons) {
