@@ -1281,7 +1281,7 @@ export const InteractiveLesson = Component.provide(
     view(h, { session, index, tab, copy, live, hovered, expanded, previous }) {
       const { lesson, renderProse } = h.props
       const beat = lesson.beats[index]
-      if (!beat) return h.div.children(renderProse?.(h))
+      if (!beat) return h.div.class("ms-lesson-body").children(renderProse?.(h))
       const snapshot = session.get(beat)?.snapshot()
       const stableNested = lesson.beats.some(
         (item) => item.chart && !item.relatedCharts?.length && chartLayoutKind(item.chart) === "nested",

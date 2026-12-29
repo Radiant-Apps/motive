@@ -114,7 +114,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "components/parameterization-safety-and-identity": resources,
   "run-and-observe/overview": runtime,
   "run-and-observe/engines": runtime,
-  "run-and-observe/choose-an-engine": runtime,
+  "run-and-observe/choose-an-engine": async () =>
+    (await import("../lessons/chooseAnEngine.js")).chooseAnEngine,
   "run-and-observe/client-reads-and-timeline": runtime,
   "run-and-observe/selections-and-perspectives": runtime,
   "run-and-observe/simulation-and-trace": runtime,
@@ -211,7 +212,7 @@ export function createBrowserCatalog() {
       if (publication.lesson.id !== id) throw new Error("Lesson manifest mismatch for " + id)
       lessons.set(id, publication.lesson)
       for (const example of publication.examples) examples.set(example.id, example)
-      if (extraPrograms.some((item) => item.lessonId === id)) {
+      if (extraPrograms.some((item) => item.lessonId === id && !examples.get(item.id)?.sourceCode)) {
         const programs =
           id === "side-effects/activities-and-invoke"
             ? (await import("../lessons/activities.js")).activityExamples

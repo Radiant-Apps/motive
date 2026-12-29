@@ -32,10 +32,11 @@ function blockView<Msg>(
   key: string,
   heading: string,
   layout: NonNullable<LessonDefinition["pageLayout"]>,
+  wrapMembers: boolean,
 ): View.Content<Msg> {
   switch (block._tag) {
     case "Paragraph":
-      return h.p(renderInline(h, block.text))
+      return h.p(renderInline(h, block.text, wrapMembers))
     case "Code":
       if (block.code === serverCode) return DeployInstrument(h, { key, props: { home: false } })
       const figure = h.figure
@@ -83,7 +84,7 @@ function blockView<Msg>(
     case "List":
       return (block.ordered ? h.ol : h.ul).children(
         block.items.map((item) =>
-          h.li(h.strong(renderInline(h, item.lead)), " ", renderInline(h, item.detail)),
+          h.li(h.strong(renderInline(h, item.lead)), " ", renderInline(h, item.detail, wrapMembers)),
         ),
       )
     case "Explorable":
@@ -133,7 +134,14 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
           .children(
             view.h2(section.heading),
             section.blocks.map((block, i) =>
-              blockView(view, block, lesson.id + ":" + section.id + ":" + i, section.heading, layout),
+              blockView(
+                view,
+                block,
+                lesson.id + ":" + section.id + ":" + i,
+                section.heading,
+                layout,
+                lesson.id === "run-and-observe/choose-an-engine",
+              ),
             ),
           ),
       ),

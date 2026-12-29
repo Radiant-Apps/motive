@@ -22,6 +22,8 @@ import { bundleBrowser } from "../scripts/build-site.ts"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
+import { browserSource, clusterSource, storageSource } from "../src/demos/chooseAnEngine/snippets.js"
+import { chooseAnEngine } from "../src/lessons/chooseAnEngine.js"
 import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/index.js"
 import { sources } from "../src/lessons/wave2e/sources.js"
 import { AccountV1, AccountV2, Ledger, upgrade } from "../src/lessons/charts/account.js"
@@ -35,17 +37,22 @@ const workspace = join(import.meta.dirname, "../../..")
 const examples = [...wave2eLessons.flatMap((p) => p.examples), ...wave2eExtraExamples]
 import { wave2ePaths as paths } from "./exercisePaths.js"
 
-it("covers the sixteen Wave 2E pages in curriculum order", () => {
+it("covers the fifteen grouped Wave 2E pages in curriculum order", () => {
   const pages = curriculum
     .filter((s) =>
       ["run-and-observe", "observability", "operations", "versioning-and-migrations"].includes(s.id),
     )
     .flatMap((s) =>
-      s.pages.filter((p) => !["persistence-and-recovery", "model-checking", "migrations"].includes(p.slug)),
+      s.pages.filter(
+        (p) =>
+          !["choose-an-engine", "persistence-and-recovery", "model-checking", "migrations"].includes(
+            p.slug,
+          ),
+      ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
   expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([
-    1, 3, 1, 3, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1, 3, 1,
+    1, 3, 3, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1, 3, 1,
   ])
   expect(examples.map((e) => e.id)).toEqual([
     ...Object.keys(paths),
@@ -73,8 +80,8 @@ it("covers the sixteen Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(36)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(27)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(35)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(26)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -216,10 +223,12 @@ it.each(["typescript-ts6", "typescript"])(
     ).version
     expect(version).toBe(compiler === "typescript-ts6" ? "6.0.3" : "7.0.2")
     const dir = consumer()
-    const files = new Map(examples.map((e) => [e.filename, e.sourceCode]))
-    expect(files.size).toBe(examples.length)
+    const files = new Map([...examples, ...chooseAnEngine.examples].map((e) => [e.filename, e.sourceCode]))
+    expect(files.size).toBe(examples.length + 1)
+    for (const [name, snippet] of Object.entries({ browserSource, clusterSource, storageSource }))
+      files.set(name + ".ts", snippet)
     for (const [key, code] of Object.entries(sources)) files.set("chart-" + key + ".ts", code)
-    for (const { lesson } of wave2eLessons)
+    for (const { lesson } of [...wave2eLessons, chooseAnEngine])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -527,7 +536,7 @@ it("compares real state identities and directional message contracts", () => {
 })
 
 it("boots every Wave 2E browser program in the Playground sandbox", () => {
-  for (const program of wave2eLessons.flatMap((p) => p.examples)) {
+  for (const program of [...wave2eLessons, chooseAnEngine].flatMap((p) => p.examples)) {
     if (program.mode !== "browser") continue
     const javascript = ts.transpileModule(program.sourceCode, {
       compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },

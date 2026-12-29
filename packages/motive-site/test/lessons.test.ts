@@ -877,8 +877,6 @@ it("closes an acquired draft once on reset or lesson unmount, never on beat navi
 it.each([
   ["lint/overview", "Presets", "application", "migration"],
   ["effect-ui/overview", "Read state", "initial", "failure"],
-  ["run-and-observe/choose-an-engine", "Engine", "Memory", "Cluster"],
-  ["run-and-observe/choose-an-engine", "Failure mode", "Scope close", "Shard handoff"],
 ])("keeps the selected %s %s enabled and updates its pressed state", async (id, group, first, next) => {
   const { get, click } = await mount(lesson(id))
   const selector = `.ms-lesson-action-group[aria-label="${group}"]`
@@ -1057,6 +1055,15 @@ it.each(catalog.lessons.filter((item) => item.beats.length))(
   },
 )
 
+it("keeps a hub with no beats in the lesson layout without mounting a stage", async () => {
+  const { host } = await render(lesson("run-and-observe/choose-an-engine"))
+  expect(host.querySelectorAll(".ms-lesson-body > .ms-lesson-prose [data-explorable]")).toHaveLength(2)
+  expect(host.querySelector(".ms-lesson-stage")).toBeNull()
+  expect(element(host, "#idempotency a[href*='playground']").getAttribute("href")).toBe(
+    "/playground?example=choose-an-engine-01",
+  )
+})
+
 it("returns from a source-only beat to the next chart's topology", async () => {
   const { chart, createRuntime, ...source } = beat(call, 1)
   expect(chart && createRuntime).toBeDefined()
@@ -1173,6 +1180,8 @@ it("loads only the requested lesson for section, lesson and example links", asyn
   expect(browser.catalog.lessons.filter((item) => item.beats[0]?.chart)).toEqual([call])
   await browser.loader(SiteRoute.Playground({ search: { example: "packing-02" } }))?.()
   expect(browser.catalog.getPlaygroundExample("packing-02")?.sourceCode).toContain("Query.option")
+  await browser.loader(SiteRoute.Playground({ search: { example: "choose-an-engine-01" } }))?.()
+  expect(browser.catalog.getPlaygroundExample("choose-an-engine-01")?.sourceCode).toContain("ThreadChart")
   for (const item of catalog.lessons) {
     await browser.loader(SiteRoute.DocsLesson({ params: { section: item.sectionId, slug: item.slug } }))?.()
     expect(browser.catalog.getLesson(item.id)).toBe(item)
