@@ -705,21 +705,13 @@ export const make = (given: Options = {}) =>
         })
         function session(id: string, requestId?: string): Runner {
           const act = current()
-          const told = (outcome: string, incidentId?: string) => {
+          const told = (outcome: string) => {
             const failure = replies.get(id)?.failure
             // A transaction that rolls back never runs what waits for its commit.
             return Effect.suspend(() => {
               if (!failure || failure.told) return Effect.void
               failure.told = true
-              // Park already logged the incident. Mark this delivery as told so
-              // the interrupted worker cannot log its original error again.
-              if (incidentId && options.logParkedCauses !== true) return Effect.void
-              return Effect.asVoid(
-                Original.report(failure.cause, outcome, {
-                  ...failure.where,
-                  ...(incidentId && { incidentId }),
-                }),
-              )
+              return Effect.asVoid(Original.report(failure.cause, outcome, failure.where))
             })
           }
           return {
@@ -768,7 +760,6 @@ export const make = (given: Options = {}) =>
                 }
             }),
             logParkedCauses: options.logParkedCauses === true,
-            parked: (incidentId) => told(Original.outcomes.parked, incidentId),
             late: Effect.suspend(() => told(Original.outcomes.late)),
             committed: (d, stopped) =>
               Effect.andThen(

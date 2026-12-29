@@ -177,8 +177,6 @@ export interface Session extends Domain {
    * There is no session while work of the old machine is still ending. */
   readonly renew: Effect.Effect<Session | undefined, import("@radiantops/motive-storage").Failure>
   readonly logParkedCauses: boolean
-  /** A failure this request delivered opened or joined an incident. */
-  readonly parked: (incidentId: string) => Effect.Effect<void>
   readonly committed: (d: Decision, stopped: readonly Snapshot.Member[]) => Effect.Effect<void>
 }
 type Work = Extract<Command, { kind: "Work" }>
@@ -956,19 +954,16 @@ function step(
         return yield* new Ended({ ...owner, status })
       }
       // A decision that fails here leaves no error for a caller to see.
-      const told = (cause: Cause.Cause<unknown>, incidentId?: string) => {
-        if (incidentId && !env.logParkedCauses) return Effect.void
-        return afterCommit(
+      const ended = (cause: Cause.Cause<unknown>) =>
+        afterCommit(
           store.db,
           Effect.asVoid(
-            Original.report(cause, incidentId ? Original.outcomes.parked : Original.outcomes.ended, {
+            Original.report(cause, Original.outcomes.ended, {
               ...owner,
               ...(work && { duty: work.job.id, kind: work.job.kind }),
-              ...(incidentId && { incidentId }),
             }),
           ),
         )
-      }
       const provenance: Engine.Provenance = work
         ? origin(work.job)
         : { _tag: "ExternalAdmission", admissionId: id }
@@ -1060,11 +1055,11 @@ function step(
         if (Exit.isFailure(incoming)) {
           if (birth) {
             s = { _tag: "Escalate", cause: Cause.die({ _tag: "ChildContractMismatch" }) }
-            yield* told(incoming.cause)
+            yield* ended(incoming.cause)
           } else {
             const cause = evidence(incoming.cause)
             yield* Park.defer(env, row, work.job, true)
-            yield* told(incoming.cause, yield* Park.park(env, row, cause, work.job.id))
+            yield* Park.park(env, row, cause, work.job.id, { cause: incoming.cause, kind: work.job.kind })
             return { type: "Deferred" } as const
           }
         } else s = incoming.value
@@ -1128,10 +1123,13 @@ function step(
           if (!work || Cause.hasInterruptsOnly(result.cause)) return yield* Effect.failCause(result.cause)
           if (birth) {
             d = yield* decide({ _tag: "Escalate", cause: Cause.die({ _tag: "ChildDecisionFailed" }) })
-            yield* told(result.cause)
+            yield* ended(result.cause)
           } else {
             yield* Park.defer(env, row, work.job, true)
-            yield* told(result.cause, yield* Park.park(env, row, evidence(result.cause), work.job.id))
+            yield* Park.park(env, row, evidence(result.cause), work.job.id, {
+              cause: result.cause,
+              kind: work.job.kind,
+            })
             return { type: "Deferred" } as const
           }
         } else d = result.value
@@ -1145,24 +1143,16 @@ function step(
         (claim || work)
       ) {
         if (work) yield* Park.defer(env, row, work.job, true)
-        const incidentId = yield* Park.park(
+        yield* Park.park(
           env,
           row,
           evidence(d.snapshot.cause),
           claim?.id ?? defined(work, "MissingDuty").job.id,
-        )
-        if (
-          env.logParkedCauses &&
-          work &&
-          s._tag === "ChildOutcome" &&
-          provenance._tag === "CommittedIntent"
-        ) {
           // A held duty belongs to the parent. Its original sender survives in provenance.
-          yield* afterCommit(
-            store.db,
-            Original.reportChild(provenance.owner, { ...owner, incidentId, duty: work.job.id }),
-          )
-        }
+          work && s._tag === "ChildOutcome" && provenance._tag === "CommittedIntent"
+            ? { child: provenance.owner }
+            : undefined,
+        )
         return { type: "Deferred" } as const
       }
       // No commit hook runs for a duplicate. The local Activity still needs

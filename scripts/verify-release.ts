@@ -211,6 +211,11 @@ function pack(dir: string, destination: string) {
   )
   for (const file of files) {
     if (/^package\/(?:package\.json|README\.md|LICENSE|dist\/.+\.(?:c?js|d\.c?ts))$/.test(file)) continue
+    if (
+      file === "package/OPERATIONS.md" &&
+      (pkg.name === "@radiantops/motive-browser" || pkg.name === "@radiantops/motive-cluster")
+    )
+      continue
     assert.equal(pkg.name, "@radiantops/motive-layout-elkjs", file)
     assert.match(
       file,

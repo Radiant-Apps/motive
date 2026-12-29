@@ -8,6 +8,7 @@ import { StatechartMigration, retryTransaction, driverStorage } from "@radiantop
 import { authorErrors, boom, journal, only, savedErrors } from "../../motive/test/author-errors.js"
 import { database, postgres } from "../../motive-storage/test/backend.js"
 import { layerSingle } from "../src/index.js"
+import { Mailbox } from "../src/internal.js"
 
 const backend = postgres ? "PostgreSQL" : "SQLite"
 let serial = 0
@@ -366,6 +367,48 @@ it.live(backend + ": the default parking log points to the incident without prin
   )
 })
 
+it.live(
+  backend + ": diagnostic logging retains the incident when only a stored failure is available",
+  () => {
+    const log = journal()
+    return Effect.gen(function* () {
+      const engine = yield* Engine.StatechartEngine
+      const ops = yield* Engine.StatechartOps
+      const { duties } = yield* driverStorage
+      const target = { chartName: payment.name, instanceId: "stored" }
+      yield* payment.register({ activities: { Pay: () => Effect.never } })
+      yield* engine.start(payment.name, target.instanceId)
+      const [job] = yield* duties
+        .list(target)
+        .pipe(
+          Effect.repeat({ until: ([d]) => d?.status === "delivering", schedule: Schedule.spaced(20) }),
+          Effect.timeout("4 seconds"),
+        )
+      // A persisted Fault carries evidence, without the sending worker's local exception.
+      yield* (yield* Mailbox).request(target, {
+        kind: "Fault",
+        id: job!.id,
+        attempt: job!.attempts,
+        epoch: job!.claim_epoch!,
+        cause: [{ kind: "Die", index: 0 }],
+      })
+      const [incident] = yield* ops.listParked(payment.name)
+      expect(log.about(incident!.incidentId)).toMatchObject([
+        {
+          level: "ERROR",
+          message: expect.stringContaining("StatechartOps/incident"),
+          annotations: {
+            ...target,
+            seq: incident!.seq,
+            incidentId: incident!.incidentId,
+            origin: "Activity",
+          },
+        },
+      ])
+    }).pipe(Effect.provide(diagnostics().pipe(Layer.provideMerge(log.logger))))
+  },
+)
+
 class Order extends State.Atomic<Order>()("Order") {
   static rules = Rules.of<typeof Order>()(this, ({ spawn }) => [spawn(payment)])
 }
@@ -529,12 +572,15 @@ class Desk extends State.Atomic<Desk>()("Desk") {
 }
 const desk = Statechart.make(Desk, { accepts: [Ask] })
 
-for (const [work, what] of [
-  ["Activity", "is saved without confirmation"],
-  ["notification", "is rolled back"],
-  ["Activity", "is rolled back"],
-] as const)
-  it.live(backend + ": a failed " + work + " is logged once when its incident " + what, () =>
+for (const [work, what, original] of [
+  ["Activity", "is saved without confirmation", false],
+  ["Activity", "is saved without confirmation", true],
+  ["notification", "is rolled back", false],
+  ["Activity", "is rolled back", false],
+  ["Activity", "is rolled back", true],
+] as const) {
+  const title = `${backend}: a failed ${work} is logged once when its incident ${what}`
+  it.live(title + (original ? " with diagnostic logging" : ""), () =>
     Effect.gen(function* () {
       const log = journal()
       yield* Effect.gen(function* () {
@@ -579,13 +625,25 @@ for (const [work, what] of [
         })
         yield* engine.start(desk.name, "a")
         if (work === "notification") yield* engine.send(desk.name, "a", Ask.make({}))
-        const entry = yield* only(log, "restart-secret")
+        const entry =
+          work === "Activity" && !original
+            ? yield* Effect.sync(() => log.about("could not confirm")).pipe(
+                Effect.repeat({ until: (entries) => entries.length > 0, schedule: Schedule.spaced(20) }),
+                Effect.timeout("4 seconds"),
+                Effect.map((entries) => entries[0]!),
+              )
+            : yield* only(log, "restart-secret")
         expect(entry.message).toMatch(
           work === "Activity" ? /could not confirm/ : /failed|saved|retry|exhausted/i,
         )
         expect(entry.annotations).toMatchObject({ chartName: "Desk", instanceId: "a" })
         expect(entry.annotations).not.toHaveProperty("incidentId")
         expect(broken).toBe(true)
-      }).pipe(Effect.provide(services().pipe(Layer.provideMerge(log.logger))))
+      }).pipe(Effect.provide((original ? diagnostics() : services()).pipe(Layer.provideMerge(log.logger))))
+      if (work === "Activity") {
+        expect(log.about("could not confirm")).toMatchObject([{ level: "ERROR" }])
+        if (!original) expect(log.about("restart-secret")).toEqual([])
+      }
     }),
   )
+}

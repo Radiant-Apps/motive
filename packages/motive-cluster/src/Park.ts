@@ -1,7 +1,7 @@
-import { Array as Arr, Clock, Effect, Logger, Schema } from "effect"
+import { Array as Arr, type Cause, Clock, Effect, Logger, Schema } from "effect"
 import { Incident } from "@radiantops/motive"
 import { Engine, ResourceProtocol as Protocol } from "@radiantops/motive/driver"
-import { admitRequest, newIncidentId } from "@radiantops/motive/internal"
+import { admitRequest, newIncidentId, outcomes, report, reportChild } from "@radiantops/motive/internal"
 import {
   Births,
   coordinateColumns,
@@ -163,14 +163,33 @@ export function journal(
   })
 }
 
+/** No application error or payload goes to the logger or tracer. */
+export function logCoordinates(
+  message: string,
+  { chartName, instanceId }: Target,
+  incident?: { readonly seq: number; readonly incidentId: string; readonly origin: Incident.Origin },
+) {
+  return Effect.logError(message).pipe(
+    Effect.annotateLogs({ chartName, instanceId, ...incident }),
+    Effect.updateService(
+      Logger.CurrentLoggers,
+      (loggers) => new Set([...loggers].filter((logger) => logger !== Logger.tracerLogger)),
+    ),
+    Effect.ignoreCause,
+  )
+}
+
+type Detail = { readonly cause: Cause.Cause<unknown>; readonly kind: string } | { readonly child: Target }
+
 /** Concurrent failures share an incident and never overwrite a sibling's
  * evidence. A failed replay opens a fresh incident with its own CAS token. */
-export function park(env: Session, row: Head, cause: Engine.Evidence, id: string) {
+export function park(env: Session, row: Head, cause: Engine.Evidence, id: string, detail?: Detail) {
   const { store, owner } = env
   const { db } = store
   const { sql } = db
   return Effect.gen(function* () {
     const incidentId = (!row.resolving && row.incident_id) || newIncidentId()
+    let origin: Incident.Origin | undefined
     if (row.incident_id !== incidentId) {
       const [job] = yield* sql<
         Pick<Job, "kind" | "origin_json" | "seq" | "action_index">
@@ -184,26 +203,7 @@ export function park(env: Session, row: Head, cause: Engine.Evidence, id: string
       yield* sql`INSERT INTO ${db.table("park_incidents")}
       (chart_name,instance_id,incident_id,seq,occurred_at,cause_json)
       VALUES(${owner.chartName},${owner.instanceId},${incidentId},${row.seq},${yield* Clock.currentTimeMillis},${json({ ...context, cause })})`
-      if (!env.logParkedCauses)
-        yield* afterCommit(
-          db,
-          Effect.logError(
-            "The machine is parked. Read the redacted incident with StatechartOps/incident.",
-          ).pipe(
-            Effect.annotateLogs({
-              chartName: owner.chartName,
-              instanceId: owner.instanceId,
-              seq: row.seq,
-              incidentId,
-              origin: context.origin,
-            }),
-            Effect.updateService(
-              Logger.CurrentLoggers,
-              (loggers) => new Set([...loggers].filter((logger) => logger !== Logger.tracerLogger)),
-            ),
-            Effect.ignoreCause,
-          ),
-        )
+      origin = context.origin
     }
     yield* store.duties.park(owner, id)
     if (row.resolving && row.incident_id) {
@@ -230,7 +230,27 @@ export function park(env: Session, row: Head, cause: Engine.Evidence, id: string
     // finish outside the transaction before the new delivery starts.
     // Log first, because pausing also stops the work that reported this, and it
     // would then log the failure without its incident. Pause in any case.
-    yield* afterCommit(db, Effect.ensuring(env.parked(incidentId), env.pauseActivities))
+    const log = Effect.gen(function* () {
+      const failure = env.caller?.failure
+      const local = failure && !failure.told ? failure : undefined
+      if (local) local.told = true
+      if (env.logParkedCauses) {
+        const where = { ...owner, incidentId, duty: id, seq: row.seq, origin }
+        if (detail && "child" in detail) return yield* reportChild(detail.child, where)
+        // A replay, timer or engine fault may have no original on this runner.
+        const original =
+          local ?? (detail && { cause: detail.cause, where: { ...where, kind: detail.kind } })
+        if (original && (yield* report(original.cause, outcomes.parked, { ...original.where, incidentId })))
+          return
+      }
+      if (origin)
+        yield* logCoordinates(
+          "The machine is parked. Read the redacted incident with StatechartOps/incident.",
+          owner,
+          { seq: row.seq, incidentId, origin },
+        )
+    })
+    yield* afterCommit(db, Effect.ensuring(log, env.pauseActivities))
     return incidentId
   })
 }
