@@ -22,6 +22,7 @@ export type {
   Tree as EventTree,
 } from "./Event.js"
 export type { Mount, Provider, Requirements as LayerRequirements } from "./Work.js"
+export type { Handle as ResourceHandle } from "./ResourceLedger.js"
 export type {
   Definition as ActivityDefinition,
   Handler as ActivityHandler,
@@ -87,6 +88,8 @@ export type {
 } from "./Snapshot.js"
 export type {
   Projected,
+  Resource as ResourceDefinition,
+  Site as ResourceSite,
   Base as ResourceBase,
   Slot as ResourceSlot,
   Input as ResourceInput,

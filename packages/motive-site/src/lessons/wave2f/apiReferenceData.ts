@@ -2,7 +2,7 @@
 export const apiReferenceData = {
   packageCount: 11,
   subpathCount: 51,
-  symbolCount: 992,
+  symbolCount: 995,
   packages: [
     {
       name: "@radiantops/motive",
@@ -111,6 +111,8 @@ export const apiReferenceData = {
             { name: "ResolveError", kind: "type" },
             { name: "Resource", kind: "namespace" },
             { name: "ResourceBase", kind: "interface" },
+            { name: "ResourceDefinition", kind: "interface" },
+            { name: "ResourceHandle", kind: "interface" },
             { name: "ResourceInput", kind: "type" },
             { name: "ResourceLedger", kind: "namespace" },
             { name: "ResourceOutput", kind: "type" },
@@ -118,6 +120,7 @@ export const apiReferenceData = {
             { name: "ResourceRequirement", kind: "interface" },
             { name: "ResourceRequirementsNotClosed", kind: "type" },
             { name: "ResourceService", kind: "interface" },
+            { name: "ResourceSite", kind: "interface" },
             { name: "ResourceSlot", kind: "interface" },
             { name: "Retry", kind: "namespace" },
             { name: "RootClient", kind: "interface" },
