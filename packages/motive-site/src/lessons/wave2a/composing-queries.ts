@@ -310,7 +310,7 @@ export const emptyRecordSelection = PackingListChart.at(PackingList).select(empt
             {
               lead: "Switch to Query.gen when three or more reads feed into one expression or control flow.",
               detail:
-                "Nesting `Query.zipWith` or chaining multiple `Query.flatMap` callbacks forces extra closures and positional destructuring. Inside [Query.gen](/docs/data-and-queries/query-gen), sequential `yield*` statements read top to bottom and keep local names flat.",
+                "Nesting `Query.zipWith`, chaining `Query.flatMap` callbacks, or unpacking nested `Query.zip` tuples forces extra closures or positional destructuring. Inside [Query.gen](/docs/data-and-queries/query-gen), sequential `yield*` statements read top to bottom and keep local names flat.",
             },
             {
               lead: "Use Query.fn when the caller supplies formatting or lookup arguments.",
