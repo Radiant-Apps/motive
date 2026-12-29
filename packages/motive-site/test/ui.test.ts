@@ -680,7 +680,9 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     }
     const sectionTitle = catalog.curriculum.find((s) => s.id === lesson.sectionId)!.title
     expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")?.textContent).toBe(
-      lesson.opening || (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
+      lesson.opening ||
+        lesson.id === "operations/incidents-and-parking" ||
+        (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
         ? undefined
         : sectionTitle,
     )

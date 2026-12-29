@@ -130,7 +130,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "observability/provenance-causation-and-tracing": runtime,
   "observability/explorer": runtime,
   "operations/overview": runtime,
-  "operations/incidents-and-parking": runtime,
+  "operations/incidents-and-parking": async () =>
+    (await import("../lessons/operations/incidentsAndParking.js")).incidentsAndParking,
   "versioning-and-migrations/overview": runtime,
   "understand/concepts": async () => (await import("../lessons/wave2f/concepts.js")).concepts,
   "understand/introduction": platform,

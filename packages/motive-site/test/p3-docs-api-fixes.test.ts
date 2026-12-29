@@ -150,21 +150,16 @@ it("centers the active link once layout overflows, on mount and after navigation
   expect(frames.size).toBe(0)
 })
 
-it("identifies the engine before the first parked instance query", () => {
-  const lesson = catalog.getLesson("operations/incidents-and-parking")!
-  const run = lesson.beats[0]!.createRuntime!()
-  onTestFinished(() => run.dispose?.())
-  expect(run.snapshot().readouts).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ label: "Engine", value: "Cluster · SQLite" }),
-      expect.objectContaining({ label: "Instance status", value: "Not queried" }),
-    ]),
-  )
-  const parked = run.dispatch("List")
-  expect(lesson.exercises[0]!.check!(parked)).toBe(true)
-  expect(parked.readouts).toContainEqual(
-    expect.objectContaining({ label: "Instance status", value: "Parked · P7" }),
-  )
+it("renders both incident instruments on the server without the old host exercise", async () => {
+  const page = await render("/docs/operations/incidents-and-parking")
+  expect(page.querySelectorAll("[data-explorable]")).toHaveLength(2)
+  expect(page.querySelector(".ms-lesson-stage, .ms-exercises")).toBeNull()
+  expect(page.querySelectorAll(".ms-prose > section")).toHaveLength(6)
+  expect(page.querySelector(".ms-lesson-intro .ms-eyebrow")).toBeNull()
+  const copy = page.querySelector(".ms-lesson-article")!
+  expect(copy.textContent).not.toMatch(/\u2014|the guides|\*\*/iu)
+  for (const code of copy.querySelectorAll("code, pre")) code.remove()
+  expect(copy.textContent).not.toMatch(/\bStatechart\b/u)
 })
 
 it("labels action groups, companion diagrams and reference links in the rendered guides", async () => {

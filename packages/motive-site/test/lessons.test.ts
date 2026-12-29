@@ -230,9 +230,6 @@ it("connects every beat to exactly one checked chart, Playground program and sea
     "engines-03",
     "committed-inspection-and-provenance-01",
     "committed-inspection-and-provenance-02",
-    "incidents-and-parking-01",
-    "incidents-and-parking-02",
-    "incidents-and-parking-03",
     "recovery-readiness-01",
     "migration-commit-01",
     "build-a-machine-02",
@@ -246,6 +243,12 @@ it("connects every beat to exactly one checked chart, Playground program and sea
   ).toEqual(hosts.sort())
   for (const item of lessons) {
     expect(item.exercises.length > 0).toBe(item.beats.length > 0)
+    expect(
+      item.beats.length > 0 ||
+        item.proseSections
+          .flatMap((section) => section.blocks)
+          .some((block) => block._tag === "Explorable"),
+    ).toBe(true)
     for (const exercise of item.exercises) {
       expect(item.beats.map((entry) => entry.id)).toContain(exercise.beatId)
       expect(exercise.check).toBeTypeOf("function")
@@ -817,6 +820,7 @@ async function mount(item: LessonDefinition, browserCatalog = catalog) {
   document.body.append(host)
   const selector = item.beats.length ? ".ms-lesson-stage" : ".ms-lesson-prose"
   const stage = element(host, selector)
+  const instrument = host.querySelector("[data-explorable]")
   const scope = await Effect.runPromise(Scope.make())
   const close = () => Effect.runPromise(Scope.close(scope, Exit.void))
   onTestFinished(async () => {
@@ -832,6 +836,7 @@ async function mount(item: LessonDefinition, browserCatalog = catalog) {
   )
   await Effect.runPromise(root.adopted)
   expect(element(host, selector)).toBe(stage)
+  expect(host.querySelector("[data-explorable]")).toBe(instrument)
   const get = (selector: string) => element(host, selector)
   const click = (selector: string) => get(selector).click()
   const key = (selector: string, key: string) =>
@@ -1846,4 +1851,37 @@ it("adopts the retry hub with two independent live cursors and no source identit
   const prose = get(".ms-prose").cloneNode(true) as HTMLElement
   for (const node of prose.querySelectorAll("pre,code")) node.remove()
   expect(prose.textContent).not.toContain("Statechart")
+})
+
+it("adopts both incident instruments and replaces only the engine being reset", async () => {
+  const item = catalog.getLesson("operations/incidents-and-parking")!
+  const { host, click, get } = await mount(item)
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(2)
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises")).toBeNull()
+  await expect.poll(() => get('[data-explorable="recovery"]').getAttribute("aria-busy")).toBe("false")
+  const before = get(".ip-summary .ip-id").textContent
+  expect(before).toMatch(/^incident-[0-9a-f-]{36}$/u)
+  expect(get('[data-command="current"] .ip-id').textContent).toBe(before)
+  expect(get(".ip-summary").textContent).toMatch(
+    /origin: Activity.*seq\s#1.*Die.*Payload-free Evidence.*duties/su,
+  )
+  const parked = () => get(".ip-readout").textContent
+  const result = () => get(".ip-probes .ip-result").textContent
+  click('[data-command="omits"]')
+  await expect.poll(() => get('[data-command="omits"]').getAttribute("aria-pressed")).toBe("true")
+  await expect.poll(() => get('[data-explorable="supervision"]').getAttribute("aria-busy")).toBe("false")
+  click('[data-command="die"]')
+  await expect.poll(parked).toContain('origin: "Child"')
+  click('[data-command="snapshot"]')
+  await expect.poll(result).toContain("InstanceParked")
+  expect(get(".ip-inspect .ip-id").title).toBe(before)
+  click('[data-explorable="supervision"] [data-command="Reset"]')
+  await expect.poll(parked).toContain("Labeling")
+  expect(result()).toContain("InstanceParked")
+  click('[data-command="redrive"]')
+  await expect.poll(() => get(".ip-actions .ip-result").textContent).toContain("StillParked")
+  expect(get(".ip-inspect .ip-id").title).not.toBe(before)
+  click('[data-explorable="recovery"] [data-command="Reset"]')
+  await expect.poll(() => get(".ip-held").textContent).toContain("[]")
+  expect(get(".ip-timeline").children).toHaveLength(1)
 })

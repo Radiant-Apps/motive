@@ -23,14 +23,11 @@ function start() {
     authorized: false,
     stale: false,
     result: "—",
-    repaired: 0,
-    listed: false,
-    inspected: false,
     lookedUp: false,
   }
 }
 
-export function fulfillment(mode: "head" | "rows" | "triage" | "list" | "incident" | "repair") {
+export function fulfillment(mode: "head" | "rows" | "triage") {
   return experiment(
     start,
     (s) => {
@@ -74,77 +71,24 @@ export function fulfillment(mode: "head" | "rows" | "triage" | "list" | "inciden
               ],
         )
       }
-      if (mode === "triage") {
-        const [path, prerequisite, outcome] = paths[index]!
-        return evidence(
-          sim,
-          [
-            ...paths.map(([id]) => action(id, id, "preset")),
-            action("Grant", "Grant authority", "preset", !s.authorized),
-            action("Stale", "Use old ID", "preset", index === 0),
-            action("Refresh", "Read current ID", "preset", index === 0),
-            action("Act", "Check request", "send"),
-          ],
-          [
-            ...facts,
-            readout("Path", path),
-            readout("Requires", prerequisite),
-            readout("If accepted", outcome),
-            readout("Authority", s.authorized ? "Operator" : "Read only"),
-            readout("Expected incident", index === 0 ? (s.stale ? "P6" : "P7") : "—"),
-            readout("Result", s.result),
-          ],
-        )
-      }
-      const repairing = mode === "repair"
-      const visible = mode !== "list" || s.listed
-      const details = repairing || s.inspected
-      const active = s.repaired < 2 && s.result !== "Interrupted"
+      const [path, prerequisite, outcome] = paths[index]!
       return evidence(
         sim,
-        mode === "list"
-          ? [action("List", "List parked orders", "preset")]
-          : mode === "incident"
-            ? [action("Inspect", "Read P7", "preset"), action("Lookup", "Find check-again", "preset")]
-            : [
-                action("Outbox", "Redrive Pick and Label", "send", active && s.repaired === 0),
-                action("Stale", "Try P6", "send", active),
-                action("Check", "Redrive Check", "send", active && s.repaired === 1),
-                action("Interrupt", "Interrupt instance", "send", active),
-              ],
+        [
+          ...paths.map(([id]) => action(id, id, "preset")),
+          action("Grant", "Grant authority", "preset", !s.authorized),
+          action("Stale", "Use old ID", "preset", index === 0),
+          action("Refresh", "Read current ID", "preset", index === 0),
+          action("Act", "Check request", "send"),
+        ],
         [
           ...facts,
-          readout("Engine", "Cluster · SQLite"),
-          readout(
-            "Instance status",
-            !visible
-              ? "Not queried"
-              : active
-                ? "Parked · P7"
-                : s.result === "Interrupted"
-                  ? "Interrupted"
-                  : "Running",
-          ),
-          ...(visible
-            ? [
-                readout("Incident", "#1 · 09:00 UTC · Die [0]"),
-                readout("Failed duty", active ? "Check" : "None"),
-                readout(
-                  "Exhausted",
-                  details ? (s.repaired ? "None" : duties.map((d) => d.name).join(", ")) : duties.length,
-                ),
-              ]
-            : []),
-          ...(mode === "incident" ? [readout("check-again", s.lookedUp ? "No request" : "—")] : []),
-          ...(repairing
-            ? [
-                readout("Disposition", s.result),
-                readout(
-                  "Held suffix",
-                  !active ? (s.result === "Interrupted" ? "Dropped" : "Resumed") : "Fenced",
-                ),
-              ]
-            : []),
+          readout("Path", path),
+          readout("Requires", prerequisite),
+          readout("If accepted", outcome),
+          readout("Authority", s.authorized ? "Operator" : "Read only"),
+          readout("Expected incident", index === 0 ? (s.stale ? "P6" : "P7") : "—"),
+          readout("Result", s.result),
         ],
       )
     },
@@ -165,38 +109,20 @@ export function fulfillment(mode: "head" | "rows" | "triage" | "list" | "inciden
               ].indexOf(id),
               lookedUp: false,
             }
-      if (mode === "triage") {
-        if (id === "Act")
-          return {
-            ...s,
-            result: !s.authorized
-              ? "AccessDenied"
-              : s.index === 0 && s.stale
-                ? "ParkIncidentConflict"
-                : s.index === 4
-                  ? "TreeInstanceStillRunning"
-                  : paths[s.index]![2],
-          }
-        if (id === "Grant") return { ...s, authorized: true, result: "—" }
-        if (id === "Stale" || id === "Refresh") return { ...s, stale: id === "Stale", result: "—" }
-        return { ...s, index: paths.findIndex(([v]) => v === id), result: "—" }
-      }
-      switch (id) {
-        case "List":
-          return { ...s, listed: true }
-        case "Inspect":
-          return { ...s, inspected: true }
-        case "Lookup":
-          return { ...s, lookedUp: true }
-        case "Stale":
-          return { ...s, result: "ParkIncidentConflict" }
-        case "Interrupt":
-          return { ...s, result: "Interrupted" }
-        case "Outbox":
-          return { ...s, repaired: 1, result: "Outbox sent" }
-        default:
-          return { ...s, repaired: 2, result: "ReplayCommitted" }
-      }
+      if (id === "Act")
+        return {
+          ...s,
+          result: !s.authorized
+            ? "AccessDenied"
+            : s.index === 0 && s.stale
+              ? "ParkIncidentConflict"
+              : s.index === 4
+                ? "TreeInstanceStillRunning"
+                : paths[s.index]![2],
+        }
+      if (id === "Grant") return { ...s, authorized: true, result: "—" }
+      if (id === "Stale" || id === "Refresh") return { ...s, stale: id === "Stale", result: "—" }
+      return { ...s, index: paths.findIndex(([v]) => v === id), result: "—" }
     },
   )
 }

@@ -1,8 +1,7 @@
 import { FulfillmentChart } from "./charts/fulfillment.js"
 import { original } from "./charts/releases.js"
-import { details, list, repair } from "./durable.js"
 import { fulfillment } from "./operations.js"
-import { page, paragraph, shows, snippet } from "./page.js"
+import { page, paragraph, shows } from "./page.js"
 import { rollout } from "./rollout.js"
 import { sources } from "./sources.js"
 
@@ -85,106 +84,6 @@ export const administration = [
           ),
           paragraph(
             "Every park mutation requires `(target, expectedIncidentId)` so stale operator retries fail with `ParkIncidentConflict`. Motive intentionally provides no raw status-override flag that would bypass unresolved duties.",
-          ),
-        ],
-      },
-    ],
-  }),
-  page({
-    section: "operations",
-    slug: "incidents-and-parking",
-    title: "Incidents & Parking",
-    chart: FulfillmentChart,
-    deck: "Repair a failed Activity and two exhausted notifications independently.",
-    summary: "Find the parked order, retry its two notifications and redrive the failed check.",
-    keywords: ["Park", "duty", "redrive", "interrupt", "disposition"],
-    symbols: [
-      "Engine.Incident",
-      "Engine.StatechartOps",
-      "ops.listParked",
-      "ops.incident",
-      "ops.disposition",
-      "ops.redriveParked",
-      "ops.interruptParked",
-    ],
-    diagnostics: ["InstanceParked", "ParkIncidentConflict"],
-    steps: [
-      {
-        title: "List parked orders",
-        mode: "host",
-        source: list,
-        createRuntime: fulfillment("list"),
-        body: "An unhandled defect in the `Check` Activity parks the order at incident `P7`. The `Pick` and `Label` notifications exhaust their separate delivery budgets.",
-        focus: ["ops.listParked", "activities: { Check", "entry().emit(Pick)"],
-        prompt: "Find the parked order and count exhausted deliveries.",
-        expected: "The order is parked at `P7` and two notifications have exhausted their attempts.",
-        check: shows({ "Instance status": "Parked · P7", Exhausted: "2" }),
-      },
-      {
-        title: "Inspect incident details and prior request dispositions",
-        mode: "host",
-        source: details,
-        createRuntime: fulfillment("incident"),
-        body: "Read incident `P7` and query `ops.disposition` for `check-again` before issuing a new redrive request.",
-        focus: ["ops.incident(", "ops.disposition(", "Effect.flip(client.snapshot)"],
-        prompt: "Inspect the exhausted notifications and confirm `check-again` has no prior request.",
-        expected: "`Exhausted` lists `Pick, Label` and `check-again` shows `No request`.",
-        check: shows({ Exhausted: "Pick, Label", "check-again": "No request" }),
-      },
-      {
-        title: "Retry the notifications and redrive the check",
-        mode: "host",
-        source: repair,
-        createRuntime: fulfillment("repair"),
-        body: "Retry `Pick` and `Label` with `redriveOutbox`. The order stays parked. Try stale incident `P6`, then redrive `Check` with `P7`. Reset to compare `interruptParked`.",
-        focus: [
-          "ops.redriveParked({ target",
-          "ops.disposition(target, requestId)",
-          'expectedIncidentId: "older"',
-        ],
-        prompt: "Retry both notifications and resume the order with incident `P7`.",
-        expected: "`Disposition` is `ReplayCommitted` and `Held suffix` is `Resumed`.",
-        check: shows({ Disposition: "ReplayCommitted", "Held suffix": "Resumed" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "overlay",
-        heading: "Operational parking vs. domain states",
-        blocks: [
-          paragraph(
-            "Parking is an operational fence around an instance: ordinary client reads fail with `InstanceParked`, while the committed domain snapshot still shows `Processing`. Domain pauses like `Paused` are modeled inside the chart itself (as in `/workbench?scenario=incident`).",
-          ),
-          paragraph(
-            "`ops.listParked(chartName)` returns active `Engine.Incident` records with `target`, `incidentId`, `seq`, `occurredAt`, sanitized `Engine.Evidence`, and per-duty status. `ops.incident(target, incidentId)` keeps historical incident records readable after resolution.",
-          ),
-        ],
-      },
-      {
-        id: "request",
-        heading: "Tracking redrive and interrupt dispositions",
-        blocks: [
-          paragraph(
-            "Pass a unique `requestId` for each distinct operator action (reuse it only to repeat the same request). If redrive returns `Queued`, poll `ops.disposition(target, requestId)`. For `StillParked`, check `ops.listParked` for the current incident and its failed duties. `ReplayCommitted` releases held work, and `Superseded` means an interrupt replaced this redrive.",
-          ),
-          paragraph(
-            "Here `Check` belongs to the root. After you repair its handler, `redriveParked` can run it again and reach `ReplayCommitted`. If a child already committed a defect, redrive delivers the same `ChildOutcome` to the parent. Fixing the child alone leaves the parent `StillParked`. Handle `on(Child.Defect)` in the parent and decide whether to start a fresh child.",
-          ),
-          paragraph(
-            "A terminal `Done` or `Error` records the machine’s result. Durable compensation can settle later. Before reporting that cleanup finished, check the outstanding duties and confirm the external change with the provider.",
-          ),
-          paragraph(
-            "`ops.interruptParked` terminates the whole instance (omit `dutyId`). `Interrupted` means that the machine has ended. Inspect `outboxPending` separately for outstanding notifications, cleanup and publications, including exhausted deliveries.",
-          ),
-          snippet(
-            "interrupt",
-            `import { Engine } from "@radiantops/motive/driver"
-import { Effect } from "effect"
-
-export function interrupt({ target, incidentId }: Engine.Incident, requestId: string) {
-  return Effect.flatMap(Engine.StatechartOps, ops =>
-    ops.interruptParked({ target, expectedIncidentId: incidentId, requestId }))
-}`,
           ),
         ],
       },

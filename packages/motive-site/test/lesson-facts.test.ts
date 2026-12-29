@@ -22,6 +22,7 @@ function prose(id: string) {
   return lesson(id)
     .proseSections.flatMap((section) =>
       section.blocks.flatMap((block) => {
+        if (block._tag === "List") return block.items.map(({ lead, detail }) => lead + " " + detail)
         if (block._tag === "Table") return block.rows.map((row) => row.join(" "))
         if (block._tag === "Paragraph" || block._tag === "Callout") return [block.text]
         return []
@@ -110,13 +111,9 @@ it("keeps incident evidence, policy forwarding and revision names consistent wit
   expect(prose("observability/committed-inspection-and-provenance")).toContain(
     "Pending, delivering, or exhausted",
   )
-  const list = lesson("operations/incidents-and-parking").beats[0]!
-  expect(list.sourceCode).toContain("Effect.die")
-  expect(
-    list.createRuntime!()
-      .dispatch("List")
-      .readouts.find((row) => row.label === "Incident")?.value,
-  ).toContain("Die [0]")
+  const incidents = prose("operations/incidents-and-parking")
+  expect(incidents).toContain("Engine.Evidence")
+  expect(incidents).toContain("InstanceParked")
   const rpc = lesson("views-and-rpc/overview").beats[1]!.sourceCode
   expect(rpc).toContain("policy: OpsRpc.Policy<never>")
   expect(rpc).toContain("OpsRpc.toLayer(policy,")
