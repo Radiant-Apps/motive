@@ -6693,6 +6693,49 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async childDefect({ ui, chrome }) {
+    const tree = '[data-explorable="escalation"]'
+    const lab = '[data-explorable="precedence"]'
+    for (const width of [1440, 320]) {
+      await ui.viewport(width, 900, width === 320 ? "light" : "dark", 2)
+      await chrome.navigate("/docs/supervision/child-defect")
+      const ready = async (selector: string) => {
+        await ui.wait(get(selector) + "?.getAttribute('aria-busy') === 'false'")
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        assert.equal(await ui.evaluate(get(selector + ' [role="alert"]')), null)
+        assert.deepEqual(chrome.exceptions, [])
+      }
+      const choose = async (selector: string, action: string) => {
+        await press(ui, selector + ' [data-command="' + action + '"]')
+        await ui.frames()
+        await ready(selector)
+      }
+      await ready(tree)
+      await ready(lab)
+      for (const [policy, result] of [
+        ["worker", "WorkerDegraded"],
+        ["middle", "MiddleRecovered"],
+        ["root", "RootHalted"],
+        ["nobody", "InstanceParked"],
+      ] as const) {
+        await choose(tree, policy)
+        assert.equal(await ui.evaluate(all(tree + ' [data-status="Running"]') + ".length"), 3)
+        await choose(tree, "mixed")
+        assert((await read(ui, tree)).includes(result))
+        if (policy !== "nobody") {
+          await choose(tree, "redact")
+          assert.match(await read(ui, tree), /FontMissing.*"kind":"Fail".*"kind":"Die"/su)
+        }
+      }
+      await choose(lab, "parallel")
+      await choose(lab, "die")
+      assert.match(await read(ui, lab), /exactHits: 1, scopeHits: 0/u)
+    }
+    return { exceptions: chrome.exceptions }
+  },
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)
   },

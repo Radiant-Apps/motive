@@ -2,13 +2,11 @@ import { evidence as sanitize } from "@radiantops/motive/driver"
 import { Cause, Option, Predicate, Result } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
-import { lab, control, Run, type Chart } from "./lab.js"
+import { lab, control } from "./lab.js"
 import * as modeled01 from "./charts/modeled01.js"
 import * as modeled02 from "./charts/modeled02.js"
 import * as activity01 from "./charts/activity01.js"
 import * as activity02 from "./charts/activity02.js"
-import * as childDefect01 from "./charts/childDefect01.js"
-import * as childDefect02 from "./charts/childDefect02.js"
 import * as causes01 from "./charts/causes01.js"
 import * as causes02 from "./charts/causes02.js"
 import * as dispositions01 from "./charts/dispositions01.js"
@@ -172,77 +170,6 @@ function activity(m: typeof activity01 | typeof activity02) {
   )
 }
 
-function related(m: typeof childDefect01 | typeof childDefect02): Chart[] {
-  const list: Chart[] = []
-  if ("WorkspaceChart" in m) list.push(m.PublicationChart)
-  list.push(m.RenderJobChart)
-  return list
-}
-
-function childDefect(m: typeof childDefect01 | typeof childDefect02) {
-  const chart = "WorkspaceChart" in m ? m.WorkspaceChart : m.PublicationChart
-  const createRuntime = lab(chart, (root) => {
-    const publication = "WorkspaceChart" in m ? new Run(m.PublicationChart, root) : root
-    const job = new Run(m.RenderJobChart, publication)
-    const activity = job.frame.activities[0]!
-    const renderer = publication.frame.children[0]!
-    return () => {
-      const halted = "Halted" in m ? Option.getOrUndefined(root.frame.at(m.Halted)) : undefined
-      return {
-        relatedActivePaths: {
-          [m.PublicationChart.name]: root.childPaths(publication),
-          [m.RenderJobChart.name]: publication.childPaths(job),
-        },
-        rows: [
-          readout("RenderJob", job.frame._tag),
-          readout("Publication", publication.frame._tag),
-          readout("Renderer", publication.frame.children[0]?.status ?? "Retired"),
-          readout("Cause", job.frame.cause?.reasons[0]?._tag ?? "—"),
-          readout("RenderEdition ref", job.frame.cause ? activity.ref : "—"),
-          readout("Renderer ref", publication.frame.seq > 1 ? renderer.ref : "—"),
-          ...("WorkspaceChart" in m
-            ? [
-                readout("Publisher incident", halted?.incidentId ?? "—"),
-                readout("Origin", halted?.origin ?? "—"),
-              ]
-            : []),
-        ],
-        controls: [
-          control(
-            "die",
-            "Break RenderEdition",
-            job.frame._tag === "Running",
-            () => job.accept(job.sim.reject(m.RenderEdition, Cause.die("No font"))),
-            "reject",
-          ),
-          control(
-            "renderer",
-            "Deliver Renderer.Defect",
-            !!job.frame.cause && publication.frame.children[0]?.status === "Running",
-            () => publication.deliver(job, "Renderer.Defect"),
-            "reject",
-          ),
-          ...(root === publication
-            ? []
-            : [
-                control(
-                  "publisher",
-                  "Deliver Publisher.Defect",
-                  !!publication.frame.cause && root.frame.children[0]?.status === "Running",
-                  () => root.deliver(publication, "Publisher.Defect"),
-                  "reject",
-                ),
-              ]),
-        ],
-      }
-    }
-  })
-  return {
-    ...demonstration(chart, createRuntime),
-    relatedCharts: related(m),
-  }
-}
-
 function release(m: typeof dispositions01 | typeof dispositions02) {
   return demonstration(
     m.ReleaseChart,
@@ -305,8 +232,6 @@ export const supervision = {
   modeled02: review(modeled02),
   activity01: activity(activity01),
   activity02: activity(activity02),
-  childDefect01: childDefect(childDefect01),
-  childDefect02: childDefect(childDefect02),
   causes01: review(causes01),
   causes02: review(causes02),
   dispositions01: release(dispositions01),

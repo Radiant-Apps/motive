@@ -87,7 +87,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["child-charts/ports", 3],
   ["supervision/modeled-error-and-defect", 2],
   ["supervision/activity-defect", 2],
-  ["supervision/child-defect", 2],
+  ["supervision/child-defect", 0],
   ["supervision/causes-and-defect-channels", 2],
   ["supervision/retry-policies-and-exhaustion", 0],
   ["supervision/required-and-optional-defect-dispositions", 2],
@@ -214,7 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(276)
+  expect(programIds).toHaveLength(274)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
