@@ -3,6 +3,7 @@ export const styles = `@layer site-components {
     .ms-lesson-article :is(.ms-deck, .ms-prose > section > :is(p,ul,ol)) { max-inline-size: 64ch; }
     .ms-lesson-prose .ms-prose :is(figure, .td-panel) { max-inline-size: 60rem; }
     .ms-lesson-prose .ms-prose a { padding-block: 3px; }
+    .ms-prose :is(p,li) a { display: inline-block; min-block-size: 24px; }
     .ms-lesson-article .ms-inline-code {
       padding-inline: .15em; font-variant-ligatures: none;
     }
