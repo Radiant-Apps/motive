@@ -5921,6 +5921,10 @@ async function measureVisit(driven: UI, chrome: Chrome, path: string) {
     const meter = await ui.rect('.ms-call[data-level="Live"] svg')
     assert(meter.top >= 0 && meter.bottom <= 900, JSON.stringify(meter))
     await ui.soon(async () => assert.equal(await read(ui, ".ms-call strong"), "Live · -12 dB"))
+  } else if (path === "/docs/understand/honest-comparison") {
+    const growth = '[data-explorable="growth"]'
+    await press(ui, growth + ' [data-command="Assign"]')
+    await ui.wait(get(growth + " .hc-data") + '?.textContent.includes("Ada")')
   } else if (path === "/playground") {
     await editorReady(ui, "call")
     await press(ui, '[data-pg-event="Connect"] button')

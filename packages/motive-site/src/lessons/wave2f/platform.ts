@@ -1,6 +1,5 @@
 import type { PublishedLesson } from "../authoring.js"
 import { introduction } from "./introduction.js"
-import { honestComparison } from "./honest-comparison.js"
 import { macrostep } from "./macrostep.js"
 import { publication } from "./macrosteps-and-atomic-publication.js"
 import { events } from "./events-selection-and-refusal.js"
@@ -20,7 +19,6 @@ import { lint } from "./lint.js"
 
 export const platformLessons: readonly PublishedLesson[] = [
   introduction,
-  honestComparison,
   macrostep,
   publication,
   events,

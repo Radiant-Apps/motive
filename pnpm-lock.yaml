@@ -184,6 +184,9 @@ settings:
 overrides:
   monaco-editor@0.58.0>dompurify: 3.5.2
 
+patchedDependencies:
+  xstate@5.33.5: 5ed560bb5dfeaa0a17e7ca0ad562b331d16e4711aff7fe4cd21536abdf42b6fe
+
 importers:
 
   .:
@@ -430,6 +433,9 @@ importers:
       three:
         specifier: 0.188.0
         version: 0.188.0
+      xstate:
+        specifier: 5.33.5
+        version: 5.33.5(patch_hash=5ed560bb5dfeaa0a17e7ca0ad562b331d16e4711aff7fe4cd21536abdf42b6fe)
     devDependencies:
       '@alchemy.run/aws':
         specifier: 2.0.0-beta.88
@@ -2622,6 +2628,9 @@ packages:
       utf-8-validate:
         optional: true
 
+  xstate@5.33.5:
+    resolution: {integrity: sha512-i6lL5nZqAUo98TfvOsRETUJS9tlXfcmDuNuyZyNCIR8jIdVorqoMcce5pGyWwA6g2aagtWobCrMsNbd93xgjhg==}
+
   y18n@5.0.8:
     resolution: {integrity: sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==}
     engines: {node: '>=10'}
@@ -4233,6 +4242,8 @@ snapshots:
       strip-ansi: 7.2.0
 
   ws@8.23.2: {}
+
+  xstate@5.33.5(patch_hash=5ed560bb5dfeaa0a17e7ca0ad562b331d16e4711aff7fe4cd21536abdf42b6fe): {}
 
   y18n@5.0.8: {}
 

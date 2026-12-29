@@ -680,9 +680,11 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     }
     const sectionTitle = catalog.curriculum.find((s) => s.id === lesson.sectionId)!.title
     expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")?.textContent).toBe(
-      lesson.pageLayout === "hub" && sectionTitle === lesson.title ? undefined : sectionTitle,
+      lesson.opening || (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
+        ? undefined
+        : sectionTitle,
     )
-    expect(text(".ms-prose p")).toContain("unassigned")
+    expect(text("#perspective p")).toContain("unassigned")
     expect(text(".ms-prose figure figcaption")).toContain("perspective")
     expect(host.querySelectorAll(".ms-prose .ms-copy")).toHaveLength(4)
     expect(host.querySelectorAll(".ms-callout[data-tone]")).toHaveLength(3)
@@ -690,6 +692,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     expect(host.querySelectorAll("tbody tr")).toHaveLength(2)
     expect(text(".ms-prose ol strong")).toBe("Assign.")
     expect(text(".ms-prose ul strong")).toBe("Resume.")
+    expect(Boolean(host.querySelector(".ms-lesson"))).toBe(lesson.beats.length > 0)
     const first = lesson.beats[0]
     expect(host.querySelector<HTMLElement>(".ms-lesson")?.dataset.beat).toBe(first?.id)
     expect(host.querySelector(".ms-lesson-playground")?.getAttribute("href")).toBe(
@@ -701,6 +704,70 @@ it("navigates published lessons with matching desktop and mobile outlines and li
   click('.ms-pagination [rel="prev"]')
   await expect.poll(() => text("h1")).toBe("Infrastructure as Effects")
   expect(get('.ms-pagination [rel="next"]').getAttribute("href")).toBe("/docs/lint/overview")
+})
+
+it("hydrates all three live comparisons and discards their traces on reset", async () => {
+  const { click, text, host } = await mount("/docs/understand/honest-comparison", { catalog })
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(3)
+  const drive = async (panel: string, command: string, answer: string) => {
+    const selector = '[data-explorable="' + panel + '"]'
+    click(selector + ' [data-command="' + command + '"]')
+    await expect.poll(() => text(selector + '[aria-busy="false"]')).toContain(answer)
+  }
+  await drive("growth", "Assign", '"Ada"')
+  await drive("growth", "CodePlain Effect", "Hide live code")
+  expect(host.querySelector(".hc-pane .ms-code-frame")).toBeNull()
+  expect(text(".hc-pane + .hc-drawer .ms-file")).toContain("flat.ts")
+  await drive("growth", "CodeMotive", "flatChart.ts")
+  expect(text(".hc-drawer + .hc-pane + .hc-drawer .ms-file")).toContain("flatChart.ts")
+  click('[data-explorable="growth"] [data-command="CodeMotive"]')
+  await expect.poll(() => host.querySelectorAll(".hc-drawer")).toHaveLength(1)
+  click('[data-explorable="growth"] [data-command="CodePlain Effect"]')
+  await expect.poll(() => host.querySelector(".hc-drawer")).toBeNull()
+  await drive("growth", "Rung2", "manualTimers")
+  await drive("growth", "Assign", "5m 00s remaining")
+  await drive("growth", "Advance5", "Fired")
+  await drive("growth", "Pause", "Paused")
+  expect(text('[data-explorable="growth"] .hc-pane:last-child')).toContain("Fired")
+  await drive("procedure", "Fail", "Refund charge-42")
+  expect(text('[data-explorable="procedure"]')).toContain("ReserveInventory · failed")
+  await drive("procedure", "Replay", "Continued active handler at #2 Reserving")
+  expect(text('[data-explorable="procedure"]')).toContain("Live wait (memory engine)")
+  expect(text('[data-explorable="procedure"]')).toContain("Order · Run 2")
+  await drive("procedure", "Reset", "Charge → Reserve → Notify")
+  await drive("procedure", "Ticket", "ticket-cmd-1")
+  await drive("procedure", "Ada", "Assign · seq 2")
+  await drive("procedure", "Pause", "Pause · seq 3")
+  await drive("procedure", "Illegal", "Resolve · seq 3")
+  expect(text('[data-explorable="procedure"]')).toContain("Refused")
+  await drive("procedure", "Linear", "Run Workflow / Machine")
+  const proof = () => text('[role="region"][aria-label="Live assignee read proof"]')
+  expect(proof()).toContain("TicketChart.at(Unassigned)")
+  expect(proof()).toContain("StrictReadMustBeProvablyActive")
+  expect(host.querySelector('[data-command="Assigned"],[data-command="Paused"]')).toBeNull()
+  await drive("context", "Pause", "TicketChart.at(Paused)")
+  expect(text(".hc-proof-lead")).toBe(
+    "Live query proof for Paused. Click Resume above to restore Unassigned from DeepHistory, or toggle the XState context style.",
+  )
+  await drive("context", "Resume", "TicketChart.at(Unassigned)")
+  await drive("context", "Assign", "(yield* Assigned).assignee → string")
+  expect(proof()).toContain('Some("Ada")')
+  await drive("context", "Pause", "TicketChart.at(Paused)")
+  expect(text(".hc-proof-lead")).toBe(
+    "Live query proof for Paused. Click Resume above to restore Assigned from DeepHistory, or toggle the XState context style.",
+  )
+  expect(proof()).toContain("still populated while Paused")
+  expect(proof()).toContain("StrictReadMustBeProvablyActive")
+  await drive("context", "manual", '"savedAssignee": "Ada"')
+  expect(proof()).not.toContain("still populated")
+  await drive("context", "Resume", "TicketChart.at(Assigned)")
+  await drive("context", "Advance", "Fired (1×)")
+  await drive("context", "Resolve", "TicketChart.at(Resolved)")
+  expect(proof()).toContain("still populated after Resolved")
+  await drive("growth", "Reset", "Unassigned")
+  await drive("context", "Reset", "TicketChart.at(Unassigned)")
+  expect(proof()).toContain("TicketChart.at(Unassigned)")
+  expect(text("article")).not.toMatch(/Refund charge-42|savedAssignee/u)
 })
 
 it("opens, filters, dismisses and follows palette destinations", async () => {

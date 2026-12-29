@@ -1,8 +1,7 @@
-import { cpSync } from "node:fs"
 import { checkDiagnostics } from "./diagnostics.ts"
-import { basename, join } from "node:path"
+import { join } from "node:path"
 import assert from "node:assert/strict"
-import { directory, execute, fresh, hash, json, read, root, write } from "./compiler.ts"
+import { coreWorkspace, directory, execute, fresh, hash, json, read, write } from "./compiler.ts"
 
 // Keep each planted defect in a fresh, independently installed workspace.
 // Require the named assertion to fail. A startup failure does not count.
@@ -106,22 +105,7 @@ for (const id of only.length ? only : Object.keys(cases)) {
   const probe = cases[id as keyof typeof cases]
   assert(probe, "unknown mutation")
   const dir = directory(join(work, id))
-  const workspace = directory(join(dir, "workspace"))
-  for (const path of [
-    "package.json",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    "tsconfig.base.json",
-    "tsconfig.json",
-    "vitest.config.ts",
-    "packages/motive",
-  ])
-    cpSync(join(root, "../..", path), join(workspace, path), {
-      recursive: true,
-      filter: (file) =>
-        !["node_modules", "dist"].includes(basename(file)) && !file.endsWith(".tsbuildinfo"),
-    })
-  execute(workspace, ["pnpm", "install", "--prefer-offline", "--frozen-lockfile"], join(dir, "install.log"))
+  const workspace = coreWorkspace(dir)
   const file = join(workspace, "packages/motive/src", probe.file)
   const before = hash(file)
   const text = read(file)

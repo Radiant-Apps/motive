@@ -481,6 +481,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
   )
   const files = [
     ...entryPoints,
+    join(import.meta.dirname, "../node_modules/xstate/dist/declarations/src/index.d.ts"),
     ...["index", "ui/index", "ui/html/index", "workflow/index"].map((name) =>
       join(workspace, "node_modules/effect/dist", name + ".d.ts"),
     ),
