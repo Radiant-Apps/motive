@@ -1018,62 +1018,6 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
     ],
   }),
   page({
-    id: "recursive-systems/mutually-recursive-groups",
-    title: "Mutually Recursive Groups",
-    deck: "Close mutually recursive charts together in one Statechart.contract group so consecutive hops share a single maximumDepth limit.",
-    summary:
-      "Validate group closure rules for Planner and Executor, compare a detour through Wrapper, and step through a depth-2 mutual chain.",
-    keywords: ["Planner", "Executor", "wrapper", "mutual", "recursion"],
-    symbols: ["Statechart.contract", "recursive", "members", "maximumDepth"],
-    diagnostics: [
-      "RecursiveGroupNeedsMembers",
-      "ContractGroupMustCloseEveryMember",
-      "ContractGroupMustCloseOwnMember",
-      "RecursiveDepthMustBeNatural",
-    ],
-    proseSections: [
-      {
-        id: "mutual-boundary",
-        heading: "Group closure and shared depth accounting",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A group contract passes every peer handle into one builder and checks that every member closes its own handle (`ContractGroupMustCloseOwnMember`) with none omitted (`ContractGroupMustCloseEveryMember`). Register both charts with the engine; consecutive hops between `Planner` and `Executor` share one `maximumDepth` counter.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "mutual01",
-        title: "Group closure validation",
-        body: "Declare `Planner` and `Executor` with `maximumDepth: 2`. Test an empty group, an omitted closure, swapped charts, or a negative limit to inspect each diagnostic.",
-        focus: ["members =", "maximumDepth: 2"],
-        prompt: "Return swapped charts from the group builder.",
-        expected: "`Group check` reports `ContractGroupMustCloseOwnMember`.",
-        check: shows({ "Group check": "ContractGroupMustCloseOwnMember" }),
-      },
-      {
-        program: "mutual02",
-        title: "Non-member children reset consecutive group depth",
-        body: "Spawning `Executor` through an unrelated `Wrapper` child resets the consecutive group-depth counter to `0` while total `Ancestry depth` keeps increasing to `2`.",
-        focus: ["Bridge.each", "peers.Executor.each"],
-        prompt: "Spawn `Executor` through `Wrapper`.",
-        expected: "`Ancestry depth` is `2` while `Group depth` resets to `0`.",
-        check: shows({ "Ancestry depth": "2", "Group depth": "0" }),
-      },
-      {
-        program: "mutual03",
-        title: "Run Planner → Executor → Planner",
-        body: "`Statechart.contract({ recursive, members }, ...)` closes both charts together. Step through `Planner → Executor → Planner` to watch shared `Group depth` increment `0 → 1 → 2`.",
-        focus: ["group = Statechart.contract", "planner.make(Planner)"],
-        prompt: "Spawn `Executor` and its child `Planner`.",
-        expected: "`Lineage` is `Planner → Executor → Planner` and `Group depth` is `0 → 1 → 2`.",
-        check: shows({ Lineage: "Planner → Executor → Planner", "Group depth": "0 → 1 → 2" }),
-      },
-    ],
-  }),
-  page({
     id: "recursive-systems/recursive-resource-propagation",
     title: "Recursive Resource Propagation",
     deck: "Forward named resource slots down recursive child edges with .bind() while sharing one ancestor provider's capacity and publication ledger.",

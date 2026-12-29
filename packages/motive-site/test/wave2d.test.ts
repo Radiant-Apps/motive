@@ -17,6 +17,7 @@ import { expect, expectTypeOf, it, onTestFinished } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { resourceOverview } from "../src/lessons/wave2d/resourceOverview.js"
+import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
@@ -42,7 +43,6 @@ import * as fence from "../src/lessons/wave2d/charts/depth03.js"
 import * as reloaded from "../src/lessons/wave2d/charts/restart02.js"
 import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
-import * as mutual from "../src/lessons/wave2d/charts/mutual03.js"
 import * as shared from "../src/lessons/wave2d/charts/propagate03.js"
 import * as player from "../src/lessons/wave2d/charts/playback02.js"
 import * as dashboard from "../src/lessons/wave2d/charts/indicator03.js"
@@ -122,7 +122,7 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical nineteen lessons and fifty-five browser programs in reading order", () => {
+it("publishes the canonical eighteen lessons and fifty-two browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
   expect(resourceOverview.examples).toMatchObject([
     { id: "resource-boundaries-01", filename: "thread.ts", sourceCode: overview01, mode: "browser" },
@@ -166,9 +166,6 @@ it("publishes the canonical nineteen lessons and fifty-five browser programs in 
     "child-lifecycle-and-restart-01",
     "child-lifecycle-and-restart-02",
     "child-lifecycle-and-restart-03",
-    "mutually-recursive-groups-01",
-    "mutually-recursive-groups-02",
-    "mutually-recursive-groups-03",
     "recursive-resource-propagation-01",
     "recursive-resource-propagation-02",
     "recursive-resource-propagation-03",
@@ -261,7 +258,7 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2d-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
-    for (const { lesson } of wave2dLessons)
+    for (const { lesson } of [...wave2dLessons, mutuallyRecursiveGroups])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -1007,33 +1004,6 @@ it("retries a failing child in memory and then replaces its entire generation", 
     }),
   )
 })
-it("requires every group member and counts only consecutive edges across both registrations", async () => {
-  for (const [id, tag] of Object.entries({
-    empty: "RecursiveGroupNeedsMembers",
-    omit: "ContractGroupMustCloseEveryMember",
-    swap: "ContractGroupMustCloseOwnMember",
-    negative: "RecursiveDepthMustBeNatural",
-  }))
-    expect(inspect("mutual01", id)["Group check"]).toBe(tag)
-  expect(inspect("mutual02", "direct")).toMatchObject({ "Group depth": "1", "Ancestry depth": "1" })
-  expect(inspect("mutual02", "wrap")).toMatchObject({ "Group depth": "0", "Ancestry depth": "2" })
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      yield* mutual.group.Planner.register()
-      yield* mutual.group.Executor.register()
-      const root = (yield* mutual.chart.client)(Statechart.id("live"))
-      yield* root.start()
-      const planner = yield* root.snapshot
-      const executor = yield* engine.snapshot("Executor", Identity.child(planner.children[0]!))
-      const next = yield* engine.snapshot("Planner", Identity.child(executor.children[0]!))
-      expect(next.ancestry.map((a) => a.chartName)).toEqual(["Planner", "Executor", "Planner"])
-      expect([planner, executor, next].map((f) => f.facets.depth)).toEqual([0, 1, 2])
-      expect(next.children).toHaveLength(0)
-    }),
-  )
-})
-
 it("checks exact resource closure and every forwarding edge before admitting either leaf", () => {
   expect(inspect("propagate01", "free").Closure).toBe("ContractResourcesMustMatchClosure")
   expect(inspect("propagate01", "slot").Closure).toBe("ContractSlotsMustMatchClosure")
