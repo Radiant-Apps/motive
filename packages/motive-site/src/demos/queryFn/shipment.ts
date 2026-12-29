@@ -41,7 +41,7 @@ export const buildSealRecord = Query.fn(function* (carrier: string) {
   const grossKg = tareKg + itemsKg
   return {
     carrier,
-    manifest: `${orderId} · ${depot} -> ${carrier} (${itemCount} items, ${grossKg} kg)`,
+    manifest: `${orderId} · ${depot} → ${carrier} (${itemCount} items, ${grossKg} kg)`,
     grossKg,
   }
 })

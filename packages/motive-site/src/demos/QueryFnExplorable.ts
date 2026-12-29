@@ -60,7 +60,7 @@ function button(h: UI, message: typeof Message.Type, label: string, enabled = tr
     })
     .disabled(!enabled)
     .on("click", message)
-    .children(label)
+    .children(message._tag === "Placement" ? [h.span(label), " ", h.span(message.value)] : label)
 }
 
 function showOption<A>(value: Option.Option<A>, format: (a: A) => string = String) {
@@ -74,6 +74,18 @@ function result(h: UI, name: string, args: string, value: string) {
       h.div.class("qf-call").children(h.strong(name), "(", h.wbr, args, ")"),
       h.div.class("qf-value").children(value),
     )
+}
+
+function preview(selection: ReturnType<typeof evaluatePlacement>, limit: number) {
+  if (!selection) return "Compile-time error"
+  if (selection.placement === "optional") {
+    if (Option.isNone(selection.headroom)) return "Warehouse inactive"
+    const { headroomKg } = selection.headroom.value
+    return Option.isSome(headroomKg) ? "Headroom: " + headroomKg.value + " kg" : "Packing inactive"
+  }
+  return Option.isSome(selection.fits)
+    ? "fitsCarrierLimit(" + limit + ") → " + selection.fits.value
+    : "Packing inactive"
 }
 
 function readout(
@@ -192,6 +204,51 @@ const Panel = Html.component({
       .class("qf-instrument")
       .attrs({ role: "group", "aria-label": title, "data-explorable": "query-fn" })
       .children(
+        h.div
+          .class("qf-preview")
+          .children(
+            h.strong(packing ? "Packing" : sealed ? "Sealed" : "Dispatched"),
+            h.span(preview(selection, maxWeightKg)),
+          ),
+        h.div.class("qf-params").children(
+          h.label(
+            "carrier",
+            h.input
+              .attrs({
+                type: "text",
+                autocomplete: "off",
+                spellcheck: "false",
+              })
+              .value(carrier)
+              .on("input", ({ value }) => ({ _tag: "Carrier", value })),
+          ),
+          h.label(
+            h.span("maxWeightKg", h.strong.attr("aria-hidden", "true").children(maxWeightKg + " kg")),
+            h.input
+              .attrs({
+                type: "range",
+                min: "4",
+                max: "30",
+                step: "1",
+                "aria-valuetext": maxWeightKg + " kg",
+              })
+              .value(String(maxWeightKg))
+              .on("input", ({ value }) => ({ _tag: "MaxWeight", value: Number(value) })),
+          ),
+          h.div
+            .class("qf-presets")
+            .children(
+              presets.map((preset) =>
+                button(
+                  h,
+                  { _tag: "Preset", ...preset },
+                  preset.carrier + " (" + preset.maxWeightKg + " kg)",
+                  true,
+                  carrier === preset.carrier && maxWeightKg === preset.maxWeightKg,
+                ),
+              ),
+            ),
+        ),
         h.div.class("qf-bar").children(
           h.div
             .class("qf-actions")
@@ -200,7 +257,7 @@ const Panel = Html.component({
               button(
                 h,
                 { _tag: "Send", action: "Seal" },
-                "Seal (" + (carrier || "carrier") + ", <= " + maxWeightKg + " kg)",
+                "Seal (" + (carrier || "carrier") + ", ≤ " + maxWeightKg + " kg)",
                 packing && carrier.trim().length > 0,
               ),
               button(h, { _tag: "Send", action: "Dispatch" }, "Dispatch", sealed),
@@ -216,45 +273,6 @@ const Panel = Html.component({
                 .children(
                   lastOutcome === "Refused" ? "Refused: fitsCarrierLimit returned false" : lastOutcome,
                 ),
-            ),
-        ),
-        h.div.class("qf-params").children(
-          h.label(
-            "carrier",
-            h.input
-              .attrs({
-                type: "text",
-                "aria-label": "Carrier argument",
-                autocomplete: "off",
-                spellcheck: "false",
-              })
-              .value(carrier)
-              .on("input", ({ value }) => ({ _tag: "Carrier", value })),
-          ),
-          h.label(
-            h.span("maxWeightKg", h.strong(maxWeightKg + " kg")),
-            h.input
-              .attrs({
-                type: "range",
-                min: "4",
-                max: "30",
-                step: "1",
-                "aria-label": "Max weight argument (kg)",
-                "aria-valuetext": maxWeightKg + " kg",
-              })
-              .value(String(maxWeightKg))
-              .on("input", ({ value }) => ({ _tag: "MaxWeight", value: Number(value) })),
-          ),
-          h.div
-            .class("qf-presets")
-            .children(
-              presets.map((preset) =>
-                button(
-                  h,
-                  { _tag: "Preset", ...preset },
-                  preset.carrier + " (" + preset.maxWeightKg + " kg)",
-                ),
-              ),
             ),
         ),
         h.div.class("qf-pair").children(
@@ -284,7 +302,7 @@ const Panel = Html.component({
                   button(
                     h,
                     { _tag: "Placement", value },
-                    (value === "strict" ? "at(Packing)" : "at(Warehouse)") + " · " + value,
+                    value === "strict" ? "at(Packing)" : "at(Warehouse)",
                     true,
                     value === placement,
                   ),
@@ -293,7 +311,12 @@ const Panel = Html.component({
             h.div
               .class("qf-live")
               .attr("role", "status")
-              .children(h.strong("Selection.option · " + seq), readout(h, selection, carrier, maxWeightKg)),
+              .children(
+                placement === "invalid"
+                  ? h.strong("ShipmentChart.at(Warehouse)", h.wbr, ".select(...) · Compile-time error")
+                  : h.strong("Selection.option · " + seq),
+                readout(h, selection, carrier, maxWeightKg),
+              ),
           ),
         ),
       )

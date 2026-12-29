@@ -67,6 +67,7 @@ export type DocBlock =
   | {
       readonly _tag: "Code"
       readonly expand?: boolean
+      readonly revealLine?: number
       readonly filename?: string
       readonly language: "ts" | "bash" | "sql"
       readonly code: string

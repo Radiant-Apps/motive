@@ -1,5 +1,5 @@
-import { Guard } from "@radiantops/motive"
-import { Option } from "effect"
+import { Guard, Query, Selection, State } from "@radiantops/motive"
+import { Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import {
@@ -28,7 +28,7 @@ it("previews arguments without a step and commits the preview only when the carr
     placement: "strict",
     record: Option.some({
       carrier: "Ground",
-      manifest: "ORD-408 · West -> Ground (2 items, 5.5 kg)",
+      manifest: "ORD-408 · West → Ground (2 items, 5.5 kg)",
       grossKg: 5.5,
     }),
     fits: Option.some(false),
@@ -36,7 +36,7 @@ it("previews arguments without a step and commits the preview only when the carr
   expect(start.snapshot.seq).toBe(1)
   const add = AddItem.make({ weightKg: 3 })
   const loaded = sendShipment(sendShipment(start, add).run, add).run
-  const record = { carrier, manifest: "ORD-408 · West -> Air Express (4 items, 11.5 kg)", grossKg: 11.5 }
+  const record = { carrier, manifest: "ORD-408 · West → Air Express (4 items, 11.5 kg)", grossKg: 11.5 }
   expect(evaluatePlacement(loaded.snapshot, "strict", carrier, 10)).toEqual({
     placement: "strict",
     record: Option.some(record),
@@ -81,14 +81,45 @@ it("loses the optional Packing fields on Seal and the Warehouse anchor on Dispat
     expect(evaluatePlacement(run.snapshot, "invalid", carrier, 10)).toBeUndefined()
 })
 
+it("passes the result of the first query to an uncalled helper", () => {
+  const { snapshot } = startShipment()
+  const fits = ShipmentChart.at(Packing).select(Query.flatMap(Query.of(10), fitsCarrierLimit))
+  expect(Selection.option(fits, snapshot)).toEqual(Option.some(true))
+})
+
+const atPacking = ShipmentChart.at(Packing)
+it("rejects structurally identical foreign states when the query runs", () => {
+  class Packing extends State.Atomic<Packing>()("Packing", {
+    itemsKg: Schema.Finite,
+    itemCount: Schema.Int,
+  }) {}
+  const { snapshot } = startShipment()
+  const strict = atPacking.select(
+    Query.gen(function* () {
+      return yield* Packing
+    }),
+  )
+  const optional = atPacking.select(Query.option(Packing))
+  expect(() => Selection.option(strict, snapshot)).toThrow("ReferenceMustBelongToChart")
+  expect(() => Selection.option(optional, snapshot)).toThrow("ReferenceMustBelongToChart")
+})
+
 // Type witnesses only. The instrument never constructs a rejected selection.
 export function invalidPlacements() {
+  class Foreign extends State.Atomic<Foreign>()("Foreign") {}
+  // @ts-expect-error Problem<"ReadMustBelongToChart", "Foreign">
+  atPacking.select(Query.option(Foreign))
+  const foreign = Query.gen(function* () {
+    return yield* Foreign
+  })
+  // @ts-expect-error Problem<"ReadMustBelongToChart", "Foreign">
+  atPacking.select(foreign)
   // @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "perspective">
   ShipmentChart.at(Warehouse).select(buildSealRecord(carrier))
   // @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "perspective">
   ShipmentChart.at(Sealed).select(fitsCarrierLimit(10))
   // @ts-expect-error StrictReadMustBeProvablyActive<"Packing", "guard">
-  ShipmentChart.when(Guard.and(fitsCarrierLimit(10), Guard.active(Packing)))
+  ShipmentChart.when(Guard.and(Guard.active(Warehouse), fitsCarrierLimit(10), Guard.active(Packing)))
 }
 
 it("indexes the live outcome and links only to published lessons", () => {
