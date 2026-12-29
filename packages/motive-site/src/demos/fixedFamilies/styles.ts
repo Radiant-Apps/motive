@@ -2,6 +2,7 @@ export const styles = `
 @layer site-components {
   @scope ([data-lesson="multiplicity/fixed-families"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
     .ms-lesson-article { --ms-measure: 64ch; }
+    .ms-prose :is(p,li) a { padding-block: 3px; }
     .ms-lesson-prose .ms-prose > section > :is(.ms-table-scroll,figure,.ms-source-fold,.ff-lab) { max-inline-size: 60rem; }
     .ms-lesson-prose figure .ms-code-scroll pre { inline-size: max-content; }
     .ms-lesson-prose figure .ms-source {

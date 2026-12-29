@@ -3715,7 +3715,7 @@ async function checkActivityError(ui: UI, chrome: Chrome) {
 }
 
 async function checkLongPreview(ui: UI, chrome: Chrome) {
-  const path = "/docs/multiplicity/fixed-families"
+  const path = "/docs/resource-boundaries/confidential-and-external-data"
   const visible = () =>
     ui.evaluate(`(() => {
     const pane = document.querySelector("[data-long-preview]")
@@ -3735,7 +3735,7 @@ async function checkLongPreview(ui: UI, chrome: Chrome) {
   await ui.frames()
   assert.notEqual(await ui.evaluate("document.documentElement.dataset.hydrated"), "true")
   const initial = await visible()
-  assert.deepEqual(initial, [13, 14, 15, 16, 17, 18, 19, 20, 21])
+  assert.deepEqual(initial, [15, 16, 17, 18, 19, 20, 21, 22, 23])
   await chrome.navigate(path)
   await ui.settleLesson()
   assert.deepEqual(await visible(), initial)
