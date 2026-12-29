@@ -9,7 +9,11 @@ export class ForkCreationError extends Schema.TaggedError<
 >()("ForkCreationError", {
   baseSeq: Schema.NullOr(Schema.Finite),
   reason: Schema.String,
-}) {}
+}) {
+  override get message() {
+    return this.reason
+  }
+}
 export class ForkNotFoundError extends Schema.TaggedError<
   ForkNotFoundError,
   { readonly brand: unique symbol }

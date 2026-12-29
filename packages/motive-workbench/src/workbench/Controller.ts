@@ -151,6 +151,7 @@ function leafLabels(paths: readonly string[]) {
 function describe(outcome: ReadModel.StepOutcome, label: (path: string) => string) {
   switch (outcome._tag) {
     case "Stayed":
+      if (outcome.sources?.length) return `${outcome.sources.map(label).join(" + ")} · stayed`
       return Option.isSome(outcome.stateLeaf) ? label(outcome.stateLeaf.value) : "Stayed"
     case "Moved":
       return `${label(outcome.sourceLeaf)} → ${label(outcome.targetLeaf)}`

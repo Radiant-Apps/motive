@@ -10,7 +10,7 @@ import {
   States,
   Timer,
 } from "@radiantops/motive"
-import { Command } from "@radiantops/motive-ui"
+import { Command, ReadModel } from "@radiantops/motive-ui"
 import { DateTime, Effect, Result, Schema } from "effect"
 import { HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { borrows, regular, write } from "../../motive/test/early-cancel.js"
@@ -203,6 +203,75 @@ it.effect("restarts full virtual durations, resets trace and leaves the base tim
     expect(restored.forkSeq).toBe(2)
     expect(DateTime.toEpochMillis(restored.simulator.now)).toBe(5000)
   }),
+)
+
+it.effect("forks the oldest encoded step with its classes, keyed timers and original fields", () =>
+  Effect.gen(function* () {
+    const Reminders = Timer.relative("Reminder").each("Reminders")
+    class Tracking extends State.Atomic<Tracking>()("Tracking", { total: Schema.FiniteFromString }) {
+      static rules = Rules.of<typeof Tracking>()(this, ({ arm, on }) => [
+        arm(Reminders, () => ["", "a/b"]),
+        on(Reminders.MemberDone),
+        on(Tick).update(Tracking, ({ state }) => ({ total: state.total + 1 })),
+      ])
+    }
+    const tracking = Statechart.make(Tracking, {
+      accepts: [Tick],
+      input: Schema.FiniteFromString,
+      init: ({ input }) => [new Tracking({ total: input })],
+    })
+    yield* tracking.register({ timers: { Reminder: () => 1000 } })
+    const live = (yield* tracking.client)(Statechart.id("tracking"))
+    yield* live.start(41)
+    yield* live.send.Tick()
+    yield* live.send.Tick()
+    const head = yield* live.snapshot
+    const [birth] = (yield* live.timeline()).entries
+    if (!birth) return expect.fail("Missing birth")
+    const first = ReadModel.inspectStepRow({ chartName: tracking.name, instanceId: live.id }, birth)
+    expect(first.snapshot.facets).toEqual({ "": { _tag: "Tracking", total: "41" } })
+    let retained = first
+    const bridge = yield* makeForkBridge({
+      chart: tracking,
+      timers: { Reminder: 1000 },
+      snapshotAt: () => retained,
+      live: () => head,
+    })
+    yield* bridge.open(1)
+    const branch = yield* bridge.current
+    if (!branch) return expect.fail("Missing fork")
+    expect(branch.snapshot.states[0]).toBeInstanceOf(Tracking)
+    expect(branch.facets[""]).toMatchObject({ total: 41 })
+    expect(branch.snapshot.timers.map((timer) => timer.key)).toEqual(["", "a/b"])
+    expect((yield* advanceFork(branch, 1000)).snapshot.timers.map((timer) => timer.status)).toEqual([
+      "Settled",
+      "Settled",
+    ])
+    const sent = yield* bridge.send(branch.branchId, { tag: "Tick", fields: {} })
+    expect(sent.session.facets[""]).toMatchObject({ total: 42 })
+    expect(head.states[0]).toMatchObject({ total: 43 })
+    expect((yield* live.snapshot).seq).toBe(3)
+    const saved = first.snapshot
+    const timers = Result.getOrThrow(
+      ReadModel.projectSelectedMacrostep(first, ReadModel.projectStatechart(tracking)),
+    ).snapshot.timers
+    for (const row of [
+      { ...first, instanceId: "other" },
+      { ...first, rules: null },
+      { ...first, snapshot: { ...saved, seq: 2 } },
+      { ...first, snapshot: { ...saved, history: ["old"] } },
+      { ...first, snapshot: { ...saved, facets: { "": { _tag: "Tracking", total: "bad" } } } },
+      { ...first, snapshot: { ...saved, timers: [...timers, timers[0]] } },
+      { ...first, snapshot: { ...saved, timers: timers.map((timer) => ({ ...timer, ref: "invalid" })) } },
+    ]) {
+      retained = row
+      const failure = yield* Effect.flip(bridge.open(1))
+      expect(failure._tag).toBe("ForkCreationError")
+      expect(failure.message).toBe(failure.reason)
+      expect(yield* bridge.current).toBe(sent.session)
+    }
+    expect((yield* Effect.flip(bridge.open(1))).reason).toContain("InvalidOccurrenceRef")
+  }).pipe(Effect.provide(StatechartEngine.layerMemoryWith({ trace: true }))),
 )
 
 it.effect(

@@ -349,6 +349,9 @@ export const Workbench = Html.component({
                       h.span.class("mw-meta").children(`${p.totalRetainedCount} retained`),
                   ),
                 MacrostepList(h, { props: { ...p, disabled } }),
+                p.outbox &&
+                  p.outbox.length > 0 &&
+                  EventOutbox(h, { key: "history-outbox", props: { items: p.outbox } }),
               ),
             Splitter(h, {
               props: { onCommand: p.onCommand, widthPercent: width, controls: ids.inspector },
@@ -391,7 +394,7 @@ export const Workbench = Html.component({
                   .attr("tabindex", "-1")
                   .class("mw-notice")
                   .children("This workbench is read-only."),
-            p.outbox && EventOutbox(h, { props: { items: p.outbox } }),
+            p.outbox && EventOutbox(h, { key: "send-outbox", props: { items: p.outbox } }),
           ),
         model.shortcuts &&
           ShortcutOverlay(h, { props: { closeId: ids.close }, onEmit: () => disclose("close-shortcuts") }),

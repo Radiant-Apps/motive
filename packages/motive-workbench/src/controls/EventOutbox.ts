@@ -35,17 +35,13 @@ export const EventOutbox = surface(
                             .attr("data-status", item.status)
                             .children(`${marks[item.status]} ${item.status}`),
                           h.span.children(`#${item.seq} · ${item.kind}`),
+                          h.code.children(item.destination),
                           h.span
                             .class("mw-meta")
                             .children(`${item.attempts} ${item.attempts === 1 ? "attempt" : "attempts"}`),
-                        ),
-                      h.div
-                        .class("mw-line")
-                        .children(
-                          h.code.children(item.destination),
                           h.span.class("mw-meta").children(item.id),
+                          item.lastError && h.span.class("mw-error").children(item.lastError),
                         ),
-                      item.lastError && h.p.class("mw-error").children(item.lastError),
                     ),
                 ),
               ),

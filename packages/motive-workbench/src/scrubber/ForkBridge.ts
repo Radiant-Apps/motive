@@ -1,4 +1,5 @@
 import type { Frame } from "@radiantops/motive"
+import type { ReadModel } from "@radiantops/motive-ui"
 import { Effect, SubscriptionRef } from "effect"
 import type { ManualSendRequest } from "../Contracts.js"
 import {
@@ -10,11 +11,12 @@ import {
   type ForkSession,
   sendToFork,
 } from "./ForkEngine.js"
+import { timelineFrame } from "./TimelineFrame.js"
 
-/** The host owns access to decoded, retained frames. A serialized inspection
- * alone cannot supply a chart program or its native state instances. */
+/** Return a native frame or a timeline row addressed with ReadModel.inspectStepRow.
+ * Keep the row's identity and rules digest alongside its encoded snapshot. */
 export interface ForkSource extends Omit<ForkInput, "snapshot" | "baseSeq" | "label"> {
-  readonly snapshotAt: (seq: number) => Frame | undefined
+  readonly snapshotAt: (seq: number) => Frame | ReadModel.InspectStepRow | undefined
   readonly live: () => Frame
 }
 
@@ -22,30 +24,42 @@ export function makeForkBridge(source: ForkSource) {
   return Effect.gen(function* () {
     const current = yield* SubscriptionRef.make<ForkSession | null>(null)
     const open = (baseSeq: number, label?: string) =>
-      SubscriptionRef.updateEffect(current, () => {
-        if (!Number.isSafeInteger(baseSeq) || baseSeq < 1)
-          return Effect.fail(new ForkCreationError({ baseSeq: null, reason: "Select a retained step." }))
-        const snapshot = source.snapshotAt(baseSeq)
-        if (!snapshot)
-          return Effect.fail(
-            new ForkCreationError({ baseSeq, reason: "The native frame is no longer retained." }),
+      SubscriptionRef.updateEffect(current, () =>
+        Effect.gen(function* () {
+          if (!Number.isSafeInteger(baseSeq) || baseSeq < 1)
+            return yield* new ForkCreationError({ baseSeq: null, reason: "Select a retained step." })
+          const retained = source.snapshotAt(baseSeq)
+          if (!retained)
+            return yield* new ForkCreationError({ baseSeq, reason: "The step is no longer retained." })
+          const live = source.live()
+          const snapshot =
+            "snapshot" in retained
+              ? yield* Effect.try({
+                  try: () => timelineFrame(retained, live),
+                  catch: (error) =>
+                    new ForkCreationError({
+                      baseSeq,
+                      reason: error instanceof Error ? error.message : "Cannot decode this step.",
+                    }),
+                })
+              : retained
+          if (
+            snapshot.instanceId !== live.instanceId ||
+            snapshot.program !== live.program ||
+            live.seq < baseSeq
           )
-        const live = source.live()
-        if (
-          snapshot.instanceId !== live.instanceId ||
-          snapshot.program !== live.program ||
-          live.seq < baseSeq
-        )
-          return Effect.fail(
-            new ForkCreationError({ baseSeq, reason: "The frame does not belong to the live instance." }),
-          )
-        return createForkSession({
-          ...source,
-          snapshot,
-          baseSeq,
-          ...(label === undefined ? {} : { label }),
-        })
-      })
+            return yield* new ForkCreationError({
+              baseSeq,
+              reason: "The frame does not belong to the live instance.",
+            })
+          return yield* createForkSession({
+            ...source,
+            snapshot,
+            baseSeq,
+            ...(label === undefined ? {} : { label }),
+          })
+        }),
+      )
     // Atomically check the branch identity and advance the immutable session.
     // An outstanding form on a replaced branch can never retarget its send.
     const send = (branchId: string, request: ManualSendRequest) =>
