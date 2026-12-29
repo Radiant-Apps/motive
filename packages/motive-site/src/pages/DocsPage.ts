@@ -39,7 +39,8 @@ function blockView<Msg>(
   const inline = (text: string, members = false) => {
     if (lessonId === "operations/overview") return renderInline(h, text, "identifiers")
     if (lessonId === "versioning-and-migrations/migrations") return renderInline(h, text, "camelCase")
-    return renderInline(h, text, members ? "members" : undefined)
+    const renderCode = block._tag === "Table" ? block.renderCode : undefined
+    return renderInline<Msg>(h, text, members ? "members" : undefined, renderCode)
   }
   switch (block._tag) {
     case "Subheading":
@@ -68,9 +69,14 @@ function blockView<Msg>(
     case "Table":
       return h.div
         .class("ms-table-scroll")
-        .attrs({ role: "region", tabindex: "0", "aria-label": heading })
+        .attrs({
+          role: "region",
+          tabindex: "0",
+          "aria-label": block.caption ? plainText(block.caption) : heading,
+        })
         .children(
           h.table.children(
+            block.caption && h.caption(inline(block.caption, overview)),
             h.thead(
               h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(inline(cell, overview)))),
             ),
@@ -147,7 +153,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
           .key(section.id)
           .attr("id", section.id)
           .children(
-            view.h2(section.heading),
+            section.heading && view.h2(section.heading),
             section.blocks.map((block, i) =>
               blockView(
                 view,

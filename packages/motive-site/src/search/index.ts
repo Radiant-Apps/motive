@@ -61,7 +61,7 @@ function blockText(block: DocBlock): string {
     case "Code":
       return [block.filename, block.caption].join(" ")
     case "Table":
-      return [...block.headers, ...block.rows.flat()].join(" ")
+      return [block.caption, ...block.headers, ...block.rows.flat()].filter(Boolean).join(" ")
     case "List":
       return block.items.flatMap(({ lead, detail, points }) => [lead, detail, ...(points ?? [])]).join(" ")
     case "Explorable":
@@ -173,7 +173,7 @@ export function buildSearchIndex(catalog: SiteCatalog): SearchIndex {
           id: url,
           kind: "heading",
           href: url,
-          title: section.heading,
+          title: section.heading || context,
           context,
           body: section.blocks.map(blockText).join(" "),
         },

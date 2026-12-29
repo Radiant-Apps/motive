@@ -68,7 +68,7 @@ it("keeps server imports and fictitious APIs out of the browser graph and all ex
     for (const file of files) {
       count++
       const source = readFileSync(join(file.parentPath, file.name), "utf8")
-      expect(source).not.toMatch(/["'`]node:/)
+      expect(source).not.toMatch(/["']node:|`node:(?!\*`)/)
       for (const forbidden of ["Motive.machine", "@motive/", "@effect/schema"])
         expect(source).not.toContain(forbidden)
     }
@@ -88,7 +88,8 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(section.id.trim().length).toBeGreaterThan(0)
       expect(sectionIds.has(section.id)).toBe(false)
       sectionIds.add(section.id)
-      expect(section.heading.trim().length).toBeGreaterThan(0)
+      const explorer = doc.id === "reference/overview" && section.id === "explorer"
+      expect(section.heading).toMatch(explorer ? /^$/u : /\S/u)
       expect(section.blocks.length).toBeGreaterThan(0)
       for (const block of section.blocks) {
         const text =

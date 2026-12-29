@@ -24,6 +24,8 @@ import { analyzeBrowserChartStyle } from "../src/playground/diagnostics.js"
 import { codes, inspectInvoice, specimen } from "../src/lessons/wave2f/lint.js"
 import { panel } from "../src/lessons/wave2f/effect-ui.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
+import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
+import { referenceDocLinks } from "../src/demos/referenceDocLinks.js"
 import { hostSource } from "../src/lessons/wave2f/views-and-rpc.js"
 import { deployment, deploymentSections } from "../src/lessons/deployment.js"
 import ts from "typescript-ts6"
@@ -33,6 +35,7 @@ import { valueOf } from "../src/lessons/runtime.js"
 import { wave2fLessons } from "../src/lessons/wave2f/index.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
+import { SwitchRuntime } from "../src/lessons/wave2f/switchRuntime.js"
 import { rehearsal } from "../src/lessons/wave2f/charts/host.js"
 
 const root = join(import.meta.dirname, "../src/lessons/wave2f")
@@ -69,7 +72,7 @@ it("derives the browser exhibits verbatim from all compiled modules", async () =
 
 function checkSource(name: string, source: string) {
   expect(source).not.toMatch(
-    /["'`]node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
+    /["']node:|`node:(?!\*`)|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
   )
   expect(analyzeChartStyleSource(name, source)).toEqual([])
 }
@@ -89,7 +92,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 1, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -165,8 +168,10 @@ for (const { lesson, examples } of wave2fLessons) {
 }
 
 it("keeps memory scopes isolated and repeats a start without publishing", () => {
-  const a = runtime("reference-01")
-  const b = runtime("reference-01")
+  const a = SwitchRuntime()
+  const b = SwitchRuntime()
+  onTestFinished(() => a.dispose?.())
+  onTestFinished(() => b.dispose?.())
   expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
   expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
   const pair = runtime("introduction-03")
@@ -748,7 +753,70 @@ it("regenerates the package tables from every built public entry", async () => {
   }
   expect(names.size).toBe(apiReferenceData.subpathCount)
   expect(total).toBe(apiReferenceData.symbolCount)
+  const entries = referencePackages.flatMap((pkg) => pkg.subpaths)
+  const members = entries.flatMap((entry) => entry.symbols.flatMap((symbol) => symbol.members ?? []))
+  expect(members.length).toBeGreaterThan(0)
+  expect(members).toHaveLength(apiReferenceData.memberCount)
+  const namespace = (name: string) => entries[0]!.symbols.find((symbol) => symbol.name === name)!.members!
+  expect(namespace("Resource")).toContainEqual({ name: "orderedSettlement", kind: "function" })
+  expect(namespace("Resource")).toContainEqual({ name: "SettlementCell", kind: "type" })
+  expect(namespace("Statechart").map((m) => m.name)).toEqual(
+    expect.arrayContaining(["make", "contract", "named", "id"]),
+  )
+  expect(namespace("Query").map((m) => m.name)).toEqual(
+    expect.arrayContaining(["gen", "fn", "option", "substate", "each", "event"]),
+  )
+  for (const [module, safe] of [
+    ["alchemy/client", true],
+    ["alchemy/node", false],
+    ["lint/graph", true],
+    ["storage", false],
+  ] as const) {
+    expect(entries.find((entry) => entry.specifier === "@radiantops/motive-" + module)?.browserSafe).toBe(
+      safe,
+    )
+  }
+  const catalog = createSiteCatalog()
+  for (const { href, title } of referenceDocLinks.values()) {
+    const [id, anchor] = href.slice("/docs/".length).split("#")
+    const lesson = catalog.getLesson(id!)!
+    expect(lesson.title).toBe(title)
+    expect([undefined, ...lesson.proseSections.map((section) => section.id)]).toContain(anchor)
+  }
 }, 60000)
+
+it("compiles copied imports as values for every runtime testing namespace member", async () => {
+  const { Locator, Play, Scene, Story, TestHost } = await import("@radiantops/motive-ui-effect/testing")
+  const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-imports-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const rows = searchReferenceSymbols("", { specifier: "@radiantops/motive-ui-effect/testing" })
+  const files: string[] = []
+  // Enumerate actual JavaScript values so a mistaken type classification cannot skip the proof.
+  for (const [name, namespace] of Object.entries({ Locator, Play, Scene, Story, TestHost })) {
+    for (const key of Object.keys(namespace)) {
+      const qualified = name + "." + key
+      const row = rows.find((match) => match.name === qualified)
+      // Effect's emitted JS also includes internal helpers absent from its declarations.
+      if (!row) continue
+      const file = join(dir, qualified + ".mts")
+      writeFileSync(file, importLineFor(row.entry, row.symbol, row.member) + "\nvoid " + qualified + "\n")
+      files.push(file)
+    }
+  }
+  expect(files).toHaveLength(46)
+  const program = ts.createProgram(files, {
+    module: ts.ModuleKind.NodeNext,
+    target: ts.ScriptTarget.ESNext,
+    verbatimModuleSyntax: true,
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    types: [],
+  })
+  expect(
+    ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
+  ).toEqual([])
+}, 30000)
 
 it("keeps named and star type-only exports out of the core runtime", () => {
   const core = apiReferenceData.packages[0].subpaths[0]
@@ -894,7 +962,7 @@ it("executes the new browser chart listings in the Playground sandbox adapter", 
   const listings = wave2fLessons
     .slice(15)
     .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
-  expect(listings).toHaveLength(7)
+  expect(listings).toHaveLength(5)
   const result = spawnSync(
     process.execPath,
     [

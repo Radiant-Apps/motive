@@ -89,7 +89,7 @@ function blockText(block: DocBlock, section: DocSection, href: string, program: 
     case "Callout":
       return "> **" + block.title + "**\n>\n> " + block.text.replaceAll("\n", "\n> ")
     case "Table":
-      return table(block.headers, block.rows)
+      return [block.caption, table(block.headers, block.rows)].filter(Boolean).join("\n\n")
     case "List":
       return block.items
         .map(
@@ -165,10 +165,8 @@ function lessonText(lesson: LessonDefinition, program: Program) {
   }
   for (const section of lesson.proseSections) {
     const url = href + "#" + encodeURIComponent(section.id)
-    parts.push(
-      "### " + section.heading,
-      ...section.blocks.map((block) => blockText(block, section, url, program)),
-    )
+    if (section.heading) parts.push("### " + section.heading)
+    parts.push(...section.blocks.map((block) => blockText(block, section, url, program)))
   }
   if (lesson.exercises.length)
     parts.push(

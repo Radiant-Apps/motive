@@ -259,7 +259,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
   laws: [["Rush"]],
   "scxml-conformance": [["Advance"], ["Leave"]],
   recipes: [["change", "late"]],
-  reference: [["Toggle"], ["@radiantops/motive-alchemy/client"]],
+  reference: [],
   "views-and-rpc": [["equal"], ["revoke"], ["socket"]],
   "effect-ui": [["failure", "unmount"], ["audit"]],
   lint: [["clean", "pay"], ["api"]],

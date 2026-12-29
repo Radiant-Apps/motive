@@ -413,13 +413,14 @@ function page(
       if (!doc && route._tag !== "DocsIndex") return NotFoundPage(h, path)
       const lesson = doc?.lesson
       const steps = lesson?.beats.map(({ id, title }) => ({ id, heading: title })) ?? []
+      const sections = lesson?.proseSections.filter((section) => section.heading) ?? []
       const nav = {
         catalog,
         activePath: lesson ? lessonHref(lesson.sectionId, lesson.slug) : path,
         outline:
           lesson && catalog.lessonView.proseLeads(lesson)
-            ? [...lesson.proseSections, ...steps]
-            : [...steps, ...(lesson?.proseSections ?? [])],
+            ? [...sections, ...steps]
+            : [...steps, ...sections],
       }
       const slots = {
         catalog,

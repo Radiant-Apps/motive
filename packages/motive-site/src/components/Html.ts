@@ -84,6 +84,7 @@ export function renderInline<Msg>(
   h: SiteView<Msg>,
   text: string,
   wrap?: "members" | "identifiers" | "camelCase",
+  renderCode?: (h: SiteView<Msg>, code: string) => View.Content<Msg>,
 ): Array<string | View.Content<Msg>> {
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
@@ -93,7 +94,9 @@ export function renderInline<Msg>(
     const [raw, code, label, href, strong, emphasis] = match
     if (match.index > start) parts.push(text.slice(start, match.index))
     start = match.index + raw.length
-    if (code) {
+    if (code && renderCode) {
+      parts.push(renderCode(h, code))
+    } else if (code) {
       if (wrap === "camelCase") {
         parts.push(h.code.class("ms-inline-code").children(breakLongIdentifier(h, code)))
         continue
@@ -115,7 +118,7 @@ export function renderInline<Msg>(
           .children(content),
       )
     } else if (strong) {
-      parts.push(h.strong(renderInline(h, strong, wrap)))
+      parts.push(h.strong(renderInline(h, strong, wrap, renderCode)))
     } else if (emphasis) {
       parts.push(h.em(emphasis))
     } else if (href && label && safeLink(href)) {
