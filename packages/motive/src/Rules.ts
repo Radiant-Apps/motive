@@ -37,7 +37,13 @@ type TagOf<V> = [V] extends [never]
     : never
 type Labels<E> = TagOf<Payload<E>>
 type Tagged<E, K> = E extends unknown ? ([Extract<Labels<E>, K>] extends [never] ? never : E) : never
-type SelectCase<E, K, V = Extract<Payload<E>, { readonly _tag: K }>> = E extends Ev.Event
+/** Distribute over payloads. One struct or class can cover several labels. */
+type WithTag<V, K> = V extends { readonly _tag: K }
+  ? V
+  : K extends TagOf<V>
+    ? V & { readonly _tag: K }
+    : never
+type SelectCase<E, K, V = WithTag<Payload<E>, K>> = E extends Ev.Event
   ? V
   : Ev.Of<E> extends { readonly value: unknown }
     ? { readonly value: V }

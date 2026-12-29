@@ -684,7 +684,11 @@ type Expiration<S> = S extends { readonly source: { readonly expiration: infer T
   : never
 export type TimersOf<R> = Timers<Mounts<R>["unit"]> | Expiration<Providers<R>>
 type Attempts<M> = M extends { retry: infer Y extends Retry.Retry } ? Y : never
-type Errors<M, Y> = M extends { retry: Y; unit: infer A } ? FailureOf<A> : never
+type Errors<M, Y> = M extends { retry: infer R extends Y; unit: infer A }
+  ? [R] extends [never]
+    ? never
+    : FailureOf<A>
+  : never
 export type Providers<R> = Sites<Rules.TableOf<R>>
 type BoundUses<B, S> = B extends readonly [infer K extends Slot, Resource.Site]
   ? S extends { slot: K; resources: readonly (infer M)[] }

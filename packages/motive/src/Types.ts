@@ -11,11 +11,13 @@ export type IsUnion<A, All = A> = A extends unknown ? ([All] extends [A] ? false
 export type NonEmpty<A> = readonly [A, ...A[]]
 export type Multiple<A> = readonly [A, A, ...A[]]
 
+/** Array assignability already checks elements and tuple positions. Ignore mutable methods too. */
+type InputKeys<B> = B extends readonly unknown[] ? keyof B | keyof unknown[] | `${number}` : keyof B
 /** Compare one complete allowed shape at a time. A union's common keys lose the discriminant. */
 type Fits<A, B> = B extends unknown
   ? [A] extends [B]
     ? A extends object
-      ? A extends Record<Exclude<keyof A, keyof B>, never>
+      ? A extends Record<Exclude<keyof A, InputKeys<B>>, never>
         ? true
         : never
       : true
