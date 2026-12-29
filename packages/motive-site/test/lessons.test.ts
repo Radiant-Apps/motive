@@ -28,7 +28,7 @@ import {
 } from "./exercisePaths.js"
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { lessonId } from "../src/lessons/curriculum.js"
-import { wave2eExtraExamples } from "../src/lessons/wave2e/index.js"
+import { extraExamples } from "../src/lessons/registry.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
@@ -96,7 +96,7 @@ it("keeps the browser outline in sync without bundling programs or prose", async
       return [example.id, beat.title, example.filename, example.mode]
     }),
   }))
-  const extras = wave2eExtraExamples.map(({ id, lessonId, title, filename, mode }) => ({
+  const extras = extraExamples.map(({ id, lessonId, title, filename, mode }) => ({
     id,
     lessonId,
     title,
@@ -244,7 +244,7 @@ it("connects every beat to exactly one checked chart, Playground program and sea
       .sort(),
   ).toEqual(hosts.sort())
   for (const item of lessons) {
-    expect(item.exercises.length === 0).toBe(item.id === "understand/concepts")
+    expect(item.exercises.length > 0).toBe(item.beats.length > 0)
     for (const exercise of item.exercises) {
       expect(item.beats.map((entry) => entry.id)).toContain(exercise.beatId)
       expect(exercise.check).toBeTypeOf("function")
@@ -557,19 +557,20 @@ it("distinguishes a well-formed EnterCode from permission, with both guard style
   }
 })
 
-it("mounts, completes and retires the actual ReviewOrder occurrence", () => {
-  expect(read(runtime(activities, 1).snapshot(), "Mounted activities")).toBe("0")
-  const run = runtime(activities, 2)
-  expect(read(run.snapshot(), "Mounted activities")).toBe("1")
-  const resolved = run.dispatch("resolve")
-  expect(resolved.activePaths).toContain("Accepted")
-  expect(resolved.trace.at(-1)?.trigger).toBe("ReviewOrder.Done")
-  expect(read(resolved, "Mounted activities")).toBe("0")
-  run.reset()
-  const cancelled = run.dispatch("cancel")
-  expect(cancelled.activePaths).toContain("Cancelled")
-  expect(read(cancelled, "Mounted activities")).toBe("0")
-  expect(run.dispatch("resolve")).toBe(cancelled)
+it("keeps the payment experiments and their Playground source together without a second workbench", async () => {
+  const { host } = await render(activities)
+  expect(activities.beats).toEqual([])
+  expect(activities.exercises).toEqual([])
+  expect(host.querySelector(".ms-lesson-panel, .ms-exercises, .ms-source-fold")).toBeNull()
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(3)
+  expect(host.querySelector("article")?.textContent).not.toMatch(/statechart|review(01|02)?\.ts/u)
+  const link = element(host, '[data-explorable="flight"] a')
+  expect(link.getAttribute("href")).toBe("/playground?example=review-01")
+  const program = catalog.getPlaygroundExample("review-01")!
+  expect(program.filename).toBe("orderChart.ts")
+  expect(activities.proseSections[0]!.blocks).toContainEqual(
+    expect.objectContaining({ filename: program.filename, code: program.sourceCode, expand: true }),
+  )
 })
 
 it("runs both release hooks, skips local release when acquire fails and publishes both output channels", () => {
@@ -707,7 +708,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
     [atomic, [["ClearSignal", "StopSignal"]]],
     [queries, [["Finish"], ["Finish", "Ship"]]],
     [guards, [["0000", "1234"]]],
-    [activities, [["cancel"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
     [migrations, [["migrate"]]],

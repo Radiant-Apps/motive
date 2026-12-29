@@ -272,16 +272,18 @@ describe("playground declarations", () => {
       const snapshot = createSandboxSession()({ type: "load", javascript })
       expect(snapshot.error).toBeUndefined()
       expect(snapshot.status).toBe("Running")
-      const builtins: Record<string, string> = {
+      const standalone: Record<string, string> = {
         call: "Call",
         checkout: "Checkout",
         "keypad-guard": "Keypad",
         ticket: "Ticket",
         "strict-read": "Session",
         "stuck-order": "Order",
+        "review-01": "Order",
+        "review-02": "Payment",
       }
       expect(Boolean(chart)).toBe(Boolean(beatId))
-      expect(snapshot.chartName).toBe(chart?.name ?? builtins[id])
+      expect(snapshot.chartName).toBe(chart?.name ?? standalone[id])
       expect(structuredClone(snapshot)).toEqual(snapshot)
     },
   )
@@ -427,15 +429,15 @@ describe("simulator worker", () => {
     expect(sandboxDocument).toContain('self.origin !== "null"')
   })
 
-  it("resolves review-02 and fences the retired review after cancellation", async () => {
+  it("resolves review-02 and fences the retired charge after cancellation", async () => {
     const run = createSandboxSession()
     const start = run({ type: "load", javascript: await emit("review-02") })
     const work = start.runningWork[0]!
-    expect(work.input).toEqual({ orderId: "order-42" })
-    expect(work.outcomes.map((item) => item.type)).toEqual(["resolve"])
-    const command = { type: "resolve", ref: work.ref, payload: { approvalCode: "OK" } } as const
-    expect(run({ ...command, payload: { approvalCode: 4 } }).error).toBeTruthy()
-    expect(run(command).activePaths).toContain("Accepted")
+    expect(work.input).toEqual({ orderId: "ord-42", cents: 4900 })
+    expect(work.outcomes.map((item) => item.type)).toEqual(["resolve", "reject"])
+    const command = { type: "resolve", ref: work.ref, payload: { receiptId: "OK" } } as const
+    expect(run({ ...command, payload: { receiptId: 4 } }).error).toBeTruthy()
+    expect(run(command).activePaths).toContain("Charged")
     run({ type: "reset" })
     expect(run({ type: "send", tag: "Cancel" }).runningWork).toEqual([])
     expect(run(command).error).toContain("no longer running")

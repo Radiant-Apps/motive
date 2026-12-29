@@ -469,10 +469,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
     return "Prepare v2 at 10:12 UTC or later. The review stays due at 10:30. Advance the clock to reach the deadline, or fire it early."
   if (/^approval-\d+$/u.test(item.id))
     return "Send Approve to inspect the proposed state. Open the lesson to compare recovery before and after commit."
-  if (item.id === "review-01")
-    return "Checking has no mounted work. Open the next example to invoke a review."
-  if (item.id === "review-02")
-    return "Resolve ReviewOrder with an approval code, or send Cancel to stop the review."
   if (item.id === "draft-03")
     return "Resolve Publish with a document key, or reject it with a reason. Publication confirms automatically."
   if (item.id.startsWith("draft-"))

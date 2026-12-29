@@ -70,7 +70,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["actions/update", 3],
   ["actions/raise", 3],
   ["side-effects/emit", 2],
-  ["side-effects/activities-and-invoke", 2, "review"],
+  ["side-effects/activities-and-invoke", 0],
   ["side-effects/activity-done", 2],
   ["side-effects/activity-error", 2],
   ["time/timers-and-arm", 3],
@@ -171,6 +171,8 @@ const programIds = [
   ...builtins,
   "recovery-readiness-01",
   "migration-commit-01",
+  "review-01",
+  "review-02",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
   ),
@@ -258,7 +260,7 @@ it.each(published.map(([id, count]) => [id, count] as const))(
       expect(program.chart).toBe(beat.chart)
       expect(index.records.some(({ href }) => href === path + "#" + beat.id)).toBe(true)
     }
-    expect(lesson.exercises.length === 0).toBe(id === "understand/concepts")
+    expect(lesson.exercises.length > 0).toBe(count > 0)
     for (const exercise of lesson.exercises) {
       expect(exercise.prompt.trim()).toBeTruthy()
       expect(exercise.expected.trim()).toBeTruthy()
