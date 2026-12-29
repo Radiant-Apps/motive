@@ -162,7 +162,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "reference/overview": platform,
   "views-and-rpc/overview": platform,
   "effect-ui/overview": platform,
-  "lint/overview": platform,
+  "lint/overview": async () => (await import("../lessons/wave2f/lint.js")).lint,
   "deployment/overview": async () => (await import("../lessons/deployment.js")).deployment,
 }
 

@@ -20,8 +20,6 @@ import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import { buildSearchIndex } from "../src/search/index.js"
 import { querySearchIndex } from "../src/search/query.js"
-import { analyzeBrowserChartStyle } from "../src/playground/diagnostics.js"
-import { codes, inspectInvoice, specimen } from "../src/lessons/wave2f/lint.js"
 import { panel } from "../src/lessons/wave2f/effect-ui.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
@@ -33,6 +31,7 @@ import { expect, it, onTestFinished, vi } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
 import { wave2fLessons } from "../src/lessons/wave2f/index.js"
+import { rules } from "../src/demos/lint/presets.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
 import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
@@ -94,7 +93,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 1, 1, 2, 1, 0, 2, 2, 0]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -502,7 +501,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
  } finally {
    console.error = log
  }
- import { advisories } from "./advisories.ts"
+ import { findings as advisories } from "./lint-advisories.ts"
  import { original, edited } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
@@ -941,28 +940,6 @@ it("bundles the entire wave without host or editor dependencies", async () => {
   expect(files.has("wave.js")).toBe(true)
 }, 30000)
 
-it("matches both full AST analyzers on all 64 invoice edits", () => {
-  for (let mask = 0; mask < 2 ** codes.length; mask++) {
-    const expected = codes.filter((_, i) => mask & (1 << i))
-    const source = specimen(expected)
-    const actual = inspectInvoice(source)
-    expect(actual.map((item) => item.code)).toEqual(expected)
-    const diagnostics = analyzeBrowserChartStyle(source)
-    expect(diagnostics.map((d) => d.code).sort()).toEqual(expected)
-    expect(
-      analyzeChartStyleSource("invoice.ts", source)
-        .map((d) => d.rule)
-        .sort(),
-    ).toEqual(expected)
-    for (const { code, line } of actual)
-      expect(diagnostics).toContainEqual(expect.objectContaining({ code, line }))
-  }
-  const lab = runtime("lint-01")
-  expect(valueOf(lab.dispatch("recommended"), "CS1 · off")).toBeDefined()
-  expect(valueOf(lab.dispatch("migration"), "CS1 · warn")).toBeDefined()
-  expect(valueOf(lab.dispatch("clean"), "Diagnostics")).toBe("0")
-})
-
 it("proves independent component lifetimes through Scene and Play", async () => {
   const actual = await Effect.runPromise(panel.compare)
   expect(actual.initial).toBe(actual.untouched)
@@ -1053,7 +1030,7 @@ it("executes the new browser chart listings in the Playground sandbox adapter", 
   const listings = wave2fLessons
     .slice(15)
     .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
-  expect(listings).toHaveLength(5)
+  expect(listings).toHaveLength(3)
   const result = spawnSync(
     process.execPath,
     [
@@ -1112,7 +1089,7 @@ it("distinguishes diagnostic names, ambiguous prefixes and plain prose", () => {
     "ListenerAlwaysPreempted",
     "InstanceEnded",
     "AlreadyStarted",
-    ...codes,
+    ...Object.keys(rules),
   ]
   const example = {
     ...lesson.beats[0]!,

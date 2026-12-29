@@ -37,7 +37,11 @@ function blockView<Msg>(
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   const inline = (text: string, members = false) => {
-    if (lessonId === "operations/overview" || lessonId === "state-modeling/chart-and-instance")
+    if (
+      lessonId === "operations/overview" ||
+      lessonId === "state-modeling/chart-and-instance" ||
+      lessonId === "lint/overview"
+    )
       return renderInline(h, text, "identifiers")
     if (lessonId === "versioning-and-migrations/migrations" || lessonId === "events-and-transitions/on")
       return renderInline(h, text, "camelCase")

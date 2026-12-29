@@ -156,7 +156,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["views-and-rpc/overview", 2, "views-and-rpc"],
   ["effect-ui/overview", 2, "effect-ui"],
   ["deployment/overview", 3, "deployment"],
-  ["lint/overview", 2, "lint"],
+  ["lint/overview", 0],
 ]
 const builtins = [
   "call",
@@ -214,7 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(250)
+  expect(programIds).toHaveLength(248)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {

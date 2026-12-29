@@ -923,19 +923,19 @@ it("closes an acquired draft once on reset or lesson unmount, never on beat navi
   }
 })
 
-it.each([
-  ["lint/overview", "Presets", "application", "migration"],
-  ["effect-ui/overview", "Read state", "initial", "failure"],
-])("keeps the selected %s %s enabled and updates its pressed state", async (id, group, first, next) => {
-  const { get, click } = await mount(lesson(id))
-  const selector = `.ms-lesson-action-group[aria-label="${group}"]`
-  const selected = () => get(selector + ' button[aria-pressed="true"]')
-  expect(selected().hasAttribute("disabled")).toBe(false)
-  expect(selected().dataset.action).toBe(first)
-  click(selector + ` [data-action="${next}"]`)
-  await expect.poll(() => selected().dataset.action).toBe(next)
-  expect(get(selector + ` [data-action="${first}"]`).getAttribute("aria-pressed")).toBe("false")
-})
+it.each([["effect-ui/overview", "Read state", "initial", "failure"]])(
+  "keeps the selected %s %s enabled and updates its pressed state",
+  async (id, group, first, next) => {
+    const { get, click } = await mount(lesson(id))
+    const selector = `.ms-lesson-action-group[aria-label="${group}"]`
+    const selected = () => get(selector + ' button[aria-pressed="true"]')
+    expect(selected().hasAttribute("disabled")).toBe(false)
+    expect(selected().dataset.action).toBe(first)
+    click(selector + ` [data-action="${next}"]`)
+    await expect.poll(() => selected().dataset.action).toBe(next)
+    expect(get(selector + ` [data-action="${first}"]`).getAttribute("aria-pressed")).toBe("false")
+  },
+)
 
 it("server-renders every lesson, canonical pagination and curriculum slots", async () => {
   for (const [index, item] of catalog.lessons.entries()) {

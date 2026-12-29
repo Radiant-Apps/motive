@@ -115,6 +115,7 @@ export function renderInline<Msg>(
         h.code
           .class("ms-inline-code")
           .attr("data-long-identifier", identifier ? "" : undefined)
+          .attr("data-short-code", wrap === "identifiers" && code.length < 24 ? "" : undefined)
           .children(content),
       )
     } else if (strong) {
