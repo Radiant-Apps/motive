@@ -6,7 +6,7 @@ export const childDefect = defineLesson({
   title: "Child.Defect",
   pageLayout: "hub",
   examplePrefix: "child-defect",
-  deck: "What happens at each tier of a Root -> Middle -> Worker tree when an Activity dies, what event.defect and event.incident actually carry, how Worker.Defect competes with State.defect(scope), and what happens if nobody catches it.",
+  deck: "Trace what happens across a Workspace → Publication → RenderJob hierarchy when an Activity dies, inspect event.defect vs. event.incident, see how Worker.Defect beats State.defect(scope), and see what parks when nobody catches it.",
   summary:
     "Trace unhandled Activity defects across a three-tier machine hierarchy, compare event.defect (Cause.squash) with per-hop Incident.Record fields (incidentId, origin, ancestry, seq, cause), apply State.defect(scope) precedence rules, and inspect Escalated child snapshots vs. root parking.",
   keywords: [
@@ -44,39 +44,40 @@ export const childDefect = defineLesson({
   proseSections: [
     {
       id: "three-tier-escalation",
-      heading: "1. What happens at each level of Root -> Middle -> Worker",
+      heading: "How a defect climbs Workspace → Publication → RenderJob",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Picture a three-tier tree: `Workspace` (`Root`) spawns `Publication` (`Middle`) as `Publisher`, `Publication` spawns `RenderJob` (`Worker`) as `Renderer`, and `RenderJob` invokes an Activity called `RenderEdition`.",
+          text: "Picture a three-tier state machine hierarchy: Workspace (the root) spawns Publication as Publisher, Publication spawns RenderJob as Renderer, and RenderJob invokes an Activity called RenderEdition.",
         },
         {
           _tag: "Paragraph",
-          text: "Now `RenderEdition` throws an unexpected exception (`Cause.die`), fails with a mixed `Fail` + `Die` cause, or interrupts itself without cancellation (`ActivityInterruptedWithoutCancellation`). Any `Die` in the `Cause` bypasses `Retry` and `.Error` completely. From that point, the engine walks up the ownership tree one machine at a time:",
+          text: "When RenderEdition dies unexpectedly, fails with a mixed Fail + Die cause, or interrupts itself without cancellation (ActivityInterruptedWithoutCancellation), any Die bypasses Retry and .Error dispatch completely (a mixed cause still validates its modeled Fail against the child's error schema across the boundary, and Cluster serializes the cause across hops).",
         },
+        escalation,
         {
           _tag: "List",
           ordered: true,
           items: [
             {
-              lead: "Inside `Worker` (`RenderJob`).",
+              lead: "Inside the worker (`RenderJob`).",
               detail:
-                'The engine checks active defect rules on `Worker` (`on(RenderEdition.Defect)` or `on(State.defect(scope))`). If `Worker` catches it, `Worker` stays `Running`, its single Activity entry clears from `snapshot.activities`, and neither `Middle` nor `Root` ever sees a failure. If `Worker` has no enabled defect rule (or its rule explicitly calls `.escalate()`), `Worker` runs its exit actions inside-out, cancels any sibling work it owns, and commits a terminal snapshot with `_tag: "Escalated"` and the intact `cause`. A child never parks.',
+                'If `RenderJob` catches `RenderEdition.Defect` or `State.defect(...)`, it stays `Running` and its single Activity clears from `snapshot.activities`. Otherwise it runs exit actions inside-out, cancels sibling work, and commits terminal `_tag: "Escalated"` with the intact `cause` (a child never parks).',
             },
             {
-              lead: "At `Middle` (`Publication`).",
+              lead: "At the middle state machine (`Publication`).",
               detail:
-                'Because `Worker` ended as `Escalated`, the engine delivers a `ChildOutcome` to `Middle`, skipping any child `Retry` schedule and skipping the child\'s `Done` and `Error` codecs. `Middle` records `Renderer` as `status: "Settled"` in `snapshot.children` (keeping the `Exit.Failure` on the child row while the spawning state stays active, unlike a single Activity which disappears once handled) and dispatches `Renderer.Defect`. If `Middle` handles `on(Renderer.Defect)` or `on(State.defect(...))`, supervision stops here: `Worker` stays terminal `Escalated`, `Middle` keeps `Running`, and `Root` never hears about it. If `Middle` omits a handler (or calls `.escalate()`), `Middle` exits inside-out, cancels any sibling work it owns, commits its own terminal `_tag: "Escalated"` snapshot with the same intact `cause`, and delivers `ChildOutcome` upward to `Root`.',
+                "`Publication` records `Renderer` as settled in `snapshot.children` (retaining its failed `Exit` while the spawning state stays active, unlike a single Activity) and dispatches `Renderer.Defect`. Catching it stops supervision here, while omitting a handler ends `Publication` as terminal `Escalated` and forwards the outcome upward.",
             },
             {
-              lead: "At `Root` (`Workspace`).",
+              lead: "At the root (`Workspace`).",
               detail:
-                '`Root` receives `Publisher.Defect` and marks `Publisher` as `status: "Settled"` in `snapshot.children` for this decision. The row survives commit only if its spawning state stays active. If `Root` handles `on(Publisher.Defect)` or `on(State.defect(...))`, `Root` transitions (for example into `Halted` or a fallback state) and stays `Running`. Both `Worker` and `Middle` are terminal `Escalated`, and nothing parks.',
+                "`Workspace` marks `Publisher` settled and dispatches `Publisher.Defect`. Handling it keeps `Workspace` `Running` while `RenderJob` and `Publication` stay terminal `Escalated`.",
             },
             {
-              lead: "If nobody catches it at `Root`.",
+              lead: "If nobody catches it at the root.",
               detail:
-                "`Root` has no parent left to supervise it. When `Root`'s decision finishes as `Escalated` with a `Die` cause, the engine intercepts the step before committing an `Escalated` terminal snapshot. Instead, `Root` stays at its last committed `Running` snapshot (for example `Working` at `seq: 1`), interrupts any other running Activities on `Root`, and places an operational `parked` overlay on the head. Ordinary client reads and sends now fail with `InstanceParked` until an operator resolves the incident.",
+                "With no parent left to supervise it, `Workspace` stays at its last committed `Running` snapshot, interrupts any other running Activities on the root, and places an operational `parked` overlay on the head so ordinary reads and sends fail with `InstanceParked`.",
             },
           ],
         },
@@ -84,6 +85,7 @@ export const childDefect = defineLesson({
           _tag: "Code",
           language: "ts",
           filename: "three-tier-tree.ts",
+          expand: false,
           code: `// three-tier-tree.ts
 import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -173,13 +175,13 @@ export const WorkspaceChart = Statechart.make(Workspace)`,
           _tag: "Callout",
           tone: "note",
           title: "What an Escalated snapshot actually contains",
-          text: 'When a child commits `_tag: "Escalated"`, its snapshot does not wipe out its configuration. `snapshot.active` and `snapshot.configuration` retain the states that were active when escalation occurred (after running their exit actions inside-out and cancelling sibling work), `snapshot.cause` holds the `Cause.Cause<unknown>`, and `snapshot.value` is `undefined`. Note one subtle case for roots: if a root explicitly calls `.escalate()` on a pure modeled error (`!Cause.hasDies(cause)`), such as `on(State.error(Inner)).escalate()`, it commits a terminal `Escalated` snapshot with that modeled cause instead of parking. Parking is reserved for unhandled `Die` causes.',
+          text: 'After exit actions run, `snapshot.active` and `snapshot.configuration` retain the states that were active when the child escalated. The snapshot has `_tag: "Escalated"`, `snapshot.cause` holds the full Effect cause, and `snapshot.value` is `undefined`.',
         },
       ],
     },
     {
       id: "event-defect-vs-incident",
-      heading: "2. What is in event.defect vs. event.incident",
+      heading: "What event.defect and event.incident carry",
       blocks: [
         {
           _tag: "Paragraph",
@@ -203,12 +205,12 @@ type DefectEvent = {
             {
               lead: "`event.defect` is `Cause.squash(cause)`.",
               detail:
-                'It extracts one representative value from the `Cause` so quick guards or labels do not have to unwrap an Effect `Cause` manually. There is a trap here: if the Activity failed with a mixed `Cause` containing both a modeled `Fail` and a `Die` (for example `Cause.fromReasons([Cause.makeFailReason(new FontMissing({ font: "Inter" })), Cause.makeDieReason(new Error("Broken rasterizer"))])`), the `Die` is what routes the outcome to `.Defect`, yet `Cause.squash` returns the first `Fail` (`FontMissing`), hiding the `Die` completely.',
+                "Click **Mixed Fail + Die** above. If the Activity failed with a mixed cause holding both `FontMissing` and a thrown `Error`, the `Die` routes the outcome to `.Defect`, yet `Cause.squash` returns the first `Fail` (`FontMissing`), hiding the `Die` completely.",
             },
             {
-              lead: "`event.incident` is the complete `Incident.Record`",
+              lead: "`event.incident` is the full `Incident.Record`.",
               detail:
-                "(also exported under the alias `Incident.Evidence`). Treat `event.incident` as the source of truth whenever you need exact diagnostics, ancestry, or every reason in the `Cause`:",
+                "Use it to identify the receiving state machine, trace its ancestry, and inspect every reason in the cause.",
             },
           ],
         },
@@ -224,7 +226,7 @@ type DefectEvent = {
             [
               "`origin`",
               '`"Activity" | "Child" | "Engine" | "Timer" | "Transition" | "Resource"`',
-              '`"Activity"` when catching a local Activity defect; `"Child"` when catching an escalated child.',
+              '`"Activity"` for a local Activity defect or `"Child"` for an escalated child.',
             ],
             [
               "`target`",
@@ -234,39 +236,22 @@ type DefectEvent = {
             [
               "`ancestry`",
               "`NonEmptyArray<{ chartName, instanceId }>`",
-              "Root-first ownership path ending at `target` (validated by schema filter so `ancestry.at(-1)` always equals `target`).",
+              "Root-first ownership path ending at `target`.",
             ],
-            [
-              "`seq`",
-              "`number`",
-              "The receiving machine's step sequence (`meta.seq`) where the defect arrived.",
-            ],
-            [
-              "`occurredAt`",
-              "`number`",
-              "Receiving step timestamp in epoch milliseconds (`meta.receivedAt`).",
-            ],
-            [
-              "`stimulus`",
-              '`"Defect" | "MemberDefect"` (optional on wider records)',
-              "Whether the defect came from a singular site or a keyed family member.",
-            ],
-            [
-              "`provenance`",
-              "`ExternalAdmission | CommittedIntent`",
-              "Links the failure back to the external command or parent commit that armed the work.",
-            ],
-            ["`messageId`", "`string` (optional)", "Step message identifier on the receiving machine."],
             [
               "`cause`",
               "`Cause.Cause<unknown>`",
-              "The full native Effect `Cause` with every `Fail`, `Die`, and `Interrupt` reason intact.",
+              "The Effect `Cause` with every `Fail`, `Die`, and `Interrupt` reason.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Only the chart's own rule sees the native `Cause` inside `event.incident`. If you log, emit, or return an incident over a boundary, pass it through `Incident.redact(event.incident)` first:",
+          text: 'Each record also carries step metadata: `seq`, `occurredAt`, optional `stimulus` (`"Defect"` or `"MemberDefect"`), optional `messageId`, and `provenance` linking the incident to the immediate delivery that triggered the step (for an escalated child, the child\'s terminal commit).',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Before you log, emit, or return an incident across a boundary, pass it through `Incident.redact`:",
         },
         {
           _tag: "Code",
@@ -285,53 +270,12 @@ export function safeSummary(record: Incident.Record) {
     },
     {
       id: "per-hop-incident-ids",
-      heading: "3. Why each hop gets its own incidentId (while cause stays intact)",
+      heading: "Why each hop mints its own incidentId",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Each machine in `Root -> Middle -> Worker` is its own durable actor with its own checkpoint, sequence number (`seq`), ancestry, and supervision boundary. When a defect climbs from `RenderEdition` through `RenderJob` and `Publication` up to `Workspace`, Motive does not reuse one `incidentId` across all three machines. Every hop mints a fresh `incidentId` anchored to the machine receiving that step:",
+          text: "Each state machine has its own checkpoint, sequence number (`seq`), and supervision boundary. As the defect climbs from RenderJob through Publication to Workspace, each receiving state machine mints a fresh `incidentId`.",
         },
-        {
-          _tag: "Table",
-          headers: [
-            "Hop",
-            "Receiving machine (`target`)",
-            "`origin`",
-            "`ancestry`",
-            "What happens to `cause`",
-          ],
-          rows: [
-            [
-              "Hop 0 (catch at Worker)",
-              "`RenderJob`",
-              '`"Activity"`',
-              "`[Workspace, Publication, RenderJob]`",
-              "Native `Cause` from `RenderEdition`",
-            ],
-            [
-              "Hop 1 (catch at Middle)",
-              "`Publication`",
-              '`"Child"`',
-              "`[Workspace, Publication]`",
-              "Exact same `Cause` intact",
-            ],
-            [
-              "Hop 2 (catch at Root)",
-              "`Workspace`",
-              '`"Child"`',
-              "`[Workspace]`",
-              "Exact same `Cause` intact",
-            ],
-            [
-              "Unhandled at Root (parked)",
-              "`Workspace` (via `StatechartOps`)",
-              '`"Child"`',
-              "`[Workspace]`",
-              'Redacted `Evidence` (`[{ kind: "Die", index: 0 }]`) at `Root`\'s last committed `seq`',
-            ],
-          ],
-        },
-        { _tag: "Paragraph", text: "Notice two things happening as the failure climbs:" },
         {
           _tag: "List",
           ordered: false,
@@ -339,33 +283,28 @@ export function safeSummary(record: Incident.Record) {
             {
               lead: "`origin` flips once.",
               detail:
-                'Inside `Worker`, the failing mount is an Activity (`origin: "Activity"`). Once `Worker` terminates as `Escalated` and reports upward, every ancestor sees an opaque child site failing (`origin: "Child"`).',
+                'RenderJob sees `"Activity"` because it invoked RenderEdition. Publication and Workspace each see `"Child"` because the failure arrived from a direct child.',
             },
             {
               lead: "`ancestry` shrinks to match `target`.",
               detail:
-                "`Incident.Record` enforces that `ancestry.at(-1)` equals `target`. At `Worker`, `ancestry` has length 3 (`[Root, Middle, Worker]`). At `Middle`, it has length 2 (`[Root, Middle]`). At `Root`, it has length 1 (`[Root]`).",
+                "The path starts with Workspace → Publication → RenderJob, shortens to Workspace → Publication, and ends at Workspace alone. At every hop, `ancestry.at(-1)` equals `target`.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "That separation is intentional: `incidentId` identifies **that specific machine's observation and decision** (including retries, multiple child spawns, or a parked root's `expectedIncidentId` token for `StatechartOps`), whereas `cause` preserves **what originally failed** all the way up the tree.",
+          text: "The `incidentId` identifies **that state machine's observation and decision**. The `cause` preserves **what originally failed**.",
         },
-        escalation,
       ],
     },
     {
       id: "exact-vs-scope-precedence",
-      heading: "4. How on(Worker.Defect) competes with on(State.defect(scope))",
+      heading: "How on(Worker.Defect) competes with on(State.defect(scope))",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Inside any single machine, you can supervise defects either by exact occurrence (`on(Renderer.Defect)` or `on(Renderers.MemberDefect)`) or by state boundary (`on(State.defect(scope))`), which catches defects from any Activity or direct child mounted at or below `scope`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "When both exist on the same machine, Motive resolves them deterministically in four rules:",
+          text: "An exact listener like `on(Compiler.Defect)` supervises one occurrence. `on(State.defect(scope))` covers Activities and direct children mounted at or below `scope`.",
         },
         {
           _tag: "List",
@@ -374,29 +313,31 @@ export function safeSummary(record: Incident.Record) {
             {
               lead: "Exact beats scope on the same state, regardless of written order.",
               detail:
-                "When evaluating a state's rules for a defect signal, the kernel checks exact listeners (`Renderer.Defect` / `Renderers.MemberDefect`) first. Only if no exact listener is enabled on that state does it check `State.defect(scope)`. Even if you write `on(State.defect(Publishing))` above `on(Renderer.Defect)` on `Publishing`, `on(Renderer.Defect)` wins whenever its guard passes.",
+                "On Compiling, `on(Compiler.Defect)` gets the first chance even when `on(State.defect(Compiling))` appears above it.",
             },
             {
               lead: "Guarded exact listeners fall through.",
               detail:
-                "If `on(Renderer.Defect).when(...)` returns `false`, selection falls through to `on(State.defect(scope))` on the same state, and then climbs to ancestor states.",
+                "If the exact guard returns `false`, Motive checks scope listeners on that state before climbing to its ancestors.",
             },
             {
               lead: "Narrowest scope beats outer scope.",
               detail:
-                "When checking scope listeners on a state, the kernel walks upward from the defect's mounting state toward the root. `State.defect(InnerState)` wins over `State.defect(OuterState)`.",
+                "Motive checks matching scopes from the mounting state outward. `State.defect(Build)` takes priority over `State.defect(Active)`.",
             },
             {
               lead: "Descendant supervision suppresses parallel peer fallback.",
               detail:
-                "If a `Parallel` state `Active` has regions `BuildRegion` and `AuditRegion`, `Active` declares `on(State.defect(Active))`, and `BuildRegion` handles `on(Compiler.Defect)` (even targetlessly), `AuditRegion` walking up to `Active` does **not** also fire `on(State.defect(Active))`. A `State.defect(scope)` rule is strictly a fallback whenever a descendant already handled the defect.",
+                "If Compiling handles the defect, even without a target, Audit cannot trigger a second response through the fallback on Active.",
             },
           ],
         },
+        precedence,
         {
           _tag: "Code",
           language: "ts",
           filename: "precedence.ts",
+          expand: false,
           code: `// precedence.ts
 import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { RenderJobChart } from "./three-tier-tree.js"
@@ -410,8 +351,8 @@ export class Pipeline extends State.Compound<Pipeline>()("Pipeline") {
 export class Active extends State.Parallel<Active>()("Active") {
   static states = States.make(() => [Build, Audit])
   static rules = rules(this, ({ on }) => [
-    // Outer scope fallback: runs only if neither Compiling nor BuildRegion handles the defect.
-    // Audit walking up here will not double-fire this when BuildRegion or Compiling catches it.
+    // Outer scope fallback: runs only if neither Compiling nor Build handles the defect.
+    // Audit walking up here will not double-fire this when Build or Compiling catches it.
     on(State.defect(Active), CaughtOuterScope),
   ])
 }
@@ -419,7 +360,7 @@ export class Build extends State.Compound<Build>()("Build") {
   static states = States.make(() => [Compiling])
   static rules = rules(this, ({ on }) => [
     // Inner scope fallback: beats Active if Compiling declines or omits Compiler.Defect.
-    on(State.defect(BuildRegion), CaughtInnerScope),
+    on(State.defect(Build), CaughtInnerScope),
   ])
 }
 export class Compiling extends State.Atomic<Compiling>()("Compiling") {
@@ -437,7 +378,6 @@ export class CaughtExact extends State.Atomic<CaughtExact>()("CaughtExact") {}
 export class CaughtInnerScope extends State.Atomic<CaughtInnerScope>()("CaughtInnerScope") {}
 export class CaughtOuterScope extends State.Atomic<CaughtOuterScope>()("CaughtOuterScope") {}
 
-const BuildRegion = Build
 export const PipelineChart = Statechart.make(Pipeline)`,
         },
         {
@@ -472,19 +412,14 @@ export const PipelineChart = Statechart.make(Pipeline)`,
         },
         {
           _tag: "Paragraph",
-          text: "Remember also that child boundaries stay opaque: `State.defect(scope)` inside `Middle` catches defects from `Middle`'s own Activities and direct children, never by reaching inside `Worker` to match `RenderEdition.Defect` directly.",
+          text: "Child boundaries stay opaque. In Publication, `State.defect(scope)` can catch defects from its own Activities and direct children. It cannot reach inside RenderJob to match `RenderEdition.Defect`.",
         },
-        precedence,
       ],
     },
     {
       id: "families-throws-and-contract-mismatches",
-      heading: "5. Families, child rule throws, and contract mismatches",
+      heading: "Families, child rule throws, and contract mismatches",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Three real-world cases behave slightly differently from a plain single-child Activity `Die`:",
-        },
         {
           _tag: "List",
           ordered: false,
@@ -497,12 +432,12 @@ export const PipelineChart = Statechart.make(Pipeline)`,
             {
               lead: "A child's own rule or guard throws.",
               detail:
-                "If a child throws inside a transition rule, guard, or update on a discarded send or Activity result, the child does not park. The engine runs an internal `Escalate` step on the child so it terminates as `Escalated` and reports `Child.Defect` to its parent. Only if the child's own exit action throws during that escalation does the parent park (and redriving the parent re-runs the child's escalation step).",
+                "When a child throws inside a transition rule, guard, or update on a discarded send, engine behavior differs: `StatechartEngine.layerMemory` runs an internal escalation step so the child ends as `Escalated` and reports `Child.Defect` to its parent, whereas `ClusterStatechartEngine` drops the failing command and keeps the child running to accept subsequent commands. On `StatechartEngine.layerMemory`, if a child's own exit action throws during escalation, the root parks (and redriving the root replays recovery).",
             },
             {
               lead: "A child result fails decoding across the parent's contract.",
               detail:
-                "Suppose `Worker` finishes `Done` with a payload shape that `Middle`'s child contract cannot decode (for example during a rolling deploy). `Middle` cannot admit that outcome, so `Middle`'s `on(Renderer.Defect)` rule does **not** run. Instead, `Middle` escalates directly to `Root` (where `Root` can handle `on(Publisher.Defect)`), or if `Middle` is the root, it parks so operators spot the contract drift.",
+                "Suppose the worker finishes `Done` with a payload shape that the middle state machine's child contract cannot decode (for example during a rolling deploy). The middle state machine cannot admit that outcome, so its `on(Renderer.Defect)` rule does **not** run. Instead, it escalates directly to the root (which can handle `on(Publisher.Defect)`), or if the middle state machine is the root, it parks so operators spot the contract drift.",
             },
           ],
         },
@@ -510,25 +445,17 @@ export const PipelineChart = Statechart.make(Pipeline)`,
     },
     {
       id: "when-nobody-catches-it",
-      heading: "6. When nobody catches it at the root",
+      heading: "When nobody catches it at the root",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "If an unhandled defect climbs all the way through `Worker` and `Middle` and `Root` has no matching `on(Publisher.Defect)` or `on(State.defect(scope))` rule, the root parks at its last committed `Running` step and records an `Engine.Incident` readable through `StatechartEngine.StatechartOps`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "One operational detail matters specifically when a child defect is what parked the root:",
-        },
         {
           _tag: "Callout",
           tone: "warning",
           title: "Redriving a root parked by an Escalated child replays the same ChildOutcome",
-          text: "By the time `Root` parks, `Worker` and `Middle` have already committed terminal `Escalated` snapshots. Calling `ops.redriveParked` on `Root` replays that same recorded `ChildOutcome` against `Root`; fixing `RenderEdition`'s handler alone will leave `Root` in `StillParked` with a rotated `incidentId`. To recover cleanly, deploy an `on(Publisher.Defect)` (or `on(State.defect(...))`) rule on `Root` so redrive can catch the outcome and decide whether to spawn a fresh `Publisher`, or end the instance with `ops.interruptParked`.",
+          text: "By the time the root parks, RenderJob and Publication have already committed terminal `Escalated` snapshots. Calling `ops.redriveParked` replays that same recorded `ChildOutcome` against Workspace. Fixing RenderEdition's handler alone leaves the root `StillParked` with a fresh `incidentId`. Deploy an `on(Publisher.Defect)` or `on(State.defect(...))` rule on Workspace so redrive can catch the outcome and decide whether to spawn a fresh Publisher, or end the instance with `ops.interruptParked`.",
         },
         {
           _tag: "Paragraph",
-          text: "For the full operator recovery flow (`InstanceParked` fencing, held FIFO deliveries, `StatechartOps.redriveParked`, `interruptParked`, `expectedIncidentId` / `ParkIncidentConflict`, and credential redaction across storage and RPC), see [Incidents & Parking](/docs/operations/incidents-and-parking).",
+          text: "For the full operator recovery flow, see [Incidents & Parking](/docs/operations/incidents-and-parking).",
         },
       ],
     },

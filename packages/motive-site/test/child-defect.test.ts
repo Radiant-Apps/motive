@@ -104,6 +104,12 @@ for (const [policy, index, leaf] of [
       expect(Boolean(result.caught)).toBe(policy !== "nobody")
       if (policy === "nobody") return
       const { incident, defect } = result.caught!
+      const sender = policy === "root" ? result.middle : result.worker
+      expect(incident.provenance).toMatchObject({
+        _tag: "CommittedIntent",
+        owner: { chartName: sender.chartName, instanceId: sender.instanceId },
+        seq: policy === "worker" ? initial.worker.seq : sender.seq,
+      })
       expect(incident.cause.reasons.map((r) => r._tag)).toEqual(kinds)
       expect(defect).toBe(Cause.squash(incident.cause))
       expect(defect).toBeInstanceOf(failure === "mixed" ? FontMissing : Error)
@@ -161,6 +167,16 @@ it("publishes both instruments with browser-safe examples and no legacy exercise
   expect(childDefect.lesson.exercises).toEqual([])
   const blocks = childDefect.lesson.proseSections.flatMap((section) => section.blocks)
   const examples = blocks.filter((b) => b._tag === "Code")
+  expect(childDefect.lesson.proseSections[0]!.blocks.slice(0, 3).map((b) => b._tag)).toEqual([
+    "Paragraph",
+    "Paragraph",
+    "Explorable",
+  ])
+  expect(blocks.filter((b) => b._tag === "Table").map((b) => b.rows.length)).toEqual([5])
+  expect(examples.filter((b) => b.expand === false).map((b) => b.filename)).toEqual([
+    "three-tier-tree.ts",
+    "precedence.ts",
+  ])
   expect(examples).toHaveLength(4)
   for (const example of examples) {
     expect(example.code).not.toContain("node:")

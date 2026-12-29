@@ -10,6 +10,8 @@ import { styles } from "./styles.js"
 const Policy = Schema.Literals(["worker", "middle", "root", "nobody"])
 const Scenario = Schema.Literals(["order", "guard", "inner", "parallel"])
 const Choice = Schema.Union([Policy, Scenario])
+const LastRun = Schema.NullOr(Schema.Struct({ label: Schema.String, incidentId: Schema.String }))
+export type PreviousRun = typeof LastRun.Type
 
 // The first command runs only on the client. Start the stream after hydration
 // so the activity and click handler share the same session.
@@ -24,27 +26,27 @@ class Session extends Schema.Class<Session, { readonly brand: unique symbol }>("
   error?: string
 }
 class Run extends Command.Service<Run>()("@radiantops/motive-site/ChildDefect", {
-  args: { session: Session, choice: Choice },
+  args: { session: Session, choice: Choice, replay: Schema.NullOr(Schema.Literals(["die", "mixed"])) },
   mode: "switch",
   stream: true,
   success: Schema.String,
 }) {}
 
-const runtime = Run.toLayer(({ session, choice }) => {
+const runtime = Run.toLayer(({ session, choice, replay }) => {
   function listen<A, E, R, F>(
     open: Effect.Effect<{ initial: A; fire: (failure: Failure) => Effect.Effect<A, E> }, F, R>,
     save: (frame: A) => void,
   ) {
     return Stream.unwrap(
-      Effect.map(Effect.timeout(open, "5 seconds"), ({ initial, fire }) =>
-        Stream.concat(
+      Effect.map(Effect.timeout(open, "5 seconds"), ({ initial, fire }) => {
+        const trigger = (action: Failure) => Effect.timeout(fire(action), "5 seconds")
+        // A repeat click opens a new engine and publishes only the settled result.
+        if (replay) return Stream.fromEffect(trigger(replay)).pipe(Stream.map(save))
+        return Stream.concat(
           Stream.succeed(initial),
-          Stream.fromQueue(session.actions).pipe(
-            Stream.take(1),
-            Stream.mapEffect((action) => Effect.timeout(fire(action), "5 seconds")),
-          ),
-        ).pipe(Stream.map(save)),
-      ),
+          Stream.fromQueue(session.actions).pipe(Stream.take(1), Stream.mapEffect(trigger)),
+        ).pipe(Stream.map(save))
+      }),
     )
   }
   const source = Schema.is(Policy)(choice)
@@ -84,7 +86,7 @@ type Spec = Pick<Explorable, "title" | "outcome"> &
         draw: (
           h: UI,
           frame: Escalation | undefined,
-          previous: string,
+          previous: PreviousRun,
           redact: boolean,
         ) => View.Content<string>
       }
@@ -107,7 +109,7 @@ export function instrument(spec: Spec): Explorable {
         session: Session,
         choice: Choice,
         busy: Schema.Boolean,
-        previous: Schema.String,
+        previous: LastRun,
         redact: Schema.Boolean,
       }),
     }).make({
@@ -116,7 +118,7 @@ export function instrument(spec: Spec): Explorable {
           session: new Session(),
           choice: id === "escalation" ? "root" : "order",
           busy: true,
-          previous: "",
+          previous: null,
           redact: false,
         }).run(Start.make({})),
       head: () => (id === "escalation" ? [HtmlHead.style(styles)] : []),
@@ -125,13 +127,19 @@ export function instrument(spec: Spec): Explorable {
         const { session, choice } = model
         if (action === "updated") return { ...model, busy: false }
         if (action === "redact") return { ...model, redact: !model.redact }
-        if (action === "die" || action === "mixed") {
-          if (model.busy) return model
-          Queue.offerUnsafe(session.actions, action)
-          return { ...model, busy: true }
+        const failure = action === "die" || action === "mixed" ? action : null
+        const incidentId = session.tree?.caught?.incident.incidentId ?? session.tree?.parked[0]?.incidentId
+        if (failure) {
+          if (model.busy || session.lab?.incident) return model
+          if (!incidentId && !session.error) {
+            Queue.offerUnsafe(session.actions, failure)
+            return { ...model, busy: true }
+          }
         }
         const previous =
-          session.tree?.caught?.incident.incidentId ?? session.tree?.parked[0]?.incidentId ?? model.previous
+          incidentId && spec.id === "escalation" && Schema.is(Policy)(choice)
+            ? { label: spec.options[choice], incidentId }
+            : model.previous
         const next = {
           session: new Session(),
           choice: Schema.is(Choice)(action) ? action : choice,
@@ -139,15 +147,10 @@ export function instrument(spec: Spec): Explorable {
           previous,
           redact: false,
         }
-        return $.set(next).run(Run.make({ session: next.session, choice: next.choice }))
+        return $.set(next).run(Run.make({ session: next.session, choice: next.choice, replay: failure }))
       },
       view(h, { session, choice, busy, previous, redact }) {
-        const ready =
-          !busy &&
-          !session.error &&
-          !session.tree?.caught &&
-          !session.tree?.parked.length &&
-          !session.lab?.incident
+        const ready = !busy && !session.lab?.incident
         return h.div
           .class("cd-instrument")
           .attrs({

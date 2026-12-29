@@ -1,7 +1,7 @@
-import type { Frame, Incident } from "@radiantops/motive"
+import type { Incident } from "@radiantops/motive"
 import { Cause } from "effect"
 import { FontMissing, type Scenario, type Escalation } from "./childDefect/charts.js"
-import { instrument, type UI } from "./childDefect/session.js"
+import { instrument, type PreviousRun, type UI } from "./childDefect/session.js"
 
 const mono = (h: UI, value: string) => h.span.class("cd-mono").children(value)
 const field = (h: UI, label: string, value: string) =>
@@ -15,13 +15,20 @@ function identity(h: UI, value: string) {
 function incident(
   h: UI,
   record: Pick<Incident.Record, "target" | "origin" | "ancestry" | "seq" | "incidentId">,
-  previous = "",
+  previous: PreviousRun = null,
 ) {
   return h.div
     .class("cd-record")
     .children(
       field(h, "incidentId", record.incidentId),
-      previous && h.div.class("cd-previous").children("Previous ", identity(h, previous)),
+      previous &&
+        h.div
+          .class("cd-previous")
+          .children(
+            "Last run (" + previous.label + "): ",
+            identity(h, previous.incidentId),
+            " (new ID minted)",
+          ),
       h.div
         .class("cd-row")
         .children(mono(h, 'origin: "' + record.origin + '"'), mono(h, "seq: " + record.seq)),
@@ -122,7 +129,12 @@ function reasons(cause: Cause.Cause<unknown>) {
     )
     .join("\n")
 }
-function report(h: UI, run: Escalation | undefined, previous: string, redact: boolean) {
+const prompt = (h: UI) =>
+  h.span
+    .class("cd-prompt")
+    .children("Trigger a failure above to inspect the minted Incident.Record and committed snapshots.")
+
+function report(h: UI, run: Escalation | undefined, previous: PreviousRun, redact: boolean) {
   const caught = run?.caught
   const parked = run?.parked[0]
   const record = caught?.incident ?? parked
@@ -138,7 +150,8 @@ function report(h: UI, run: Escalation | undefined, previous: string, redact: bo
     .children(
       !record &&
         h.div.class("cd-ready").children(
-          h.strong("Ready"),
+          h.strong(run ? "Ready" : "Starting…"),
+          run && prompt(h),
           tiers.map(([key, name]) =>
             h.div.class("cd-row").children(name, mono(h, "seq " + (run?.[key].seq ?? 1))),
           ),
@@ -146,6 +159,7 @@ function report(h: UI, run: Escalation | undefined, previous: string, redact: bo
       record &&
         h.div
           .class("cd-result")
+          .attr("data-parked", String(!!parked))
           .children(
             h.strong(parked ? "Root parked" : "Caught by " + record.target.chartName),
             mono(h, parked ? run?.fence?.error + " on snapshot/send" : "on(" + rule + ".Defect)"),
@@ -182,9 +196,9 @@ function report(h: UI, run: Escalation | undefined, previous: string, redact: bo
 }
 export const escalation = instrument({
   id: "escalation",
-  title: "Watch a defect climb Workspace -> Publication -> RenderJob",
+  title: "Watch a defect climb Workspace → Publication → RenderJob",
   outcome:
-    "Runs a real Workspace -> Publication -> RenderJob tree on StatechartEngine.layerMemory with live snapshots for all three charts. Toggling supervision between Worker, Middle, Root, and Nobody shows per-hop incidentId, origin (Activity vs. Child), shrinking ancestry, Escalated terminal child snapshots, root parking at seq 1, and Cause.squash vs. full Cause on a mixed Fail + Die failure.",
+    "Runs a real Workspace → Publication → RenderJob tree on StatechartEngine.layerMemory with live snapshots for all three charts. Toggling supervision between Worker, Middle, Root, and Nobody shows per-hop incidentId, origin (Activity vs. Child), shrinking ancestry, Escalated terminal child snapshots, root parking at seq 1, and Cause.squash vs. full Cause on a mixed Fail + Die failure.",
   options: {
     worker: "Catch at Worker",
     middle: "Catch at Middle",
@@ -197,10 +211,10 @@ export const escalation = instrument({
 })
 
 const rules = {
-  local: "on(State.defect(Compiling))",
-  exact: "on(Compiler.Defect)",
-  inner: "on(State.defect(BuildRegion))",
-  outer: "on(State.defect(Active))",
+  local: { owner: "Compiling", listener: "on(State.defect(Compiling))" },
+  exact: { owner: "Compiling", listener: "on(Compiler.Defect)" },
+  inner: { owner: "Build", listener: "on(State.defect(Build))" },
+  outer: { owner: "Active", listener: "on(State.defect(Active))" },
 }
 const layouts: Record<Scenario, readonly (keyof typeof rules)[]> = {
   order: ["local", "exact", "outer"],
@@ -210,13 +224,18 @@ const layouts: Record<Scenario, readonly (keyof typeof rules)[]> = {
 }
 const why = {
   order: "Exact beats scope on the same state, regardless of written order.",
-  guard: "The exact guard returned false, so BuildRegion caught the defect.",
+  guard: "The exact guard returned false, so Build caught the defect.",
   inner: "The inner scope beats the outer scope on Active.",
-  parallel:
-    "Compiling handled the defect targetlessly, so AuditRegion did not also fire the fallback on Active.",
+  parallel: "Compiling handled the defect targetlessly, so Audit did not also fire the fallback on Active.",
 }
-function hierarchy(h: UI, parent: Frame | undefined) {
-  const active = parent?.configuration.includes("Active") ?? true
+function hierarchy(h: UI, winner: keyof typeof rules | undefined) {
+  const node = (name: string) =>
+    h.span
+      .class("cd-scope")
+      .children(
+        name,
+        winner && rules[winner].owner === name && h.strong.class("cd-catch").children("Caught here"),
+      )
   return h.div
     .class("cd-hierarchy")
     .children(
@@ -224,11 +243,16 @@ function hierarchy(h: UI, parent: Frame | undefined) {
       h.div
         .class("cd-branch")
         .children(
-          active ? "Active" : parent?.configuration.at(-1),
-          active &&
-            h.div
-              .class("cd-regions")
-              .children(h.div("Build", h.div("Compiling"), mono(h, "spawn(Compiler)")), h.div("Audit")),
+          node("Active"),
+          h.div
+            .class("cd-regions")
+            .children(
+              h.div(
+                node("Build"),
+                h.div.class("cd-branch").children(node("Compiling"), mono(h, "spawn(Compiler)")),
+              ),
+              h.div("Audit"),
+            ),
         ),
     )
 }
@@ -236,7 +260,7 @@ export const precedence = instrument({
   id: "precedence",
   title: "Exact Compiler.Defect vs. State.defect(scope) precedence",
   outcome:
-    "Runs real Pipeline -> Compiler machines on StatechartEngine.layerMemory across four rule layouts: same-state exact Compiler.Defect beats State.defect(Compiling) even when written second; a false guard on Compiler.Defect falls through to inner State.defect(BuildRegion); inner scope beats outer State.defect(Active); and a Parallel peer region walking up to Active does not double-fire State.defect(Active) when Compiling catches the defect.",
+    "Runs real Pipeline → Compiler machines on StatechartEngine.layerMemory across four rule layouts: same-state exact Compiler.Defect beats State.defect(Compiling) even when written second; a false guard on Compiler.Defect falls through to inner State.defect(Build); inner scope beats outer State.defect(Active); and a Parallel peer region walking up to Active does not double-fire State.defect(Active) when Compiling catches the defect.",
   options: {
     order: "Scope written above Exact",
     guard: "Guarded Exact (false) + Inner Scope",
@@ -249,14 +273,19 @@ export const precedence = instrument({
     const compiler = run?.compiler
     return h.div.class("cd-body").children(
       h.div.class("cd-lab").children(
-        hierarchy(h, parent),
+        hierarchy(h, winner),
         h.div.class("cd-rules").children(
-          mono(h, "spawn(Compiler)"),
           layouts[scenario].map((key) =>
             h.div
               .key(key)
               .attr("data-rule", winner ? (winner === key ? "winner" : "bypassed") : "ready")
-              .children(rules[key] + (key === "exact" && scenario === "guard" ? ".when(() => false)" : "")),
+              .children(
+                h.span.class("cd-owner").children(rules[key].owner),
+                h.span(
+                  rules[key].listener +
+                    (key === "exact" && scenario === "guard" ? ".when(() => false)" : ""),
+                ),
+              ),
           ),
         ),
       ),
@@ -276,14 +305,15 @@ export const precedence = instrument({
           field(
             h,
             "Pipeline (parent)",
-            (parent?.configuration[1] ?? "Active") + " · seq " + (parent?.seq ?? 1),
+            "Pipeline → " + (parent?.configuration[1] ?? "Active") + " · seq " + (parent?.seq ?? 1),
           ),
+          !winner && prompt(h),
           scenario === "parallel" &&
             mono(h, "exactHits: " + (run?.exactHits ?? 0) + ", scopeHits: " + (run?.scopeHits ?? 0)),
           winner &&
             h.div
               .class("cd-result")
-              .children(h.strong("Winning rule"), mono(h, rules[winner]), h.span(why[scenario])),
+              .children(h.strong("Winning rule"), mono(h, rules[winner].listener), h.span(why[scenario])),
           run?.incident && incident(h, run.incident),
         ),
     )

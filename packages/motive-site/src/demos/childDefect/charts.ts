@@ -116,7 +116,7 @@ function pipeline(scenario: Scenario) {
     static rules =
       scenario === "parallel" || scenario === "order"
         ? undefined
-        : rules(this, ({ on }) => [on(State.defect(BuildRegion), CaughtInnerScope, capture)])
+        : rules(this, ({ on }) => [on(State.defect(Build), CaughtInnerScope, capture)])
   }
   class Compiling extends State.Atomic<Compiling>()("Compiling") {
     static rules = rules(this, ({ spawn, on }) => {
@@ -147,7 +147,6 @@ function pipeline(scenario: Scenario) {
   class CaughtExact extends State.Atomic<CaughtExact>()("CaughtExact", received) {}
   class CaughtInnerScope extends State.Atomic<CaughtInnerScope>()("CaughtInnerScope", received) {}
   class CaughtOuterScope extends State.Atomic<CaughtOuterScope>()("CaughtOuterScope", received) {}
-  const BuildRegion = Build
   const parent = Statechart.make(Pipeline, {
     input: Schema.Void,
     init: () => [new Pipeline({ exactHits: 0, scopeHits: 0 })],
