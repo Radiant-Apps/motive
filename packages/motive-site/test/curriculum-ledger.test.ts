@@ -51,7 +51,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["data-and-queries/queries", 2],
   ["data-and-queries/query-gen", 2],
   ["data-and-queries/query-option", 0],
-  ["data-and-queries/query-fn", 2],
+  ["data-and-queries/query-fn", 0],
   ["data-and-queries/composing-queries", 0],
   ["completion-and-history/done", 3],
   ["completion-and-history/error", 3],
@@ -214,7 +214,11 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
+<<<<<<< HEAD
   expect(programIds).toHaveLength(237)
+=======
+  expect(programIds).toHaveLength(283)
+>>>>>>> f3939b197 (Teach Query.fn with editable shipment parameters and live anchor proofs)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
