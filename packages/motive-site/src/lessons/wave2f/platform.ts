@@ -6,7 +6,6 @@ import { topology } from "./state-topology-and-history.js"
 import { completion } from "./completion-and-terminal-lifecycle.js"
 import { testing } from "./testing-simulation-and-conformance.js"
 import { recipes } from "./overview.js"
-import { gallery } from "./build-a-machine.js"
 import { reference } from "./reference.js"
 import { viewsAndRpc } from "./views-and-rpc.js"
 import { effectUi } from "./effect-ui.js"
@@ -18,6 +17,7 @@ export function platformLessons(extras?: {
   readonly identity: PublishedLesson
   readonly laws: PublishedLesson
   readonly scxml: PublishedLesson
+  readonly gallery: PublishedLesson
   readonly routing: PublishedLesson
 }): readonly PublishedLesson[] {
   return [
@@ -32,8 +32,7 @@ export function platformLessons(extras?: {
     testing,
     ...(extras ? [extras.laws, extras.scxml] : []),
     recipes,
-    gallery,
-    ...(extras ? [extras.routing] : []),
+    ...(extras ? [extras.gallery, extras.routing] : []),
     reference,
     viewsAndRpc,
     effectUi,
