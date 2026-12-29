@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readdirSync, statSync } from "node:fs"
+import { existsSync, readdirSync, renameSync, statSync } from "node:fs"
 import { join } from "node:path"
 import {
   compiler,
@@ -85,6 +85,10 @@ install(consumer, {
   dependencies,
 })
 const core = JSON.parse(read(join(consumer, "node_modules/@radiantops/motive/package.json"))).version
+// Keep npm hoisting from making the transitive SQLite driver importable by the app.
+const driver = join(consumer, "node_modules/@effect/sql-sqlite-node")
+const nested = directory(join(consumer, "node_modules/@radiantops/motive-storage/node_modules/@effect"))
+if (existsSync(driver)) renameSync(driver, join(nested, "sql-sqlite-node"))
 assert.match(core, /^\d+\.\d+\.\d+(-[\w.]+)?$/)
 const examples = []
 for (const { name } of reports) {
@@ -107,11 +111,14 @@ for (const { name } of reports) {
 }
 write(
   join(consumer, "app.ts"),
-  `import { Effect, Schema } from "effect"
+  `import { Effect, Layer, Schema } from "effect"
 import { Rules, State, Statechart } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
-import { StatechartInspect } from "@radiantops/motive-storage"
-import { layerMemory } from "@radiantops/motive-cluster"
+import { StatechartInspect, StatechartStorage } from "@radiantops/motive-storage"
+import { layerMemory, layerSingle } from "@radiantops/motive-cluster"
+
+const storage = StatechartStorage.layerSqlite({ filename: ":memory:" })
+export const live = layerSingle().pipe(Layer.provideMerge(storage))
 
 const Save = Schema.TaggedStruct("Save", {})
 const rules = Rules.of<typeof Draft>()

@@ -22,8 +22,16 @@ export type {
   Tree as EventTree,
 } from "./Event.js"
 export type { Mount, Provider, Requirements as LayerRequirements } from "./Work.js"
-export type { Definition as ActivityDefinition } from "./Activity.js"
-export type { Reference as ChildReference } from "./Child.js"
+export type {
+  Definition as ActivityDefinition,
+  Handler as ActivityHandler,
+  Failure as ActivityFailure,
+} from "./Activity.js"
+export type { Reference as ChildReference, Named as NamedChild } from "./Child.js"
+export type { Closed as ClosedChart, Contract as ChartContract } from "./Contract.js"
+export type { Declaration as MigrationDeclaration } from "./Migration.js"
+export type { Spec as ViewSpec, Surface as ViewSurface } from "./View.js"
+export type { StatechartEngine as EngineService, StatechartOps as OpsService } from "./Engine.js"
 export type {
   AtPlacement,
   PlacementPrefix,
@@ -32,7 +40,15 @@ export type {
   Definition as ComponentDefinition,
 } from "./Component.js"
 export * as Selection from "./public/Selection.js"
-export type { Chart, Binding } from "./Statechart.js"
+export type {
+  Chart,
+  Binding,
+  AssembledStatechart,
+  Boundary as ChartBoundary,
+  Output as ChartOutput,
+  ResultSpec as ChartResultSpec,
+  Named as NamedChart,
+} from "./Statechart.js"
 export type { Class as StateClass, Fact as StateFact, Ref as StateRef } from "./State.js"
 export type { Layout, Row, Index } from "./Topology.js"
 export type { For, Use, TableDeclaration } from "./Rules.js"
@@ -69,6 +85,14 @@ export type {
   Frame,
   Member as OccurrenceMember,
 } from "./Snapshot.js"
-export type { Projected } from "./Resource.js"
+export type {
+  Projected,
+  Base as ResourceBase,
+  Slot as ResourceSlot,
+  Input as ResourceInput,
+  Output as ResourceOutput,
+  Service as ResourceService,
+} from "./Resource.js"
+export type { Service as PortService } from "./Port.js"
 export type { Readable as ReadableFamily, Defect as OccurrenceDefect } from "./Occurrence.js"
 export * as Incident from "./Incident.js"

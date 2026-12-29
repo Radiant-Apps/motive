@@ -15,6 +15,10 @@ export type Job = Inspection.Duty
 export * from "./ProviderFence.js"
 export * as Purge from "./public/Purge.js"
 export * as StatechartMigration from "./public/StatechartMigration.js"
+// Layer.provideMerge retains the concrete driver even in apps that only install storage.
+export type { SqliteClient } from "@effect/sql-sqlite-node/SqliteClient"
+export type { PgClient } from "@effect/sql-pg/PgClient"
+export type { MigrationParticipant } from "./StatechartMigration.js"
 
 export function openFences(db: DatabaseHandle, targets: readonly Target[]) {
   return readFences(driver(db).db, targets)

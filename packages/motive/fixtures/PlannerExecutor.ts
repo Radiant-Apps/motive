@@ -53,14 +53,14 @@ export const ExecutorChart = Executor.make(Execute)
 // serializes an anonymous Schema.Class (including its generic extend method).
 let recursive: { readonly Planner: typeof Planner; readonly Executor: typeof Executor }
 const loopPlan = Rules.of<typeof LoopPlan>()
-class LoopPlan extends State.Atomic<LoopPlan>()("Planner") {
+export class LoopPlan extends State.Atomic<LoopPlan>()("Planner") {
   static rules = loopPlan(this, ({ spawn, on }) => [
     on(Delegate),
     spawn(recursive.Executor).bind(recursive.Executor.Pool, Pool),
   ])
 }
 const loopExecute = Rules.of<typeof LoopExecute>()
-class LoopExecute extends State.Atomic<LoopExecute>()("Executor") {
+export class LoopExecute extends State.Atomic<LoopExecute>()("Executor") {
   static rules = loopExecute(this, ({ spawn, on }) => [
     on(Delegate),
     spawn(recursive.Planner).bind(recursive.Planner.Pool, Pool),
