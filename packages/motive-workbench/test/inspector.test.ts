@@ -22,10 +22,13 @@ import {
 import { formatCountdown } from "../src/inspector/Details.js"
 
 const Open = Schema.TaggedStruct("Open", { note: Schema.String })
+const Close = Schema.TaggedStruct("Close", {})
 const Notice = Schema.TaggedStruct("Notice", { message: Schema.String })
 const Wake = Timer.relative("Wake")
 const Family = Timer.relative("Member").each("Reminders")
 const Fetch = Activity.make("Fetch", { success: Schema.String })
+const Workers = Fetch.each("Workers")
+const Checks = Timer.relative("Check").each("Checks")
 const rules = Rules.of<typeof Case>()
 class Case extends State.Compound<Case>()("Case", {
   note: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("empty"))),
@@ -50,12 +53,17 @@ class Pending extends State.Atomic<Pending>()("Pending", {
     arm(Wake),
     arm(Family, () => []),
     invoke(Fetch),
+    invoke(Workers, () => [""]),
+    arm(Checks, () => ["x/y"]),
+    on(Checks.MemberDone),
+    on(Workers.MemberDone),
     on(Wake.Done, Idle),
     on(Fetch.Done, Idle),
     on(Family.MemberDone),
+    on(Close, Idle),
   ])
 }
-const chart = Statechart.make(Case, { accepts: [Open] })
+const chart = Statechart.make(Case, { accepts: [Open, Close] })
 const model = ReadModel.projectStatechart(chart)
 const identity = { chartName: chart.name, instanceId: "item-1" }
 const program = compile(chart)
@@ -163,10 +171,12 @@ it.effect(
         "Case",
         "Pending",
         "retained note",
-        "Fetch",
+        "Pending · Fetch",
+        'Pending · Workers[""]',
+        'Pending · Checks["x/y"]',
         "Attempt",
         "Running",
-        "Wake",
+        "Pending · Wake",
         "Mounted · empty",
         "Reminders",
       ])
@@ -336,16 +346,21 @@ it.effect(
         "Armed",
         "Started",
         "worker-2",
-        "Added",
-        "Changed",
-        "Removed",
-        "Before",
-        "After",
+        "Pending · Wake",
+        "Pending · Fetch",
+        'Pending · Workers[""]',
+        'Pending · Checks["x/y"]',
       ])
         expect(text).toContain(fact)
       expect(
         [...host.querySelectorAll("[data-selected]")].map((item) => item.getAttribute("data-selected")),
       ).toEqual(["false", "true"])
+      expect(text).not.toContain("Ref/v1")
+      expect([...host.querySelectorAll("[data-change]")].map((item) => item.textContent)).toEqual([
+        'note: "empty" → "retained note"',
+        'Idle.previousOwner: "old" → absent',
+        'Pending.nextOwner: absent → "new"',
+      ])
       expect(text).not.toContain("hidden emit")
       expect(text).not.toContain("hidden exit")
       expect(text).not.toContain("worker-1")
@@ -376,6 +391,27 @@ it.effect("discloses missing predecessor evidence and shows a retry verdict with
     expect(host.querySelectorAll("[data-change]")).toHaveLength(0)
     expect(host.textContent).toContain("Retry · exhausted")
     expect(host.textContent).toContain("Attempt 3")
+  }),
+)
+
+it.effect("labels canceled timers and stopped activities after their owner has left", () =>
+  Effect.gen(function* () {
+    const event = Close.make({})
+    const closed = Kernel.step(program, opened.snapshot, { _tag: "Event", event }, { trace: true })
+    const inspection = inspect({
+      selected: record(closed, event),
+      predecessor: current,
+      coherentHead: undefined,
+    })
+    const page = yield* HtmlServer.renderToHtml(MacrostepDetails, { inspection })
+    expect(page.failures).toEqual([])
+    const text = element(page.html).textContent
+    expect(text).toContain("CanceledPending · Wake")
+    expect(text).toContain('CanceledPending · Checks["x/y"]')
+    expect(text).toContain("StoppedPending · Fetch")
+    expect(text).toContain('StoppedPending · Workers[""]')
+    expect(text).not.toContain("Ref/v1")
+    expect(text).not.toContain("timer/Pending")
   }),
 )
 
@@ -428,7 +464,7 @@ it.effect("shows only the work that the step itself holds if this chart has othe
     expect(own).toContain("Reminders")
     expect(own).toContain("Fetch · armed #2")
     const other = yield* text({ ...current, rules: null })
-    expect(other).not.toContain("Mounted families")
+    expect(other).toContain("Mounted families")
     expect(other).not.toContain("Reminders")
     // The step has the name of the work, but not that of its definition.
     expect(other).toContain("FetchRunning")

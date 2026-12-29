@@ -150,6 +150,7 @@ for (const name of ["motive", "motive-browser"]) {
   if (name === "motive-browser") {
     execute(cwd, ["tar", "-xzf", archive, "-C", inspection], join(artifacts, "extract.log"))
     const packed = join(inspection, "package")
+    assert.equal(read(join(packed, "OPERATIONS.md")), read(join(cwd, "OPERATIONS.md")))
     assert.deepEqual(inspectDeclarations(join(packed, "dist"), own), bytes)
     // Its declarations may name what the core doesn't support, so any other version could differ.
     const { peerDependencies } = JSON.parse(read(join(packed, "package.json")))

@@ -197,10 +197,12 @@ it.live(
       const [job] = yield* duties.list(target)
       yield* allow
       const [incident] = yield* eventually(ops.listParked(fetcher.name), (all) => all.length > 0)
-      // What the handler threw, at the first try and once the machine has parked.
+      // Only the retry logs the original failure. Parking reports its coordinates.
       expect(log.about("no post")).toMatchObject([
         { message: "Work failed. It stays saved and will run again." },
-        { annotations: { incidentId: incident!.incidentId } },
+      ])
+      expect(log.about(incident!.incidentId)).toMatchObject([
+        { annotations: { ...target, incidentId: incident!.incidentId, origin: "Activity" } },
       ])
       // Why nobody could save that, once.
       expect(log.about("no_incident")).toMatchObject([

@@ -1255,6 +1255,8 @@ export const StepOutcome = Schema.Union([
     regionCount: PositiveInt,
   }),
   Schema.TaggedStruct("Stayed", {
+    /** Sources of the rules that ran, in trace order, when known. */
+    sources: Schema.optionalKey(Strings),
     stateLeaf: Schema.OptionFromNullOr(Schema.String),
   }),
 ])
@@ -2664,10 +2666,22 @@ function outcomeOf(
   const exitedLeaves = leafPaths(exited)
   const enteredLeaves = leafPaths(entered)
   if (exited.length === 0 && entered.length === 0) {
-    const stateLeaf = leafMost(snapshot.configuration, semanticOrder)
+    // Only verified winners survive traceFacts. A targetless rule can live
+    // on a region itself, or run alongside winners in several regions.
+    const { edges } = indexOf(model)
+    const sources = uniquePaths(
+      steps.flatMap((step) =>
+        step.transitions.map(({ traceId }) => edges.get(traceId)!.identity.sourcePath),
+      ),
+    )
+    const leaves = leafPaths(snapshot.configuration).filter(
+      (path) =>
+        !sources.length || sources.some((source) => source === path || isDescendantPath(path, source)),
+    )
     return {
       _tag: "Stayed",
-      stateLeaf: stateLeaf === undefined ? Option.none() : Option.some(stateLeaf),
+      ...(sources.length && { sources }),
+      stateLeaf: leaves.length === 1 ? Option.some(leaves[0]!) : Option.none(),
     }
   }
   const regions = regionPaths(model)

@@ -8,9 +8,10 @@ import { keyLimits, longest, tooLong } from "../../motive/test/key-limits.js"
 import { layerSingle } from "../src/index.js"
 import { Mailbox } from "../src/internal.js"
 
-const services = (prefix: string) =>
-  layerSingle({ clusterPrefix: prefix + "_c" }).pipe(Layer.provideMerge(database({ prefix })))
-keyLimits((prefix, charts) => Layer.provideMerge(charts, services(prefix)))
+const services = (prefix: string, options: { logParkedCauses?: boolean } = {}) =>
+  layerSingle({ clusterPrefix: prefix + "_c", ...options }).pipe(Layer.provideMerge(database({ prefix })))
+// Even with original errors enabled, KeyTooLong must never print the key.
+keyLimits((prefix, charts) => Layer.provideMerge(charts, services(prefix, { logParkedCauses: true })))
 
 const Notice = Activity.make("Notice", { success: Schema.Void })
 class Post extends State.Atomic<Post>()("Post") {

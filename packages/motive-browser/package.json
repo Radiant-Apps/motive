@@ -24,7 +24,8 @@
     "dist/**/*.cjs",
     "dist/**/*.d.ts",
     "dist/**/*.d.cts",
-    "LICENSE"
+    "LICENSE",
+    "OPERATIONS.md"
   ],
   "type": "module",
   "sideEffects": false,

@@ -22,7 +22,8 @@
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",
-    "LICENSE"
+    "LICENSE",
+    "OPERATIONS.md"
   ],
   "type": "module",
   "sideEffects": false,
