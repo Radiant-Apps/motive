@@ -71,20 +71,28 @@ export function renderInline<Msg>(h: SiteView<Msg>, text: string, wrapMembers = 
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
   for (const match of text.matchAll(
-    /`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)|\*\*([^*`\n]+)\*\*|\*([^*`\n]+)\*/gu,
+    /`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)|\*\*([^*\n]+)\*\*|\*([^*`\n]+)\*/gu,
   )) {
     const [raw, code, label, href, strong, emphasis] = match
     if (match.index > start) parts.push(text.slice(start, match.index))
     start = match.index + raw.length
     if (code) {
+      const identifier = /^\w{28,}$/u.test(code)
       // Break qualified names without inserting invisible characters into copied code.
+      const qualified = wrapMembers && code.includes(".")
+      const breaks = qualified ? /(?<=\.)(?=[A-Za-z_$])/u : identifier ? /(?<=[a-z])(?=[A-Z])/u : /(?<=\()/u
       const content =
-        wrapMembers && code.includes(".")
-          ? code.split(/(?<=\.)(?=[A-Za-z_$])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
-          : code
-      parts.push(h.code.class("ms-inline-code").children(content))
+        !qualified && code.length < 28
+          ? code
+          : code.split(breaks).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
+      parts.push(
+        h.code
+          .class("ms-inline-code")
+          .attr("data-long-identifier", identifier ? "" : undefined)
+          .children(content),
+      )
     } else if (strong) {
-      parts.push(h.strong(strong))
+      parts.push(h.strong(renderInline(h, strong, wrapMembers)))
     } else if (emphasis) {
       parts.push(h.em(emphasis))
     } else if (href && label && safeLink(href)) {

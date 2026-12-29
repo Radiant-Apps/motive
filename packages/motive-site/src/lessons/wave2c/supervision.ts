@@ -1,4 +1,4 @@
-import { evidence as sanitize, Identity } from "@radiantops/motive/driver"
+import { evidence as sanitize } from "@radiantops/motive/driver"
 import { Cause, Option, Predicate, Result } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
@@ -11,9 +11,6 @@ import * as childDefect01 from "./charts/childDefect01.js"
 import * as childDefect02 from "./charts/childDefect02.js"
 import * as causes01 from "./charts/causes01.js"
 import * as causes02 from "./charts/causes02.js"
-import * as retry01 from "./charts/retry01.js"
-import * as retry02 from "./charts/retry02.js"
-import * as retry03 from "./charts/retry03.js"
 import * as dispositions01 from "./charts/dispositions01.js"
 import * as dispositions02 from "./charts/dispositions02.js"
 
@@ -246,101 +243,6 @@ function childDefect(m: typeof childDefect01 | typeof childDefect02) {
   }
 }
 
-function payment(m: typeof retry01 | typeof retry02 | typeof retry03) {
-  return demonstration(
-    m.PaymentChart,
-    lab(m.PaymentChart, (run) => {
-      const activityLabel = `ChargeCard · gen ${run.frame.activities[0]!.revision}`
-      const attempts: Array<{ attempt: number; key: string }> = []
-      const record = (attempt: number, key: string) => attempts.push({ attempt, key })
-      let retired: { attempt: number; ref: string; evaluations: number } | undefined
-      const keyOf = (ref: string | undefined, attempt?: number) =>
-        ref === undefined
-          ? "—"
-          : Identity.digest(attempt === undefined ? ref : JSON.stringify([ref, attempt]))
-      return () => {
-        const member = run.frame.activities[0]
-        const last = attempts.at(-1)
-        const failure = Option.getOrUndefined(run.frame.at(m.Declined))
-        const waiting = member?.status === "Retrying"
-        const active = member?.status === "Running"
-        const attempt = member?.attempt ?? retired?.attempt ?? last?.attempt ?? 1
-        const ref = member?.ref ?? retired?.ref
-        return {
-          rows: [
-            readout("ChargeCard", member?.status ?? "Retired"),
-            readout("Attempt", attempt),
-            readout("idempotencyKey", ref === undefined ? (last?.key ?? "—") : keyOf(ref)),
-            readout("includeAttempt", `${activityLabel} · attempt ${attempt}`),
-            readout("Wire key with attempt", keyOf(ref, attempt)),
-            readout("Handler calls", attempts.map((a) => a.attempt).join(" → ") || "—"),
-            readout(
-              "Policy evaluations",
-              member?.retryJournal?.evaluations.length ??
-                retired?.evaluations ??
-                (last?.attempt === 2 ? 1 : 0),
-            ),
-            readout("Last failure", failure?.lastFailure ?? "—"),
-          ],
-          controls: [
-            control(
-              "charge",
-              attempt === 1 ? "Charge card" : "Run attempt 2",
-              active,
-              () => {
-                if ("paymentBindings" in m) {
-                  const registration =
-                    "Halted" in m
-                      ? retry03.PaymentChart.registration(m.paymentBindings(record))
-                      : retry02.PaymentChart.registration(m.paymentBindings(record))
-                  run.execute(member!, registration)
-                } else {
-                  record(member!.attempt, member!.ref)
-                  run.accept(run.sim.reject(m.ChargeCard, Cause.fail("busy")), "ChargeCard.Error")
-                }
-              },
-              "resolve",
-            ),
-            ...("RetryOnce" in m
-              ? [
-                  control(
-                    "retry",
-                    "Start retry",
-                    waiting,
-                    () => run.step({ ...member!, _tag: "Retry" }),
-                    "advance",
-                  ),
-                ]
-              : []),
-            ...("Halted" in m
-              ? [
-                  control(
-                    "defect",
-                    "Die inside handler",
-                    active,
-                    () => {
-                      if (member)
-                        retired = {
-                          attempt: member.attempt,
-                          ref: member.ref,
-                          evaluations: member.retryJournal?.evaluations.length ?? 0,
-                        }
-                      run.accept(
-                        run.sim.reject(m.ChargeCard, Cause.die("Broken adapter")),
-                        "ChargeCard.Defect",
-                      )
-                    },
-                    "reject",
-                  ),
-                ]
-              : []),
-          ],
-        }
-      }
-    }),
-  )
-}
-
 function release(m: typeof dispositions01 | typeof dispositions02) {
   return demonstration(
     m.ReleaseChart,
@@ -407,9 +309,6 @@ export const supervision = {
   childDefect02: childDefect(childDefect02),
   causes01: review(causes01),
   causes02: review(causes02),
-  retry01: payment(retry01),
-  retry02: payment(retry02),
-  retry03: payment(retry03),
   dispositions01: release(dispositions01),
   dispositions02: release(dispositions02),
 }

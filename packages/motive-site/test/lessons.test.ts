@@ -35,7 +35,8 @@ import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
 import { DocsSidebar, lessonHref } from "../src/components/DocsSidebar.js"
 import { lessonSource } from "../src/components/InteractiveLesson.js"
 import { lessonSignals } from "../src/components/LessonDiagram.js"
-import { buildSearchIndex } from "../src/search/index.js"
+import { buildSearchIndex, plainText } from "../src/search/index.js"
+import { generateLlmsTxt } from "../src/llms/generate.js"
 import { DocsPage } from "../src/pages/DocsPage.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import * as draft from "../src/lessons/charts/draft.js"
@@ -1753,4 +1754,96 @@ it("clears the retired export worker before the next birth", () => {
   expect(run.dispatch("begin").relatedActivePaths?.[0]).toContain("Uploading")
   expect(run.dispatch("cancel").relatedActivePaths?.[0]).toEqual([])
   expect(run.dispatch("begin").relatedActivePaths?.[0]).toContain("Uploading")
+})
+
+it("indexes each retry lab and its outcome at the section that hosts it", () => {
+  const item = lesson("supervision/retry-policies-and-exhaustion")
+  const { records } = buildSearchIndex(catalog)
+  const { summary, full } = generateLlmsTxt(catalog)
+  const labs = item.proseSections.flatMap((section) =>
+    section.blocks.flatMap((block) =>
+      block._tag === "Explorable" ? [{ block, href: "/docs/" + item.id + "#" + section.id }] : [],
+    ),
+  )
+  expect(labs).toHaveLength(2)
+  expect(labs[1]!.block.outcome).toContain("on attempt 2 (first retry)")
+  for (const { block, href } of labs) {
+    const record = records.find((r) => r.href === href)
+    expect(record?.body).toContain(plainText(block.title + " " + block.outcome))
+    const link = "[" + block.title + "](" + href + ")"
+    expect(summary).toContain(link)
+    expect(full).toContain("**" + link + "**")
+  }
+})
+
+it("adopts the retry hub with two independent live cursors and no source identities", async () => {
+  const id = "supervision/retry-policies-and-exhaustion"
+  const browser = createBrowserCatalog()
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "supervision", slug: "retry-policies-and-exhaustion" } }),
+  )!()
+  expect(browser.catalog.sourceIdentities).toEqual({})
+  const item = browser.catalog.getLesson(id)!
+  expect(item).toBe(lesson(id))
+  expect(item).toMatchObject({ pageLayout: "hub", beats: [], exercises: [] })
+  const { host, click, get } = await mount(item, browser.catalog)
+  expect(host.querySelector(".ms-lesson")).toBeNull()
+  const p = '#durable-journal-and-crashes [data-explorable="paymentRetry"]'
+  const c = '#child-retry-budgets [data-explorable="childBudget"]'
+  const fire = (lab: string, name: string) => click(lab + ' [data-command="' + name + '"]')
+  const text = (lab: string) => get(lab).textContent!
+  const keyChanges = () => [...host.querySelectorAll(p + " .rp-key span")].map((el) => el.textContent)
+  expect(text(p)).toContain("Payment → Charging")
+  expect(text(p)).toContain("1s × 2ⁿ")
+  expect(keyChanges()).toEqual(["new"])
+  expect(host.querySelector(".rp-ticks")).toBeNull()
+  expect(text(c)).toContain("Order → Fulfilling")
+  fire(p, "RateLimited")
+  await expect.poll(() => text(p)).toContain("WaitRetry +1.0s")
+  fire(p, "Crash")
+  await expect.poll(() => text(p)).toContain("schedule cache wiped")
+  fire(p, "Deploy")
+  await expect.poll(() => get(p + ' [data-command="Deploy"]').getAttribute("aria-pressed")).toBe("true")
+  fire(p, "Jump")
+  await expect.poll(() => text(p)).toContain("Snapshot #3")
+  fire(p, "RateLimited")
+  await expect.poll(() => text(p)).toContain("WaitRetry +8.0s")
+  expect(text(p)).toContain("4s × 2ⁿ")
+  expect(keyChanges()).toEqual(["new", "same"])
+  expect(host.querySelector(".rp-ticks")).not.toBeNull()
+  fire(c, "Die")
+  await expect.poll(() => text(c)).toContain("Defect bypassed the parent retry")
+  expect(text(c)).not.toContain("bypassed both retries")
+  fire(c, "On")
+  await expect.poll(() => text(c)).toContain("0 / 4")
+  fire(c, "Fail")
+  await expect.poll(() => text(c)).toContain("1 / 4")
+  fire(c, "Advance")
+  await expect.poll(() => text(c)).toContain("CurrentAttempt: 2")
+  fire(c, "Die")
+  await expect.poll(() => text(c)).toContain("Order → Halted")
+  expect(text(c)).toContain("bypassed both retries")
+  expect(text(p)).toContain("WaitRetry +8.0s")
+  fire(p, "On")
+  await expect.poll(() => text(p)).toContain("Snapshot #1")
+  fire(p, "RateLimited")
+  await expect.poll(() => text(p)).toContain("WaitRetry +1.0s")
+  fire(p, "Advance")
+  await expect.poll(() => text(p)).toContain("t = 0.5s")
+  fire(p, "CancelOrder")
+  await expect.poll(() => text(p)).toContain("Attempt 1 failed (RateLimited); pending retry wait cancelled")
+  expect(text(p)).toContain("discarded (Stale)")
+  fire(p, "Reset")
+  await expect.poll(() => text(p)).toContain("Snapshot #1")
+  fire(p, "RateLimited")
+  await expect.poll(() => text(p)).toContain("WaitRetry +1.0s")
+  fire(p, "Jump")
+  await expect.poll(keyChanges).toEqual(["new", "rotated"])
+  fire(p, "Succeed")
+  await expect.poll(() => text(p)).toContain("Payment → Paid")
+  expect(host.querySelectorAll(".rp-policy button:disabled")).toHaveLength(2)
+  expect(get(".ms-prose").textContent).not.toMatch(/—|the guides|\*\*/iu)
+  const prose = get(".ms-prose").cloneNode(true) as HTMLElement
+  for (const node of prose.querySelectorAll("pre,code")) node.remove()
+  expect(prose.textContent).not.toContain("Statechart")
 })

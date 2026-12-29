@@ -79,7 +79,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "supervision/activity-defect": composition,
   "supervision/child-defect": composition,
   "supervision/causes-and-defect-channels": composition,
-  "supervision/retry-policies-and-exhaustion": composition,
+  "supervision/retry-policies-and-exhaustion": async () =>
+    (await import("../lessons/supervision/retryPolicies.js")).retryPolicies,
   "supervision/required-and-optional-defect-dispositions": composition,
   "multiplicity/named-occurrences": composition,
   "multiplicity/fixed-families": composition,
