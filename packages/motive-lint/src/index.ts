@@ -1,4 +1,5 @@
 export {
+  analyzeChartSource,
   analyzeChartStyleIntents,
   analyzeChartStyleSource,
   checkChartStyle,
@@ -6,7 +7,8 @@ export {
   ChartStyleRule,
   discoverSourceFiles,
 } from "./style.js"
-export type { ChartStyleAnalysis, ChartStyleCheck, ChartStyleIntents } from "./style.js"
+export type { ChartAdvisories, ChartAdvisory } from "./advisories.js"
+export type { ChartDiagnostic, ChartStyleAnalysis, ChartStyleCheck, ChartStyleIntents } from "./style.js"
 export { application, migration, recommended } from "./config.js"
 export type {
   Config as MotiveLintConfig,

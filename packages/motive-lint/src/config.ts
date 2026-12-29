@@ -7,6 +7,9 @@ export type RuleName =
   | "motive/state-class-tag-identity"
   | "motive/no-root-region-suffix"
   | "motive/no-redundant-readonly-statics"
+  | "motive/no-unsourced-listeners"
+  | "motive/no-shadowed-handlers"
+  | "motive/no-unconditional-self-loops"
 
 export type RuleConfiguration = Partial<Readonly<Record<RuleName, RuleSeverity>>>
 

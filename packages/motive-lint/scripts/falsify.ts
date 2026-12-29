@@ -1,6 +1,28 @@
 import { falsify, workspace } from "../../../scripts/falsify.ts"
 
+const advisory = {
+  file: "advisories.ts",
+  suite: "advisories",
+  test: "keeps every advisory optional and pins it to its unfixable rule",
+  expected: "AssertionError: missing or misplaced advisory",
+}
+
 const cases = {
+  "unsourced-listeners": {
+    ...advisory,
+    needle: /!sources\.has\(event\)/,
+    replacement: "false",
+  },
+  "shadowed-handlers": {
+    ...advisory,
+    needle: /else if \(options\.shadowedHandlers\)/,
+    replacement: "else if (false)",
+  },
+  "unconditional-self-loops": {
+    ...advisory,
+    needle: /options\.unconditionalSelfLoops &&/,
+    replacement: "false &&",
+  },
   "cs6-rules": {
     file: "style.ts",
     suite: "fix",

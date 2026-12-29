@@ -1487,13 +1487,13 @@ export const OnboardingChart = Statechart.make(Onboarding)
 import { Schema } from "effect"
 
 export const Verify = Schema.TaggedStruct("Verify", { record: Schema.String })
-const check = Rules.of<typeof IdentityCheck>()
+const identityRules = Rules.of<typeof IdentityCheck>()
 
 export class IdentityCheck extends State.Compound<IdentityCheck>()("IdentityCheck") {
   static states = States.make(() => [Checking, Verified])
 }
 export class Checking extends State.Atomic<Checking>()("Checking") {
-  static rules = check(this, ({ on }) => [on(Verify, Verified, ({ event }) => event.record)])
+  static rules = identityRules(this, ({ on }) => [on(Verify, Verified, ({ event }) => event.record)])
 }
 export class Verified extends State.Done<Verified>()("Verified", Schema.String) {}
 export const IdentityCheckChart = Statechart.make(IdentityCheck, { accepts: [Verify] })
@@ -1515,13 +1515,13 @@ export default OnboardingChart
 import { Schema } from "effect"
 
 export const Verify = Schema.TaggedStruct("Verify", { record: Schema.String })
-const check = Rules.of<typeof IdentityCheck>()
+const identityRules = Rules.of<typeof IdentityCheck>()
 
 export class IdentityCheck extends State.Compound<IdentityCheck>()("IdentityCheck") {
   static states = States.make(() => [Checking, Verified])
 }
 export class Checking extends State.Atomic<Checking>()("Checking") {
-  static rules = check(this, ({ on }) => [on(Verify, Verified, ({ event }) => event.record)])
+  static rules = identityRules(this, ({ on }) => [on(Verify, Verified, ({ event }) => event.record)])
 }
 export class Verified extends State.Done<Verified>()("Verified", Schema.String) {}
 export const IdentityCheckChart = Statechart.make(IdentityCheck, { accepts: [Verify] })

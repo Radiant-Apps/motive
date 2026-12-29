@@ -1,4 +1,4 @@
-import { Activity, Component, Rules, State, Statechart, States, check } from "@radiantops/motive"
+import { Activity, Component, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -37,9 +37,7 @@ export function pair(choice: Choice): Statechart.AnyStatechart {
   class Right extends second.as<Right>()("Right") {
     static rules = host(this, ({ on }) => [on(choice === "shadow" ? Approve : Reset, Right.Pending)])
   }
-  const result = Statechart.make(Reviews, { accepts: [Approve, Reset] })
-  check(result)
-  return result
+  return Statechart.make(Reviews, { accepts: [Approve, Reset] })
 }
 export const chart = pair("reuse")
 
@@ -61,7 +59,6 @@ export function hierarchy(kind: "sibling" | "mount" | "fixed") {
     Object.assign(Reviews, { states: Reflect.apply(States.make, States, [() => [Left, Left]]) })
   if (kind === "mount") Object.assign(Right, { states: States.make(() => [Primary]) })
   const result = Statechart.make(Reviews, { accepts: [Approve] })
-  check(result)
   return [...result.paths.values()]
 }
 

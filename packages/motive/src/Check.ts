@@ -41,8 +41,10 @@ export interface Options {
   /** Report unguarded `always` rules that target their own state. */
   readonly unconditionalSelfLoops?: boolean
 }
-/** Whole-graph lint. This module is deliberately absent from the step path.
- * It only examines declarations and never samples a predicate or a producer. */
+/** Inspect declarations without evaluating guards or producers.
+ * @deprecated `Statechart.make` validates the graph during construction. Use
+ * `analyzeChart` from `@radiantops/motive-lint/graph` for optional diagnostics.
+ * Retained for 0.1.x callers. */
 export function issues(chart: Chart, options: Options = {}): readonly Issue[] {
   const out: Issue[] = []
   function issue(law: string, n: Pick<Node, "path">, detail = "") {
@@ -470,6 +472,10 @@ export function issues(chart: Chart, options: Options = {}): readonly Issue[] {
           issue("ListenerMustHaveSource", n, key.slice(2))
   return Object.freeze(out)
 }
+/** Return the compiled program or throw a Violation with all findings.
+ * @deprecated `Statechart.make` already validates the graph. Use `@radiantops/motive-lint`
+ * for optional diagnostics or `compile` from `@radiantops/motive/driver` for the program.
+ * Retained for 0.1.x callers. */
 export function check(chart: Chart, options?: Options): Program {
   const errors = issues(chart, options)
   if (errors.length)

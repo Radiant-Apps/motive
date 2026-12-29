@@ -72,7 +72,7 @@ export const events = defineLesson({
             [
               "Optional listener check",
               "`ListenerMustHaveSource`",
-              "Use `issues(chart, { unsourcedListeners: true })` to find listeners with no command, raise or Activity send.",
+              "Run `motive-lint --unsourced-listeners` to find listeners with no command, raise or Activity send.",
             ],
             [
               "Simulator send",

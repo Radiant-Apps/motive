@@ -3,8 +3,9 @@ import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import { parseSync, visitorKeys } from "oxc-parser"
+import { argument, callName, declarationOf, identifier, literal, qualifiedName, unwrap } from "./ast.js"
+import { inspectRules, type ChartAdvisories, type ChartAdvisory } from "./advisories.js"
 import type {
-  Argument,
   ArrowFunctionExpression,
   BindingIdentifier,
   CallExpression,
@@ -40,6 +41,11 @@ export const ChartStyleDiagnostic = Schema.Struct({
 })
 export type ChartStyleDiagnostic = typeof ChartStyleDiagnostic.Type
 
+/** A source finding, including any explicitly enabled advisory rules. */
+export type ChartDiagnostic = Omit<ChartStyleDiagnostic, "rule"> & {
+  readonly rule: ChartStyleRule | ChartAdvisory
+}
+
 export interface ChartStyleCheck {
   readonly files: ReadonlyArray<string>
   readonly diagnostics: ReadonlyArray<ChartStyleDiagnostic>
@@ -55,6 +61,8 @@ export interface StateInfo {
   readonly placementOf: string | undefined
   readonly children: ReadonlyArray<string>
   readonly dynamicChildren: boolean
+  /** Imported children need no local ordering but can supply events. */
+  readonly importedChildren?: boolean
   /** A second type argument distinguishes states that share a tag. */
   readonly branded: boolean
   readonly expectError: boolean
@@ -117,7 +125,7 @@ type Report = (
   fixable: boolean,
 ) => void
 
-const compareDiagnostics = (a: ChartStyleDiagnostic, b: ChartStyleDiagnostic): number =>
+const compareDiagnostics = (a: ChartDiagnostic, b: ChartDiagnostic): number =>
   a.path.localeCompare(b.path) || a.start - b.start || a.rule.localeCompare(b.rule)
 
 const lineIndex = (text: string) => {
@@ -172,49 +180,6 @@ const citizenMakers = new Set([
   "Query.all",
   "Statechart.contract",
 ])
-
-const unwrap = (input: Expression): Expression => {
-  let node = input
-  while (
-    node.type === "ParenthesizedExpression" ||
-    node.type === "TSAsExpression" ||
-    node.type === "TSNonNullExpression" ||
-    node.type === "TSSatisfiesExpression" ||
-    node.type === "TSTypeAssertion" ||
-    node.type === "TSInstantiationExpression"
-  )
-    node = node.expression
-  return node
-}
-
-const argument = (arg: Argument | null | undefined): Expression | undefined =>
-  arg && arg.type !== "SpreadElement" ? unwrap(arg) : undefined
-
-const identifier = (arg: Argument | null | undefined): string | undefined => {
-  const node = argument(arg)
-  return node?.type === "Identifier" ? node.name : undefined
-}
-
-const literal = (node: Node | undefined): string | undefined =>
-  node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined
-
-/** Resolve only a syntactically known member chain. Dynamic keys are opaque. */
-const qualifiedName = (expression: Expression): string | undefined => {
-  const node = unwrap(expression)
-  if (node.type === "Identifier") return node.name
-  if (node.type !== "MemberExpression" || node.computed || node.property.type !== "Identifier")
-    return undefined
-  const owner = qualifiedName(node.object)
-  return owner === undefined ? undefined : `${owner}.${node.property.name}`
-}
-
-const callName = (call: CallExpression): string => qualifiedName(call.callee) ?? ""
-
-const declarationOf = (statement: Statement): Node => {
-  if (statement.type === "ExportNamedDeclaration") return statement.declaration ?? statement
-  if (statement.type === "ExportDefaultDeclaration") return statement.declaration
-  return statement
-}
 
 const isNode = (value: unknown): value is Node =>
   typeof value === "object" &&
@@ -350,6 +315,7 @@ const stateChildren = (declaration: Class, scope: Scope) => {
     const array = unwrap(build.body)
     if (array.type !== "ArrayExpression") return dynamic
     let dynamicChildren = false
+    let importedChildren = false
     for (const element of array.elements) {
       const ref = argument(element)
       if (ref?.type === "Identifier") {
@@ -357,14 +323,17 @@ const stateChildren = (declaration: Class, scope: Scope) => {
         continue
       }
       const path = ref && qualifiedName(ref)?.split(".")
-      if (path?.[0] !== undefined && scope.namespaces.has(path[0])) continue
+      if (path?.[0] !== undefined && scope.namespaces.has(path[0])) {
+        importedChildren = true
+        continue
+      }
       if (path?.length === 2 && path[0] === declaration.id?.name && path[1] !== undefined) {
         children.push(path[1])
         continue
       }
       dynamicChildren = true
     }
-    return { children, dynamicChildren }
+    return { children, dynamicChildren, importedChildren }
   }
   return { children, dynamicChildren: false }
 }
@@ -1557,8 +1526,11 @@ const runsOf = (entries: ReadonlyArray<Entry>): Entry[][] => {
   return runs
 }
 
-/** Analyze one source. Every intent points into the returned program, including export wrappers. */
-export const analyzeChartStyleIntents = (path: string, text: string): ChartStyleAnalysis => {
+const analyze = (
+  path: string,
+  text: string,
+  advisories?: { options: ChartAdvisories; diagnostics: ChartDiagnostic[] },
+): ChartStyleAnalysis => {
   const result = parseSync(path, text, { lang: /[jt]sx$/.test(path) ? "tsx" : "ts" })
   const { program, comments } = result
   const position = lineIndex(text)
@@ -1645,6 +1617,19 @@ export const analyzeChartStyleIntents = (path: string, text: string): ChartStyle
       }
     }
     const states = entries.filter(isState).map((entry) => entry.state)
+    if (advisories)
+      inspectRules(statements, states, advisories.options, (rule, { start, end }, declaration, message) => {
+        advisories.diagnostics.push({
+          path,
+          ...position(start),
+          start,
+          end,
+          rule,
+          declaration,
+          message,
+          fixable: false,
+        })
+      })
     const topology = topologyOf(states, owner)
     const references = new Map(
       entries.map((entry) => [entry, referencesOf(groups.get(entry.statement) ?? [entry.statement])]),
@@ -1733,6 +1718,23 @@ export const analyzeChartStyleIntents = (path: string, text: string): ChartStyle
   visit(program, { names: new Set(), namespaces: new Set(), handles: new Set(), groups: new Set() })
   diagnostics.sort(compareDiagnostics)
   return analysis
+}
+
+/** Analyze one source. Every intent points into the returned program, including export wrappers. */
+export const analyzeChartStyleIntents = (path: string, text: string): ChartStyleAnalysis =>
+  analyze(path, text)
+
+/** Check style and selected advisory rules without loading the source module. */
+export function analyzeChartSource(
+  path: string,
+  text: string,
+  options: ChartAdvisories = {},
+): ReadonlyArray<ChartDiagnostic> {
+  const diagnostics: ChartDiagnostic[] = []
+  const style = analyze(path, text, { options, diagnostics })
+  return diagnostics.length
+    ? [...style.diagnostics, ...diagnostics].sort(compareDiagnostics)
+    : style.diagnostics
 }
 
 export const analyzeChartStyleSource = (path: string, text: string): ReadonlyArray<ChartStyleDiagnostic> =>

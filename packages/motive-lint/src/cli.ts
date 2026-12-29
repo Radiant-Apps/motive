@@ -14,13 +14,17 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import manifest from "../package.json" with { type: "json" }
 import { fixChartStyle, type ChartStyleFixAuthority, type WorkspacePackage } from "./fix.js"
-import { checkChartStyle, ChartStyleDiagnostic, discoverSourceFiles } from "./style.js"
+import {
+  analyzeChartSource,
+  ChartStyleRule,
+  checkChartStyle,
+  type ChartDiagnostic,
+  discoverSourceFiles,
+} from "./style.js"
 
 class ChartStyleFailure extends Schema.TaggedError<ChartStyleFailure, { readonly brand: unique symbol }>()(
   "ChartStyleFailure",
-  {
-    diagnostics: Schema.Array(ChartStyleDiagnostic),
-  },
+  {},
 ) {
   override readonly [Runtime.errorExitCode] = 1
   override readonly [Runtime.errorReported] = false
@@ -109,8 +113,10 @@ const loadWorkspacePackages = Effect.fnUntraced(function* (cwd: string) {
   return packages
 })
 
+const isStyleRule = Schema.is(ChartStyleRule)
+
 const reportDiagnostics = Effect.fnUntraced(function* (
-  diagnostics: ReadonlyArray<ChartStyleDiagnostic>,
+  diagnostics: ReadonlyArray<ChartDiagnostic>,
   files: number,
 ) {
   for (const diagnostic of diagnostics) {
@@ -119,10 +125,12 @@ const reportDiagnostics = Effect.fnUntraced(function* (
     )
   }
   const fixable = diagnostics.filter((diagnostic) => diagnostic.fixable).length
+  const advisories = diagnostics.filter((diagnostic) => !isStyleRule(diagnostic.rule)).length
+  const counts = advisories
+    ? `${fixable} fixable, ${advisories} advisory`
+    : `${fixable} fixable, ${diagnostics.length - fixable} refusals`
   yield* Console.error(
-    `chart style: ${diagnostics.length} diagnostics (${fixable} fixable, ${
-      diagnostics.length - fixable
-    } refusals) across ${files} files`,
+    `chart ${advisories ? "lint" : "style"}: ${diagnostics.length} diagnostics (${counts}) across ${files} files`,
   )
 })
 
@@ -130,6 +138,18 @@ const command = Command.make(
   "motive-lint",
   {
     files: Argument.String("path").pipe(Argument.variadic()),
+    unsourcedListeners: Flag.Boolean("unsourced-listeners").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Report listeners without an accepted command, raise or mounted Activity send."),
+    ),
+    shadowedHandlers: Flag.Boolean("shadowed-handlers").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Report handlers hidden by an earlier unconditional rule on the same state."),
+    ),
+    unconditionalSelfLoops: Flag.Boolean("unconditional-self-loops").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Report unguarded always rules that target their own state."),
+    ),
     fix: Flag.Boolean("fix").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Rewrite the source where that cannot change behavior, exports or saved tags."),
@@ -145,7 +165,7 @@ const command = Command.make(
       Flag.withDescription("With --fix, authorize durable literal changes and print a migration manifest."),
     ),
   },
-  ({ allowApiChanges, allowIdentityChanges, files, fix }) =>
+  ({ allowApiChanges, allowIdentityChanges, files, fix, ...advisories }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -159,9 +179,14 @@ const command = Command.make(
         return yield* error
       }
 
+      const targets = yield* discoverSourceFiles(cwd, files)
+      if (targets.length === 0) return yield* noSources
+
+      const advisory =
+        advisories.unsourcedListeners || advisories.shadowedHandlers || advisories.unconditionalSelfLoops
+      const diagnostics: ChartDiagnostic[] = []
+      let refused = false
       if (fix) {
-        const targets = yield* discoverSourceFiles(cwd, files)
-        if (targets.length === 0) return yield* noSources
         const discovered = allowApiChanges && files.length > 0 ? yield* discoverSourceFiles(cwd) : []
         const registry = new Map<string, string>()
         for (const file of new Set([...discovered, ...targets])) {
@@ -197,25 +222,38 @@ const command = Command.make(
         yield* Console.log(
           `chart style fix: ${result.applied} fixes applied, ${result.changed.length} files rewritten, ${result.refusals.length} refusals`,
         )
-        if (result.remaining.length > 0 || result.refusals.length > 0) {
-          yield* reportDiagnostics(result.remaining, targets.length)
-          return yield* new ChartStyleFailure({ diagnostics: result.remaining })
+        refused = result.refusals.length > 0
+        diagnostics.push(...result.remaining)
+        if (advisory) {
+          for (const file of targets) {
+            const name = path.relative(cwd, file)
+            const findings = analyzeChartSource(name, result.files.get(name) ?? "", advisories)
+            diagnostics.push(...findings.filter((d) => !isStyleRule(d.rule)))
+          }
         }
-        yield* Console.log(`✓ chart style: clean after fix across ${targets.length} selected source files`)
-        return
+      } else if (advisory) {
+        for (const file of targets)
+          diagnostics.push(
+            ...analyzeChartSource(path.relative(cwd, file), yield* fs.readFileString(file), advisories),
+          )
+      } else {
+        const result = yield* checkChartStyle({ cwd, files: targets })
+        diagnostics.push(...result.diagnostics)
+      }
+      if (refused || diagnostics.length > 0) {
+        yield* reportDiagnostics(diagnostics, targets.length)
+        return yield* new ChartStyleFailure()
       }
 
-      const result = yield* checkChartStyle({ cwd, files })
-      if (result.files.length === 0) return yield* noSources
-      if (result.diagnostics.length > 0) {
-        yield* reportDiagnostics(result.diagnostics, result.files.length)
-        return yield* new ChartStyleFailure({ diagnostics: result.diagnostics })
-      }
-      yield* Console.log(`✓ chart style: ${result.files.length} source files checked`)
+      yield* Console.log(
+        fix
+          ? `✓ chart style: clean after fix across ${targets.length} selected source files`
+          : `✓ chart style: ${targets.length} source files checked`,
+      )
     }),
 ).pipe(
   Command.withDescription(
-    "Enforce the chart-definition house style: group ordering, topology preorder, component form, class/tag identity, forbidden suffixes and redundant static modifiers.",
+    "Check state machine source for style and optional listener, handler and loop diagnostics.",
   ),
 )
 

@@ -63,7 +63,7 @@ const assign = Effect.gen(function* () {
 console.log(await Effect.runPromise(assign.pipe(Effect.provide(live))))
 ```
 
-This prints `Sam`. `Ticket` declares its children in order, so `Unassigned` is active at birth. `Rules.of` gives every state the machine's topology so TypeScript checks state reads and transition targets locally.
+This prints `Sam`. `Ticket` declares its children in order, so `Unassigned` is active at birth. `Rules.of` gives every state the machine's topology so TypeScript checks state reads and transition targets locally. `Statechart.make` validates the whole machine before returning it. For optional checks such as finding listeners with no sender, use [`@radiantops/motive-lint`](packages/motive-lint/README.md).
 
 Try changing `chart.at(Assigned)` to `chart.at(Unassigned)` while keeping `(yield* Assigned).assignee`: TypeScript rejects the read at `select` because `Assigned` is not active there. Use `Query.option(Assigned)` whenever a state might be absent.
 
@@ -91,7 +91,7 @@ Eleven published packages under `@radiantops/`:
 | [`@radiantops/motive-ui`](packages/motive-ui/README.md)                     | Renderer-neutral inspection, diagram, layout, and Workbench contracts                                             |
 | [`@radiantops/motive-layout-elkjs`](packages/motive-layout-elkjs/README.md) | ELK layout in a module worker                                                                                     |
 | [`@radiantops/motive-workbench`](packages/motive-workbench/README.md)       | Interactive diagram, timeline, inspector, and simulation forks                                                    |
-| [`@radiantops/motive-lint`](packages/motive-lint/README.md)                 | Chart style analyzer, Oxlint presets, and the `motive-lint` CLI                                                   |
+| [`@radiantops/motive-lint`](packages/motive-lint/README.md)                 | Style and advisory checks, Oxlint presets, and the `motive-lint` CLI                                              |
 | [`@radiantops/motive-alchemy`](packages/motive-alchemy/README.md)           | Infrastructure as Effects deployment Layers, scoped Node host, and browser-safe `/client`                         |
 
 This repository also contains the private documentation website in [`packages/motive-site`](packages/motive-site/) (not published to npm).

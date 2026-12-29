@@ -63,7 +63,8 @@ const packageDescriptions: Readonly<Record<string, string>> = {
   "@radiantops/motive-ui": "Renderer-neutral diagram read-model, layout, and Workbench contracts.",
   "@radiantops/motive-workbench":
     "Interactive state machine diagram, timeline scrubber, inspector, and simulation fork components.",
-  "@radiantops/motive-lint": "Chart style analyzer, Oxlint plugin presets, and codemod CLI.",
+  "@radiantops/motive-lint":
+    "Style checks and optional diagnostics for state machines, with Oxlint presets and a CLI.",
   "@radiantops/motive-alchemy":
     "Effect Layer deployment adapters and turnkey durable Node host built on Alchemy.",
 }

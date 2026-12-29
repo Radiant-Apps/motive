@@ -13,6 +13,7 @@ import {
   inspectDeclarations,
   install,
   json,
+  pack,
   read,
   root,
   write,
@@ -23,7 +24,7 @@ const artifacts = directory(join(process.env.ARTIFACTS ?? dir, "motive-lint-pack
 const bins = join(root, "../../node_modules/.bin")
 const cwd = join(root, "../motive-lint")
 const name = "@radiantops/motive-lint"
-const keys = [".", "./cli", "./config", "./fix", "./oxlint", "./style"]
+const keys = [".", "./cli", "./config", "./fix", "./graph", "./oxlint", "./style"]
 execute(cwd, ["pnpm", "pack", "--pack-destination", dir], join(artifacts, "pack.log"))
 const archives = readdirSync(dir).filter((file) => file.endsWith(".tgz"))
 assert.equal(archives.length, 1)
@@ -38,12 +39,13 @@ console.log(name, "publint --strict and attw passed")
 
 // All six projects resolve the very same tarball installation outside the workspace.
 const project = directory(join(dir, "external"))
+const core = pack(root, dir, "motive")
 install(project, {
   name: "lint-consumer",
   version: "1.0.0",
   private: true,
   type: "module",
-  dependencies: { [name]: "file:" + archive, effect: "4.2.1" },
+  dependencies: { [name]: "file:" + archive, "@radiantops/motive": "file:" + core.path, effect: "4.2.1" },
 })
 const installed = join(project, "node_modules", name)
 const manifest = JSON.parse(read(join(installed, "package.json")))
@@ -55,16 +57,31 @@ for (const kind of ["dependencies", "devDependencies", "peerDependencies", "opti
 assert.equal(manifest.dependencies["oxc-parser"], "0.162.0")
 assert.deepEqual(Object.keys(manifest.exports), keys)
 const declarations = inspectDeclarations(join(installed, "dist"))
-assert.equal(Object.keys(declarations).length, keys.length)
+assert.deepEqual(
+  Object.keys(declarations).sort(),
+  ["advisories", "ast", "cli", "config", "fix", "graph", "index", "oxlint", "style"].map(
+    (name) => name + ".d.ts",
+  ),
+)
 
 const good = `
 import * as lint from "@radiantops/motive-lint"
+import { Rules, State, Statechart } from "@radiantops/motive"
+import { analyzeChart, type ChartFinding } from "@radiantops/motive-lint/graph"
 import * as cli from "@radiantops/motive-lint/cli"
 import { application, migration, recommended, type RuleName, type RuleSeverity } from "@radiantops/motive-lint/config"
 import { fixChartStyle, sourceFixAuthority, migrationFixAuthority, type ChartStyleFixAuthority, type ChartStyleFixResult } from "@radiantops/motive-lint/fix"
 import plugin from "@radiantops/motive-lint/oxlint"
 import { analyzeChartStyleSource, analyzeChartStyleIntents } from "@radiantops/motive-lint/style"
 
+const options: lint.ChartAdvisories = { unconditionalSelfLoops: true }
+class Idle extends State.Atomic<Idle>()("Idle") {
+  static rules = Rules.of<typeof Idle>()(this, ({ always }) => [always(Idle)])
+}
+export const findings: readonly ChartFinding[] = analyzeChart(Statechart.make(Idle), options)
+const text = 'class Idle extends State.Atomic<Idle>()("Idle") { static rules = rules(this, ({ always }) => [always(Idle)]) }'
+export const sourceFindings: readonly lint.ChartDiagnostic[] = lint.analyzeChartSource("idle.ts", text, options)
+if (findings[0]?._tag !== "UnconditionalSelfLoop" || sourceFindings[0]?.rule !== findings[0]._tag) throw Error("missing advisory")
 export const name: RuleName = "motive/state-class-tag-identity"
 export const severity: RuleSeverity | undefined = application.rules[name]
 export const authority: ChartStyleFixAuthority = sourceFixAuthority
@@ -74,7 +91,7 @@ export const fixed: ChartStyleFixResult = fixChartStyle(new Map([["chart.ts",sou
 export const changes: readonly lint.ChartStyleApiChange[] = fixed.apiChanges
 export const manifest: readonly lint.ChartStyleIdentityChange[] = fixed.identityChanges
 export const renames = analyzeChartStyleIntents("chart.ts",source).intents.renames.length
-if (Object.keys(cli).length !== 0 || plugin.meta.name !== "motive" || Object.keys(plugin.rules).length !== 6 ||
+if (Object.keys(cli).length !== 0 || plugin.meta.name !== "motive" || Object.keys(plugin.rules).length !== 9 ||
   lint.fixChartStyle !== fixChartStyle || lint.sourceFixAuthority !== sourceFixAuthority ||
   lint.migrationFixAuthority !== migrationFixAuthority || recommended.rules[name] !== "error" ||
   lint.migration !== migration || lint.recommended !== recommended || severity !== "error" ||

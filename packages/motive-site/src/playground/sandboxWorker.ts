@@ -1,6 +1,6 @@
 import * as Motive from "@radiantops/motive"
 import * as Experimental from "@radiantops/motive/experimental"
-import { eventName, type Mount } from "@radiantops/motive/driver"
+import { compile, eventName, type Mount } from "@radiantops/motive/driver"
 import * as UI from "@radiantops/motive-ui"
 import * as EffectModules from "effect"
 import { Cause, DateTime, Duration, Effect, Result, Schema } from "effect"
@@ -8,13 +8,14 @@ import { Route, Router } from "effect/ui"
 import { BrowserRouter, HtmlHydrate } from "effect/ui/html"
 import ts from "typescript-ts6"
 
-const { ModelCheck, Namespace, Simulator, Statechart, issues } = Motive
+const { ModelCheck, Namespace, Simulator, Statechart } = Motive
 const { ReadModel } = UI
 type Chart = Motive.Statechart.AnyStatechart
 type Model = UI.ReadModel.StatechartReadModel
 
 const modules = new Map<string, object>([
   ["@radiantops/motive", Motive],
+  ["@radiantops/motive/driver", { compile }],
   ["@radiantops/motive/experimental", Experimental],
   ["@radiantops/motive-ui", UI],
   ["effect", EffectModules],
@@ -367,7 +368,7 @@ export interface SandboxView {
     readonly remaining: number
     readonly deadline: number
   }[]
-  readonly issues: ReturnType<typeof issues>
+  readonly issues: ReturnType<typeof Motive.issues>
   readonly trace: readonly {
     readonly trigger: string
     readonly outcome: Motive.Simulator.TraceEntry["outcome"]
@@ -914,7 +915,6 @@ export function createSandboxSession() {
       model: Model
       document: UI.ReadModel.StatechartDocument
       diagram: ReturnType<typeof topology>
-      findings: ReturnType<typeof issues>
     }
   >()
   function describeChart(target: Chart) {
@@ -925,7 +925,6 @@ export function createSandboxSession() {
         model,
         document: ReadModel.exportStatechart(target),
         diagram: topology(model),
-        findings: issues(target),
       }
       models.set(target, found)
     }
@@ -963,9 +962,9 @@ export function createSandboxSession() {
     trace: SandboxView["trace"],
     error?: string,
   ): SandboxView {
-    const { model, document, diagram, findings } = chart
+    const { model, document, diagram } = chart
       ? describeChart(chart)
-      : { model: undefined, document: undefined, diagram: { states: [], edges: [] }, findings: [] }
+      : { model: undefined, document: undefined, diagram: { states: [], edges: [] } }
     const activePaths = frame?.configuration ?? []
     const accepted =
       model && frame?._tag === "Running" ? ReadModel.projectAcceptedEvents(model, activePaths) : []
@@ -1005,7 +1004,7 @@ export function createSandboxSession() {
           runningTimers.length > 0),
       runningWork: frame ? runningWork(frame) : [],
       runningTimers,
-      issues: findings,
+      issues: [],
       trace,
       facets: Object.fromEntries(activePaths.map((path, i) => [path, inspectorValue(frame?.states[i])])),
       ...(error && { error }),
@@ -1086,7 +1085,6 @@ export function createSandboxSession() {
         if (!program) throw new Error("Run a chart before sending an event.")
         chart = program.chart
         settings = program.settings
-        if (describeChart(chart).findings.length) return snapshot()
         checks = program.checks.map(({ check, name }) => describeCheck(check, name))
         simulator = boot(program, input)
         record(points, chart, simulator, simulator.trace)
@@ -1201,7 +1199,7 @@ export function createSandboxSession() {
     } catch (cause) {
       if (command.type === "load" && cause instanceof Motive.Violation && Array.isArray(cause.context)) {
         const findings = cause.context.filter(
-          (entry): entry is ReturnType<typeof issues>[number] =>
+          (entry): entry is ReturnType<typeof Motive.issues>[number] =>
             entry &&
             typeof entry._tag === "string" &&
             typeof entry.path === "string" &&

@@ -1,7 +1,7 @@
 {
   "name": "@radiantops/motive-lint",
   "version": "0.1.1",
-  "description": "Chart-definition house-style analyzer, oxlint plugin, and codemod CLI for Motive",
+  "description": "Style and advisory checks for Motive state machines, with an Oxlint plugin and codemod CLI",
   "keywords": [
     "effect",
     "linter",
@@ -44,6 +44,9 @@
       "fix": [
         "./dist/fix.d.ts"
       ],
+      "graph": [
+        "./dist/graph.d.ts"
+      ],
       "oxlint": [
         "./dist/oxlint.d.ts"
       ],
@@ -69,6 +72,10 @@
       "types": "./dist/fix.d.ts",
       "default": "./dist/fix.js"
     },
+    "./graph": {
+      "types": "./dist/graph.d.ts",
+      "default": "./dist/graph.js"
+    },
     "./oxlint": {
       "types": "./dist/oxlint.d.ts",
       "default": "./dist/oxlint.js"
@@ -90,10 +97,17 @@
     "oxc-parser": "0.162.0"
   },
   "devDependencies": {
+    "@radiantops/motive": "workspace:*",
     "effect": "4.2.1"
   },
   "peerDependencies": {
+    "@radiantops/motive": "~0.1.0",
     "effect": "~4.2.1"
+  },
+  "peerDependenciesMeta": {
+    "@radiantops/motive": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24.12.0"

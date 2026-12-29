@@ -827,22 +827,25 @@ function release(work: string) {
       check(name + "/src", () => auditTree(join(root, "packages", name, "src")))
       check(name + "/dist", () => auditTree(join(packed.get(name)!.unpacked, "dist")))
     }
-    // The adapter also ships Node hosts and deployment providers. Its root
-    // and client must be usable without either of those dependency graphs.
-    const entries = ["index", "App", "contracts", "client"]
-    check("motive-alchemy/src", () =>
-      audit(
-        entries.map((name) => join(root, "packages/motive-alchemy/src", name + ".ts")),
-        result,
-      ),
-    )
-    check("motive-alchemy/dist", () => {
-      const dist = join(packed.get("motive-alchemy")!.unpacked, "dist")
-      audit(
-        entries.flatMap((name) => [join(dist, name + ".js"), join(dist, name + ".d.ts")]),
-        result,
+    // These packages also ship Node tooling. Audit their browser entry points separately.
+    for (const [pkg, entries] of Object.entries({
+      "motive-alchemy": ["index", "App", "contracts", "client"],
+      "motive-lint": ["graph"],
+    })) {
+      check(pkg + "/src", () =>
+        audit(
+          entries.map((name) => join(root, "packages", pkg, "src", name + ".ts")),
+          result,
+        ),
       )
-    })
+      check(pkg + "/dist", () => {
+        const dist = join(packed.get(pkg)!.unpacked, "dist")
+        audit(
+          entries.flatMap((name) => [join(dist, name + ".js"), join(dist, name + ".d.ts")]),
+          result,
+        )
+      })
+    }
     check("browser-workbench", () => auditTree(join(root, "starters/browser-workbench/src")))
     check("ticket-alchemy/client", () =>
       audit(

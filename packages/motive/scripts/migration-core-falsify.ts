@@ -41,10 +41,7 @@ const probes: Record<
   },
   "lint-bin-cs1": {
     file: "motive-lint/src/cli.ts",
-    edit: [
-      /return yield\* new ChartStyleFailure\(\{\s*diagnostics: result\.diagnostics,?\s*\}\)/g,
-      "return",
-    ],
+    edit: ["return yield* new ChartStyleFailure()", "return"],
     test: "motive-lint/test/cli.test.ts",
     title: "runs the packaged motive-lint bin and finds a nested CS1 violation without file arguments",
     assertion: "motive-lint must exit 1 on the nested CS1 violation",

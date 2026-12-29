@@ -1,4 +1,4 @@
-import { Simulator, issues } from "@radiantops/motive"
+import { Simulator } from "@radiantops/motive"
 import { readout, valueOf } from "../runtime.js"
 import { commands, simulation } from "./lab.js"
 import { OrderChart, Rush, ConfirmOrder } from "./charts/order03.js"
@@ -9,21 +9,17 @@ const createRuntime = simulation(
   Simulator.make(OrderChart),
   commands("Rush", "ConfirmOrder"),
   (run, id) => run.send(id === "Rush" ? Rush.make({}) : ConfirmOrder.make({ orderId: "A17" })),
-  ({ snapshot }) => [
-    readout("Graph issues", issues(OrderChart).length),
-    readout("Head", snapshot.configuration.join(" · ") || "root"),
-  ],
+  ({ snapshot }) => [readout("Head", snapshot.configuration.join(" · ") || "root")],
 )
 
 export const laws = defineLesson({
   id: "understand/laws",
   title: "Diagnostics",
   examplePrefix: "laws",
-  deck: "Diagnose failures across six layers: TypeScript types, graph analysis, outcome coverage, kernel violations, storage errors, and parked incidents.",
-  summary:
-    "Trigger a runtime UpdateTargetMustRemainActive violation on a chart with zero graph issues, and map each diagnostic to its fix.",
+  deck: "Find out when TypeScript, machine construction, and a running instance can detect an error.",
+  summary: "See how two rules that pass construction can conflict when they run together.",
   keywords: ["laws", "issues", "check", "lint", "Park"],
-  symbols: ["issues", "check", "Violation", "motive-lint", "listParked"],
+  symbols: ["Statechart.make", "Violation", "motive-lint", "listParked"],
   diagnostics: [
     "ListenerMustHaveSource",
     "ListenerAlwaysPreempted",
@@ -36,8 +32,8 @@ export const laws = defineLesson({
     {
       source: sources.order03,
       focus: ["on(Rush).update"],
-      title: "Zero graph issues can still hit a runtime Violation",
-      body: "`issues(OrderChart)` reports `0` static graph issues, yet clicking `Rush` fails at runtime with `UpdateTargetMustRemainActive` because `Reviewing` exits `Checks` in the same step that `Stock` updates itself.",
+      title: "Two rules can conflict at runtime",
+      body: "`Statechart.make` validates `OrderChart` automatically. Click `Rush` to run both rules at once. `Reviewing` exits `Checks` in the same step that `Stock` updates itself, so Motive rejects the step with `UpdateTargetMustRemainActive`.",
       chart: OrderChart,
       createRuntime,
     },
@@ -55,7 +51,7 @@ export const laws = defineLesson({
             [
               "Optional diagnostics",
               "`ListenerMustHaveSource`",
-              "Use `issues(chart, { unsourcedListeners: true })` to look for missing event sources.",
+              "Enable `--unsourced-listeners` in `@radiantops/motive-lint` to look for missing event sources.",
             ],
             [
               "Graph analysis",
@@ -148,13 +144,9 @@ try {
   exercises: [
     {
       beatId: "beat-1",
-      prompt: "Click `Rush` on the checked chart.",
-      expected:
-        "`Graph issues` is `0`, `Rejected fold` is `UpdateTargetMustRemainActive`, and sequence stays `#1`.",
-      check: (s) =>
-        valueOf(s, "Graph issues") === "0" &&
-        valueOf(s, "Rejected fold") === "UpdateTargetMustRemainActive" &&
-        s.seq === 1,
+      prompt: "Click `Rush` and watch the sequence number.",
+      expected: "`Rejected fold` is `UpdateTargetMustRemainActive` and the sequence stays at `#1`.",
+      check: (s) => valueOf(s, "Rejected fold") === "UpdateTargetMustRemainActive" && s.seq === 1,
     },
   ],
 })

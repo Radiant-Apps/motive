@@ -3,7 +3,7 @@ import { application, migration, recommended } from "@radiantops/motive-lint/con
 import { Effect, Option, Result } from "effect"
 import { defineLesson, demonstration } from "../authoring.js"
 import { action, evidence, experiment, readout, valueOf } from "../runtime.js"
-import { Permit, Revision, chart as revision, graph } from "./charts/authority.js"
+import { Permit, Revision, chart as revision } from "./charts/authority.js"
 import { chart } from "./charts/style.js"
 import { simulation } from "./lab.js"
 import { sources } from "./sources.js"
@@ -131,7 +131,6 @@ const access = simulation(
           (identity ? " --allow-identity-changes" : ""),
       ),
       readout("Stored checkpoints changed", 0),
-      readout("Graph issues", graph.length),
     ]
   },
 )
@@ -148,10 +147,12 @@ export const lint = defineLesson({
     "sourceFixAuthority",
     "migrationFixAuthority",
     "fixChartStyle",
-    "issues",
+    "Statechart.make",
+    "analyzeChart",
+    "analyzeChartSource",
     ...codes.map((c) => rules[c][0]),
   ],
-  diagnostics: codes,
+  diagnostics: [...codes, "ListenerMustHaveSource", "ShadowedHandler", "UnconditionalSelfLoop"],
   beats: [
     {
       ...demonstration(chart, style),
@@ -165,7 +166,7 @@ export const lint = defineLesson({
       ...demonstration(revision, access),
       title: "Control whether --fix may edit exports or durable tags",
       source: sources.authority,
-      focus: ["on(Permit)", "issues(chart)"],
+      focus: ["on(Permit)", "Statechart.make(Revision"],
       body: "Toggle `Allow API changes` and `Allow identity changes` to inspect the exact `motive-lint --fix` flags. Renaming an exported symbol can preserve durable tags, whereas changing string tags requires an explicit migration plan.",
     },
   ],
@@ -194,6 +195,57 @@ export const lint = defineLesson({
       ],
     },
     {
+      id: "advisories",
+      heading: "Optional checks for listeners and transitions",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "`Statechart.make` validates the machine before returning it. A private listener is legal even if nothing sends its event. If you expected a sender, enable `--unsourced-listeners` to catch that omission.",
+        },
+        {
+          _tag: "Table",
+          headers: ["CLI flag", "Oxlint rule", "When it reports"],
+          rows: [
+            [
+              "`--unsourced-listeners`",
+              "`motive/no-unsourced-listeners`",
+              "No accepted command, internal raise or mounted Activity send supplies the event.",
+            ],
+            [
+              "`--shadowed-handlers`",
+              "`motive/no-shadowed-handlers`",
+              "An earlier rule on the same state always handles this trigger.",
+            ],
+            [
+              "`--unconditional-self-loops`",
+              "`motive/no-unconditional-self-loops`",
+              "An unguarded `always` rule targets its own state.",
+            ],
+          ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "Oxlint and the CLI read one source file at a time. They skip conclusions that depend on imported or dynamic declarations. For a complete machine, use `analyzeChart` in a test. This example reports `ListenerMustHaveSource` for `Pay`. If customers should be able to pay, add `{ accepts: [Pay] }` to `Statechart.make`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "advisories.ts",
+          code: `import { Rules, State, Statechart } from "@radiantops/motive"
+import { analyzeChart } from "@radiantops/motive-lint/graph"
+import { Schema } from "effect"
+
+const Pay = Schema.TaggedStruct("Pay", {})
+const rules = Rules.of<typeof Pending>()
+class Pending extends State.Atomic<Pending>()("Pending") {
+  static rules = rules(this, ({ on }) => [on(Pay)])
+}
+const invoice = Statechart.make(Pending)
+export const advisories = analyzeChart(invoice, { unsourcedListeners: true })`,
+        },
+      ],
+    },
+    {
       id: "authority",
       heading: "Automated fix authority vs. checkpoint migrations",
       blocks: [
@@ -207,7 +259,7 @@ export const lint = defineLesson({
           rows: [
             ["`CS1`–`CS6`", "Consistent chart declaration order and naming."],
             ["TypeScript", "Event payloads, state schemas, queries, and handler types."],
-            ["`issues(chart)`", "Graph reachability, preemption, and outcome coverage laws."],
+            ["`Statechart.make`", "Automatically checks the graph and required outcomes at construction."],
             ["Migration", "Decoding persisted checkpoints and migrating live instances to a new release."],
           ],
         },

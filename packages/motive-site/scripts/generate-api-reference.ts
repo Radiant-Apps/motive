@@ -23,6 +23,7 @@ function environment(directory: string, path: string) {
     return "Portable descriptor"
   if (directory === "motive-alchemy" && path === "./client") return "Browser & host"
   if (directory === "motive-lint" && path === "./config") return "Configuration data"
+  if (directory === "motive-lint" && path === "./graph") return "Browser & host"
   if (path === "./testing") return "Test host"
   if (path === "./driver") return "Engine adapter"
   return environments[directory]

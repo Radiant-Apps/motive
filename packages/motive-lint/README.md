@@ -1,6 +1,6 @@
 # @radiantops/motive-lint
 
-Checks that Motive state machines are written in one consistent style, as an Oxlint plugin and as the `motive-lint` command. The rules cover order and naming only; TypeScript checks reads, targets, and payloads, and `Statechart.make` validates the whole graph at closure.
+TypeScript checks state reads, targets and payloads. `Statechart.make` validates the whole machine as it builds it. Use the `motive-lint` command or Oxlint plugin to keep declarations consistent and flag possible mistakes that are legal in a state machine.
 
 ## With Oxlint
 
@@ -32,6 +32,35 @@ Add the plugin and the rules you want to `.oxlintrc.json`. These three are the `
 
 `@radiantops/motive-lint/config` exports the presets as objects. `migration` contains all six rules as warnings. Oxlint can autofix only CS6. The rules recognize `State`, `Component` and the other Motive names as written, and skip a state machine that imports them under an alias.
 
+## Optional checks
+
+A private listener can be intentional. If you meant to expose a command or raise an event, the first rule below can catch a missing sender. All three checks are off by default in every preset. Enable each one with a CLI flag or set the corresponding Oxlint rule to `"warn"` or `"error"`. None has an automatic fix.
+
+| CLI flag                     | Oxlint rule                          | Reports                                                                                                       |
+| ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `--unsourced-listeners`      | `motive/no-unsourced-listeners`      | A listener with no accepted command, internal raise or mounted Activity send. An outward emit does not count. |
+| `--shadowed-handlers`        | `motive/no-shadowed-handlers`        | A trigger that an earlier rule on the same state already handles unconditionally.                             |
+| `--unconditional-self-loops` | `motive/no-unconditional-self-loops` | An unguarded `always` rule that targets its own state.                                                        |
+
+```sh
+pnpm exec motive-lint --unsourced-listeners --shadowed-handlers src/invoice.ts
+```
+
+The CLI, Oxlint and `analyzeChartSource(path, text, options)` read one file at a time without running it. They recognize direct rules in a destructured callback such as `({ on }) => [on(Pay)]`. They skip the missing-sender check when they cannot see the whole tree and its event sources.
+
+For machines with imported states, component placements or extensions, inspect the assembled machine in a test. The `/graph` entry point uses the optional peer `@radiantops/motive` (0.1.x). It returns only the selected findings, each with a diagnostic tag, state path and detail. It never calls guards or producers.
+
+```ts
+import { analyzeChart } from "@radiantops/motive-lint/graph"
+import { invoice } from "./invoice.js"
+
+const findings = analyzeChart(invoice, {
+  unsourcedListeners: true,
+  shadowedHandlers: true,
+  unconditionalSelfLoops: true,
+})
+```
+
 ## With the command
 
 ```sh
@@ -39,7 +68,7 @@ pnpm exec motive-lint src/charts
 pnpm exec motive-lint src/charts/*.ts
 ```
 
-The command always applies all six rules. Use Oxlint to choose them. Without arguments it checks `src`, `test`, `tests` and `examples` in the current project and in each folder of `packages` and `apps`, and also `scripts`. It skips `node_modules` and does not follow symbolic links. Name a linked file to check it.
+The command always applies all six style rules. Use Oxlint to choose them individually. Without file arguments it checks `src`, `test`, `tests` and `examples` in the current project and in each folder of `packages` and `apps`, and also `scripts`. It skips `node_modules` and does not follow symbolic links. Name a linked file to check it.
 
 | Exit code | Meaning                                                   |
 | --------- | --------------------------------------------------------- |

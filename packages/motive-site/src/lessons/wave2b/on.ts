@@ -47,7 +47,7 @@ export const on = defineLesson({
               "Give each public event a listener somewhere in the chart.",
             ],
             [
-              "Check for unsourced listeners with `issues(chart, { unsourcedListeners: true })`",
+              "Remove the only sender and run `motive-lint --unsourced-listeners`",
               "ListenerMustHaveSource",
               "Keep private events out of `accepts`. Use `.raise` or an Activity send to deliver one internally.",
             ],
