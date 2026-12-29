@@ -107,6 +107,8 @@ export const styles = `@layer site-components {
   }
   @media (prefers-reduced-motion: reduce) { .dt-instrument button { transition:none; } }
   @media (forced-colors:active) {
+    .dt-instrument summary {color:LinkText}
+    .dt-slot > :last-child {color:CanvasText}
     .dt-instrument .dt-bar button,.dt-instrument button {border-color:ButtonText}
     .dt-instrument button[aria-pressed=true] {outline:2px solid Highlight; outline-offset:-4px}
     .dt-instrument :is(button,summary):focus-visible {outline-color:Highlight}
