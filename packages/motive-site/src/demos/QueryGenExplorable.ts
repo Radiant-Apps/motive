@@ -60,18 +60,22 @@ function bar(h: UI, { run: { snapshot }, lastOutcome }: Cursor) {
           .on("click", { _tag: "Send", action })
           .children(labels[action]),
       ),
+    ),
+    h.div.class("qg-feedback").children(
+      h.div
+        .class("qg-status")
+        .attrs({ role: "status", "data-outcome": lastOutcome })
+        .children(
+          h.code("Snapshot #" + snapshot.seq),
+          " ",
+          h.strong(lastOutcome === "Refused" ? "Refused: canApprove returned false" : lastOutcome),
+        ),
+      " ",
       h.button
         .attrs({ type: "button", "data-command": "Reset" })
         .on("click", { _tag: "Reset" })
         .children("Reset"),
     ),
-    h.div
-      .class("qg-status")
-      .attrs({ role: "status", "data-outcome": lastOutcome })
-      .children(
-        h.code("Snapshot #" + snapshot.seq),
-        h.strong(lastOutcome === "Refused" ? "Refused: canApprove returned false" : lastOutcome),
-      ),
   )
 }
 
@@ -91,7 +95,7 @@ function tree(h: UI, snapshot: Run["snapshot"]) {
           Object.entries(fields)
             .filter(([key]) => key !== "_tag")
             .map(([key, value]) =>
-              h.div.class("qg-field").children(h.span(key), h.code(JSON.stringify(value))),
+              h.div.class("qg-field").children(h.span(key), " ", h.code(JSON.stringify(value))),
             ),
         )
     }),
@@ -101,6 +105,7 @@ function tree(h: UI, snapshot: Run["snapshot"]) {
         .attr("data-over", String(remaining.value < 0))
         .children(
           h.code("remainingBudget"),
+          " ",
           h.strong(
             remaining.value < 0 ? "$" + -remaining.value + " over" : "$" + remaining.value + " left",
           ),
@@ -152,6 +157,11 @@ function inspect(h: UI, { run, queryId, anchor }: Cursor) {
   const spec = querySpecs[queryId]
   const result = evaluateQueryAtAnchor(run.snapshot, queryId, anchor)
   const call = "InvoiceChart.at(" + anchor + ").select(" + queryId + ")"
+  const runUpdate = Option.isSome(run.snapshot.at(Drafting))
+    ? "Click AddLine (+$350)"
+    : Option.isSome(run.snapshot.at(Blocked))
+      ? "Resume Drafting (or Reset) and click AddLine (+$350)"
+      : "Reset and click AddLine (+$350)"
   return h.div.class("qg-inspector").children(
     h.h3("Query.gen inspector"),
     h.div
@@ -163,7 +173,7 @@ function inspect(h: UI, { run, queryId, anchor }: Cursor) {
             .key(id)
             .attrs({ type: "button", "aria-pressed": queryId === id ? "true" : "false", "data-query": id })
             .on("click", { _tag: "Query", id })
-            .children(h.code(id), h.small(querySpecs[id].role)),
+            .children(h.code(id), " ", h.small(querySpecs[id].role)),
         ),
       ),
     h.div
@@ -172,8 +182,14 @@ function inspect(h: UI, { run, queryId, anchor }: Cursor) {
       .children(
         result.value
           ? [
-              h.strong("✓ Type checks at ", h.code(breakIdentifier(h, call))),
+              h.strong(
+                h.span.attr("aria-hidden", "true").children("✓"),
+                " Type checks at ",
+                h.code(breakIdentifier(h, call)),
+              ),
+              " ",
               h.div.children("Selection.option", result.branch && " · " + result.branch),
+              " ",
               h.code(
                 Option.isNone(result.value)
                   ? "Option.none()"
@@ -181,11 +197,17 @@ function inspect(h: UI, { run, queryId, anchor }: Cursor) {
               ),
             ]
           : [
-              h.strong("Type error at ", h.code(breakIdentifier(h, call))),
+              h.strong(
+                h.span.attr("aria-hidden", "true").children("✕"),
+                " Type error at ",
+                h.code(breakIdentifier(h, call)),
+              ),
+              " ",
               h.code(breakLongIdentifier(h, result.diagnostic)),
+              " ",
               h.div(
                 spec.event
-                  ? "Valid inside Drafting's on(AddLine).update(Drafting, nextDraftTotals). Click AddLine (+$350) to run it on the Simulator."
+                  ? "A selection has no AddLine event. " + runUpdate + " to run the update."
                   : "at(" +
                       anchor +
                       ") cannot prove " +
@@ -199,11 +221,11 @@ function inspect(h: UI, { run, queryId, anchor }: Cursor) {
     h.dl.class("qg-channels").children(
       h.dt("Strict (S)"),
       h.dd(
-        spec.strict.map((name, i) =>
-          h.span.children(
+        h.code(
+          spec.strict.flatMap((name, i) => [
             i > 0 ? " | " : "",
-            h.code.attr("data-missing", String(name === result.missing)).children(name),
-          ),
+            h.span.attr("data-missing", String(name === result.missing)).children(name),
+          ]),
         ),
       ),
       h.dt("Optional (O)"),

@@ -199,7 +199,7 @@ export const querySpecs: Record<QueryId, QuerySpec> = {
     selections: { Drafting: selectRemainingBudget },
   },
   reviewStatus: {
-    role: "Query.option branch",
+    role: "option branch",
     strict: ["Invoice", "Reviewing"],
     optional: ["Blocked", "Drafting"],
     selections: {

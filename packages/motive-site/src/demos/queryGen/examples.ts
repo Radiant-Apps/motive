@@ -18,21 +18,22 @@ export const Approve = Schema.TaggedStruct("Approve", {})
 
 const rules = Rules.of<typeof Invoice>()
 
-// Subquery: Strict = Invoice | Drafting, Optional = never, Event = never
+export const limit = Query.gen(function* () { return (yield* Invoice).limit })
+export const subtotal = Query.gen(function* () { return (yield* Drafting).subtotal })
+export const lineCount = Query.gen(function* () { return (yield* Drafting).lineCount })
+
 export const remainingBudget = Query.gen(function* () {
   const { limit } = yield* Invoice
   const { subtotal } = yield* Drafting
   return limit - subtotal
 })
 
-// Reused as both a transition guard (.when) and a live selection
 export const canApprove = Query.gen(function* () {
   const { lineCount } = yield* Drafting
   const remaining = yield* remainingBudget
   return lineCount > 0 && remaining >= 0
 })
 
-// Reused as both the Approved transition producer and a live preview selection
 export const approvalRecord = Query.gen(function* () {
   const { invoiceId } = yield* Invoice
   const { owner } = yield* Reviewing
@@ -46,7 +47,6 @@ export const approvalRecord = Query.gen(function* () {
   }
 })
 
-// Event + strict read: Strict = Drafting, Event = AddLine (valid in AddLine rules only)
 export const nextDraftTotals = Query.gen(function* () {
   const { amount } = yield* Query.event(AddLine)
   const { subtotal, lineCount } = yield* Drafting
@@ -126,25 +126,26 @@ export const start = Simulator.make(InvoiceChart, {
   input: { invoiceId: "INV-204", limit: 1000, owner: "Maya", subtotal: 400, lineCount: 1 },
 })`
 
-export const siblingExample = `import { Query, State, Statechart, States } from "@radiantops/motive"
-import { Effect, Schema } from "effect"
+export const comparisonExample = `import { Query } from "@radiantops/motive"
+import { limit, subtotal, lineCount } from "./invoice-query-gen.js"
+
+export const linear = Query.gen(function* () {
+  const left = (yield* limit) - (yield* subtotal)
+  return (yield* lineCount) > 0 && left >= 0
+})
+
+export const nested = Query.zipWith(
+  Query.zipWith(limit, subtotal, (a, b) => a - b),
+  lineCount, (left, count) => count > 0 && left >= 0,
+)`
+
+export const siblingExample = `import { Query } from "@radiantops/motive"
+import { Blocked, Drafting, InvoiceChart } from "./invoice-query-gen.js"
 
 export const blockedReason = Query.gen(function* () {
   return (yield* Blocked).reason
 })
 
-export class Invoice extends State.Compound<Invoice>()("Invoice") {
-  static states = States.make(() => [Reviewing])
-}
-export class Reviewing extends State.Compound<Reviewing>()("Reviewing") {
-  static states = States.make(() => [Drafting, Blocked])
-}
-export class Drafting extends State.Atomic<Drafting>()("Drafting") {}
-export class Blocked extends State.Atomic<Blocked>()("Blocked", {
-  reason: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Missing PO"))),
-}) {}
-
-export const InvoiceChart = Statechart.make(Invoice)
 export const valid = InvoiceChart.at(Blocked).select(blockedReason)
 
 // StrictReadMustBeProvablyActive<"Blocked", "perspective">

@@ -592,7 +592,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(13)
+    expect(files.size).toBe(14)
     expect(witnesses).toHaveLength(8)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)

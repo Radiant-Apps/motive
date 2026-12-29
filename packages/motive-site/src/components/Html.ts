@@ -76,7 +76,7 @@ export function breakIdentifier<Msg>(h: SiteView<Msg>, value: string, camelCase 
 export function breakLongIdentifier<Msg>(h: SiteView<Msg>, code: string) {
   if (!/\S{24}/u.test(code)) return code
   return code
-    .split(/(?<=[a-z])(?=[A-Z])|(?=\.[a-zA-Z])/u)
+    .split(/(?=<)|(?<=[,(])|(?<=[a-z])(?=[A-Z])|(?=\.[a-zA-Z])/u)
     .flatMap((word, i) => (i ? [h.wbr, word] : [word]))
 }
 

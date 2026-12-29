@@ -8,6 +8,7 @@ import {
   AddLine,
   Blocked,
   Drafting,
+  Hold,
   InvoiceChart,
   Reviewing,
   anchors,
@@ -85,6 +86,20 @@ it("distinguishes every illegal placement from a legal but absent selection", ()
       }
     }
   }
+})
+
+it("distinguishes one event read with two alternatives from two separate requirements", () => {
+  const either = Query.event([AddLine, Hold])
+  const both = Query.gen(function* () {
+    yield* Query.event(AddLine)
+    yield* Query.event(Hold)
+  })
+  expectTypeOf<Query.EventReadsOf<typeof either>>().toEqualTypeOf<{
+    readonly accepts: typeof AddLine | typeof Hold
+  }>()
+  expectTypeOf<Query.EventReadsOf<typeof both>>().toEqualTypeOf<
+    { readonly accepts: typeof AddLine } | { readonly accepts: typeof Hold }
+  >()
 })
 
 it("retains nested, optional and event requirements at the selection call", () => {
