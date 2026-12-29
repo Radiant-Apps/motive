@@ -1,8 +1,7 @@
 import { eventName } from "@radiantops/motive/driver"
 import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
-import { CodeFrame } from "../components/CodeFrame.js"
-import { breakIdentifier, type SiteView } from "../components/Html.js"
+import type { SiteView } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
 import { examples, filters, matching, type Example } from "./exampleGallery/catalog.js"
 import { actions, readings, start, step } from "./exampleGallery/preview.js"
@@ -24,32 +23,29 @@ function control(h: UI, id: string, pressed?: boolean) {
     .on("click", id)
 }
 
-function controls(h: UI, example: Example, preview: Preview) {
+function controls(h: UI, preview: Preview) {
   const {
     run: { snapshot },
     refund,
     report,
   } = preview
-  const checking = example.id === "stuck-order"
   return h.div.class("eg-preview").children(
     h.div
       .class("eg-caption")
       .children(
-        h.strong(example.starter?.preview ?? (checking ? "ModelCheck.explore" : "Simulator.make")),
-        !checking && h.span("#" + snapshot.seq + " · " + snapshot._tag),
+        h.strong(report ? "ModelCheck.explore" : "Simulator.make"),
+        !report && h.span("#" + snapshot.seq + " · " + snapshot._tag),
       ),
     h.div
       .class("eg-output")
       .attr("role", "status")
       .children(
-        checking
-          ? report
-            ? [
-                h.strong.attr("data-result", report.status).children(report.verdict),
-                report.trace && h.div(report.trace),
-                h.small(report.states + " states explored · " + report.transitions + " transitions"),
-              ]
-            : h.span(refund ? "Refunding rule included" : "No Refunding rule")
+        report
+          ? [
+              h.strong.attr("data-result", report.status).children(report.verdict),
+              report.trace && h.div(report.trace),
+              h.small(report.states + " states explored · " + report.transitions + " transitions"),
+            ]
           : [
               h.div.class("eg-path").children(
                 snapshot.active.map((index, i) => {
@@ -70,15 +66,12 @@ function controls(h: UI, example: Example, preview: Preview) {
     h.div
       .class("eg-actions")
       .children(
-        checking
-          ? [
-              control(h, "Refund", refund).children("Include Refunding rule"),
-              control(h, "Run").children("Run ModelCheck.explore"),
-            ]
+        report
+          ? control(h, "Refund", refund).children("Include Refunding rule")
           : actions(preview).map(({ label, enabled }) =>
               control(h, label).key(label).disabled(!enabled).children(label),
             ),
-        control(h, "Reset").children("Reset"),
+        !report && control(h, "Reset").children("Reset"),
       ),
   )
 }
@@ -111,7 +104,7 @@ function footprint(h: UI, { run, report }: Preview) {
               .class("eg-branch")
               .children(
                 h.strong(node.tag),
-                h.span.attr("aria-hidden", "true").children(node.kind === "Parallel" ? "∥" : "→"),
+                h.span.attr("aria-hidden", "true").children(node.kind === "Parallel" ? "||" : "→"),
                 h.div.children(
                   node.children.map((index) =>
                     h.span
@@ -154,29 +147,40 @@ function detail(h: UI, item: Example, preview: Preview) {
         ),
       h.div.class("eg-proof").children(item.proof),
       h.div.class("eg-execution").children(item.execution),
-      controls(h, item, preview),
-      h.div
-        .class("eg-links")
-        .children(
-          Object.entries(item.links).map(([label, href]) =>
-            h.a.attr("href", href).children(label, h.span.attr("aria-hidden", "true").children(" ↗")),
-          ),
+      controls(h, preview),
+      h.div.class("eg-links").children(
+        Object.entries(item.links).map(([label, href]) =>
+          h.a.attr("href", href).children(label, h.span.attr("aria-hidden", "true").children(" ↗")),
         ),
+        starter && h.a.attr("href", "#starters").children("Clone & run commands ↓"),
+      ),
       footprint(h, preview),
-      starter && [
-        h.div.class("eg-caption").children(h.strong("starters/" + item.id)),
-        starter.targets &&
-          h.div.class("eg-targets").children(starter.targets.map((target) => h.code(target))),
-        CodeFrame(h, { key: item.id, language: "bash", code: starter.commands }),
-        h.div.class("eg-files").children(starter.files.map((file) => h.code(file))),
+      starter &&
         h.dl
-          .class("eg-packages")
+          .class("eg-starter")
           .children(
-            Object.entries(starter.packages).map(([pkg, version]) =>
-              h.div.children(h.dt(breakIdentifier(h, pkg)), h.dd(version)),
+            h.div
+              .class("eg-fact")
+              .children(
+                h.dt("Pinned"),
+                h.dd(
+                  "Motive " +
+                    starter.packages["@radiantops/motive"] +
+                    " · Effect " +
+                    starter.packages.effect,
+                ),
+              ),
+            starter.targets &&
+              h.div
+                .class("eg-fact")
+                .children(
+                  h.dt("Targets"),
+                  h.dd.class("eg-targets").children(starter.targets.map((target) => h.code(target))),
+                ),
+            ...Object.entries(starter.files).map(([role, file]) =>
+              h.div.class("eg-fact").children(h.dt(role), h.dd(file)),
             ),
           ),
-      ],
     )
 }
 
@@ -219,7 +223,17 @@ const Gallery = Html.component({
                 control(h, id, filter === id).children(label + " (" + matching(id).length + ")"),
               ),
             ),
-          h.span.attr("role", "status").children(items.length + " of " + examples.length),
+          h.div
+            .class("eg-browse")
+            .children(
+              h.label
+                .attr("for", "eg-picker")
+                .children(
+                  "Previews ",
+                  h.span.attr("role", "status").children(items.length + " of " + examples.length),
+                ),
+              h.a.attr("href", "#footprint").children("Directory (15) ↓"),
+            ),
         ),
         h.div.class("eg-grid").children(
           h.div
@@ -231,14 +245,13 @@ const Gallery = Html.component({
                   .key(e.id)
                   .children(
                     h.strong(e.title),
-                    h.span(e.proof),
                     h.small.class("eg-tier").attr("data-tier", e.tier).children(e.runtime),
                   ),
               ),
             ),
           h.select
             .class("eg-picker")
-            .attr("aria-label", "Example or starter")
+            .attr("id", "eg-picker")
             .value(item.id)
             .on("change", ({ value }) => value)
             .children(items.map((e) => h.option.attr("value", e.id).children(e.title))),
@@ -252,6 +265,6 @@ export const finder: Explorable = {
   _tag: "Explorable",
   title: "Example & Starter Finder",
   outcome:
-    "Filter nine real Motive examples and both standalone starters by runtime (Browser Simulator, Live SharedWorker + IndexedDB, or Standalone Node / Alchemy), inspect each chart footprint and command list, poke a clearly labeled in-memory Simulator or ModelCheck preview, and open verified Playground, Workbench, or GitHub starter routes.",
+    "Filter nine interactive previews, including both standalone starters. Try a chart in memory with Simulator.make or ModelCheck.explore, then open the Playground, Workbench or starter source. The curated directory lists 15 examples.",
   render: (h, key) => Gallery(h, { key, props: {} }),
 }

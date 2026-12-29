@@ -27,6 +27,13 @@ it("renders a working first frame and indexes the finder in both text exports an
   expect(article.textContent).not.toMatch(/—|0\.1\.2/u)
   expect(article.querySelector("section")?.id).toBe("finder")
   expect(article.querySelectorAll(".eg-list button")).toHaveLength(9)
+  expect(article.querySelector(".eg-list")?.textContent).not.toContain(examples[0]!.proof)
+  expect(article.querySelector('.eg label[for="eg-picker"]')?.textContent).toContain("9 of 9")
+  expect(article.querySelector("select#eg-picker")).not.toBeNull()
+  expect(article.querySelector('.eg a[href="#footprint"]')?.textContent).toContain("15")
+  expect(article.querySelectorAll("#footprint tbody tr")).toHaveLength(15)
+  expect(article.querySelectorAll('#runtimes a[href^="/workbench?scenario="]')).toHaveLength(4)
+  expect(article.querySelector("#workbench-live")).toBeNull()
   expect(article.querySelector(".eg-list [aria-pressed=true]")?.getAttribute("data-command")).toBe("ticket")
   expect(article.querySelector(".eg-output")?.textContent).toContain("Option.none()")
   expect(article.querySelector(".eg-output")?.textContent).toContain("Unassigned")
@@ -65,7 +72,7 @@ it("filters by destination and keeps the tab preview separate from starter runti
     )
     const directory = join(import.meta.dirname, "../../../starters", entry.id)
     const starter = entry.starter!
-    for (const file of starter.files) expect(existsSync(join(directory, file))).toBe(true)
+    for (const file of Object.values(starter.files)) expect(existsSync(join(directory, file))).toBe(true)
     const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"))
     expect({ ...manifest.dependencies, ...manifest.devDependencies }).toMatchObject(starter.packages)
     // The standalone projects are outside the site's composite TypeScript root.
@@ -168,14 +175,13 @@ it("restores independent placements and preserves a submission key across a lost
 })
 
 it("reports the actual deadlock witness and checks the repair afresh", () => {
-  const broken = step(start("stuck-order"), "Run")
+  const broken = start("stuck-order")
   expect(broken.report).toMatchObject({
     status: "Violated",
     verdict: "Deadlock found: Payment.Paid + Stock.SoldOut",
     trace: 'Charge.Done → Reserve.Error("SoldOut")',
   })
   const repaired = step(broken, "Refund")
-  expect(repaired.report).toBeUndefined()
-  expect(step(repaired, "Run").report).toMatchObject({ status: "Passed", verdict: "Passed: 0 deadlocks" })
-  expect(step(repaired, "Reset").refund).toBe(false)
+  expect(repaired.report).toMatchObject({ status: "Passed", verdict: "Passed: 0 deadlocks" })
+  expect(step(repaired, "Refund").report?.status).toBe("Violated")
 })

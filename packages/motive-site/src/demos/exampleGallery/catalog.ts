@@ -2,9 +2,9 @@ import { WORKBENCH_SCENARIOS as scenarios } from "../../workbench/models.js"
 
 export const filters = {
   all: "All",
-  simulator: "Browser Simulator",
-  workbench: "SharedWorker + IndexedDB",
-  starter: "Standalone Starters",
+  simulator: "Simulator",
+  workbench: "Workbench",
+  starter: "Starters",
 }
 
 type Group = Exclude<keyof typeof filters, "all">
@@ -18,11 +18,9 @@ export type Example = {
   readonly execution: string
   readonly links: Readonly<Record<string, string>>
   readonly starter?: {
-    readonly files: readonly string[]
+    readonly files: Readonly<Record<string, string>>
     readonly packages: Readonly<Record<string, string>>
     readonly targets?: readonly string[]
-    readonly commands: string
-    readonly preview: string
   }
 }
 
@@ -30,14 +28,13 @@ const simulator = {
   group: "simulator",
   tier: "simulator",
   runtime: "Browser Simulator",
-  execution: "Runs here with Simulator.make (in-memory, virtual clock).",
+  execution: "Runs in memory with a virtual clock.",
 } as const
 const workbench = {
   group: "workbench",
   tier: "browser-durable",
   runtime: "Workbench · SharedWorker + IndexedDB",
-  execution:
-    "Live SharedWorker + IndexedDB runs in /workbench. Interactive buttons below drive an in-memory Simulator preview of the exact same chart.",
+  execution: "This preview runs in memory. Open Workbench to share the live instance across tabs.",
 } as const
 const github = "https://github.com/Radiant-Apps/motive/tree/main/starters/"
 const motive = "0.1.3"
@@ -64,9 +61,9 @@ export const examples: readonly Example[] = [
     proof: "Pause keeps the review deadline.",
     runtime: "Starter · Vite + IndexedDB",
     execution:
-      "Standalone Vite 8 + SharedWorker + strict IndexedDB app. Does not mount a SharedWorker in this panel; preview below runs src/ticket.ts in an in-memory Simulator only.",
+      "The preview simulates the ticket and its timer in memory. The Vite app stores the ticket in IndexedDB.",
     starter: {
-      files: ["src/ticket.ts", "src/worker.ts", "src/app.ts"],
+      files: { Chart: "src/ticket.ts", Worker: "src/worker.ts", Tab: "src/app.ts" },
       packages: {
         "@radiantops/motive": motive,
         "@radiantops/motive-browser": motive,
@@ -76,8 +73,6 @@ export const examples: readonly Example[] = [
         effect,
         vite: "8.4.2",
       },
-      commands: "pnpm install && pnpm run build && pnpm start",
-      preview: "Chart-only Simulator preview (src/ticket.ts, no IndexedDB)",
     },
     links: {
       "GitHub Starter": github + "browser-workbench",
@@ -90,21 +85,17 @@ export const examples: readonly Example[] = [
     group: "starter",
     tier: "node-host",
     title: "Ticket Alchemy Starter",
-    proof: "Reassign to Lee and compare both Views.",
+    proof: "Reassignment changes the banner while the status stays Working.",
     runtime: "Starter · Node + SQLite + Alchemy",
     execution:
-      "Standalone Node 24.12+ server with ticket.sqlite, bearer auth, WebSocket RPC, and Alchemy targets. Does not run Node or SQLite in this browser tab; preview below runs src/ticket.ts and its View projections in an in-memory Simulator only.",
+      "The preview computes both Views in memory. The Node server exposes them over WebSocket RPC.",
     starter: {
-      files: [
-        "src/ticket.ts",
-        "src/server.ts",
-        "src/policy.ts",
-        "src/client.ts",
-        "src/cli.ts",
-        "src/desk.ts",
-        "src/desk.live.ts",
-        "alchemy.run.ts",
-      ],
+      files: {
+        Chart: "src/ticket.ts",
+        Server: "src/server.ts",
+        Client: "src/client.ts",
+        Deployment: "alchemy.run.ts",
+      },
       packages: {
         "@radiantops/motive": motive,
         "@radiantops/motive-alchemy": motive,
@@ -116,14 +107,6 @@ export const examples: readonly Example[] = [
         alchemy: "2.0.0-beta.88",
       },
       targets: ["local", "docker", "aws", "fly"],
-      commands: `pnpm install
-export TICKET_TOKEN="$(openssl rand -hex 32)"
-export INSPECT_TOKEN="$(openssl rand -hex 32)"
-pnpm start
-
-# Terminal 2: pass the same TICKET_TOKEN
-pnpm run client Sam`,
-      preview: "Chart-only Simulator preview (src/ticket.ts Views, no SQLite or RPC)",
     },
     links: {
       "GitHub Starter": github + "ticket-alchemy",
@@ -136,7 +119,7 @@ pnpm run client Sam`,
     id: "stuck-order",
     title: "Stuck Order (ModelCheck)",
     proof: "Charge succeeds and Reserve fails. Can the order finish?",
-    execution: "Runs here with ModelCheck.explore (in-memory, virtual clock).",
+    execution: "The model checker explores all listed Activity outcomes in memory.",
     links: {
       Playground: "/playground?example=stuck-order",
       "Model Checking": "/docs/run-and-observe/model-checking",

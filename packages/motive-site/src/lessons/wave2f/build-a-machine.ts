@@ -6,9 +6,8 @@ export const gallery = defineLesson({
   examplePrefix: "build-a-machine",
   title: "Example Gallery",
   pageLayout: "hub",
-  deck: "Every working Motive example and cloneable starter in one index, split honestly by runtime: in-browser Simulator, live browser SharedWorker with IndexedDB, and standalone Node, SQLite, PostgreSQL, and Alchemy hosts.",
-  summary:
-    "Find a real Motive chart, Workbench scenario, Playground program, or standalone starter by runtime target, see what each one proves, and open or clone it directly.",
+  deck: "Explore Motive patterns in nine interactive previews. The curated directory covers 15 examples, including Playground highlights, live Workbench scenarios and both standalone starters.",
+  summary: "Try Motive charts in memory, open a live scenario or run a standalone browser or Node starter.",
   keywords: [
     "examples",
     "gallery",
@@ -38,41 +37,31 @@ export const gallery = defineLesson({
   proseSections: [
     {
       id: "finder",
-      heading: "Pick an example or starter",
-      blocks: [
-        finder,
-        {
-          _tag: "Paragraph",
-          text: "Filter by runtime target and click any entry to inspect its real chart structure, what property it proves, its pinned packages or run commands, and direct links into the Playground, Workbench, or GitHub source. The live preview box runs the chart in memory with `Simulator.make` (or `ModelCheck.explore` for Stuck Order) so you can poke transitions right here without confusing a local simulation with a live IndexedDB worker or a running SQLite server.",
-        },
-      ],
+      heading: "Featured interactive previews (9)",
+      blocks: [finder],
     },
     {
       id: "runtimes",
-      heading: "Three runtimes, no pretending",
+      heading: "How each runtime executes",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Skip the light switch. Every example below comes from a real compiled chart or a standalone starter in this repository, grouped by what actually executes when you click it.",
-        },
         {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "In-browser Simulator (`/playground`):",
+              lead: "Playground.",
               detail:
-                "Runs `Simulator.make` or `ModelCheck.explore` synchronously inside the browser sandbox worker. Time is virtual, Activity outcomes are injected by hand, and state disappears on reload. Host-mode files in the Playground (such as [Durable Alchemy host](/playground?example=alchemy-host)) typecheck against the real Node and Alchemy types and let you download the source, without running a server in your browser tab.",
+                "The default in-memory engine loses instance state on reload. Select IndexedDB to keep the instance across reloads. In the Simulator, time is virtual and you supply Activity outcomes. You can typecheck and download host programs such as the [Alchemy host](/playground?example=alchemy-host) to run in Node.",
             },
             {
-              lead: "Live browser SharedWorker + IndexedDB (`/workbench` and `starters/browser-workbench`):",
+              lead: "Workbench.",
               detail:
-                "Runs `BrowserStatechartEngine` inside a real `SharedWorker` coordinated by Web Locks and backed by strict IndexedDB storage. State survives reloads and shares across tabs in the same browser profile, while simulation forks stay isolated in tab memory.",
+                "Open [Incident](/workbench?scenario=incident), [Ticket](/workbench?scenario=ticket), [Desk](/workbench?scenario=desk) or [Lost Reply](/workbench?scenario=send). A SharedWorker stores the live instance in IndexedDB and shares it across tabs. Commands in the live panel target the live head even when you inspect an older step. Fork a retained step within the 256-step window to try commands in memory. Commands in the fork leave the live head unchanged.",
             },
             {
-              lead: "Standalone Node, SQLite, PostgreSQL, and Alchemy (`starters/ticket-alchemy`):",
+              lead: "Standalone starters.",
               detail:
-                "Runs in Node 24.12+ with `@radiantops/motive-alchemy`, local SQLite (`ticket.sqlite`) or PostgreSQL 18.4, WebSocket `View` RPC, and constant-time bearer authentication. None of this runs live inside a docs tab; copy the starter outside the monorepo and start it in your terminal.",
+                "Browser Workbench runs a SharedWorker on your own origin. Ticket Alchemy runs a Node server with SQLite or PostgreSQL and exposes selected Views and commands over WebSocket RPC. The previews above simulate just the charts in memory.",
             },
           ],
         },
@@ -80,12 +69,8 @@ export const gallery = defineLesson({
     },
     {
       id: "footprint",
-      heading: "All working examples by footprint",
+      heading: "Curated example directory (15)",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Every row below links directly to an executable Playground program, a live Workbench scenario, a topic page with focused code, or a standalone starter directory on GitHub.",
-        },
         {
           _tag: "Table",
           headers: ["Example", "What it proves", "Runtime", "Open or clone"],
@@ -157,44 +142,30 @@ export const gallery = defineLesson({
               "[Nested Routing](/docs/recipes/nested-routing)",
             ],
             [
-              "[Crash Recovery & Parking](/playground?example=recovery-readiness-01)",
-              "Outbox deduplication across restarts, `listParked`, `redriveParked`, and `redriveOutbox`.",
-              "Typechecked Node / SQL host source (downloadable)",
+              "[Recovery Readiness](/playground?example=recovery-readiness-01)",
+              "The successor reaches recovery readiness with a receipt still pending. The guides cover outbox deduplication and parking operations.",
+              "Node + SQLite (downloadable source)",
               "[Recovery Host](/playground?example=recovery-readiness-01), [Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery), [Incidents & Parking](/docs/operations/incidents-and-parking)",
             ],
             [
-              "[Live Fenced Migrations](/playground?example=migration-commit-01)",
-              "Leaf-first fenced upgrades that reshape running charts while retaining active review deadlines.",
-              "Typechecked Node / SQL host source (downloadable)",
+              "[Account Migration](/playground?example=migration-commit-01)",
+              "The program upgrades one `Account` and retains its review deadline. The migration guide covers leaf-first tree migration.",
+              "Node + SQLite (downloadable source)",
               "[Migration Host](/playground?example=migration-commit-01), [Migrations](/docs/versioning-and-migrations/migrations)",
             ],
             [
               "[Browser Workbench Starter](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench)",
-              "Standalone Vite 8 app: `SharedWorker` + strict IndexedDB (`retention: 128`), Web Lock ownership, ELK layout worker, and per-tab simulation forks.",
+              "Two tabs share a ticket and its review deadline through IndexedDB. Each tab can fork the ticket independently.",
               "Standalone browser app (Vite + `SharedWorker` + IndexedDB)",
               "[GitHub Starter](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench), [Browser Engine Host](/playground?example=engines-03)",
             ],
             [
               "[Ticket Alchemy Starter](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy)",
-              "Standalone Node server (`ticket.sqlite`), constant-time bearer auth splitting member and inspector tokens, WebSocket `View` RPC, and Alchemy `local`, `docker` (PostgreSQL 18.4), `aws`, and `fly` targets.",
+              "Members can observe ticket Views over WebSocket RPC. Storage inspection requires a separate bearer token.",
               "Standalone Node 24.12+ / SQLite / PostgreSQL + Alchemy",
               "[GitHub Starter](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy), [Alchemy Host](/playground?example=alchemy-host), [Deployment](/docs/deployment/overview)",
             ],
           ],
-        },
-      ],
-    },
-    {
-      id: "workbench-live",
-      heading: "What runs live in your browser right now",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Opening [Workbench](/workbench) does not fake a backend. This site boots a real `BrowserStatechartEngine` inside a `SharedWorker` backed by IndexedDB, with four pre-seeded scenarios you can switch between, reset, scrub, and fork at any committed sequence number: [Incident](/workbench?scenario=incident), [Ticket](/workbench?scenario=ticket), [Desk](/workbench?scenario=desk), and [Lost Reply](/workbench?scenario=send).",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Every manual command in the Workbench targets the live instance in IndexedDB even while you inspect an older step. Forking from a past row spins up an isolated in-memory `Simulator` branch so you can test an alternate decision without mutating the stored head.",
         },
       ],
     },
@@ -204,11 +175,11 @@ export const gallery = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Both starters are pinned to Motive `0.1.3`, Effect `4.2.1`, TypeScript `7.0.2`, Node `24.12+`, and pnpm `12.25.1`. Copy the directory you want (including its `.gitignore`) outside the monorepo before installing.",
+          text: "Both starters model a Ticket workflow with `DeepHistory`. They pin Motive 0.1.3, Effect 4.2.1, TypeScript 7.0.2 and pnpm 12.25.1. Use Node 24.12+ and copy the starter directory, including its .gitignore, outside the monorepo before installing.",
         },
         {
           _tag: "Paragraph",
-          text: '[starters/browser-workbench](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) runs `TicketChart` with a 15-minute `Review` timer mounted on `Ticket` (so `Pause` keeps the deadline) inside a `SharedWorker` (`src/worker.ts`) holding one Web Lock and writing to strict IndexedDB (`database: "ticket-workbench"`, `namespace: "tickets"`, `retention: 128`). Each tab (`src/app.ts`) mounts its own `@radiantops/motive-workbench` inspector showing up to 64 steps and supports `Fork Here` via `makeForkBridge`.',
+          text: "[Browser Workbench](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) mounts a 15-minute `Review` timer on Ticket. Pausing the nested Working state leaves that deadline in place. The SharedWorker writes to IndexedDB on this origin. Clearing site data or browser eviction removes those records.",
         },
         {
           _tag: "Code",
@@ -219,7 +190,7 @@ export const gallery = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "[starters/ticket-alchemy](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy) runs the same `TicketChart` with a projected `TicketSurface` (`banner` and `status` Views plus `Assign`, `Pause`, `Resume`, and `Resolve` sends) on Node with `./ticket.sqlite` (`src/server.ts`). Its policy (`src/policy.ts`) checks 64-character lowercase hex bearer tokens in constant time and refuses inspection if `INSPECT_TOKEN` coincides with `TICKET_TOKEN`. Keep `INSPECT_TOKEN` off member machines.",
+          text: "[Ticket Alchemy](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy) adds two View projections, banner and status, and exposes them over WebSocket RPC. Run the server locally with SQLite. Give both clients the same member token and keep the inspection token on the server.",
         },
         {
           _tag: "Code",
@@ -230,13 +201,21 @@ export const gallery = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'When you are ready to move past local SQLite, `starters/ticket-alchemy/alchemy.run.ts` exports four typed deployment targets around the exact same `app` descriptor: `targets.local()` (local process + SQLite via `pnpm exec alchemy dev`), `targets.docker()` (generated Node container + PostgreSQL 18.4 on volume `ticket-pg18`, the default export), `targets.aws("desk.example.org")` (ECS Fargate + RDS), and `targets.fly("unique-app-name")` (Fly service + Fly Postgres). Review `pnpm run plan` before `pnpm exec alchemy deploy`, and see [Infrastructure as Effects](/docs/deployment/overview) for secret handling, gateways, and read-only inspection.',
+          text: "Choose a deployment target in `alchemy.run.ts` and review `pnpm run plan` before deploying. See [Infrastructure as Effects](/docs/deployment/overview) for gateway and secret configuration.",
         },
         {
-          _tag: "Callout",
-          tone: "note",
-          title: "Browser vs. server durability",
-          text: "`starters/browser-workbench` persists only to your browser origin's IndexedDB; clearing site data or browser eviction deletes it, and it has no cross-device sync. `starters/ticket-alchemy` persists to `./ticket.sqlite` locally or PostgreSQL 18.4 in Docker, AWS, and Fly, and separates member RPC views from operator storage inspection.",
+          _tag: "List",
+          ordered: false,
+          items: [
+            { lead: "Local", detail: "runs Node with SQLite in ticket.sqlite." },
+            {
+              lead: "Docker",
+              detail:
+                "is the default. It runs a Node container with PostgreSQL 18.4 on a persistent volume.",
+            },
+            { lead: "AWS", detail: "runs ECS Fargate with PostgreSQL 18.4 on RDS." },
+            { lead: "Fly", detail: "runs a Fly service with Fly Postgres pinned to major version 18." },
+          ],
         },
       ],
     },

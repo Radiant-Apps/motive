@@ -142,6 +142,7 @@ export function start(id: string, refund = false): Preview {
     return {
       id,
       refund,
+      report: explore(refund),
       run: Effect.runSync(Simulator.make(refund ? refunded.OrderChart : broken.OrderChart)),
     }
   const { chart, input, timers = {} } = simulations[id]!
@@ -166,11 +167,7 @@ export function actions({ id, run: { snapshot } }: Preview) {
 export function step(preview: Preview, action: string): Preview {
   const { id, run, refund } = preview
   if (action === "Reset") return start(id)
-  if (id === "stuck-order") {
-    if (action === "Refund") return start(id, !refund)
-    if (action === "Run") return { ...preview, report: explore(refund) }
-    return preview
-  }
+  if (id === "stuck-order") return action === "Refund" ? start(id, !refund) : preview
   const selected = actions(preview).find((a) => a.label === action && a.enabled)
   if (!selected) return preview
   const { tag, fields } = selected.command
