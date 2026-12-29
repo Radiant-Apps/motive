@@ -62,6 +62,7 @@ function json(h: UI, text: string) {
 }
 
 function payload(h: UI, data: ReturnType<typeof runReceipts>["birth"]["payload"], label: string) {
+  const tone = { ORIGINAL: "muted", TOMBSTONED: "warn", MATCH: "ok", DIFF: "error" }
   return h.div
     .class("dt-payload")
     .children(
@@ -72,12 +73,11 @@ function payload(h: UI, data: ReturnType<typeof runReceipts>["birth"]["payload"]
         .children(
           h.div
             .class("dt-line")
-            .children(
-              h.strong(label + " · SHA-256"),
-              badge(h, data.matches ? "MATCH" : "DIFF", data.matches ? "ok" : "error"),
-            ),
+            .children(h.strong(label + " · SHA-256"), badge(h, data.comparison, tone[data.comparison])),
           digest(h, data.digest),
-          !data.matches && h.div.class("dt-original").children("Original ", digest(h, data.baseline)),
+          data.comparison === "DIFF" &&
+            data.baseline &&
+            h.div.class("dt-original").children("Original ", digest(h, data.baseline)),
         ),
     )
 }
@@ -141,9 +141,9 @@ function receiptPanel(h: UI, { keyed, birth, input, commands }: ReturnType<typeo
                 outcome === "Conflict" ? "error" : outcome === "ReceiptExpired" ? "warn" : "ok",
               ),
               last?.replay && h.strong("CommandReceipt replay · #" + last.position),
+              outcome === "Handled" && !last?.replay && h.span("Recorded CommandReceipt."),
               outcome === "Conflict" && h.span("The content differs from the recorded send."),
-              outcome === "ReceiptExpired" &&
-                h.span("Only the tombstone remains. The digest below comes from your send history."),
+              outcome === "ReceiptExpired" && h.span("Tombstone retained. Late retry rejected."),
               !last &&
                 h.span(
                   now
@@ -193,13 +193,13 @@ function receiptPanel(h: UI, { keyed, birth, input, commands }: ReturnType<typeo
             .class("dt-result")
             .attr("role", "status")
             .children(
-              badge(h, input.birth.outcome, input.birth.payload.matches ? "ok" : "error"),
+              badge(h, input.birth.outcome, input.birth.outcome === "InputMismatch" ? "error" : "ok"),
               h.span(
-                input.birth.payload.matches
-                  ? birth === "start"
-                    ? "Saved the original birth digest."
-                    : "Same input as the first start."
-                  : "The array order changed.",
+                input.birth.outcome === "Started"
+                  ? "Saved the original birth digest."
+                  : input.birth.outcome === "AlreadyStarted"
+                    ? "Same input as the first start."
+                    : "The array order changed.",
               ),
               mono(h, "seq #" + input.seq),
             ),
@@ -224,18 +224,17 @@ const canonicalReceipts = instrument(
   receiptPanel,
 )
 
-function value(h: UI, text: string, label: string) {
-  if (text.length <= 32) return mono(h, text)
-  const preview = text.startsWith("mount:")
-    ? "…" + text.split("%2f").at(-1)?.split("/")[0] + "/…"
-    : text.startsWith('["Ref/v1"')
-      ? "Ref/v1 · " + text.split('"')[3] + "…"
-      : text.slice(0, 16) + "…"
+function identifier(h: UI, text: string) {
+  return h.span.class("dt-mono").children(text.split(/(?<=[:/.])/u).map((part) => h.span(part, h.wbr)))
+}
+function value(h: UI, text: string, label: string, previews: Record<string, string>) {
+  if (text.length <= 32) return identifier(h, text)
+  const preview = previews[text] ?? text.slice(0, 16) + "…"
   return h.details
     .class("dt-value")
     .children(
-      h.summary.attr("aria-label", label + " · " + preview).children(mono(h, preview)),
-      mono(h, text),
+      h.summary.attr("aria-label", label + " · " + preview).children(identifier(h, preview)),
+      identifier(h, text),
     )
 }
 const identityManifest = instrument(
@@ -275,8 +274,12 @@ const identityManifest = instrument(
             .attr("data-same", String(same))
             .children(
               h.strong(name),
-              h.div.class("dt-before").children(h.small("Baseline"), value(h, before, "Baseline " + name)),
-              h.div.class("dt-after").children(h.small("Selected"), value(h, after, "Selected " + name)),
+              h.div
+                .class("dt-before")
+                .children(h.small("Baseline"), value(h, before, "Baseline " + name, original.previews)),
+              h.div
+                .class("dt-after")
+                .children(h.small("Selected"), value(h, after, "Selected " + name, selected.previews)),
               badge(h, same ? "SAME" : "CHANGED", same ? "muted" : "warn"),
             ),
         ),

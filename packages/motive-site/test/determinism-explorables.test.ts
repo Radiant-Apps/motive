@@ -17,13 +17,16 @@ it("compares the exact wire input at birth, including array order", () => {
   const reordered = runReceipts("reorder")
   const swap = runReceipts("swap")
   expect(original.birth.outcome).toBe("Started")
+  expect(original.birth.payload.comparison).toBe("ORIGINAL")
+  expect(original.birth.payload.baseline).toBeUndefined()
   expect(original.birth.payload.digest).toMatch(/^[a-f0-9]{64}$/u)
   expect(reordered.birth.outcome).toBe("AlreadyStarted")
   expect(reordered.birth.payload.raw).not.toEqual(original.birth.payload.raw)
   expect(reordered.birth.payload.canonical).toEqual(original.birth.payload.canonical)
   expect(reordered.birth.payload.digest).toEqual(original.birth.payload.digest)
+  expect(reordered.birth.payload.comparison).toBe("MATCH")
   expect(swap.birth.outcome).toBe("InputMismatch")
-  expect(swap.birth.payload.matches).toBe(false)
+  expect(swap.birth.payload).toMatchObject({ comparison: "DIFF", baseline: original.birth.payload.digest })
   for (const run of [original, reordered, swap]) expect(run.seq).toBe(1)
 })
 
@@ -32,7 +35,7 @@ it("recovers the original position by address, even after the other placement ha
   expect(sent).toMatchObject({
     seq: 2,
     leaves: ["Legal.Approved", "Editorial.Waiting"],
-    last: { outcome: "Handled", replay: false, position: 2 },
+    last: { outcome: "Handled", replay: false, position: 2, payload: { comparison: "ORIGINAL" } },
     ledger: [
       { status: "Live", receipt: { contentDigest: sent.last!.payload.digest, expiresAt: 60_000 } },
       { status: "Empty" },
@@ -43,13 +46,18 @@ it("recovers the original position by address, even after the other placement ha
   expect(replay.last!.payload.digest).toBe(sent.last!.payload.digest)
   expect(replay).toMatchObject({
     seq: 2,
-    last: { outcome: "Handled", replay: true, position: 2 },
+    last: {
+      outcome: "Handled",
+      replay: true,
+      position: 2,
+      payload: { comparison: "MATCH", baseline: sent.last!.payload.digest },
+    },
     ledger: sent.ledger,
   })
   const conflict = runReceipts("start", [...replay.committed, "edit"])
   expect(conflict).toMatchObject({
     seq: 2,
-    last: { outcome: "Conflict", payload: { matches: false } },
+    last: { outcome: "Conflict", payload: { comparison: "DIFF", baseline: sent.last!.payload.digest } },
     ledger: sent.ledger,
     leaves: sent.leaves,
   })
@@ -57,11 +65,16 @@ it("recovers the original position by address, even after the other placement ha
   expect(other).toMatchObject({
     seq: 3,
     leaves: ["Legal.Approved", "Editorial.Approved"],
-    last: { outcome: "Handled", replay: false, position: 3 },
+    last: { outcome: "Handled", replay: false, position: 3, payload: { comparison: "ORIGINAL" } },
     ledger: [
       { receipt: { address: "Legal/Approve", key: "signoff-7" } },
       { receipt: { address: "Editorial/Approve", key: "signoff-7" } },
     ],
+  })
+  expect(other.last!.payload.baseline).toBeUndefined()
+  expect(runReceipts("start", [...other.committed, "editorial"]).last!.payload).toMatchObject({
+    comparison: "MATCH",
+    baseline: other.last!.payload.digest,
   })
   expect(runReceipts("start", [...other.committed, "legal"])).toMatchObject({
     seq: 3,
@@ -72,7 +85,7 @@ it("recovers the original position by address, even after the other placement ha
     expect(expired).toMatchObject({
       seq: 3,
       now: 61_000,
-      last: { outcome: "ReceiptExpired" },
+      last: { outcome: "ReceiptExpired", payload: { comparison: "TOMBSTONED", baseline: null } },
       leaves: other.leaves,
     })
     expect(expired.ledger.map((slot) => slot.status)).toEqual(["Tombstoned", "Tombstoned"])
@@ -110,10 +123,27 @@ it("compares real canonical manifests separately from ordered trace identities",
       expect(changed.includes(name)).toBe(id === "rename")
   }
   const named = inspectScenario("chart")
-  expect(named.verdict).toBe("New chart namespace")
-  expect(named.selected.values["Chart name"]).toBe("PartnerDesk")
+  expect(named.verdict).toBe("New state machine namespace")
+  expect(named.selected.values["State machine name"]).toBe("PartnerDesk")
   expect(named.selected.values["Child ID · Worker"]).not.toBe(values["Child ID · Worker"])
   expect(named.selected.values["State ID"]).not.toBe(values["State ID"])
+})
+
+it("distinguishes changed mounts and references before expanding the full values", () => {
+  for (const [id, owner, next] of [
+    ["rename", "Desk/Legal.Waiting", "Desk/Legal.Pending"],
+    ["stable", "desk-intake", "desk-intake"],
+    ["chart", "Desk/Legal.Waiting", "PartnerDesk/Legal.Waiting"],
+  ] as const) {
+    const { original, selected } = inspectScenario(id)
+    for (const name of ["Mount ID · Check", "Occurrence ref · Check"] as const) {
+      const before = original.previews[original.values[name]]
+      const after = selected.previews[selected.values[name]]
+      expect(before).toContain(owner)
+      expect(after).toContain(next)
+      expect(after === before).toBe(owner === next)
+    }
+  }
 })
 
 it("rearms both attempts through the kernel and keeps the invocation key", () => {
@@ -139,6 +169,7 @@ it("renders both instruments, lazy-loads the same lesson and indexes their outco
   expect(page.failures).toEqual([])
   expect(page.html).toContain('data-explorable="canonical-receipts"')
   expect(page.html).toContain('data-explorable="identity-manifest"')
+  expect(page.html).toContain(">ORIGINAL<")
   expect(page.html).toContain(runReceipts("start").birth.payload.digest.slice(0, 16))
   expect(page.html).toContain(inspectScenario("baseline").selected.values["Trace ruleDigest"])
   const browser = createBrowserCatalog()

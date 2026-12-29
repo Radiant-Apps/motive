@@ -1,10 +1,14 @@
 export const styles = `@layer site-components {
  @scope ([data-lesson="understand/determinism-canonical-ir-and-identity"]) {
+  .ms-lesson-intro .ms-eyebrow { display:none; }
   .ms-lesson-prose { max-inline-size: 56rem; }
   .ms-lesson-prose :is(.ms-inline-code,a) { overflow-wrap:anywhere; }
   .ms-lesson-prose .ms-inline-code { box-decoration-break:slice; }
   .ms-lesson-prose p a { padding-block:3px; }
   .ms-lesson-prose .ms-table-scroll :is(th,td) { min-inline-size:0; overflow-wrap:anywhere; }
+  @media (width >= 560px) {
+    .ms-table-scroll td[data-column="Sequence changes?"] {white-space:nowrap}
+  }
   .dt-instrument {
     container: dt / inline-size; --pad:clamp(12px,2vw,20px);
     background:var(--ms-surface); color:var(--ms-ink); box-shadow:var(--ms-shadow);
@@ -31,18 +35,22 @@ export const styles = `@layer site-components {
   }
   .dt-bar,.dt-result,.dt-json { padding:14px var(--pad); }
   .dt-bar {justify-content:space-between; border-block-end:1px solid var(--ms-hairline)}
-  .dt-modes {align-items:stretch; gap:5px; padding:4px; border-radius:calc(var(--ms-key) + 4px); background:var(--ms-well)}
+  .dt-modes {align-items:stretch; gap:5px; padding:4px; border:1px solid var(--ms-hairline); border-radius:calc(var(--ms-key) + 4px); background:var(--ms-well)}
   .dt-modes button {flex:auto}
   .dt-actions {display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; padding:var(--pad)}
   .dt-commands .dt-actions {grid-template-columns:repeat(6,minmax(0,1fr))}
   .dt-commands button {grid-column:span 2}
   .dt-commands button:nth-last-child(-n+2) {grid-column:span 3}
   .dt-instrument button {
-    color:var(--ms-ink); background:var(--ms-surface-raised); border:1px solid var(--ms-ink-muted);
+    color:var(--ms-ink); background:var(--ms-surface-raised); border:1px solid var(--ms-border);
     border-radius:var(--ms-key); min-block-size:40px; min-inline-size:32px;
     padding:7px 11px; font:560 14px/1.4 var(--ms-font); text-wrap:balance;
     box-shadow:var(--ms-key-shadow); white-space:normal;
   }
+  .dt-modes button[aria-pressed=false], .dt-bar button[data-command=reset-commands] {
+    border-color:transparent; background:transparent; box-shadow:none;
+  }
+  .dt-bar button[data-command=reset-commands] {color:var(--ms-ink-muted)}
   .dt-instrument button:enabled:not([aria-pressed=true]):is(:hover,:focus-visible) {background:var(--ms-accent-subtle); color:var(--ms-accent); border-color:currentColor}
   .dt-instrument button:disabled {border-style:dashed; color:var(--ms-ink-muted); box-shadow:none; background:var(--ms-well)}
   .dt-instrument button[aria-pressed=true] {background:var(--ms-accent); color:var(--ms-on-accent); border-color:var(--ms-accent)}
@@ -52,7 +60,7 @@ export const styles = `@layer site-components {
   .dt-instrument :is(button, summary):focus-visible {outline:2px solid var(--ms-accent); outline-offset:3px}
   .dt-instrument button:active {box-shadow:none}
   .dt-result {background:var(--ms-well); border-block:1px solid var(--ms-hairline)}
-  .dt-result > .dt-mono {margin-inline-start:auto}
+  .dt-result > .dt-mono {margin-inline-start:auto; white-space:nowrap}
   .dt-result .dt-badge {font-size:14px}
   .dt-payload,.dt-ledger {display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
   .dt-payload > div,.dt-slot {display:grid; align-content:start; gap:8px; padding:var(--pad)}
@@ -62,7 +70,7 @@ export const styles = `@layer site-components {
   .dt-ledger {border-block-end:1px solid var(--ms-hairline)}
   .dt-slot > :last-child {color:var(--ms-accent)}
   .dt-slot + .dt-slot,.dt-payload > div:nth-child(2) {border-inline-start:1px solid var(--ms-hairline)}
-  .dt-row {display:grid; grid-template-columns: 1.1fr 1fr 1fr 5.5rem; align-items:baseline; gap:8px 12px; padding:10px var(--pad)}
+  .dt-row {display:grid; grid-template-columns:minmax(10.5rem, .95fr) repeat(2,minmax(0,1.15fr)) 5.25rem; align-items:baseline; gap:8px 12px; padding:10px var(--pad)}
   .dt-row + .dt-row,.dt-json {border-block-start:1px solid var(--ms-hairline)}
   .dt-row > :last-child {justify-self:end}
   .dt-row[data-same=false] {background:var(--ms-warn-soft,var(--ms-well))}
@@ -99,7 +107,7 @@ export const styles = `@layer site-components {
   }
   @media (prefers-reduced-motion: reduce) { .dt-instrument button { transition:none; } }
   @media (forced-colors:active) {
-    .dt-instrument button {border-color:ButtonText}
+    .dt-instrument .dt-bar button,.dt-instrument button {border-color:ButtonText}
     .dt-instrument button[aria-pressed=true] {outline:2px solid Highlight; outline-offset:-4px}
     .dt-instrument :is(button,summary):focus-visible {outline-color:Highlight}
     .dt-instrument .dt-badge {border-color:CanvasText}

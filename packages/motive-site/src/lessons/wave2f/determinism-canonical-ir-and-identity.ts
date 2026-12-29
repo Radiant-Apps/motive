@@ -121,7 +121,7 @@ export const identity = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "When a receipt ages out (`receiptLifetimeMillis` in memory or `receiptTtlMs` in SQL storage), Motive keeps a tombstone for that key. A late retry fails with `ReceiptExpired` instead of executing a duplicate transition. Inspect the current snapshot before minting a new key. With `{ discard: true }`, a send returns on admission before execution, so a conflicting event can be dropped even though the send succeeded.",
+          text: "When a receipt ages out (`receiptLifetimeMillis` in memory or `receiptTtlMs` in SQL storage), Motive keeps a tombstone for that key. A late retry fails with `ReceiptExpired` instead of executing a duplicate transition. Inspect the current snapshot before minting a new key. With `{ discard: true }`, a send returns on admission before execution, so a conflicting event can be dropped even though admission succeeded.",
         },
         {
           _tag: "Code",
@@ -189,7 +189,7 @@ export const edited = new Approve({
           _tag: "Explorable",
           ...determinismExplorables.canonicalReceipts,
           outcome:
-            "Reordering object keys produces the exact same canonical JSON and SHA-256 digest (`AlreadyStarted` on `start` and `CommandReceipt` replay on keyed `send`), while reordering an array triggers `InputMismatch`, editing a keyed field fails with `Conflict`, reusing the key on `Editorial/Approve` succeeds in its own address scope, and retrying after TTL fails with `ReceiptExpired`.",
+            "Reordering object keys produces the exact same canonical JSON and SHA-256 digest (`AlreadyStarted` on `start` and `CommandReceipt` replay on keyed `send`), while reordering an array triggers `InputMismatch`, changing `revision` under the same key fails with `Conflict`, reusing the key on `Editorial/Approve` succeeds in its own address scope, and retrying after TTL fails with `ReceiptExpired`.",
         },
       ],
     },
@@ -255,7 +255,7 @@ export const edited = new Approve({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Given the same compiled program, prior `Frame`, stimulus, and `StepMeta` (including `receivedAt`), Motive's step kernel can reproduce the same decision. Keep guards, producers, and actions free of wall-clock calls, `Math.random()`, and I/O. Relative timers resolve their absolute millisecond `deadline` once from `meta.receivedAt` before commit and store that instant in the checkpoint, so a second runner taking over after a crash keeps the original deadline instead of starting a fresh ten minutes.",
+          text: "To reproduce a decision, give Motive’s step kernel the same compiled program, prior `Frame`, stimulus, and `StepMeta` (including `receivedAt`). The kernel options and external inputs must agree too. For example, `ownerEpoch` determines whether a delivery is stale, and Resource admission depends on the ledger and authorization policy. Keep guards, producers, and actions free of wall-clock calls, `Math.random()`, and I/O. Relative timers resolve their absolute millisecond `deadline` once from `meta.receivedAt` before commit and store that instant in the checkpoint, so a second runner taking over after a crash keeps the original deadline instead of starting a fresh ten minutes.",
         },
         {
           _tag: "Paragraph",
@@ -285,7 +285,7 @@ export const edited = new Approve({
           _tag: "Explorable",
           ...determinismExplorables.identityManifest,
           outcome:
-            "Reordering rules changes `ruleDigest` without changing `Migration.Manifest`. Renaming a state without `static stableId` shifts state and mount IDs and triggers `CheckpointIncompatible` (`ManifestMismatch`). `static stableId` keeps state and mount IDs stable while path changes still require migration. `Statechart.named` moves default identities to a new chart namespace. Retrying increments `attempt` and changes `child-...` and grant IDs while keeping default Activity `idempotencyKey` stable.",
+            "Reordering rules changes `ruleDigest` without changing `Migration.Manifest`. Renaming a state without `static stableId` shifts state and mount IDs and triggers `CheckpointIncompatible` (`ManifestMismatch`). `static stableId` keeps state and mount IDs stable while path changes still require migration. `Statechart.named` moves default identities to a new state machine namespace. Retrying increments `attempt` and changes `child-...` and grant IDs while keeping default Activity `idempotencyKey` stable.",
         },
         {
           _tag: "Paragraph",

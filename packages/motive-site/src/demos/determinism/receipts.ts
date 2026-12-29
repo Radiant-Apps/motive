@@ -54,11 +54,19 @@ export type Birth = keyof typeof inputs
 export type Action = keyof typeof commands | "advance"
 const lifetime = 60_000
 
-function describe(raw: unknown, original: unknown) {
+// No baseline on first use. A tombstone retains no digest to compare.
+function describe(raw: unknown, baseline?: string | null) {
   const canonical = ResourceProtocol.canonical(raw)
   const digest = Identity.digest(canonical)
-  const baseline = Identity.digest(ResourceProtocol.canonical(original))
-  return { raw: JSON.stringify(raw), canonical, digest, baseline, matches: digest === baseline }
+  const comparison =
+    baseline === undefined
+      ? "ORIGINAL"
+      : baseline === null
+        ? "TOMBSTONED"
+        : digest === baseline
+          ? "MATCH"
+          : "DIFF"
+  return { raw: JSON.stringify(raw), canonical, digest, baseline, comparison } as const
 }
 
 // Rebuild just the committed sends and the clock jump. Even after hundreds
@@ -89,19 +97,18 @@ export function runReceipts(birth: Birth, actions: readonly Action[] = []) {
       const send = (raw: typeof legal) => Effect.result(engine.send(chart.name, id, raw))
       function* apply(action: keyof typeof commands) {
         const raw = commands[action]
-        const payload = describe(raw, sent.get(raw._tag) ?? raw)
         const answer = yield* send(raw)
         if (Result.isFailure(answer))
-          return { payload, outcome: answer.failure._tag, position: undefined, replay: false }
+          return { raw, outcome: answer.failure._tag, position: undefined, replay: false }
         const ack = answer.success
         if (ack.outcome !== "Handled")
-          return { payload, outcome: ack.outcome, position: undefined, replay: false }
+          return { raw, outcome: ack.outcome, position: undefined, replay: false }
         const replay = "contentDigest" in ack
         if (!replay) {
           committed.push(action)
           sent.set(raw._tag, raw)
         }
-        return { payload, outcome: ack.outcome, position: ack.position.seq, replay }
+        return { raw, outcome: ack.outcome, position: ack.position.seq, replay }
       }
       let last
       for (const action of actions) {
@@ -128,11 +135,25 @@ export function runReceipts(birth: Birth, actions: readonly Action[] = []) {
         }),
       )
       const snapshot = yield* engine.snapshot(chart.name, id)
+      const event = last?.raw
+      const slot = ledger.find((entry) => entry.address === event?._tag && entry.key === event.request)
+      const baseline =
+        slot?.status === "Tombstoned"
+          ? null
+          : slot?.status === "Live" && (last?.replay || last?.outcome === "Conflict")
+            ? slot.receipt.contentDigest
+            : undefined
       return {
-        birth: { outcome, payload: describe(inputs[birth], inputs.start) },
+        birth: {
+          outcome,
+          payload: describe(
+            inputs[birth],
+            birth === "start" ? undefined : Identity.digest(ResourceProtocol.canonical(inputs.start)),
+          ),
+        },
         now,
         committed,
-        last,
+        last: last && { ...last, payload: describe(last.raw, baseline) },
         ledger,
         seq: snapshot.seq,
         leaves: snapshot.configuration.filter((path) => path.includes(".")),

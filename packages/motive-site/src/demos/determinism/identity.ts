@@ -25,7 +25,7 @@ export const scenarios = {
   rules: "Reorder rules",
   rename: "Rename state (no stableId)",
   stable: "Rename state (with stableId)",
-  chart: "Rename chart (Statechart.named)",
+  chart: "Rename state machine (Statechart.named)",
   retry: "Retry (attempt 1 → 2)",
 }
 export type Scenario = keyof typeof scenarios
@@ -150,7 +150,7 @@ function inspect(program: ReturnType<typeof desk>, pinned: boolean, retrying: bo
   const mount = program.mounts[activity.mount]!
   const { ref, attempt } = activity
   const values = {
-    "Chart name": manifest.name,
+    "State machine name": manifest.name,
     "State path": state.path,
     "State ID": state.id,
     "Mount ID · Check": mount.id,
@@ -171,7 +171,14 @@ function inspect(program: ReturnType<typeof desk>, pinned: boolean, retrying: bo
     event: Approve.make({}),
   })
   const approved = approval.snapshot.configuration.find((path) => path.startsWith("Legal."))!
-  return { values, canonical, approved }
+  // Use the mount's durable owner, since its display path can change
+  // independently of the mount and occurrence (the pinned rename).
+  const owner = state.id.replace(/^state:/u, "")
+  const previews: Record<string, string> = {
+    [mount.id]: owner + "/…",
+    [ref]: "Ref/v1 · " + (pinned ? manifest.name + "/" : "") + owner,
+  }
+  return { values, canonical, approved, previews }
 }
 
 const baseline = desk("baseline")
@@ -190,8 +197,8 @@ export function inspectScenario(id: Scenario) {
   const a = original.values
   const b = selected.values
   const verdict =
-    a["Chart name"] !== b["Chart name"]
-      ? "New chart namespace"
+    a["State machine name"] !== b["State machine name"]
+      ? "New state machine namespace"
       : original.canonical !== selected.canonical
         ? "CheckpointIncompatible (ManifestMismatch)"
         : a["Trace ruleDigest"] !== b["Trace ruleDigest"]
