@@ -2305,3 +2305,53 @@ it("hydrates Timer.Done with an armed timer and keeps each mode independent", as
   expect(armed()).toContain("gen 2")
   expect(primary()).toBe("Advance")
 })
+
+it("hydrates the recursive overview and steps a refusal and both replies without a fourth birth", async () => {
+  const browser = createBrowserCatalog()
+  const id = "recursive-systems/overview"
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "recursive-systems", slug: "overview" } }),
+  )!()
+  const item = browser.catalog.getLesson(id)!
+  expect(item).toBe(lesson(id))
+  expect(item).toMatchObject({ pageLayout: "hub", beats: [], exercises: [] })
+  const initial = (await render(item)).host
+  expect(initial.querySelector(".ms-eyebrow, .ms-lesson-stage, .ms-exercises")).toBeNull()
+  expect(initial.querySelectorAll(".ro-node")).toHaveLength(3)
+  expect(initial.querySelector(".ro-status")?.textContent).toContain("capped: false")
+  expect(initial.querySelectorAll("#choose-the-boundary tbody tr")).toHaveLength(5)
+  const links = initial.querySelectorAll("#where-to-go-next table a")
+  expect(links).toHaveLength(5)
+  for (const link of links) expect(link.textContent).not.toMatch(/[`*]/u)
+  const { host, click, get } = await mount(item, browser.catalog)
+  const status = () => get(".ro-status").textContent
+  const act = (command: string) => click('.ro-instrument [data-command="' + command + '"]')
+  const count = () => host.querySelectorAll(".ro-node").length
+  expect(get('[data-command="next"]').hasAttribute("disabled")).toBe(true)
+  act("cap-caught")
+  await expect.poll(status).toContain("capped: true")
+  expect(get(".ro-refusal").textContent).toContain("Scheduled births: 0")
+  act("step")
+  await expect.poll(count).toBe(1)
+  expect(status()).toContain("Running")
+  expect(get('.ro-state[aria-current="true"]').dataset.state).toBe("Delegating")
+  act("next")
+  await expect.poll(count).toBe(2)
+  act("next")
+  await expect.poll(count).toBe(3)
+  expect(get(".ro-refusal").textContent).toContain("childOption: None")
+  act("next")
+  await expect.poll(status).toContain("1 / 3")
+  act("run")
+  await expect.poll(status).toContain("refused:TaskNode@3/2")
+  expect(get('[data-command="run"]').hasAttribute("disabled")).toBe(true)
+  act("base")
+  await expect.poll(status).toContain("capped: false")
+  expect(host.querySelector(".ro-refusal")).toBeNull()
+  act("cap-unhandled")
+  await expect.poll(status).toContain("Escalated · RecursiveDepthExceeded")
+  expect(count()).toBe(3)
+  act("reset")
+  await expect.poll(status).toContain("capped: false")
+  expect(get('.ro-scenarios [aria-pressed="true"]').textContent).toBe("Base case (stop at 2)")
+})

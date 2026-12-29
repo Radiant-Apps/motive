@@ -23,6 +23,7 @@ import { fixedFamilies } from "./wave2c/fixedFamilies.js"
 import { dynamicFamilies } from "./wave2c/dynamicFamilies.js"
 import { wave2cLessons } from "./wave2c/index.js"
 import { resourceOverview } from "./wave2d/resourceOverview.js"
+import { recursiveOverview } from "./wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "./wave2d/mutuallyRecursiveGroups.js"
 import { recursiveResourcePropagation } from "./wave2d/recursiveResourcePropagation.js"
 import { wave2dLessons } from "./wave2d/index.js"
@@ -52,6 +53,7 @@ const publications = [
   defectDispositions,
   dynamicFamilies,
   resourceOverview,
+  recursiveOverview,
   mutuallyRecursiveGroups,
   recursiveResourcePropagation,
   ...wave2dLessons,

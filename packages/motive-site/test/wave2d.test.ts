@@ -17,6 +17,7 @@ import { expect, expectTypeOf, it, onTestFinished } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { resourceOverview } from "../src/lessons/wave2d/resourceOverview.js"
+import { recursiveOverview } from "../src/lessons/wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
 import { recursiveResourcePropagation } from "../src/lessons/wave2d/recursiveResourcePropagation.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
@@ -122,7 +123,7 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical seventeen lessons and forty-nine browser programs in reading order", () => {
+it("publishes the canonical sixteen lessons and forty-eight browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
   expect(resourceOverview.examples).toMatchObject([
     { id: "resource-boundaries-01", filename: "thread.ts", sourceCode: overview01, mode: "browser" },
@@ -155,7 +156,6 @@ it("publishes the canonical seventeen lessons and forty-nine browser programs in
     "expiration-and-acknowledgement-02",
     "expiration-and-acknowledgement-03",
     "expiration-and-acknowledgement-04",
-    "recursive-systems-01",
     "statechart-contract-01",
     "statechart-contract-02",
     "statechart-contract-03",
@@ -255,7 +255,12 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2d-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
-    for (const { lesson } of [...wave2dLessons, mutuallyRecursiveGroups, recursiveResourcePropagation])
+    for (const { lesson } of [
+      ...wave2dLessons,
+      recursiveOverview,
+      mutuallyRecursiveGroups,
+      recursiveResourcePropagation,
+    ])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -815,21 +820,6 @@ for (const { example, beat } of programs) {
   })
 }
 
-it("varies width, permits and authority independently at both depth limits", () => {
-  expect(inspect("tree01", "width")).toMatchObject({ Workers: "3", Waiting: "0", Denied: "1" })
-  expect(inspect("tree01", "width scope")).toMatchObject({ Workers: "3", Waiting: "1", Denied: "0" })
-  expect(inspect("tree01", "width scope capacity")).toMatchObject({
-    Workers: "3",
-    Waiting: "0",
-    Denied: "0",
-  })
-  expect(inspect("tree01", "width depth")).toMatchObject({ Workers: "7", Waiting: "1", Denied: "2" })
-  expect(inspect("tree01", "width depth capacity scope")).toMatchObject({
-    Workers: "7",
-    Waiting: "2",
-    Denied: "0",
-  })
-})
 it("checks the early handle and prevents mismatched or repeated closure", () => {
   expect(inspect("contract01", "close")).toMatchObject({
     "Before closure": "as, batch, each, events, depth",

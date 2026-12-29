@@ -10,13 +10,11 @@ import { expiry } from "./expiry.js"
 import { sources } from "./sources.js"
 import { recursion } from "./recursion.js"
 import { restart } from "./restart.js"
-import { propagation } from "./propagation.js"
 import { placements } from "./placements.js"
 import { factories } from "./factories.js"
 const labs = {
   ...recursion,
   ...restart,
-  ...propagation,
   ...placements,
   ...factories,
   ...inputs,
@@ -761,58 +759,6 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
         prompt: "Publish, reach the deadline, republish, and deliver the held `Expire`.",
         expected: "`Without check` is `Empty` and `With check` is `code-1`.",
         check: shows({ "Without check": "Empty", "With check": "code-1" }),
-      },
-    ],
-  }),
-  page({
-    id: "recursive-systems/overview",
-    title: "Recursive Systems",
-    deck: "Bound recursive machine trees with four independent limits: depth (maximumDepth), fan-out breadth, pool capacity, and resource attenuation.",
-    summary:
-      "Adjust depth, breadth, capacity, and scope prefix on one recursive WorkNode definition and watch active, waiting, and denied leaves respond.",
-    keywords: ["maximumDepth", "breadth", "capacity", "attenuation"],
-    symbols: ["Statechart.contract", "Resource.Capacity", ".attenuate"],
-    diagnostics: [],
-    proseSections: [
-      {
-        id: "tree-boundary",
-        heading: "Four independent limits",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "The root `WorkNode` starts at depth `0`. Each branch chooses its own child count (breadth), and only leaf nodes request permits from the pool. `maximumDepth` bounds nesting depth alone; unauthorized keys fail even on an empty pool, and raising capacity only unblocks authorized leaves.",
-          },
-        ],
-      },
-    ],
-    boundaryCards: [
-      {
-        title: "Static definition vs. runtime instance tree",
-        columns: [
-          {
-            title: "Definition Graph",
-            items: ["One `Owner` and one `WorkNode`", "One `Descendants` family referencing `WorkNode`"],
-          },
-          {
-            title: "Runtime Instance Tree",
-            items: [
-              "A distinct instance ID for every spawned child",
-              "Each node maintains its own state, work, and terminal result",
-            ],
-          },
-        ],
-        caption: "`maximumDepth` limits chain length; breadth limits sibling count per parent.",
-      },
-    ],
-    steps: [
-      {
-        program: "tree01",
-        title: "Vary depth, breadth, capacity, and scope",
-        body: "Each control rebuilds the tree (`/root/0` is the root worker's first child). Set breadth to `2`, allow both keys in the scope, and check how many leaves queue before raising capacity.",
-        focus: ["recursive: { maximumDepth", "length: breadth", "capacity: Resource", "Slot, prefix"],
-        prompt: "Keep depth `1` and `1` permit while allowing both keys across `2` branches.",
-        expected: "`Workers` is `3`, `Waiting` is `1`, and `Denied` is `0`.",
-        check: shows({ Workers: "3", Waiting: "1", Denied: "0" }),
       },
     ],
   }),
