@@ -2,7 +2,7 @@
 
 Ticket 42 starts unassigned. Assign it to Sam and read the banner at the position the server just acknowledged. Leave the connection open and reassign the ticket from another client. Both clients see the change.
 
-This starter uses Motive 0.1.1, Effect 4.2.1 and Alchemy 2.0.0-beta.88. Copy this directory, including its `.gitignore`, outside the workspace and use Node 24.12 or later, pnpm 12.25.1 and a registry with the pinned packages.
+This starter uses Motive 0.1.2, Effect 4.2.1 and Alchemy 2.0.0-beta.88. Copy this directory, including its `.gitignore`, outside the workspace and use Node 24.12 or later, pnpm 12.25.1 and a registry with the pinned packages.
 
 ## Start the standalone server
 

@@ -343,7 +343,7 @@ it("grows the voice call from six lines to twelve focused excerpts with a runnab
 
 it("lists the voice call dependencies once on the first line of the full program", () => {
   const program = catalog.getPlaygroundExample("call-12")!.sourceCode
-  const install = "// pnpm add @radiantops/motive@0.1.1 effect@4.2.1 @effect/platform-node@4.2.1"
+  const install = "// pnpm add @radiantops/motive@0.1.2 effect@4.2.1 @effect/platform-node@4.2.1"
   expect(program.split("\n")[0]).toBe(install)
   expect(program.match(/\/\/ pnpm add /gu)).toHaveLength(1)
 })

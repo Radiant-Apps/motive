@@ -1421,7 +1421,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
             _tag: "Callout",
             tone: "note",
             title: "Equal Component root names are valid",
-            text: "Placing one Component twice, or mounting two separately constructed definitions under distinct qualified placement tags, is valid in 0.1.1. Collisions occur only when state tags, event addresses, or Activity definitions conflict.",
+            text: "Placing one Component twice, or mounting two separately constructed definitions under distinct qualified placement tags, is valid in 0.1.2. Collisions occur only when state tags, event addresses, or Activity definitions conflict.",
           },
         ],
       },

@@ -10,15 +10,15 @@
     "start": "vite preview"
   },
   "dependencies": {
-    "@radiantops/motive": "0.1.1",
-    "@radiantops/motive-browser": "0.1.1",
-    "@radiantops/motive-layout-elkjs": "0.1.1",
-    "@radiantops/motive-ui": "0.1.1",
-    "@radiantops/motive-workbench": "0.1.1",
+    "@radiantops/motive": "0.1.2",
+    "@radiantops/motive-browser": "0.1.2",
+    "@radiantops/motive-layout-elkjs": "0.1.2",
+    "@radiantops/motive-ui": "0.1.2",
+    "@radiantops/motive-workbench": "0.1.2",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@radiantops/motive-lint": "0.1.1",
+    "@radiantops/motive-lint": "0.1.2",
     "typescript": "7.0.2",
     "vite": "8.4.2"
   },
