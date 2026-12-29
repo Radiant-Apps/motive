@@ -1,5 +1,6 @@
 import { explorables } from "../../demos/ObservabilityHubExplorables.js"
 import { defineLesson } from "../authoring.js"
+import { explorer } from "./explorer.js"
 import { valueOf } from "../runtime.js"
 import { CaptureChart } from "./charts/capture.js"
 import { FulfillmentChart } from "./fulfillment.js"
@@ -394,7 +395,7 @@ export const traceOrder = Effect.gen(function* () {
         title: "Keep diagram build, head, and step consistent",
         chart: TicketChart,
         source: ticket,
-        createRuntime: inspectTicket(false),
+        createRuntime: inspectTicket,
         body: "Hold step `#2` while Tab B adds a note (`#3`), then load a different chart build also named `Ticket`. Refresh to assemble a matching head, step, and exported diagram artifact at `#3`.",
         focus: [
           "ReadModel.projectStatechart",
@@ -568,69 +569,5 @@ export const tracing = [
       },
     ],
   }),
-  page({
-    section,
-    slug: "explorer",
-    title: "Explorer",
-    chart: TicketChart,
-    companionScenario: "ticket",
-    deck: "Pin a historical step in Workbench while live commits continue, fork a simulation from that pin, and return cleanly to the live head.",
-    summary: "Separate the live head, pinned inspection cursor, and simulation fork on Ticket 42.",
-    keywords: ["Workbench", "ELK", "pin", "history", "diff", "fork"],
-    symbols: ["WorkbenchChart", "Scrubber.createForkSession", "Simulator.fromSnapshot"],
-    diagnostics: ["ReadModelProjectionError"],
-    steps: [
-      {
-        title: "Track live head, pinned step, and simulation fork separately",
-        source:
-          ticket +
-          `
-export const alternate = Effect.gen(function* () {
-  const { client } = yield* assignedTicket
-  const pinned = yield* client.snapshot
-  yield* client.send.AddNote({ text: "Called" })
-  const branch = yield* Simulator.fromSnapshot(TicketChart, pinned)
-  const resolved = Result.getOrThrow(branch.send(Resolve.make({})))
-  return { pinned, hypothetical: resolved.snapshot, live: yield* client.snapshot }
-}).pipe(Effect.provide(live), Effect.scoped)
-`,
-        createRuntime: inspectTicket(true),
-        body: "Pin `#2`, let Tab B commit a private note to advance the live ticket to `#3`, then fork from `#2` and resolve the fork while leaving both the pin and the live instance untouched.",
-        focus: ["Simulator.fromSnapshot(TicketChart", "branch.send(Resolve", "const pinned ="],
-        prompt:
-          "Resolve the simulation fork while keeping the live ticket assigned at `#3` and the pin at `#2`.",
-        expected: "`Live` is `Assigned #3`, `Selection` is `Pinned #2`, and `Fork` is `Resolved #3`.",
-        check: shows({ Live: "Assigned #3", Selection: "Pinned #2", Fork: "Resolved #3" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "arrival",
-        heading: "Workbench architecture and layout synchronization",
-        blocks: [
-          paragraph(
-            "Open `/workbench?scenario=ticket`. On your first visit, the live ticket is `Assigned` at `#4`. Follow `Assign` at `#2`, `Pause` at `#3`, and `Resume` at `#4` to see how history restores Sam Rivera as the assignee. This ticket accepts `Resolve` with a nonempty `summary` and has no `AddNote` command.",
-          ),
-          paragraph(
-            "Workbench waits for initial recovery before painting the first frame, keeps the previous valid view visible while a new selection loads, and tags ELK layout requests by generation so stale layouts cannot overwrite newer selections.",
-          ),
-          paragraph(
-            "`WorkbenchChart` coordinates five parallel regions: `Selection` (timeline cursor), `Availability` (catch-up/reconnection), `DiagramView` (focus), `DiagramPaint` (model vs. observed paint), and `Inspector` (`State`, `Diff`, or `JSON`, alongside local Lint).",
-          ),
-        ],
-      },
-      {
-        id: "pin",
-        heading: "Pinning history and forking simulations",
-        blocks: [
-          paragraph(
-            "Pin `#2` and choose `Fork Here`. In the fork, select `Resolve`, enter `Fixed` for `summary`, and choose `Send to fork`. The fork reaches `Resolved` while the live ticket stays `Assigned` at `#4`. Close the fork and choose `Live` to follow the head again.",
-          ),
-          paragraph(
-            "`Scrubber.createForkSession` builds an isolated `Simulator` from the selected snapshot when the executable chart for that revision is available (an exported diagram alone cannot run transitions). Fork commands never touch the live instance.",
-          ),
-        ],
-      },
-    ],
-  }),
+  explorer,
 ]

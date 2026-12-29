@@ -688,6 +688,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
         lesson.id === "operations/incidents-and-parking" ||
         lesson.id === "observability/overview" ||
         lesson.id === "observability/inspect-an-instance" ||
+        lesson.id === "observability/explorer" ||
         lesson.id === "recursive-systems/mutually-recursive-groups" ||
         lesson.id === "recursive-systems/recursive-resource-propagation" ||
         lesson.id === "data-and-queries/query-option" ||

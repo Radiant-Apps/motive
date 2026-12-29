@@ -40,7 +40,8 @@ function blockView<Msg>(
     if (
       lessonId === "operations/overview" ||
       lessonId === "state-modeling/chart-and-instance" ||
-      lessonId === "lint/overview"
+      lessonId === "lint/overview" ||
+      lessonId === "observability/explorer"
     )
       return renderInline(h, text, "identifiers")
     if (lessonId === "versioning-and-migrations/migrations" || lessonId === "events-and-transitions/on")
@@ -202,6 +203,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "multiplicity/fixed-families" &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
+                  lesson.id !== "observability/explorer" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&
                   lesson.id !== "recursive-systems/recursive-resource-propagation" &&
                   lesson.id !== "data-and-queries/query-option" &&

@@ -66,8 +66,10 @@ export function scrollRegion<Msg>(h: SiteView<Msg>, selection: string) {
 }
 
 /** Prefer identifier boundaries to a break in the middle of a word. */
-export function breakIdentifier<Msg>(h: SiteView<Msg>, value: string) {
-  return value.split(/(?<=[./_:,(-])/u).flatMap((part, index) => (index ? [h.wbr, part] : [part]))
+export function breakIdentifier<Msg>(h: SiteView<Msg>, value: string, camelCase = false) {
+  return value
+    .split(camelCase ? /(?<=[./_:,(-])|(?<=[a-z])(?=[A-Z])/u : /(?<=[./_:,(-])/u)
+    .flatMap((part, index) => (index ? [h.wbr, part] : [part]))
 }
 
 /** Give long identifiers break points without changing the text readers copy. */
@@ -107,7 +109,7 @@ export function renderInline<Msg>(
       const breaks = qualified ? /(?<=\.)(?=[A-Za-z_$])/u : identifier ? /(?<=[a-z])(?=[A-Z])/u : /(?<=\()/u
       const content =
         wrap === "identifiers" && code.length > 18 && !identifier
-          ? breakIdentifier(h, code)
+          ? breakIdentifier(h, code, true)
           : !qualified && code.length < 28
             ? code
             : code.split(breaks).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
