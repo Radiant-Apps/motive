@@ -192,6 +192,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 !lesson.opening &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
+                  lesson.id !== "recursive-systems/mutually-recursive-groups" &&
                   !isAtlas &&
                   (layout !== "hub" || section.title !== lesson.title) &&
                   h.div.class("ms-eyebrow").children(section.title),

@@ -112,7 +112,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["recursive-systems/statechart-contract", 4],
   ["recursive-systems/depth-and-recursion-queries", 3],
   ["recursive-systems/child-lifecycle-and-restart", 3],
-  ["recursive-systems/mutually-recursive-groups", 3],
+  ["recursive-systems/mutually-recursive-groups", 0],
   ["recursive-systems/recursive-resource-propagation", 3],
   ["components/component-definitions-and-placements", 3],
   ["components/repeated-placements-and-occurrence-identity", 3],
@@ -214,7 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(285)
+  expect(programIds).toHaveLength(282)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {

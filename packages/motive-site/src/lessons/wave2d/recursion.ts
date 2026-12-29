@@ -1,4 +1,4 @@
-import { Query, Statechart, type Frame } from "@radiantops/motive"
+import { Query, type Frame } from "@radiantops/motive"
 import { Identity, type ResourceProtocol } from "@radiantops/motive/driver"
 import { Exit, Option } from "effect"
 import { readout } from "../runtime.js"
@@ -10,9 +10,6 @@ import * as returned from "./charts/contract04.js"
 import * as wrapped from "./charts/depth01.js"
 import * as bounded from "./charts/depth02.js"
 import * as fence from "./charts/depth03.js"
-import * as pair from "./charts/mutual01.js"
-import * as detour from "./charts/mutual02.js"
-import * as loop from "./charts/mutual03.js"
 
 export function enact(
   parent: Frame,
@@ -203,92 +200,6 @@ const depth03 = lab(fence.chart, () => {
     }
   }
 })
-const mutual01 = lab(
-  pair.chart,
-  () => {
-    const run = new Run(pair.chart)
-    let result = "Unchecked"
-    const cases: Record<string, unknown[]> = {
-      empty: [{ recursive: pair.recursive, members: {} }, () => ({})],
-      omit: [{ recursive: pair.recursive, members: pair.members }, () => ({})],
-      swap: [
-        { recursive: pair.recursive, members: pair.members },
-        () => ({ Planner: pair.group.Executor, Executor: pair.group.Planner }),
-      ],
-      negative: [{ recursive: { maximumDepth: -1 }, members: pair.members }, () => ({})],
-    }
-    return () => ({
-      run,
-      controls: Object.entries(cases).map(([id, args], i) =>
-        control(id, ["Empty group", "Omit closures", "Swap charts", "Set depth to −1"][i]!, true, () => {
-          result = law(() => Reflect.apply(Statechart.contract, Statechart, args))
-        }),
-      ),
-      rows: [
-        readout("Members", Object.keys(pair.members).join(" ↔ ")),
-        readout("Shared limit", pair.recursive.maximumDepth),
-        readout("Group check", result),
-      ],
-    })
-  },
-  [pair.group.Executor],
-)
-const mutual02 = lab(
-  detour.chart,
-  () => {
-    const run = new Run(detour.chart)
-    let child: Frame | undefined
-    return () => ({
-      run,
-      controls: [
-        control("direct", "Direct edge", true, () => {
-          child = enact(run.snapshot, detour.group.Executor, 1).snapshot
-        }),
-        control("wrap", "Via Wrapper", true, () => {
-          child = enact(enact(run.snapshot, detour.wrapper).snapshot, detour.group.Executor).snapshot
-        }),
-      ],
-      rows: [
-        readout("Route", names(child ?? run.snapshot)),
-        readout("Group depth", child?.facets.depth ?? 0),
-        readout("Ancestry depth", child?.facets.ancestors.length ?? 0),
-      ],
-    })
-  },
-  [detour.group.Executor, detour.wrapper],
-)
-
-const mutual03 = lab(
-  loop.chart,
-  () => {
-    const run = new Run(loop.group.Planner)
-    const chain = [run.snapshot]
-    return () => {
-      const last = chain.at(-1)!
-      return {
-        run,
-        controls: [
-          control(
-            "next",
-            "Enact " + (chain.length === 1 ? "Executor" : "Planner"),
-            !!last.children.length,
-            () => {
-              chain.push(
-                enact(last, chain.length === 1 ? loop.group.Executor : loop.group.Planner).snapshot,
-              )
-            },
-          ),
-        ],
-        rows: [
-          readout("Lineage", names(last)),
-          readout("Group depth", chain.map((f) => f.facets.depth).join(" → ")),
-          readout("Instances", new Set(chain.map((f) => f.instanceId)).size),
-        ],
-      }
-    }
-  },
-  [loop.group.Executor],
-)
 export const recursion = {
   contract01,
   contract02,
@@ -297,7 +208,4 @@ export const recursion = {
   depth01,
   depth02: lineage(bounded),
   depth03,
-  mutual01,
-  mutual02,
-  mutual03,
 }
