@@ -9,9 +9,9 @@ export const explorer = defineLesson({
   examplePrefix: "explorer",
   beats: [],
   exercises: [],
-  deck: "Inspect a live state machine with synchronized diagrams, time-travel pinning, honest retention diffs, and side-effect-free simulation forks.",
+  deck: "Inspect a live state machine and try a different outcome from a past step.",
   summary:
-    "Pin a retained step on Ticket T-42 while live commits continue, check State/Diff/JSON views across a missing predecessor boundary, and fork an isolated Simulator branch without touching live state.",
+    "Pin a step on Ticket T-42, see how missing history affects the inspector, and compare a simulation fork with the live ticket.",
   keywords: ["Workbench", "Explorer", "pin", "scrubber", "diff", "predecessor", "fork", "ELK", "shortcuts"],
   symbols: [
     "WorkbenchChart",
@@ -30,27 +30,23 @@ export const explorer = defineLesson({
   proseSections: [
     {
       id: "pin-inspect-fork",
-      heading: "Pin a step, inspect the diff, and fork safely",
+      heading: "Who had the ticket at #2?",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Open [Ticket in the Workbench](/workbench?scenario=ticket). On your first visit, T-42 is at #4. It started Unassigned at #1, took Assign to Sam Rivera at #2, then Pause at #3. Resume at #4 restored Sam from deep history.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "While you follow the head (LIVE), every commit updates the diagram, timeline, and inspector. Pin #2 below and try Reassign (Ada), an extra command in this example. The live head advances to #5 while you stay at #2, now three steps back. Drop the predecessor to see what the diff can still tell you, then fork from #2 to try Resolve.",
+          text: "Pin #2, when Sam took the ticket. Choose Assign (Ada) to advance the live ticket to #5. Fork at #2 and try Resolve.",
         },
         {
           _tag: "Explorable",
           ...explorerWorkbench,
           outcome:
-            "Pinning #2 on Ticket T-42 keeps the State, Diff, and JSON inspector anchored while live commands advance the head. Removing the #1 predecessor marks facet changes unavailable instead of showing an empty diff. Forking from #2 runs Resolve in an isolated Simulator without changing the live instance.",
+            "Pinning #2 keeps Sam Rivera in the inspector while Assign (Ada) changes the live ticket. Withholding the predecessor leaves #1 selectable but omits it from the comparison, so facet changes are unknown. Resolving the fork at #2 closes the simulated ticket with Sam as the assignee.",
         },
       ],
     },
     {
       id: "inspector-and-boundaries",
-      heading: "State, Diff, and JSON views and missing predecessors",
+      heading: "State, Diff, and JSON views across retention boundaries",
       blocks: [
         {
           _tag: "Paragraph",
@@ -75,11 +71,19 @@ export const explorer = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Selecting, scrubbing, or releasing a retained step switches the inspector to Diff automatically. Clicking any state or transition opens the Anatomy overlay above the tabs without moving your timeline cursor, and the local Lint tab shows static style diagnostics for the chart.",
+          text: "In Workbench, `k`, `j`, and `Home` move through the timeline and keep your current inspector tab. Selecting a row explicitly, previewing a step, or releasing the scrubber below the live head switches to Diff. Click a state or transition to open Anatomy without moving the cursor.",
         },
         {
           _tag: "Paragraph",
-          text: 'Diffing facets requires the exact `seq - 1` row. At step #1, or whenever retention pruning removes the predecessor of a pinned step, `ReadModel.projectInspection` sets `views.step.result.predecessorAvailable` to `false` and returns no facet diffs. The UI renders "Exact predecessor unavailable. Facet changes cannot be determined." instead of pretending nothing changed. If pruning passes the pinned sequence itself, Workbench drops the pin and returns to `FollowingHead` with a truncation notice.',
+          text: 'The Lint tab shows chart diagnostics when the host supplies them. In the Ticket Workbench it reads "No lint results supplied."',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Diff compares a step with the row immediately before it. At #1, or when retention has removed that row, `ReadModel.projectInspection` sets `views.step.result.predecessorAvailable` to `false`. The list of facet changes is empty because the comparison is unavailable. Try withholding #1 from the diff at #2 above. You can still select #1.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "If pruning removes the pinned step itself, Workbench releases the pin, returns to `FollowingHead`, and tells you that history was truncated.",
         },
         {
           _tag: "Code",
@@ -146,19 +150,23 @@ export const inspectPinnedStep = Effect.gen(function* () {
     },
     {
       id: "live-sends-and-forks",
-      heading: "Sending from a pinned past vs. forking a simulation",
+      heading: "Send to live or fork a simulation",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Manual sends never target a historical step. Pressing `s` opens `EventControls` with the header "Targets LIVE head (#N)" and a "Send to live" button. Dispatching an accepted event while pinned at #2 commits to the live instance, advances the head, and leaves your pinned view and scroll position intact.',
+          text: 'In Workbench, press `s` to open `EventControls`. Check the heading, "Targets LIVE head (#N)", before you choose "Send to live". Even with #2 pinned, a handled command advances the live ticket. The inspector stays at #2.',
         },
         {
           _tag: "Paragraph",
-          text: 'To test a different command from #2, choose Fork Here. Workbench passes the decoded snapshot for #2 to `Scrubber.createForkSession` (built on `Simulator.fromSnapshot`), opens a side-by-side `ForkPanel` against the live head, and labels the fork form "Simulation only · live is unchanged". `Scrubber.sendToFork` steps only the immutable `Simulator` and runs `Scrubber.compareFork` against the latest live frame so you can compare active states, terminal status, and facet diffs without running live activities or touching storage.',
+          text: "Choose Fork Here to try a different command at #2. Workbench passes the decoded snapshot to `Scrubber.createForkSession` and opens the fork beside the live head. `Scrubber.sendToFork` advances only the simulation. `Scrubber.compareFork` shows where active states, status, and facet values differ.",
         },
         {
           _tag: "Paragraph",
-          text: "Two constraints apply to forks. First, forking requires the executable chart for that revision. An exported `ReadModel.exportStatechart` document can render diagrams and inspect rows, but it cannot execute transitions. Second, `Simulator.fromSnapshot` restarts virtual timer durations from their full bindings at the fork instant. It does not preserve the remaining wall-clock time from a live runner.",
+          text: "A fork needs the executable state machine for that revision. A document from `ReadModel.exportStatechart` can describe a diagram and help you inspect rows, but it cannot run transitions.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "When `Simulator.fromSnapshot` creates a fork, relative timers start with their full durations at the fork's virtual time. Absolute timers resolve to UTC deadlines.",
         },
         {
           _tag: "Code",
@@ -183,13 +191,13 @@ export const forkFromPin = Effect.gen(function* () {
   // Live commits continue independently of the pinned snapshot.
   yield* ticket.send.Pause({ reason: "Waiting for a reply" })
   yield* ticket.send.Resume()
-  const head = yield* ticket.snapshot
 
   const branch = yield* Simulator.fromSnapshot(TicketChart, pinned)
   const resolved = Result.getOrThrow(
     branch.send(Resolve.make({ summary: "Fixed on fork" })),
   )
 
+  const head = yield* ticket.snapshot
   return {
     liveSeq: head.seq,
     liveStatus: head._tag,
@@ -202,19 +210,27 @@ export const forkFromPin = Effect.gen(function* () {
     },
     {
       id: "workbench-architecture-and-shortcuts",
-      heading: "Workbench state machine, layout generation, and shortcuts",
+      heading: "How Workbench follows your cursor",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Workbench runs `WorkbenchChart.chart` in memory with parallel regions for `Selection` (`Unresolved`, `FollowingHead`, `PinnedHistory`, `ScrubbingHistory`, `PlayingHistory`), `Availability` (`CatchingUp`, `Ready`, `Reconnecting`, `OwnerDeposed`), `DiagramView` (`Unfocused`, `Focused`), `DiagramPaint` (`ModelPaint`, `ObservedPaint`), and `Inspector` (`StateMode`, `DiffMode`, `JSONMode`).",
+          text: "Workbench runs its own state machine, `WorkbenchChart.chart`, in memory. Five regions run in parallel. `Selection` tracks your place in the timeline, and `Availability` decides when you can move. `DiagramView` tracks focus, `DiagramPaint` chooses what to highlight, and `Inspector` remembers your tab.",
         },
         {
           _tag: "Paragraph",
-          text: "Because each region owns its own lifetime, pressing `k` twice while a window read is in flight reenters `Resolving` and interrupts the older `ResolveWindow` activity so only the latest target can land, keeping the last valid pin on screen until the new row arrives. Diagram layouts run in an ELK worker tagged with a monotonic generation counter so stale geometry never overwrites newer structure, and `MacrostepList` virtualizes large diaries to at most 100 mounted rows while requesting scroll windows on demand.",
+          text: "Press `k` twice while the first step is loading. Workbench counts the second press from the pending step and interrupts the first read. Your last selection stays visible until the new row arrives.",
         },
         {
           _tag: "Paragraph",
-          text: "If a refresh races with a concurrent write or a stored row cannot be projected (`ReadModelProjectionError`), `bindWorkbenchChart` holds the last checked page with a Stale notice instead of mixing snapshots and step evidence from different commits. If the snapshot is readable but the rules no longer match, you see “Rules unavailable for this step”. Read-only inspection still works after `OwnerDeposed`, while navigation commands require `Availability` to be `Ready`.",
+          text: "For long histories, `MacrostepList` mounts at most 100 rows at a time and requests more as you scroll. An ELK worker lays out the diagram. Workbench checks the generation of each result so an older layout cannot replace a newer one.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'If Workbench cannot read or project the selected step (`ReadModelProjectionError`), it keeps the timeline and shows "Cannot show this step". You can select another row. If the snapshot is readable but the rules no longer match, you see "Rules unavailable for this step".',
+        },
+        {
+          _tag: "Paragraph",
+          text: 'A failed history refresh or an invalid window of rows can leave the previous page on screen with a "Stale" notice. Navigation requires `Availability` to be `Ready`. You can still inspect the displayed data after `OwnerDeposed`.',
         },
         {
           _tag: "Table",
@@ -232,7 +248,7 @@ export const forkFromPin = Effect.gen(function* () {
         },
         {
           _tag: "Paragraph",
-          text: "Ready to try the full interactive diagram, virtualized timeline, and browser IndexedDB worker? [Open Ticket in the Workbench](/workbench?scenario=ticket) or see [Committed Inspection & Provenance](/docs/observability/committed-inspection-and-provenance) for read-only SQL and IndexedDB queries.",
+          text: "Try the shortcuts in [Ticket Workbench](/workbench?scenario=ticket). For read-only queries against SQL and IndexedDB, see [Committed Inspection & Provenance](/docs/observability/committed-inspection-and-provenance).",
         },
       ],
     },

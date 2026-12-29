@@ -40,7 +40,8 @@ function blockView<Msg>(
     if (
       lessonId === "operations/overview" ||
       lessonId === "state-modeling/chart-and-instance" ||
-      lessonId === "lint/overview"
+      lessonId === "lint/overview" ||
+      lessonId === "observability/explorer"
     )
       return renderInline(h, text, "identifiers")
     if (lessonId === "versioning-and-migrations/migrations" || lessonId === "events-and-transitions/on")

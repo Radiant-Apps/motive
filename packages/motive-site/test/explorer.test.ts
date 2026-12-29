@@ -64,7 +64,7 @@ it("projects one deterministic sequence and isolates a fork from subsequent live
   expect(live).toMatchObject({ badge: "3 steps back", selectedSeq: 2, liveHeadSeq: 5 })
   expect(live.inspection.views.json.value).toEqual(pin.inspection.views.json.value)
   expect(live.liveFrame.states.at(-1)).toMatchObject({ assignee: "Ada Lin" })
-  const cut = evaluateExplorer(updateExplorer(live, "drop"))
+  const cut = evaluateExplorer(updateExplorer(live, "withhold"))
   for (const view of [cut, evaluateExplorer(updateExplorer(cut, "#1"))])
     expect(view.inspection.views.step.result).toMatchObject({
       predecessorAvailable: false,
@@ -82,7 +82,7 @@ it("projects one deterministic sequence and isolates a fork from subsequent live
   })
   expect(done.fork?.accepted.size).toBe(0)
   const back = evaluateExplorer(updateExplorer(done, "live"))
-  expect(back).toMatchObject({ badge: "LIVE", selectedSeq: 5, state: { hidePredecessor: false } })
+  expect(back).toMatchObject({ badge: "LIVE", selectedSeq: 5, state: { withholdPredecessor: false } })
   expect(back.inspection.views.step.result.predecessorAvailable).toBe(true)
 })
 
@@ -91,6 +91,10 @@ it("withholds the diff at the real retention boundary and releases a pruned pin"
   const edge = evaluateExplorer(pin)
   expect(edge).toMatchObject({ retainedStartSeq: 2, selectedSeq: 2, liveHeadSeq: 101 })
   expect(edge.inspection.views.step.result.predecessorAvailable).toBe(false)
+  expect(edge.hasPredecessor).toBe(false)
+  expect(updateExplorer(edge, "withhold")).toBe(edge.state)
+  const withheld = evaluateExplorer({ ...pin, withholdPredecessor: true })
+  expect(withheld.state.withholdPredecessor).toBe(false)
   const pruned = evaluateExplorer(updateExplorer(edge, "pause"))
   expect(pruned).toMatchObject({
     retainedStartSeq: 3,
@@ -101,11 +105,45 @@ it("withholds the diff at the real retention boundary and releases a pruned pin"
   })
 })
 
+it("resumes a paused fork and assigns a new ticket without advancing live", () => {
+  const send = (view: ReturnType<typeof evaluateExplorer>, command: string) =>
+    evaluateExplorer(updateExplorer(view, command))
+  const start = evaluateExplorer(initialExplorer)
+  const paused = send(send(start, "#3"), "fork")
+  expect([...paused.fork!.accepted]).toEqual(["Resume"])
+  const restored = send(paused, "fork-resume")
+  expect(restored.fork?.session.snapshot.states.at(-1)).toMatchObject({ assignee: "Sam Rivera" })
+  expect(send(send(restored, "fork-pause"), "fork-resume").fork?.comparison.fork.activeStates).toEqual([
+    "",
+    "Working",
+    "Working.Assigned",
+  ])
+  const birth = send(start, "#1")
+  expect(birth.hasPredecessor).toBe(false)
+  const assigned = send(send(birth, "fork"), "fork-assign")
+  expect(assigned.fork?.comparison.facetDiffs).toMatchObject([
+    { owner: "Working.Assigned", live: { assignee: "Sam Rivera" }, fork: { assignee: "Ada Lin" } },
+  ])
+  expect(assigned.liveHeadSeq).toBe(4)
+})
+
 it("indexes the outcome, links to the full Workbench and loads without a beat", async () => {
   const { host } = await render()
   expect(lesson).toMatchObject({ pageLayout: "hub", companionScenario: "ticket", beats: [], exercises: [] })
   expect(host.querySelector(".ms-eyebrow,.ms-lesson-stage,.ms-exercises")).toBeNull()
   expect(host.querySelectorAll("[data-explorable]")).toHaveLength(1)
+  for (const name of [
+    "ReadModel.projectInspection",
+    "views.step.result.predecessorAvailable",
+    "ReadModelProjectionError",
+    "Scrubber.createForkSession",
+    "ReadModel.exportStatechart",
+  ]) {
+    const code = Array.from(host.querySelectorAll(".ms-inline-code")).find(
+      (element) => element.textContent === name,
+    )!
+    expect(code.querySelectorAll("wbr").length).toBeGreaterThanOrEqual(2)
+  }
   expect(host.querySelector('a[href="/workbench?scenario=ticket"]')).not.toBeNull()
   for (const link of host.querySelectorAll('a[href^="/docs/"]'))
     expect(catalog.getLesson(link.getAttribute("href")!.slice(6))).toBeDefined()
@@ -142,14 +180,36 @@ it("hydrates in place and keeps navigation, live commands and fork controls inde
     button(label).click()
     await expect.poll(() => ticket.textContent).toContain(expected)
   }
+  expect(ticket.querySelectorAll(".ex-node")).toHaveLength(7)
+  expect(ticket.querySelector(".ex-rule")?.textContent).toBe("Resume · Paused → LastWorking")
+  expect(ticket.querySelector('[data-kind="History"]')?.textContent).toBe("H*LastWorking")
+  await click("#3Pause", "1 step back")
+  expect(ticket.querySelector("[data-entered]")?.textContent).toContain("Paused")
+  await click("Fork at #3", "FORK @ #3")
+  const forkButton = (label: string) =>
+    Array.from(ticket.querySelectorAll<HTMLButtonElement>(".ex-fork button")).find(
+      (b) => b.textContent === label,
+    )!
+  forkButton("Resume").click()
+  await expect.poll(() => ticket.querySelector(".ex-fork")?.textContent).toContain("0 facet changes")
+  await click("Close fork", "Fork at #3")
+  await click("#1Start", "3 steps back")
+  expect(button("Withhold predecessor from diff").disabled).toBe(true)
+  expect(ticket.querySelector(".ex-warning")?.textContent).toContain("Exact predecessor unavailable.")
   await click("#2Assign", "2 steps back")
   expect(button("Diff").getAttribute("aria-selected")).toBe("true")
   expect(ticket.textContent).toContain('absent → "Sam Rivera"')
-  await click("Reassign (Ada)", "3 steps back")
+  await click("Assign (Ada)", "3 steps back")
   expect(ticket.querySelector("[aria-current=step]")?.textContent).toBe("#2Assign")
-  await click("Drop predecessor", "Exact predecessor unavailable. Facet changes cannot be determined.")
+  await click("Withhold predecessor from diff", "Predecessor withheld. Facet changes cannot be determined.")
+  expect(button("#1Start").disabled).toBe(false)
   await click("Fork at #2", "FORK @ #2")
-  await click('Resolve ("Fixed on fork")', "Done · Resolved")
+  forkButton("Resolve").click()
+  await expect.poll(() => ticket.textContent).toContain("Done · Resolved")
+  expect(ticket.textContent).toContain("Done. This fork is terminal.")
+  expect(ticket.querySelector(".ex-fork")?.textContent).toContain('assignee = "Ada Lin"')
+  expect(ticket.querySelector(".ex-fork")?.textContent).toContain('assignee = "Sam Rivera"')
+  expect(forkButton("Resume").disabled).toBe(true)
   expect(ticket.textContent).toContain("LIVE @ #5")
   await click("Pause", "4 steps back")
   expect(button("Resume").disabled).toBe(false)
@@ -162,8 +222,8 @@ it("hydrates in place and keeps navigation, live commands and fork controls inde
   expect(document.activeElement).toBe(button("JSON"))
   expect(JSON.parse(ticket.querySelector("pre")!.textContent!).seq).toBe(2)
   await click("Close fork", "Fork at #2")
-  await click("Live ↗", "#6 / #6")
-  expect(button("Drop predecessor").getAttribute("aria-pressed")).toBe("false")
+  await click("Return to live", "#6 / #6")
+  expect(button("Withhold predecessor from diff").getAttribute("aria-pressed")).toBe("false")
   await click("State", "Waiting on customer")
   await click("Resume", "Ada Lin")
   await click("Resolve", "Shipped fix")

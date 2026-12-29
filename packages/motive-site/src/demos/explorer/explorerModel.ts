@@ -16,7 +16,8 @@ export const liveCommands = {
 export const forkCommands = {
   "fork-resolve": Resolve.make({ summary: "Fixed on fork" }),
   "fork-pause": Pause.make({ reason: "What if" }),
-  "fork-reassign": liveCommands.reassign,
+  "fork-resume": liveCommands.resume,
+  "fork-assign": liveCommands.reassign,
 }
 export type LiveCommandId = keyof typeof liveCommands
 export type ForkCommandId = keyof typeof forkCommands
@@ -24,7 +25,7 @@ export interface ExplorerState {
   readonly liveCommands: readonly LiveCommandId[]
   readonly pinnedSeq: number | null
   readonly tab: InspectorTab
-  readonly hidePredecessor: boolean
+  readonly withholdPredecessor: boolean
   readonly fork: { readonly baseSeq: number; readonly commands: readonly ForkCommandId[] } | null
 }
 
@@ -32,7 +33,7 @@ export const initialExplorer: ExplorerState = {
   liveCommands: [],
   pinnedSeq: null,
   tab: "State",
-  hidePredecessor: false,
+  withholdPredecessor: false,
   fork: null,
 }
 
@@ -101,8 +102,8 @@ export function evaluateExplorer(state: ExplorerState) {
     const pinned = !truncated && state.pinnedSeq !== null
     const selectedSeq = pinned ? state.pinnedSeq! : liveHeadSeq
     const selected = rows.find((row) => row.seq === selectedSeq)!
-    const predecessor =
-      !truncated && state.hidePredecessor ? undefined : rows.find((row) => row.seq === selectedSeq - 1)
+    const predecessor = rows.find((row) => row.seq === selectedSeq - 1)
+    const withholdPredecessor = !truncated && predecessor !== undefined && state.withholdPredecessor
     const badge = Scrubber.lagBadge({
       retainedStartSeq,
       liveHeadSeq,
@@ -114,14 +115,16 @@ export function evaluateExplorer(state: ExplorerState) {
       ReadModel.projectInspection({
         model,
         selected,
-        predecessor,
+        predecessor: withholdPredecessor ? undefined : predecessor,
         armingRows: [],
         referenceTime: DateTime.makeUnsafe(selected.occurredAt),
       }),
     )
     const signals = Result.getOrThrow(DiagramModel.projectSelectedSignals(index, inspection.selected))
     return {
-      state: truncated ? { ...state, pinnedSeq: null, hidePredecessor: false } : state,
+      state: { ...state, pinnedSeq: pinned ? selectedSeq : null, withholdPredecessor },
+      hasPredecessor: predecessor !== undefined,
+      root: model.root,
       rows,
       retainedStartSeq,
       liveHeadSeq,
@@ -145,9 +148,9 @@ export type Explorer = ReturnType<typeof evaluateExplorer>
 export function updateExplorer(view: Explorer, command: string): ExplorerState {
   const { state, selectedSeq, retainedStartSeq, liveHeadSeq } = view
   if (command === "reset") return initialExplorer
-  if (command === "live") return { ...state, pinnedSeq: null, hidePredecessor: false }
-  if (command === "drop" && selectedSeq > 1)
-    return { ...state, hidePredecessor: !state.hidePredecessor, tab: "Diff" }
+  if (command === "live") return { ...state, pinnedSeq: null, withholdPredecessor: false }
+  if (command === "withhold" && view.hasPredecessor)
+    return { ...state, withholdPredecessor: !state.withholdPredecessor, tab: "Diff" }
   if (command === "fork" && view.canFork) return { ...state, fork: { baseSeq: selectedSeq, commands: [] } }
   if (command === "close") return { ...state, fork: null }
   const tab = tabs.find((t) => t === command)
@@ -155,7 +158,7 @@ export function updateExplorer(view: Explorer, command: string): ExplorerState {
   if (command.startsWith("#")) {
     const seq = Number(command.slice(1))
     if (Number.isInteger(seq) && seq >= retainedStartSeq && seq <= liveHeadSeq)
-      return { ...state, pinnedSeq: seq, hidePredecessor: false, tab: "Diff" }
+      return { ...state, pinnedSeq: seq, withholdPredecessor: false, tab: "Diff" }
   }
   if (Object.hasOwn(liveCommands, command)) {
     const key = command as LiveCommandId
@@ -163,7 +166,7 @@ export function updateExplorer(view: Explorer, command: string): ExplorerState {
       return {
         ...state,
         liveCommands: [...state.liveCommands, key],
-        hidePredecessor: view.pinned && state.hidePredecessor,
+        withholdPredecessor: view.pinned && state.withholdPredecessor,
       }
   }
   if (state.fork && Object.hasOwn(forkCommands, command)) {

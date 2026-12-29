@@ -28,26 +28,32 @@ function button(h: UI, id: string, label: string, enabled = true) {
 
 function timeline(h: UI, view: Explorer) {
   const { selectedSeq, liveHeadSeq, pinned, inspection, rows } = view
+  // Keep the selected step visible as live commands extend the diary.
+  const start = Math.max(0, Math.min(selectedSeq - view.retainedStartSeq - 2, rows.length - 5))
   return h.div.class("ex-controls").children(
-    h.div.class("ex-line").children(
+    h.div.class("ex-line ex-header").children(
       h.div
-        .class("ex-line")
+        .class("ex-line ex-status")
         .attr("role", "status")
         .children(
           h.strong("Ticket " + inspection.selected.identity.instanceId),
-          h.strong.attr("data-ink", pinned ? "warn" : "ok").children(view.badge),
+          h.strong
+            .class("ex-badge")
+            .attr("data-ink", pinned ? "warn" : "ok")
+            .children(view.badge),
           h.span.class("ex-mono").children("#" + selectedSeq + " / #" + liveHeadSeq),
           view.truncated && h.span("Pinned step no longer retained. Following live."),
         ),
-      h.div.class("ex-actions").children(button(h, "live", "Live ↗", pinned), button(h, "reset", "Reset")),
-    ),
-    h.div.class("ex-line").children(
       h.div
         .class("ex-actions")
-        .attrs({ role: "group", "aria-label": "Timeline" })
-        .children(
-          button(h, "#" + (selectedSeq - 1), "‹ Prev", selectedSeq > view.retainedStartSeq),
-          rows.map(({ seq, event }) =>
+        .children(button(h, "live", "Return to live", pinned), button(h, "reset", "Reset")),
+    ),
+    h.div
+      .class("ex-timeline")
+      .attrs({ role: "group", "aria-label": "Timeline" })
+      .children(
+        h.div.class("ex-steps").children(
+          rows.slice(start, start + 5).map(({ seq, event }) =>
             h.button
               .key(String(seq))
               .attrs({
@@ -56,117 +62,148 @@ function timeline(h: UI, view: Explorer) {
                 "data-seq": String(seq),
               })
               .on("click", "#" + seq)
-              .children(h.span("#" + seq), Predicate.hasProperty(event, "_tag") ? String(event._tag) : ""),
+              .children(
+                h.span("#" + seq),
+                seq === 1 ? "Start" : Predicate.hasProperty(event, "_tag") ? String(event._tag) : "",
+              ),
           ),
-          button(h, "#" + (selectedSeq + 1), "Next ›", selectedSeq < liveHeadSeq),
         ),
-      h.button
-        .attrs({ type: "button", "aria-pressed": view.state.hidePredecessor ? "true" : "false" })
-        .disabled(selectedSeq <= 1)
-        .on("click", "drop")
-        .children("Drop predecessor"),
+        h.div
+          .class("ex-actions")
+          .children(
+            button(h, "#" + (selectedSeq - 1), "‹ Prev", selectedSeq > view.retainedStartSeq),
+            button(h, "#" + (selectedSeq + 1), "Next ›", selectedSeq < liveHeadSeq),
+          ),
+        h.button
+          .attrs({ type: "button", "aria-pressed": view.state.withholdPredecessor ? "true" : "false" })
+          .disabled(!view.hasPredecessor)
+          .on("click", "withhold")
+          .children("Withhold predecessor from diff"),
+      ),
+  )
+}
+
+function node(h: UI, view: Explorer, state: ReadModel.StateFact): View.Content<string> {
+  const { value } = DiagramModel.semanticId(state)
+  const active = view.signals.active.some((id) => id.value === value)
+  const entered = view.signals.entered.some((id) => id.value === value)
+  return h.div
+    .class("ex-node")
+    .attrs({
+      "data-kind": state.kind,
+      "data-active": active ? "true" : undefined,
+      "data-entered": entered ? "true" : undefined,
+    })
+    .children(
+      h.span.children(
+        state.kind === "History" && h.abbr.attr("title", "Deep history").children("H*"),
+        state.identity.id,
+        active && h.span.class("ms-sr-only").children(entered ? " (entered)" : " (active)"),
+      ),
+      state.children.map((child) => node(h, view, child)),
+    )
+}
+
+function transitionLabel({ transition, targets, movement }: ReadModel.TransitionActionsFact) {
+  const source = transition.identity.sourcePath.split(".").at(-1)
+  const destination = targets.map((target) => target.path.split(".").at(-1)).join(", ")
+  return (
+    (transition.trigger ?? transition.identity.family) +
+    " · " +
+    source +
+    (movement === "Stay" ? " stays active" : " → " + destination)
+  )
+}
+
+function diagram(h: UI, view: Explorer) {
+  const { step } = view.inspection.views
+  return h.div.class("ex-inset ex-drawing").children(
+    h.div
+      .class("ex-line")
+      .children(
+        h.strong("Ticket at #" + view.selectedSeq),
+        h.span.class("ex-key").children("● Entered", "  ○ Active"),
+      ),
+    node(h, view, view.root),
+    h.div.class("ex-rule ex-mono").children(
+      step.microsteps.flatMap((microstep) => microstep.transitions.map(transitionLabel)),
+      !view.signals.executed.length && "Start · Unassigned",
     ),
   )
 }
 
-function tree(
-  h: UI,
-  view: Explorer,
-  nodes: readonly ReadModel.ConfigurationFact[],
-): View.Content<string>[] {
-  return nodes.flatMap(({ state, children }) => [
+function commands(h: UI, view: Explorer) {
+  return h.div.class("ex-inset ex-line ex-send").children(
+    h.strong("Targets LIVE head (#" + view.liveHeadSeq + ")"),
     h.div
-      .class("cc-branch")
-      .attrs({
-        "data-leaf": children.length === 0 ? "true" : undefined,
-        "data-entered": view.signals.entered.some((id) => id.value === DiagramModel.semanticId(state).value)
-          ? "true"
-          : undefined,
-      })
-      .children(state.identity.id),
-    ...tree(h, view, children),
-  ])
-}
-
-function transitionLabel(step: ReadModel.TransitionActionsFact) {
-  return (
-    step.transition.identity.traceId +
-    " → " +
-    (step.movement === "Move" ? step.targets.map((target) => target.path).join(", ") : step.movement)
+      .class("ex-actions")
+      .attrs({ role: "group", "aria-label": "Send to live" })
+      .children(
+        Object.entries(liveCommands).map(([key, event]) =>
+          button(
+            h,
+            key,
+            event._tag === "Assign" ? "Assign (Ada)" : event._tag,
+            view.accepted.has(event._tag),
+          ),
+        ),
+      ),
+    view.fork
+      ? button(h, "close", "Close fork")
+      : button(h, "fork", "Fork at #" + view.selectedSeq, view.canFork),
   )
 }
 
-function forkPanel(h: UI, view: Explorer) {
-  const { fork, selectedSeq } = view
-  if (!fork)
-    return h.div.class("ex-inset").children(button(h, "fork", "Fork at #" + selectedSeq, view.canFork))
-  const { comparison, session, accepted } = fork
+function facet(value: unknown) {
+  if (!Predicate.isReadonlyObject(value)) return display(value)
+  const data = value._tag === "Resolved" && Predicate.isReadonlyObject(value.value) ? value.value : value
+  const fields = Object.entries(data).filter(([name]) => name !== "_tag")
+  return fields.length
+    ? fields.map(([name, fieldValue]) => name + " = " + display(fieldValue)).join(", ")
+    : "present"
+}
+
+function forkPanel(h: UI, { comparison, session, accepted }: NonNullable<Explorer["fork"]>) {
   const point = (name: string, frame: typeof comparison.live) =>
     h.div.children(
       h.strong(name),
       h.div.class("ex-mono").children(frame.status + " · " + frame.activeStates.at(-1)?.split(".").at(-1)),
     )
+  const count = comparison.facetDiffs.length
   return h.div.class("ex-inset ex-fork").children(
     h.div
       .class("ex-comparison")
       .attr("role", "status")
       .children(
-        point("FORK @ #" + session.baseSeq + " · SIMULATED", comparison.fork),
         point("LIVE @ #" + comparison.live.seq, comparison.live),
+        point("FORK @ #" + session.baseSeq + " · SIMULATED", comparison.fork),
       ),
-    h.div(comparison.facetDiffs.length + " facet changes", comparison.statusChanged && " · status differs"),
-    h.strong("Send to fork"),
-    h.div.class("ex-actions").children(
-      Object.entries(forkCommands).map(([key, event]) =>
-        button(
-          h,
-          key,
-          event._tag === "Resolve"
-            ? "Resolve (" + display(event.summary) + ")"
-            : event._tag === "Pause"
-              ? "Pause (" + display(event.reason) + ")"
-              : "Reassign (" + display(event.assignee) + ")",
-          accepted.has(event._tag),
-        ),
-      ),
-      button(h, "close", "Close fork"),
+    h.div(
+      count + (count === 1 ? " facet change" : " facet changes"),
+      comparison.statusChanged && " · status differs",
     ),
-  )
-}
-
-function configuration(h: UI, view: Explorer) {
-  const { now, step } = view.inspection.views
-  return h.div.class("ex-config").children(
-    h.div.class("ex-inset ex-drawing").children(
+    comparison.facetDiffs.map(({ owner, live, fork }) =>
       h.div
-        .class("ex-line")
+        .class("ex-diff")
         .children(
-          h.strong("Active at #" + view.selectedSeq),
-          h.span.class("ex-mono").children(step.cause.event._tag),
+          h.strong(owner || "Ticket"),
+          h.div
+            .class("ex-comparison")
+            .children(field(h, "Live", facet(live)), field(h, "Fork", facet(fork))),
         ),
-      h.div.class("cc-tree").children(tree(h, view, now.configuration)),
-      step.microsteps.flatMap((m) =>
-        m.transitions.map((t) => h.div.class("ex-mono").children(transitionLabel(t))),
-      ),
     ),
-    h.div
-      .class("ex-inset")
-      .children(
-        h.strong("Targets LIVE head (#" + view.liveHeadSeq + ")"),
-        h.div
-          .class("ex-actions")
-          .children(
-            Object.entries(liveCommands).map(([key, event]) =>
-              button(
-                h,
-                key,
-                event._tag === "Assign" ? "Reassign (Ada)" : event._tag,
-                view.accepted.has(event._tag),
-              ),
-            ),
+    h.div.class("ex-line").children(
+      h.strong("Send to fork"),
+      h.div
+        .class("ex-actions")
+        .attrs({ role: "group", "aria-label": "Send to fork" })
+        .children(
+          Object.entries(forkCommands).map(([key, event]) =>
+            button(h, key, event._tag === "Assign" ? "Assign (Ada)" : event._tag, accepted.has(event._tag)),
           ),
-      ),
-    forkPanel(h, view),
+        ),
+    ),
+    comparison.fork.status === "Done" && h.div("Done. This fork is terminal."),
   )
 }
 
@@ -182,7 +219,7 @@ function panel(
     inspection: {
       views: { now, step, json },
     },
-    state: { tab },
+    state: { tab, withholdPredecessor },
     selectedSeq,
   }: Explorer,
 ) {
@@ -224,8 +261,12 @@ function panel(
     h.strong("Facet changes"),
     !result.predecessorAvailable
       ? h.div
+          .class("ex-warning")
           .attr("data-ink", "warn")
-          .children("Exact predecessor unavailable. Facet changes cannot be determined.")
+          .children(
+            h.strong(withholdPredecessor ? "Predecessor withheld. " : "Exact predecessor unavailable. "),
+            "Facet changes cannot be determined.",
+          )
       : !result.dataChanges.length
         ? h.div("No facet changes.")
         : result.dataChanges.map((change) =>
@@ -301,7 +342,9 @@ const ExplorerWorkbench = Html.component({
       .attrs({ role: "group", "aria-label": title, "data-explorable": "workbench-explorer" })
       .children(
         timeline(h, current),
-        h.div.class("ex-body").children(configuration(h, current), inspector(h, current)),
+        h.div.class("ex-body").children(diagram(h, current), inspector(h, current)),
+        commands(h, current),
+        current.fork && forkPanel(h, current.fork),
       )
   },
 })
