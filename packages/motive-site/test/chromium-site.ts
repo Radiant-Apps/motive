@@ -5558,6 +5558,32 @@ async function checkPagerOverlay(ui: UI) {
   })
 }
 
+async function checkSupervision(ui: UI, chrome: Chrome) {
+  await chrome.navigate("/docs/supervision/required-and-optional-defect-dispositions")
+  const panel = '[data-page-layout="reference"] [data-explorable="defect-dispositions"]'
+  const run = (id: string) => press(ui, panel + ' [data-command="' + id + '"]')
+  const result = (text: string) =>
+    ui.wait(get(panel + ' [role="status"]') + "?.textContent.includes(" + JSON.stringify(text) + ")")
+  await result("Running · Publishing")
+  for (const [policy, outcome] of [
+    ["exact", "Halted"],
+    ["guarded", "IndexOffline"],
+    ["parallel", "exactHits: 1"],
+  ] as const) {
+    await run(policy)
+    await run("publish")
+    await result(outcome)
+  }
+  await run("unhandled")
+  await run("index")
+  await result("InstanceParked")
+  assert.equal(await ui.evaluate(get(panel + " a") + ".pathname"), "/docs/operations/incidents-and-parking")
+  assert.equal(
+    await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+    0,
+  )
+}
+
 async function docsGeometry(ui: UI, chrome: Chrome) {
   const clearance = []
   const sidebar = []
@@ -5570,6 +5596,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     await ui.soon(async () => {
       assert.equal(await ui.evaluate(all(".ms-lesson-progress") + ".length"), 0)
     })
+    await checkSupervision(ui, chrome)
     await chrome.navigate("/docs/supervision/retry-policies-and-exhaustion")
     await ui.evaluate("document.fonts.ready.then(()=>true)")
     await ui.frames()
@@ -5609,6 +5636,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     }
   }
   await ui.viewport(1440, 900, "dark")
+  await checkSupervision(ui, chrome)
   const capacity = "/docs/capacity-and-settlement"
   const first = capacity + "/contention-and-weighted-capacity"
   for (const path of [

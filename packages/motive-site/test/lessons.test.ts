@@ -1204,6 +1204,32 @@ it("opens the standalone Ticket from the hub without a lesson beat or source tok
   expect(element(host, "#runtimes p:last-child a").getAttribute("href")).toBe("/playground?example=ticket")
 })
 
+it("hydrates supervision and switches from a parked root to another outcome without reset", async () => {
+  const slug = "required-and-optional-defect-dispositions"
+  const browser = createBrowserCatalog()
+  await browser.loader(SiteRoute.DocsLesson({ params: { section: "supervision", slug } }))?.()
+  const item = browser.catalog.getLesson("supervision/" + slug)!
+  expect(item).toBe(lesson("supervision/" + slug))
+  const { host, click, get } = await mount(item, browser.catalog)
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises, .ms-eyebrow")).toBeNull()
+  const panel = '[data-explorable="defect-dispositions"] '
+  const choose = (key: string) => click(panel + '[data-command="' + key + '"]')
+  const status = () => get(panel + '[role="status"]').textContent
+  await expect.poll(status).toContain("Running · Publishing")
+  choose("unhandled")
+  choose("index")
+  await expect.poll(status).toContain("InstanceParked")
+  expect(get(panel + "a").getAttribute("href")).toBe("/docs/operations/incidents-and-parking")
+  choose("fail")
+  await expect.poll(status).toContain("Running · Blocked")
+  choose("parallel")
+  choose("publish")
+  await expect.poll(status).toContain("exactHits: 1 · scopeHits: 0")
+  choose("reset")
+  await expect.poll(status).toContain("exactHits: 0 · scopeHits: 0")
+  expect(get(panel + '[aria-pressed="true"]').getAttribute("data-command")).toBe("parallel")
+})
+
 it("hydrates the Activity.Done comparison in place and preserves the selected simulator", async () => {
   const browser = createBrowserCatalog()
   await browser.loader(

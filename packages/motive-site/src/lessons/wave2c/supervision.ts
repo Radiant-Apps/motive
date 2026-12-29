@@ -9,8 +9,6 @@ import * as activity01 from "./charts/activity01.js"
 import * as activity02 from "./charts/activity02.js"
 import * as causes01 from "./charts/causes01.js"
 import * as causes02 from "./charts/causes02.js"
-import * as dispositions01 from "./charts/dispositions01.js"
-import * as dispositions02 from "./charts/dispositions02.js"
 
 function describe(value: unknown) {
   if (Predicate.hasProperty(value, "_tag")) return String(value._tag)
@@ -170,63 +168,6 @@ function activity(m: typeof activity01 | typeof activity02) {
   )
 }
 
-function release(m: typeof dispositions01 | typeof dispositions02) {
-  return demonstration(
-    m.ReleaseChart,
-    lab(m.ReleaseChart, (run) => () => {
-      const live = run.frame.activities.length > 0
-      return {
-        rows: [
-          readout("Mounted activities", run.frame.activities.length),
-          readout("Disposition", run.trace.at(-1)?.op ?? "—"),
-        ],
-        controls: [
-          control(
-            "done",
-            "Publish release",
-            live,
-            () => run.accept(run.sim.resolve(m.Publish, "v1"), "Publish.Done"),
-            "resolve",
-          ),
-          control(
-            "typo",
-            "Reject a typo",
-            live,
-            () => run.accept(run.sim.reject(m.Publish, Cause.fail("typo")), "Publish.Error"),
-            "reject",
-          ),
-          control(
-            "other",
-            "Reject missing rights",
-            live,
-            () => run.accept(run.sim.reject(m.Publish, Cause.fail("rights")), "Publish.Error"),
-            "reject",
-          ),
-          ...("Index" in m
-            ? [
-                control(
-                  "die",
-                  "Break Publish",
-                  live,
-                  () =>
-                    run.accept(run.sim.reject(m.Publish, Cause.die("Broken publisher")), "Publish.Defect"),
-                  "reject",
-                ),
-                control(
-                  "index",
-                  "Break Index",
-                  live,
-                  () => run.accept(run.sim.reject(m.Index, Cause.die("Broken index")), "Index.Defect"),
-                  "reject",
-                ),
-              ]
-            : []),
-        ],
-      }
-    }),
-  )
-}
-
 export const supervision = {
   modeled01: review(modeled01),
   modeled02: review(modeled02),
@@ -234,6 +175,4 @@ export const supervision = {
   activity02: activity(activity02),
   causes01: review(causes01),
   causes02: review(causes02),
-  dispositions01: release(dispositions01),
-  dispositions02: release(dispositions02),
 }
