@@ -136,7 +136,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["operations/overview", 0],
   ["operations/incidents-and-parking", 0],
   ["versioning-and-migrations/overview", 1, "versioning-and-migrations-overview"],
-  ["versioning-and-migrations/migrations", 3, "account"],
+  ["versioning-and-migrations/migrations", 0],
   ["understand/concepts", 0],
   ["understand/introduction", 6],
   ["understand/honest-comparison", 0],
@@ -175,6 +175,9 @@ const programIds = [
   "review-02",
   "resource-boundaries-01",
   "choose-an-engine-01",
+  "account-01",
+  "account-02",
+  "account-03",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
   ),

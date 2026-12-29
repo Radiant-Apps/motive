@@ -66,8 +66,6 @@ function blockText(block: DocBlock): string {
       return block.items.flatMap(({ lead, detail, points }) => [lead, detail, ...(points ?? [])]).join(" ")
     case "Explorable":
       return block.title + " " + block.outcome
-    case "Demo":
-      return [block.title, block.question, block.outcome].join(" ")
   }
 }
 

@@ -70,12 +70,20 @@ export function breakIdentifier<Msg>(h: SiteView<Msg>, value: string) {
   return value.split(/(?<=[./_:,(-])/u).flatMap((part, index) => (index ? [h.wbr, part] : [part]))
 }
 
+/** Give long identifiers break points without changing the text readers copy. */
+export function breakLongIdentifier<Msg>(h: SiteView<Msg>, code: string) {
+  if (!/\S{24}/u.test(code)) return code
+  return code
+    .split(/(?<=[a-z])(?=[A-Z])|(?=\.[a-zA-Z])/u)
+    .flatMap((word, i) => (i ? [h.wbr, word] : [word]))
+}
+
 /** Keep unmatched or unsafe markup literal. Code spans take precedence over
  * links, and Effect UI escapes both the label and the attribute value. */
 export function renderInline<Msg>(
   h: SiteView<Msg>,
   text: string,
-  wrap?: "members" | "identifiers",
+  wrap?: "members" | "identifiers" | "camelCase",
 ): Array<string | View.Content<Msg>> {
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
@@ -86,6 +94,10 @@ export function renderInline<Msg>(
     if (match.index > start) parts.push(text.slice(start, match.index))
     start = match.index + raw.length
     if (code) {
+      if (wrap === "camelCase") {
+        parts.push(h.code.class("ms-inline-code").children(breakLongIdentifier(h, code)))
+        continue
+      }
       const identifier = /^\w{28,}$/u.test(code)
       // Break qualified names without inserting invisible characters into copied code.
       const qualified = wrap === "members" && code.includes(".")

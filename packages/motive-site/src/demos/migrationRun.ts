@@ -44,17 +44,19 @@ function witness(db: IndexedDbStorage.LayerOptions, target: Target) {
           ...IndexedDbStore.ledgerStores,
           "receipts",
           "migration_receipts",
+          "migration_fences",
           ...IndexedDbStore.memberStores,
         ],
         function* (tx) {
           const receipts = yield* tx.scan("receipts", key)
           const migrations = yield* tx.scan("migration_receipts", key)
+          const fence = yield* tx.get("migration_fences", key)
           const head = yield* tx.head(target)
           const members = yield* tx.members(target)
           const providers = yield* tx.ledgers(target)
           if (!head) throw new Error("Missing IndexedDB checkpoint.")
           return {
-            evidence: { chartName: target.chartName, seq: head.seq, receipts, migrations },
+            evidence: { chartName: target.chartName, seq: head.seq, receipts, migrations, fence },
             checkpoint: {
               seq: head.seq,
               headJson: head.headJson,
@@ -170,7 +172,6 @@ export function startMigration(indexedDB: IDBFactory, v1TimerMs = 5000) {
           instanceId: decision.instanceId,
           migrationEpoch: epoch,
         })
-        yield* BrowserMigration.abort({ epoch })
         return yield* Effect.fail("StoppedAfterDecision" as const)
       })
       const partial = BrowserStatechartEngine.layer(registrations, {
@@ -190,8 +191,9 @@ export function startMigration(indexedDB: IDBFactory, v1TimerMs = 5000) {
       // On retry only the parents still need migration. Keep the already
       // migrated leaf offline until both ancestors have acknowledged it.
       // Otherwise an overdue ReviewSla could advance it past its receipt.
-      const leaf = (yield* inspect)[0]!
-      const migrate = BrowserStatechartEngine.layer(leaf.migrations.length ? parents : registrations, {
+      const [leaf] = yield* inspect
+      // Startup recovers abandoned reservations before beforeReady runs.
+      const migrate = BrowserStatechartEngine.layer(leaf!.migrations.length ? parents : registrations, {
         beforeReady: Effect.void,
         migrationSources,
       }).pipe(Layer.provide(storage))

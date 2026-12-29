@@ -98,13 +98,11 @@ it("publishes verified lesson companions and the complete deployment reference",
               ? block.code
               : block._tag === "Table"
                 ? block.rows.flat().join(" ")
-                : block._tag === "Demo"
-                  ? block.question + " " + block.outcome
-                  : block._tag === "Explorable"
-                    ? block.title + " " + block.outcome
-                    : block.items
-                        .flatMap(({ lead, detail, points }) => [lead, detail, ...(points ?? [])])
-                        .join(" ")
+                : block._tag === "Explorable"
+                  ? block.title + " " + block.outcome
+                  : block.items
+                      .flatMap(({ lead, detail, points }) => [lead, detail, ...(points ?? [])])
+                      .join(" ")
         for (const forbidden of ["Motive.machine", "@motive/", "@effect/schema"]) {
           expect(text).not.toContain(forbidden)
         }

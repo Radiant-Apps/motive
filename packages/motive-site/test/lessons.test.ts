@@ -29,6 +29,7 @@ import {
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { lessonId } from "../src/lessons/curriculum.js"
 import { extraExamples } from "../src/lessons/registry.js"
+import { account, prepare, Ledger } from "../src/lessons/charts/account.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
@@ -650,21 +651,19 @@ it("forks the surviving approval checkpoint on each side of the commit", () => {
 })
 
 it("prepares an Account v2 restoration with a retained timer and no entry replay", () => {
-  expect(migrations.boundaryCards?.[0]?.columns).toHaveLength(3)
-  const run = runtime(migrations, 3)
-  const before = run.snapshot()
-  expect(read(before, "Account.balance (v1)")).toBe("125")
-  expect(read(before, "Ledger.availableBalance")).toBe("None")
-  const result = run.dispatch("migrate")
-  expect(read(result, "Ledger.availableBalance")).toBe("125")
-  expect(read(result, "Ledger.currency")).toBe("USD")
-  expect(read(result, "Review deadline")).toBe(read(before, "Review deadline"))
-  expect(read(result, "Review deadline")).toMatch(/T10:30:00\.000Z$/u)
-  expect(read(result, "Retained obligations")).toBe("1")
-  expect(read(result, "Entry executions")).toBe("0")
-  expect(result.trace.at(-1)).toMatchObject({ trigger: "Migration.prepare", outcome: "Handled" })
-  expect(result.seq).toBe(before.seq + 1)
-  expect(run.dispatch("migrate")).toBe(result)
+  const before = Effect.runSync(account)
+  const result = Effect.runSync(prepare(before))
+  expect(Option.getOrThrow(result.snapshot.at(Ledger))).toMatchObject({
+    availableBalance: 125,
+    currency: "USD",
+    entries: 0,
+  })
+  expect(result.snapshot.timers[0]).toMatchObject({
+    deadline: Date.parse("2026-09-08T10:30:00Z"),
+    ref: before.snapshot.timers[0]!.ref,
+  })
+  expect(result.retained).toHaveLength(1)
+  expect(result.snapshot.seq).toBe(before.snapshot.seq + 1)
 })
 
 it("projects the outer and inner Options from the same PackingList configuration", () => {
@@ -714,7 +713,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
     [guards, [["0000", "1234"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
-    [migrations, [["migrate"]]],
     [deployment, [["Pause", "cloudflare"]]],
     [
       lesson("run-and-observe/model-checking"),
@@ -1233,7 +1231,6 @@ it("loads only the requested lesson for section, lesson and example links", asyn
 it.each([
   [queries, "Finish", "Ready"],
   [checkout, "submit", "Authorizing"],
-  [migrations, "migrate", "Ledger"],
 ] as const)(
   "shares the running instance across readings of the same chart in $0.title",
   async (item, action, state) => {
@@ -1267,25 +1264,6 @@ it.each([
     await expect.poll(passes).toBe(0)
   },
 )
-
-it("changes only the prepared migration frame to Ledger and restores Account on reset", async () => {
-  const { get, click, host, panel, outcome } = await mount(migrations)
-  const title = () => get("[data-document-tree] strong").textContent?.split(",")[0]
-  expect(title()).toBe("Account")
-  click('[data-action="migrate"]')
-  await expect.poll(outcome).toBe("Handled")
-  expect(title()).toBe("Ledger")
-  expect(get(".ms-lesson-configuration .ms-lesson-paths").textContent).toBe("Ledger")
-  click(".ms-lesson-tabs button:last-child")
-  await expect.poll(panel).toBe("Evidence")
-  expect(
-    [...host.querySelectorAll(".ms-lesson-trace .ms-lesson-paths")].map((node) => node.textContent),
-  ).toEqual(["Account", "Ledger"])
-  click(".ms-lesson .ms-reset")
-  click(".ms-lesson-tabs button:first-child")
-  await expect.poll(panel).toBe("Topology")
-  expect(title()).toBe("Account")
-})
 
 it("keeps every syntax pigment legible on inserted source lines in both polarities", () => {
   for (const colors of Object.values(siteTokens)) {

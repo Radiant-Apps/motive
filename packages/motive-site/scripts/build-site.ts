@@ -94,7 +94,7 @@ async function browserBundle(input: Readonly<Record<string, string>>) {
       },
     },
     {
-      name: "lazy-three",
+      name: "lazy-site-dependencies",
       generateBundle(_, output) {
         for (const chunk of Object.values(output))
           if (chunk.type === "chunk") statics.set(chunk.fileName, chunk)
@@ -102,15 +102,20 @@ async function browserBundle(input: Readonly<Record<string, string>>) {
     },
   ])
   const reached = new Set<string>()
-  const visit = (name: string) => {
+  const visit = (name: string, page: boolean) => {
     if (reached.has(name)) return
     reached.add(name)
     const chunk = statics.get(name)!
     if (chunk.moduleIds.some((id) => /[\\/]three[\\/]/u.test(id)))
       throw new Error("3D dependency in eager browser bundle: " + name)
-    chunk.imports.forEach(visit)
+    if (page && chunk.moduleIds.some((id) => /[\\/]motive-browser[\\/]/u.test(id)))
+      throw new Error("IndexedDB engine in eager browser bundle: " + name)
+    chunk.imports.forEach((file) => visit(file, page))
   }
-  for (const chunk of statics.values()) if (chunk.isEntry) visit(chunk.fileName)
+  for (const chunk of statics.values())
+    if (chunk.name === "site" || chunk.facadeModuleId === join(site, "dist/lessons/migrations.js"))
+      visit(chunk.fileName, true)
+  for (const chunk of statics.values()) if (chunk.isEntry) visit(chunk.fileName, false)
   if (input.site === join(site, "dist/client/entry.js")) {
     const chunks = [...statics.values()]
     const owners = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]xstate[\\/]/u.test(id)))
