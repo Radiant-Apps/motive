@@ -2011,3 +2011,39 @@ it("reruns Child.Defect in one click and compares the prior policy across fresh 
   expect(get(lab + ' [data-rule="winner"] .cd-owner').textContent).toBe("Compiling")
   expect(get(lab + " .cd-hierarchy").textContent).toMatch(/Active.*Build.*Compiling.*Caught here.*Audit/su)
 })
+
+it("hydrates the descended recursive tree, publishes both reports and probes both missing bindings", async () => {
+  const browser = createBrowserCatalog()
+  const id = "recursive-systems/recursive-resource-propagation"
+  await browser.loader(
+    SiteRoute.DocsLesson({
+      params: { section: "recursive-systems", slug: "recursive-resource-propagation" },
+    }),
+  )!()
+  const item = browser.catalog.getLesson(id)!
+  expect(item).toBe(lesson(id))
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const initial = (await render(item)).host
+  expect(initial.querySelector(".ms-lesson-intro .ms-eyebrow, .ms-lesson-stage, .ms-exercises")).toBeNull()
+  expect(initial.querySelectorAll(".ms-source-fold:not([open])")).toHaveLength(2)
+  expect(initial.querySelector(".rr-instrument")?.textContent).toContain("Granted")
+  const { click, get } = await mount(item, browser.catalog)
+  const status = () => get(".rr-status").textContent
+  const act = (command: string) => click('.rr-instrument [data-command="' + command + '"]')
+  expect(status()).toContain("left running")
+  act("reset")
+  await expect.poll(status).toContain("Ready to descend")
+  act("descend")
+  await expect.poll(status).toContain("left running")
+  act("left")
+  await expect.poll(status).toContain("right running")
+  expect(get(".rr-lanes").textContent).toContain("report/public/a")
+  act("right")
+  await expect.poll(status).toContain("2 of 2 published")
+  expect(get(".rr-lanes").textContent).toContain("report/public/b")
+  act("omit")
+  await expect.poll(() => get(".rr-result").textContent).toContain("ChildResourceSlotMustBeBound")
+  act("boot")
+  await expect.poll(() => get(".rr-result").textContent).toContain("ResourceRequirementsNotClosed")
+  expect(status()).toContain("2 of 2 published")
+})

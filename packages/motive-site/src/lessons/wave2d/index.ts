@@ -1018,61 +1018,6 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
     ],
   }),
   page({
-    id: "recursive-systems/recursive-resource-propagation",
-    title: "Recursive Resource Propagation",
-    deck: "Forward named resource slots down recursive child edges with .bind() while sharing one ancestor provider's capacity and publication ledger.",
-    summary:
-      "Verify contract resource declarations, forward and attenuate PoolSlot through a relay, and publish two reports under single-permit contention.",
-    keywords: ["delegation", "scope", "forwarding", "contention", "publication"],
-    symbols: ["Pool.Input", "PoolSlot", ".bind", ".attenuate", "Report.Output"],
-    diagnostics: [
-      "ContractResourcesMustMatchClosure",
-      "ContractSlotsMustMatchClosure",
-      "ResourceRequirementsNotClosed",
-    ],
-    proseSections: [
-      {
-        id: "propagate-boundary",
-        heading: "Forwarding named slots down recursive trees",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "An unnamed requirement resolves automatically to a dominating ancestor provider, whereas a named slot requires explicit `.bind(Self.PoolSlot, Self.PoolSlot)` forwarding at every recursive edge. Attenuation narrows scope along the chain while the single ancestor provider owns the permit ledger and `prepare`/`abandon`/`settle` output protocol.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "propagate01",
-        title: "Match contract resource and slot declarations",
-        body: "Compare `WorkNode` with a free `Pool.Input` against the named `PoolSlot` variant, then omit a resource or slot from a contract to see `ContractResourcesMustMatchClosure` and `ContractSlotsMustMatchClosure`.",
-        focus: ["resources: [Pool.Input]", "Pool.Input.pipe"],
-        prompt: "Omit `PoolSlot` from the named contract declaration.",
-        expected: "`Closure` reports `ContractSlotsMustMatchClosure`.",
-        check: shows({ Closure: "ContractSlotsMustMatchClosure" }),
-      },
-      {
-        program: "propagate02",
-        title: "Forward and attenuate PoolSlot across edges",
-        body: "The first edge delegates `public` and the second narrows to `public/`. Drop `.bind(Self.PoolSlot, ...)` on the leaf spawn to see the refusal, then restore it.",
-        focus: [".bind(Self.PoolSlot", 'depth === 0 ? "public"'],
-        prompt: "Drop and then restore the leaf slot binding.",
-        expected: "`Route` is `Restored` and `Leaf boot` is `Accepted`.",
-        check: shows({ Route: "Restored", "Leaf boot": "Accepted" }),
-      },
-      {
-        program: "propagate03",
-        title: "Contend for one permit and publish both reports",
-        body: "Two recursive leaves compete for one permit at the ancestor provider. `prepare` the first report, commit or abandon its manifest, and watch the grant release wake the waiting sibling before `settle` publishes each key.",
-        focus: ["provide(Pool", "prepare:", "abandon:", "settle:"],
-        prompt: "Publish both leaf reports in order.",
-        expected: "`Published` lists `report/public/a, report/public/b`.",
-        check: shows({ Published: "report/public/a, report/public/b" }),
-      },
-    ],
-  }),
-  page({
     id: "components/component-definitions-and-placements",
     title: "Component Definitions and Placements",
     deck: "Reuse state machine subtrees inline with Component.make and .as() when transitions should commit in the host's own macrostep.",

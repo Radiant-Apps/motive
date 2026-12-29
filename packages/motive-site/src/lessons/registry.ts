@@ -22,6 +22,7 @@ import { dynamicFamilies } from "./wave2c/dynamicFamilies.js"
 import { wave2cLessons } from "./wave2c/index.js"
 import { resourceOverview } from "./wave2d/resourceOverview.js"
 import { mutuallyRecursiveGroups } from "./wave2d/mutuallyRecursiveGroups.js"
+import { recursiveResourcePropagation } from "./wave2d/recursiveResourcePropagation.js"
 import { wave2dLessons } from "./wave2d/index.js"
 import { wave2eLessons, wave2eExtraExamples } from "./wave2e/all.js"
 import { wave2fLessons } from "./wave2f/index.js"
@@ -48,6 +49,7 @@ const publications = [
   dynamicFamilies,
   resourceOverview,
   mutuallyRecursiveGroups,
+  recursiveResourcePropagation,
   ...wave2dLessons,
   ...wave2eLessons,
   operationsOverview,

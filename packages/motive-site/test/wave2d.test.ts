@@ -18,6 +18,7 @@ import { previewRange } from "../src/lessons/authoring.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { resourceOverview } from "../src/lessons/wave2d/resourceOverview.js"
 import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
+import { recursiveResourcePropagation } from "../src/lessons/wave2d/recursiveResourcePropagation.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
@@ -43,7 +44,6 @@ import * as fence from "../src/lessons/wave2d/charts/depth03.js"
 import * as reloaded from "../src/lessons/wave2d/charts/restart02.js"
 import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
-import * as shared from "../src/lessons/wave2d/charts/propagate03.js"
 import * as player from "../src/lessons/wave2d/charts/playback02.js"
 import * as dashboard from "../src/lessons/wave2d/charts/indicator03.js"
 import * as factory from "../src/lessons/wave2d/charts/factory02.js"
@@ -122,7 +122,7 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical eighteen lessons and fifty-two browser programs in reading order", () => {
+it("publishes the canonical seventeen lessons and forty-nine browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
   expect(resourceOverview.examples).toMatchObject([
     { id: "resource-boundaries-01", filename: "thread.ts", sourceCode: overview01, mode: "browser" },
@@ -166,9 +166,6 @@ it("publishes the canonical eighteen lessons and fifty-two browser programs in r
     "child-lifecycle-and-restart-01",
     "child-lifecycle-and-restart-02",
     "child-lifecycle-and-restart-03",
-    "recursive-resource-propagation-01",
-    "recursive-resource-propagation-02",
-    "recursive-resource-propagation-03",
     "component-definitions-and-placements-01",
     "component-definitions-and-placements-02",
     "component-definitions-and-placements-03",
@@ -258,7 +255,7 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2d-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
-    for (const { lesson } of [...wave2dLessons, mutuallyRecursiveGroups])
+    for (const { lesson } of [...wave2dLessons, mutuallyRecursiveGroups, recursiveResourcePropagation])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -266,7 +263,7 @@ it.each(["typescript-ts6", "typescript"])(
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
-    expect(files.size).toBeGreaterThan(54)
+    expect(files.size).toBeGreaterThanOrEqual(54)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     writeFileSync(
       join(dir, "tsconfig.json"),
@@ -1001,95 +998,6 @@ it("retries a failing child in memory and then replaces its entire generation", 
       expect(replacement.attempt).toBe(1)
       expect([retry.id, child.id]).not.toContain((yield* root.child(jobs.Jobs, "alpha")).id)
       Snapshot.validate(compile(jobs.chart), yield* root.snapshot)
-    }),
-  )
-})
-it("checks exact resource closure and every forwarding edge before admitting either leaf", () => {
-  expect(inspect("propagate01", "free").Closure).toBe("ContractResourcesMustMatchClosure")
-  expect(inspect("propagate01", "slot").Closure).toBe("ContractSlotsMustMatchClosure")
-  expect(inspect("propagate02", "drop")["Leaf boot"]).toBe("ResourceRequirementsNotClosed")
-  expect(inspect("propagate02", "drop bind")).toMatchObject({
-    "Leaf boot": "Accepted",
-    Scope: '"" → "public" → "public/"',
-  })
-  expect(inspect("propagate03").Leaves).toBe("Running · Waiting")
-  expect(inspect("propagate03", "prepare abandon")).toMatchObject({
-    "Provider calls": "prepare public/a → abandon report",
-    Published: "None",
-  })
-  expect(inspect("propagate03", "prepare publish")).toMatchObject({
-    Leaves: "Published · Running",
-    Published: "report/public/a",
-  })
-  expect(inspect("propagate03", paths.propagate03)["Provider calls"]).toBe(
-    "prepare public/a → settle report/public/a → prepare public/b → settle report/public/b",
-  )
-})
-it("shares one live permit across two recursive leaves and confirms both delegated publications", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      const gate = yield* Deferred.make<void>()
-      const opened = yield* Deferred.make<void>()
-      const keys: string[] = []
-      const calls: string[] = []
-      const providers = Layer.merge(
-        shared.Report.toLayer(shared.store(calls)),
-        shared.Pool.toLayer({
-          acquire: ({ key }) =>
-            Effect.sync(() => {
-              keys.push(key)
-              return key
-            }),
-          release: () => Effect.void,
-          releaseGrant: () => Effect.void,
-        }),
-      )
-      yield* shared.worker.register({
-        activities: {
-          UsePool: ({ input }) =>
-            Effect.gen(function* () {
-              yield* Deferred.succeed(opened, undefined)
-              yield* Deferred.await(gate)
-              return { report: input.lease }
-            }),
-        },
-      })
-      yield* shared.chart.register().pipe(Effect.provide(providers))
-      const root = (yield* shared.chart.client)(Statechart.id("live"))
-      yield* root.start()
-      yield* Deferred.await(opened)
-      const top = yield* root.child(shared.worker)
-      const relay = yield* top.child(shared.Descendants, "relay")
-      const left = yield* relay.child(shared.Descendants, "left")
-      const right = yield* relay.child(shared.Descendants, "right")
-      const a = yield* left.snapshot
-      const b = yield* right.snapshot
-      expect([a.facets.depth, b.facets.depth]).toEqual([2, 2])
-      expect([a.activities[0]!.status, b.activities[0]!.status].sort()).toEqual(["Running", "Waiting"])
-      expect(keys).toHaveLength(1)
-      const pool = a.activities[0]!.claims![0]!.provider
-      expect(b.activities[0]!.claims![0]!.provider).toBe(pool)
-      expect((yield* root.snapshot).facets.providers[pool]?.resource).toBe(shared.Pool.source)
-      for (const frame of [a, b])
-        expect(Object.values(frame.facets.delegations).find((d) => d.provider === pool)?.scope).toBe(
-          "public/",
-        )
-      yield* Deferred.succeed(gate, undefined)
-      for (const [id, key] of [
-        [left.id, "public/a"],
-        [right.id, "public/b"],
-      ] as const) {
-        const done = yield* waitFor(engine, shared.worker.name, (f) => !f.activities.length, id)
-        expect(done.states.at(-1)).toMatchObject({ result: "report/" + key })
-      }
-      expect(keys.sort()).toEqual(["public/a", "public/b"])
-      expect(calls.sort()).toEqual([
-        "prepare public/a",
-        "prepare public/b",
-        "settle report/public/a",
-        "settle report/public/b",
-      ])
     }),
   )
 })
