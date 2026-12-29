@@ -224,6 +224,52 @@ it.effect("resolves a displaced wake only for its original waiting attempt", () 
   }),
 )
 
+it.effect("retains a local waiter's original claim when the provider moves", () =>
+  Effect.gen(function* () {
+    const moved = Pool.as("Moved")
+    class Updated extends State.Atomic<Updated>()("Queue") {
+      static rules = Rules.of<typeof Updated>()(this, ({ provide, invoke, on }) => [
+        provide(moved, { capacity: 2 }),
+        invoke(Wait, () => ({ permit: Pool.acquire("one", { permits: 2 }) })),
+        on(Wait.Done),
+        on(Wait.Error),
+      ])
+    }
+    const to = Statechart.make(Updated)
+    const input = Migration.source({ chart: queue, snapshot: waiting })
+    const move = Migration.make({
+      migrationId: "move-pool",
+      from: queue,
+      to,
+      rejection: Schema.Never,
+      migrate: (s) =>
+        to.restore({
+          _tag: "Running",
+          configuration: [new Updated()],
+          dispositions: [
+            Migration.retain(Option.getOrThrow(s.activity(Wait)), Wait),
+            Migration.retain(Option.getOrThrow(s.resourceProvider(Pool)), moved),
+            Migration.retain(Option.getOrThrow(s.resourceGrant(Pool, grant)), moved),
+          ],
+        }),
+    })
+    yield* violation(
+      Migration.prepare(move, input, { allowProviderMoves: false }),
+      "MigrationResourceProviderMismatch",
+    )
+    const admitted = yield* Migration.prepare(move, input)
+    expect(admitted.snapshot.activities[0]).toMatchObject({
+      status: "Running",
+      ref: request.ref,
+      claims: request.claims,
+    })
+    expect(Object.keys(admitted.book)).toEqual(Object.keys(waiting.facets.providers))
+    expect(Object.values(admitted.book)[0]?.ledger.entries).toMatchObject([
+      { id: grant.id, status: "Granted" },
+    ])
+  }),
+)
+
 function resize(
   seats: number,
   action: "Retain" | "Cancel" | "Replace" = "Retain",
@@ -1222,7 +1268,9 @@ it.effect(
   "keeps a provider with the same contract version, or without two versions only the same Resource",
   () =>
     Effect.gen(function* () {
-      const kiosk = (pool: typeof Pool) => {
+      const kiosk = (
+        pool: Resource.Site<Resource.Base<"Pool", Pick<Resource.Spec, "key" | "resource">>, "Pool">,
+      ) => {
         const rules = Rules.of<typeof Kiosk>()
         class Kiosk extends State.Atomic<Kiosk>()("Kiosk") {
           static rules = rules(this, ({ provide }) => [provide(pool)])
@@ -1262,6 +1310,18 @@ it.effect(
       const kept = [release("1"), release("1")] as const
       expect(Object.values((yield* keep(same, ...kept)).book)).toHaveLength(1)
       expect(Object.values((yield* keep(other, ...kept)).book)).toHaveLength(1)
+      for (const changed of [
+        { key: Schema.Finite },
+        { resource: Schema.Finite },
+        { material: Schema.Finite },
+        { acquisitionError: Schema.String },
+        { preparationError: Schema.String },
+      ]) {
+        const incompatible = kiosk(
+          Resource.make("Pool", { key: Schema.String, resource: Schema.String, ...changed }),
+        )
+        yield* violation(keep(incompatible, ...kept), "MigrationResourceProviderMismatch", detail)
+      }
       yield* violation(keep(same, release("1"), release("2")), "MigrationResourceProviderMismatch", detail)
       for (const [old, next] of [
         [manifest, manifest],

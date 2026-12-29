@@ -28,6 +28,7 @@ import {
   json,
   keyOf,
   parse,
+  ProviderMountMismatch,
   reject,
   storageFailure,
   whoOf,
@@ -99,8 +100,8 @@ export function load(
 ): Effect.Effect<State, Engine.StorageError | Engine.CheckpointIncompatible> {
   // A different release is expected during a rollout. Do not expose either
   // manifest or diagnose the saved data as damaged.
-  if (row.seq && !matches(reg, row))
-    return Effect.fail(
+  const mismatch = () =>
+    Effect.fail(
       new Engine.CheckpointIncompatible({
         ...whoOf(owner),
         seq: row.seq,
@@ -109,12 +110,13 @@ export function load(
         evidence: [],
       }),
     )
+  if (row.seq && !matches(reg, row)) return mismatch()
   return Effect.gen(function* () {
     const wire = row.seq ? parse<WireFrame>(row.head_json) : undefined
     const { book, revision, images } = yield* Book.read(
       store.db,
       registry,
-      Book.ids(owner, reg, wire?.delegations ?? initial),
+      Book.ids(owner, reg, wire?.delegations ?? initial, wire?.providers),
       write,
     )
     const cached = resident?.current
@@ -153,8 +155,9 @@ export function load(
     if (!wire) return { row, book, revision, images, members } satisfies State
     if (complete || reg.program.mounts.some((m) => m.mode !== "single"))
       for (const m of yield* store.members(owner)) members.set(slot(m), m)
+    const codecs = registry.providers(book)
     const frame = yield* decodeFrame(
-      registry,
+      codecs,
       reg,
       owner.instanceId,
       row.seq,
@@ -162,13 +165,15 @@ export function load(
       members.values(),
       Book.local(owner, book),
     )
-    yield* validate(registry, reg, frame)
+    yield* validate(codecs, reg, frame)
     registry.unreadable.delete(keyOf(owner))
     return { row, wire, frame, book, revision, images, members } satisfies State
   }).pipe(
     Effect.catchCause(
       (cause): Effect.Effect<never, Engine.StorageError | Engine.CheckpointIncompatible> => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(Cause.interrupt())
+        if (cause.reasons.every((r) => Cause.isDieReason(r) && r.defect instanceof ProviderMountMismatch))
+          return mismatch()
         const failed = storageFailure(owner, cause, write ? "BeforeCommit" : "Read")
         if (failed) return Effect.fail(failed)
         const error = new Engine.CheckpointIncompatible({

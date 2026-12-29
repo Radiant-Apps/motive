@@ -283,6 +283,7 @@ function publish<F extends Chart, T extends Chart, S extends Schema.Constraint, 
     const input = Migration.source({ ...decoded.source, chart: from, snapshot: decoded.snapshot })
     const options: Migration.PrepareOptions<E | ParticipantError, R> = {
       ...decoded.options,
+      allowProviderMoves: false,
       ownerEpoch: head.epoch,
       startId: head.startId,
       ...(callbacks.resolveTimer && { resolveTimer: callbacks.resolveTimer }),

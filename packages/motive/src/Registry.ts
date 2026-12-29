@@ -326,7 +326,7 @@ export class Registry {
   ) {
     this.handlers = new Handlers(scope, run)
   }
-  private copy(change: object): this {
+  protected copy(change: object): this {
     return Object.assign(Object.create(Object.getPrototypeOf(this)), this, change)
   }
   /** The registry for one step or one piece of work, which ends with `used`. One

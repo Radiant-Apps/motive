@@ -312,18 +312,22 @@ export function validate(program: Program, s: Frame, options: Options = {}): voi
       Checkpoint.work(s, m, r, options)
     }
   }
+  const seenProviders = new Set<number>()
   for (const [id, p] of Object.entries(s.facets.providers)) {
     const mount = program.mounts[p.mount]
     if (
       !mount ||
       mount.site.kind !== "Provider" ||
       mount.site.source !== p.resource ||
+      seenProviders.has(p.mount) ||
+      (p.alias && program.mounts.some((m) => m.id === p.alias!.origin)) ||
       p.id !== id ||
       p.chartName !== s.chartName ||
       p.instanceId !== s.instanceId ||
       p.open !== (s._tag === "Running" && !!s.data[mount.owner])
     )
       fail("InvalidResourceProvider", id)
+    seenProviders.add(p.mount)
     validateLedger(p.ledger)
     Checkpoint.provider(p, mount, options)
     if (Object.keys(p.owners).length !== p.ledger.entries.length) fail("InvalidResourceLedger", id)

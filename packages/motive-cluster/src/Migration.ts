@@ -20,6 +20,7 @@ import {
   coordinateColumns,
   coordinates,
   failure,
+  Manifests,
   StatechartMigration as SM,
   transactionFailure,
   type Job,
@@ -29,7 +30,7 @@ import {
 } from "@radiantops/motive-storage/internal"
 import * as Book from "./Book.js"
 import * as Checkpoint from "./Checkpoint.js"
-import { aliasesOf, convert, inputSchema, remember, useKey } from "./Codec.js"
+import { aliasesOf, convert, inputSchema, remember, useKey, type WireFrame } from "./Codec.js"
 import { operation, preparePlan, retireDuties, taskOf, workId, type StoredTask } from "./Plan.js"
 import { defined, handler, json, keyOf, parse, protect, reject, whoOf, type Registry } from "./Runtime.js"
 import * as Staging from "./Staging.js"
@@ -171,11 +172,42 @@ export function cancelChild(request: Request) {
   })
 }
 
+// The provider can still be on its previous release when the child is
+// checked, prepared and saved. Pin by the actual owner's manifest, not the
+// child's release or the first registration that happens to have this name.
+function providerSources(host: Host, read: SM.Read) {
+  const { db } = read.store
+  const { sql } = db
+  return Effect.gen(function* () {
+    const sources = new Map<string, Registration>()
+    if (!host.sources.length) return sources
+    const ids = Object.values(parse<WireFrame>(read.head.head_json).delegations).map(({ provider }) => ({
+      id: provider,
+    }))
+    if (!ids.length) return sources
+    const rows = yield* sql<{
+      provider_id: string
+      manifest_digest: string
+    }>`SELECT p.provider_id,h.manifest_digest
+      FROM ${db.table("provider_ledgers")} AS p JOIN ${db.table("heads")} AS h
+        ON (h.chart_name,h.instance_id)=(p.chart_name,p.instance_id)
+      WHERE p.provider_id IN (${db.rows(ids, { id: "text" })})`
+    const releases = new Map(
+      host.sources.map((source) => [Manifests.digest(Checkpoint.lineage(source)), source]),
+    )
+    for (const row of rows) {
+      const saved = releases.get(row.manifest_digest)
+      if (saved) sources.set(row.provider_id, saved)
+    }
+    return sources
+  })
+}
+
 function registrations(host: Host, read: SM.Read) {
   const to = host.registry.require(read.to.name)
   if (to.program.chart !== read.to) return reject("MigrationDestinationNotRegistered")
   const from = original(host, read.from, to, read.head)
-  return { registry: host.registry.with(from), from, to }
+  return { from, to }
 }
 /** The old release with this chart. If several have it, take the one that saved
  * the machine. The new release may be among them. A machine that it has saved gets
@@ -358,12 +390,17 @@ interface Owed {
  * so nothing else requires its handlers. Refuse here if they are missing. The
  * machine would park on the first of those calls. Every lease owes its release,
  * whichever machine holds it. */
-function checkHandlers(read: SM.Read, to: Registration, ended: readonly Owed[]) {
+function checkHandlers(
+  read: SM.Read,
+  to: Registration,
+  ended: readonly Owed[],
+  book: Protocol.LedgerTable,
+) {
   const { target, head, store } = read
   const { db } = store
   const { sql } = db
   const { mounts, providers } = to.program
-  const byId = new Map(providers.map((i) => [Protocol.providerId(target, mounts[i]!), mounts[i]!]))
+  const byId = new Map(providers.map((i) => [Protocol.providerId(target, mounts[i]!, book), mounts[i]!]))
   const ids = db.rows(
     Array.from(byId.keys(), (id) => ({ id })),
     { id: "text" },
@@ -411,7 +448,14 @@ const sourceOf = (m: Mount | undefined) => (m?.site.kind === "Provider" ? m.site
 /** What is saved for a provider outlives the chart that declared it. Refuse
  * here what the new chart could not finish or read. A provider that holds
  * nothing can still owe work, some of it from other machines. */
-function checkProviders(read: SM.Read, registry: Registry, from: Program, to: Program) {
+function checkProviders(
+  read: SM.Read,
+  registry: Registry,
+  from: Program,
+  to: Program,
+  old?: Protocol.LedgerTable,
+  next?: Protocol.LedgerTable,
+) {
   const { target, head, store } = read
   const { db } = store
   const { sql } = db
@@ -428,22 +472,33 @@ function checkProviders(read: SM.Read, registry: Registry, from: Program, to: Pr
     })
   return Effect.gen(function* () {
     const changed = [...before.values()]
-      .filter((m) => sourceOf(m) !== sourceOf(after.get(m.id)))
-      .map((m) => ({ id: Protocol.providerId(target, m), m }))
+      .map((m) => ({ id: Protocol.providerId(target, m, old), m }))
+      .filter(({ m, id }) => {
+        const destination =
+          next?.[id]?.alias?.destination ?? (next?.[id] ? to.mounts[next[id].mount]!.id : m.id)
+        // Preflight has no dispositions yet. A possible move must be checked
+        // against the actual retained destination when the author has chosen it.
+        if (!next && !after.has(m.id) && [...after.values()].some((candidate) => candidate.tag === m.tag))
+          return false
+        return destination !== m.id || sourceOf(m) !== sourceOf(after.get(destination))
+      })
     const ids = db.rows(
       changed.map(({ id }) => ({ id })),
       { id: "text" },
     )
     const owed = changed.length
-      ? yield* sql<{ provider_id: string; payload_json: string }>`SELECT provider_id,payload_json
+      ? yield* sql<{ provider_id: string; payload_json: string | null }>`SELECT provider_id,payload_json
           FROM ${db.table("provider_obligations")} WHERE provider_id IN (${ids}) AND kind<>'Retention'
-        UNION ALL SELECT provider_id,payload_json FROM ${db.table("publication_obligations")} WHERE provider_id IN (${ids})`
+        UNION ALL SELECT provider_id,payload_json FROM ${db.table("publication_obligations")} WHERE provider_id IN (${ids})
+        UNION ALL SELECT provider_id,NULL FROM ${db.table("preparations")} WHERE provider_id IN (${ids}) AND disposition='Preparing'`
       : []
     const byProvider = Arr.groupBy(owed, (row) => row.provider_id)
     for (const { id, m } of changed)
       for (const { payload_json } of byProvider[id] ?? [])
         yield* Effect.gen(function* () {
+          if (next && !next[id]) return reject("UnknownProviderWithOutstandingWork")
           const { reg, source } = registry.provider(id)
+          if (payload_json === null) return
           const task = parse<StoredTask>(payload_json)
           if (task.kind === "Settlement") yield* operation(registry, id, "decode", task.operation)
           else if (task.kind === "Abandon")
@@ -464,14 +519,23 @@ function checkProviders(read: SM.Read, registry: Registry, from: Program, to: Pr
         )
     // An earlier chart may have removed a provider and left its row. Every later
     // read would include it. Attribute the first bad row to its own declaration.
+    // A move back to the original address already has its own row. It must
+    // be decoded with the source registration until this commit removes the alias.
     const added = new Map(
       [...after.values()]
         .filter((m) => !before.has(m.id))
         .map((m) => [Protocol.providerId(target, m), m.tag]),
     )
     let reading: string
-    yield* Book.read(db, registry, [...added.keys()], false, (id) => {
+    const existing = yield* Book.read(db, registry, [...added.keys()], false, (id, alias) => {
+      if (
+        alias &&
+        before.has(alias.destination) &&
+        (!old || old[id]?.alias?.destination === alias.destination)
+      )
+        return false
       reading = added.get(id)!
+      return true
     }).pipe(
       Effect.catchTag("SchemaError", (error) =>
         Effect.fail(
@@ -482,6 +546,12 @@ function checkProviders(read: SM.Read, registry: Registry, from: Program, to: Pr
         ),
       ),
     )
+    for (const p of Object.values(next ?? {})) {
+      if (!p.alias || keyOf(p) !== keyOf(target)) continue
+      const other = Protocol.providerId(target, { id: p.alias.destination })
+      if (existing.images.has(other))
+        return yield* refuse("The destination already has a saved provider ledger.")
+    }
   })
 }
 
@@ -494,6 +564,7 @@ function ownSql(target: Target, body: NonNullable<SM.PreparedWrite["writeSidecar
 
 function prepare(
   host: Host,
+  registry: Registry,
   read: SM.Read,
   from: Registration,
   to: Registration,
@@ -510,16 +581,16 @@ function prepare(
   return incompatible(
     read,
     Effect.gen(function* () {
-      yield* checkProviders(read, host.registry, from.program, to.program)
+      yield* checkProviders(read, registry, from.program, to.program, old.book, plan.book)
       remember(plan.snapshot, plan.aliases)
-      const checkpoint = yield* Checkpoint.prepare(store, host.registry, to, old, plan, undefined, true)
+      const checkpoint = yield* Checkpoint.prepare(store, registry, to, old, plan, undefined, true)
       const provenance = { _tag: "ExternalAdmission" as const, admissionId: plan.meta.messageId }
       // A terminal child has already issued its outcome. Migrating the old
       // checkpoint while its parent waits for retry cannot issue another.
       const liveBirth = head.status === "running" ? birth : undefined
       const outbox = yield* preparePlan(
         store,
-        host.registry,
+        registry,
         target,
         head.start_id,
         to,
@@ -537,7 +608,11 @@ function prepare(
           (use): Owed => ({ provider: member.bindings![useKey(use)]!.provider, hook: "abandon" }),
         ),
       )
-      if (ended.length) yield* checkHandlers(read, to, ended)
+      if (
+        ended.length ||
+        Object.values(plan.snapshot.facets.providers).some((p) => p.alias || old.book[p.id]?.alias)
+      )
+        yield* checkHandlers(read, to, ended, plan.book)
       const retained = new Map(plan.retained.map((m) => [workId(m), m]))
       const retire: { id: string }[] = []
       const move: { id: string; payload_json: string }[] = []
@@ -602,7 +677,7 @@ function prepare(
         }
         // An Abandon leaves the revision as it was. Whoever saves one holds the
         // provider's lock, so a second look finds what the first one missed.
-        yield* checkProviders(read, host.registry, from.program, to.program).pipe(
+        yield* checkProviders(read, registry, from.program, to.program, old.book, plan.book).pipe(
           Effect.catchTag("CheckpointIncompatible", () =>
             Effect.fail(failure(target, "MigrationProviderChanged", head.seq)),
           ),
@@ -621,7 +696,7 @@ function prepare(
           FROM (${db.rows(inputs, { child_chart: "text", child_instance: "text", input_json: "text" })}) AS i
           WHERE (b.child_chart,b.child_instance)=(i.child_chart,i.child_instance)`
         yield* outbox.write()
-        yield* Book.save(db, host.registry, old.book, plan.book, old.images)
+        yield* Book.save(db, registry, old.book, plan.book, old.images)
         // Save the wake-ups while the migration still owns the head. A purge
         // can then remove them, and another turn cannot delay their commit.
         yield* host.enqueue(target)
@@ -667,7 +742,9 @@ export function participant(host: Host): SM.Participant {
         Effect.gen(function* () {
           const { store, target, head } = read
           if (store !== host.store) return reject("MigrationStorageMismatch")
-          const { registry, from, to } = registrations(host, read)
+          const { from, to } = registrations(host, read)
+          const destination = host.registry.historical(yield* providerSources(host, read))
+          const registry = destination.with(from)
           const old = yield* Checkpoint.load(
             store,
             registry,
@@ -680,10 +757,15 @@ export function participant(host: Host): SM.Participant {
             true,
           )
           // Before the plan, which can cancel children that hold a lease.
-          yield* checkHandlers(read, to, [])
+          yield* checkHandlers(read, to, [], old.book)
           const snapshot = defined(old.frame, "MissingMigrationSource")
           const birth = yield* Births.lookup(store.db, target)
-          const { jobs, unstarted, ...obligations } = yield* resume(read, registry, old, snapshot)
+          const { jobs, unstarted, ...obligations } = yield* resume(
+            read,
+            registry.providers(old.book),
+            old,
+            snapshot,
+          )
           return {
             snapshot,
             source: { manifest: from.manifest, ...obligations },
@@ -694,7 +776,19 @@ export function participant(host: Host): SM.Participant {
               beginOnArm: true,
               cancelChild: (request) => cancel(store, host, { ...request, epoch: read.epoch }),
             },
-            prepare: (plan) => prepare(host, read, from, to, old, jobs, unstarted, birth, plan),
+            prepare: (plan) =>
+              prepare(
+                host,
+                destination.providers(plan.book),
+                read,
+                from,
+                to,
+                old,
+                jobs,
+                unstarted,
+                birth,
+                plan,
+              ),
           } satisfies SM.Decoded
         }),
       ),

@@ -79,7 +79,7 @@ export function result(frame: Frame) {
     for (const mount of frame.program.mounts) {
       if (!frame.data[mount.owner]) continue
       if (mount.site.kind === "Provider") {
-        if (!frame.facets.providers[Protocol.providerId(frame, mount)]?.open)
+        if (!frame.facets.providers[Protocol.providerId(frame, mount, frame.facets.providers)]?.open)
           fail("MissingResourceProvider", mount.name)
       } else if ((mount.mode !== "single" || mount.site.kind === "Child") && !frame.work[mount.index])
         fail("MissingCohort", mount.name)
@@ -91,6 +91,7 @@ function authority(frame: Frame, m: Mount, r: Member, options: Protocol.Options)
     const actual = r.bindings?.[useKey(use)] ?? fail("InvalidResourceBindings", m.name)
     const expected = Protocol.bindingFor(frame.program, frame, m, use, {
       delegations: frame.facets.delegations,
+      book: frame.facets.providers,
     })
     if (expected.provider !== actual.provider || !Equal.equals(actual.foreign, expected.foreign))
       fail("InvalidResourceBindings", m.name)
@@ -243,7 +244,7 @@ function externalOwner(owner: Protocol.Requester) {
   }
 }
 export function provider(p: Protocol.Provider, m: Mount, options: Protocol.Options) {
-  if (p.id !== Protocol.providerId(p, m) || !matches(p.resource.spec.profile, p.profile))
+  if (!Protocol.matchesProvider(p, m) || !matches(p.resource.spec.profile, p.profile))
     fail("InvalidResourceProvider", m.name)
   const generations = new Set<string>()
   for (const [keyId, held] of Object.entries(p.retention)) {

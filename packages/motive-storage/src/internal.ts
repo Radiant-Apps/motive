@@ -9,6 +9,7 @@ export {
 } from "./Storage.js"
 export * from "./Database.js"
 export * as Births from "./Births.js"
+export * as Manifests from "./Manifests.js"
 export * from "./Heads.js"
 export * from "./Duties.js"
 export * from "./Inspect.js"

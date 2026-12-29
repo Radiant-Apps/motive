@@ -162,7 +162,7 @@ function build(options: Options) {
               const { snapshot, book } = yield* committed(who, answer.meta.seq)
               const reg = clients.require(chartName)
               const plan = yield* Effect.forEach(answer.plan, (item) =>
-                Reply.decode(clients, reg, book, item),
+                Reply.decode(clients.providers(book), reg, book, item),
               ).pipe(
                 Effect.mapError((e) =>
                   Original.withOriginal(
