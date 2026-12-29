@@ -1225,6 +1225,42 @@ it("hydrates the Activity.Done comparison in place and preserves the selected si
   await expect.poll(status).toContain("Stale · NotArmed")
 })
 
+it("compares send outcomes and switches Receiver states without a reset", async () => {
+  const item = lesson("understand/events-selection-and-refusal")
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { click, get, host } = await mount(item)
+  const scope = '[data-explorable="events-selection"] '
+  const button = (id: string) => scope + '[data-command="' + id + '"]'
+  const status = () => get(scope + '[role="status"]').textContent
+  const act = async (id: string, expected: string) => {
+    click(button(id))
+    await expect.poll(status).toContain(expected)
+  }
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises, .ms-source-fold[open]")).toBeNull()
+  expect(get(button("Listening")).getAttribute("aria-pressed")).toBe("true")
+  await act("Return", "EventRefused")
+  expect(status()).toContain("#1 unchanged")
+  expect(status()).toContain("Unhandled")
+  await act("Probe", "Microstep 2 · InternalAudit")
+  click(button("local"))
+  await expect.poll(() => get(button("local")).getAttribute("aria-pressed")).toBe("false")
+  await act("Probe", "Listening → Routed")
+  await act("Return", "Routed → Listening")
+  click(button("fallback"))
+  await act("Probe", "No winner")
+  await act("Bad", 'field: "note"')
+  await act("InternalAudit", "Gate 1")
+  await act("Bogus", "Bogus")
+  await act("Close", "Listening → Closed")
+  await act("Return", "AlreadyTerminal")
+  expect(status()).toContain("InstanceEnded")
+  await act("Routed", "Listening → Routed")
+  await act("Reset", "Ready")
+  expect(get(scope + ".cc-status").textContent).toContain("Snapshot #1")
+  for (const id of ["local", "fallback", "Listening"])
+    expect(get(button(id)).getAttribute("aria-pressed")).toBe("true")
+})
+
 it("keeps the type check and live read separate as the ticket and query change", async () => {
   const { click, get } = await mount(lesson("understand/concepts"))
   const scope = '[data-explorable="typestate"] '

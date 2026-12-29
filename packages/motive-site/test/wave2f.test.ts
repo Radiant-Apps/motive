@@ -35,6 +35,8 @@ import { valueOf } from "../src/lessons/runtime.js"
 import { wave2fLessons } from "../src/lessons/wave2f/index.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
+import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
+import { ReceiverChart } from "../src/demos/eventsSelection/receiver.js"
 import { SwitchRuntime } from "../src/lessons/wave2f/switchRuntime.js"
 import { rehearsal } from "../src/lessons/wave2f/charts/host.js"
 
@@ -92,7 +94,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 1, 2, 4, 0, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -236,11 +238,85 @@ it("retains the prior head and trace for both rejected folds", () => {
   ])
 })
 
-it("falls back only when the descendant declines", () => {
-  const run = runtime("events-selection-and-refusal-01")
-  expect(valueOf(run.dispatch("neither"), "Simulator")).toBe("Unhandled")
-  expect(valueOf(run.dispatch("parent"), "Winner")).toBe("Receiver")
-  expect(run.dispatch("Refuse").trace.at(-1)?.outcome).toBe("Handled")
+it("publishes the exact Receiver used by the lab", () => {
+  const lesson = createSiteCatalog().getLesson("understand/events-selection-and-refusal")!
+  const code = lesson.proseSections.flatMap((s) => s.blocks).find((b) => b._tag === "Code")!.code
+  expect(code).toBe(readFileSync(join(root, "../../demos/eventsSelection/receiver.ts"), "utf8").trimEnd())
+  expect(issues(ReceiverChart)).toEqual([])
+})
+
+it("walks from the active leaf and commits a raised audit in the same step", () => {
+  const run = gauntlet()
+  onTestFinished(run.close)
+  const both = { local: true, fallback: true }
+  const refusal = {
+    simulator: { channel: "Result.succeed", label: "Unhandled" },
+    client: { channel: "Effect.succeed", label: "Refused" },
+    view: { channel: "Effect.fail", label: "EventRefused" },
+  }
+  expect(run.send("Return", both)).toMatchObject({ ...refusal, from: 1, to: 1 })
+  const local = run.send("Probe", both)
+  expect(local).toMatchObject({
+    from: 1,
+    to: 2,
+    client: { label: "Handled", detail: "position.seq = 2" },
+    view: { label: "Handled", detail: "position.seq = 2" },
+  })
+  expect(local.rows[0]?.detail).toContain("Selected (targetless)")
+  expect(local.rows[1]?.detail).toContain("Preempted")
+  expect(local.rows[2]?.label).toBe("Microstep 2 · InternalAudit")
+  expect(run.snapshot().configuration).toEqual(["", "Listening"])
+  expect(run.send("Probe", { local: false, fallback: false })).toMatchObject({ ...refusal, from: 2, to: 2 })
+  const parent = run.send("Probe", { local: false, fallback: true })
+  expect(parent.rows[0]?.detail).toContain("Declined")
+  expect(parent.rows[1]?.detail).toContain("Listening → Routed")
+  expect(run.snapshot().configuration).toEqual(["", "Routed"])
+  expect(run.send("Probe", both).rows[0]?.detail).toBe("No rule for Probe")
+  expect(run.send("Return", both)).toMatchObject({
+    from: 4,
+    to: 5,
+    client: { label: "Handled" },
+    view: { label: "Handled" },
+  })
+  expect(run.snapshot().configuration).toEqual(["", "Listening"])
+})
+
+it("checks admission before lifecycle and distinguishes terminal sends from refusal", () => {
+  const run = gauntlet()
+  onTestFinished(run.close)
+  const guards = { local: true, fallback: true }
+  function admission(seq: number) {
+    const malformed = { channel: "Effect.fail", label: "MalformedEvent", detail: 'Probe · field: "note"' }
+    expect(run.send("Bad", guards)).toMatchObject({
+      from: seq,
+      to: seq,
+      simulator: { channel: "Result.fail", label: "SimulatorDefect" },
+      client: malformed,
+      view: malformed,
+    })
+    for (const tag of ["InternalAudit", "Bogus"] as const) {
+      const violation = { label: "EventTagMustBelongToChartAlphabet", detail: tag }
+      expect(run.send(tag, guards)).toMatchObject({
+        from: seq,
+        to: seq,
+        raw: true,
+        simulator: violation,
+        client: violation,
+        view: violation,
+      })
+    }
+  }
+  admission(1)
+  expect(run.send("Close", guards).to).toBe(2)
+  admission(2)
+  const ended = { channel: "Effect.fail", label: "InstanceEnded", detail: 'status: "done"' }
+  expect(run.send("Return", guards)).toMatchObject({
+    from: 2,
+    to: 2,
+    simulator: { channel: "Result.succeed", label: "AlreadyTerminal", detail: "committed: false" },
+    client: ended,
+    view: ended,
+  })
 })
 it("restores the right depths and fresh Editor lifetimes", () => {
   for (const [id, path] of [
