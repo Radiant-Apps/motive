@@ -56,7 +56,7 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 3, 3, 3, 3, 3, 3, 0, 3, 0, 3, 1, 1])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 3, 3, 3, 3, 3, 3, 0, 3, 0, 3, 0, 1])
   expect(examples.map((e) => e.id)).toEqual([
     ...Object.keys(paths),
     "recovery-readiness-01",
@@ -80,8 +80,8 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(28)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(22)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(27)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(21)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -225,6 +225,7 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = consumer()
     const files = new Map([...examples, ...chooseAnEngine.examples].map((e) => [e.filename, e.sourceCode]))
     expect(files.size).toBe(examples.length + 1)
+    files.set("ticketChart.ts", readFileSync(join(root, "../../scenarios/charts/ticketChart.ts"), "utf8"))
     for (const [name, snippet] of Object.entries({ browserSource, clusterSource, storageSource }))
       files.set(name + ".ts", snippet)
     for (const [key, code] of Object.entries(sources)) files.set("chart-" + key + ".ts", code)
@@ -460,19 +461,6 @@ it("keeps the last coherent frame through a race and a same-name artifact mismat
   expect(wrong.activePaths).toContain("Assigned")
   expect(run.dispatch("Original").activePaths).toContain("Resolved")
   expect(run.snapshot().seq).toBe(4)
-})
-
-it("forks from the pin, withholds a diff without the predecessor and rejoins the live head", () => {
-  const run = experimentFor("explorer-01")
-  run.dispatch("Pin")
-  expect(run.dispatch("Advance").seq).toBe(2)
-  expect(valueOf(run.dispatch("Fork"), "Retained diff")).toBe("Available")
-  expect(valueOf(run.dispatch("Resolve"), "Live")).toBe("Assigned #3")
-  expect(valueOf(run.dispatch("Prune"), "Retained diff")).toBe("Predecessor unavailable")
-  expect(valueOf(run.dispatch("Advance"), "Fork")).toBe("Resolved #3")
-  expect(run.dispatch("Live").seq).toBe(4)
-  expect(valueOf(run.snapshot(), "Selection")).toBe("Following head")
-  expect(valueOf(run.snapshot(), "Fork")).toBe("—")
 })
 
 it("compares real state identities and directional message contracts", () => {

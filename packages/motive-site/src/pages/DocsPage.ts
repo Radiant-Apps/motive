@@ -202,6 +202,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "multiplicity/fixed-families" &&
                   lesson.id !== "operations/incidents-and-parking" &&
                   lesson.id !== "observability/inspect-an-instance" &&
+                  lesson.id !== "observability/explorer" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&
                   lesson.id !== "recursive-systems/recursive-resource-propagation" &&
                   lesson.id !== "data-and-queries/query-option" &&

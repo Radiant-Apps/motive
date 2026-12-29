@@ -137,7 +137,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "observability/inspect-an-instance": async () =>
     (await import("../lessons/wave2e/inspect-an-instance.js")).inspectInstance,
   "observability/provenance-causation-and-tracing": runtime,
-  "observability/explorer": runtime,
+  "observability/explorer": async () => (await import("../lessons/wave2e/explorer.js")).explorer,
   "operations/overview": async () => (await import("../lessons/operations/overview.js")).operationsOverview,
   "operations/incidents-and-parking": async () =>
     (await import("../lessons/operations/incidentsAndParking.js")).incidentsAndParking,
