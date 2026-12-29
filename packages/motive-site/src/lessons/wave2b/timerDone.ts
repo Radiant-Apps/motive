@@ -6,7 +6,7 @@ export const timerDone = defineLesson({
   title: "Timer.Done",
   pageLayout: "reference",
   examplePrefix: "timer-done",
-  deck: "When a singular timer fires, `Timer.Done` delivers `{ value: undefined }` to a required unguarded handler. Spend it in place, transition out, or chain `.restart(T)` for a durable heartbeat while ref fencing drops late wakes.",
+  deck: "When a singular timer fires, `Timer.Done` delivers `{ value: undefined }` and requires unconditional coverage on the state, an ancestor, or a guaranteed parallel peer. Spend it in place, transition out, or chain `.restart(T)` for a durable heartbeat while ref fencing drops late wakes.",
   summary:
     "Inspect the { value: undefined } event shape on singular Timer.Done, satisfy total coverage (including parallel peers), run durable heartbeats with .restart(T) without re-entry, and verify Stale · NotArmed vs. Stale · Superseded with zero sequence increment.",
   keywords: [
@@ -40,7 +40,7 @@ export const timerDone = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: '`on(Timeout.Done)` delivers `{ value: undefined }` (`Timeout.Done` is typed as `WorkOutcome<"Timeout", "Done", void>`), matching the `{ value }` shape of `Activity.Done`, `Child.Done`, and `State.done(...)`. The channel reference identifies which timer fired, while any domain fields come from `state`, `meta`, or a `Query`. Singular timers never fail or die, so they expose no `Error` or `Defect` channels.',
+          text: '`on(Timeout.Done)` delivers `{ value: undefined }` (`Timeout.Done` is typed as `WorkOutcome<"Timeout", "Done", void>`), matching the `{ value }` shape of `Activity.Done`, `Child.Done`, and `State.done(...)`. The channel reference identifies which timer fired, while any domain fields come from `state`, `meta`, or a `Query`. Singular timer outcomes never fail or die, so they expose no `Error` or `Defect` channels.',
         },
         {
           _tag: "Explorable",

@@ -14,7 +14,10 @@ import { styles } from "./timerDone/styles.js"
 const title = "Compare Timer.Done dispositions and stale-ref fencing"
 const labels = { transition: "Transition", silent: "Silent spend", heartbeat: "Heartbeat" }
 const rules = {
-  transition: ["on(Timeout.Done, Expired, ", "({ meta }) => ({ firedAt: meta.receivedAt }))"],
+  transition: [
+    "on(Timeout.Done, Expired, ",
+    "({ event, meta }) => ({ eventShape: `{ value: ${String(event.value)} }`, firedAt: meta.receivedAt }))",
+  ],
   silent: ["on(Timeout.Done)"],
   heartbeat: [
     "on(Timeout.Done)",
