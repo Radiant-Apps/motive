@@ -685,6 +685,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
         lesson.id === "observability/overview" ||
         lesson.id === "observability/inspect-an-instance" ||
         lesson.id === "recursive-systems/mutually-recursive-groups" ||
+        lesson.id === "understand/determinism-canonical-ir-and-identity" ||
         lesson.id === "understand/laws" ||
         (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
         ? undefined

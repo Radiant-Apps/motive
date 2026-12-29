@@ -5,7 +5,6 @@ import { publication } from "./macrosteps-and-atomic-publication.js"
 import { events } from "./events-selection-and-refusal.js"
 import { topology } from "./state-topology-and-history.js"
 import { completion } from "./completion-and-terminal-lifecycle.js"
-import { identity } from "./determinism-canonical-ir-and-identity.js"
 import { testing } from "./testing-simulation-and-conformance.js"
 import { scxml } from "./scxml-conformance.js"
 import { recipes } from "./overview.js"
@@ -19,6 +18,7 @@ import { lint } from "./lint.js"
 // Only the static catalog supplies lessons with their own browser chunks.
 export function platformLessons(extras?: {
   readonly honestComparison: PublishedLesson
+  readonly identity: PublishedLesson
   readonly laws: PublishedLesson
 }): readonly PublishedLesson[] {
   return [
@@ -29,7 +29,7 @@ export function platformLessons(extras?: {
     events,
     topology,
     completion,
-    identity,
+    ...(extras ? [extras.identity] : []),
     testing,
     ...(extras ? [extras.laws] : []),
     scxml,

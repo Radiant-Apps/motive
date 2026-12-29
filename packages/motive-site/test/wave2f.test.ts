@@ -92,7 +92,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 1, 2, 4, 0, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -422,7 +422,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
    console.error = log
  }
  import { advisories } from "./advisories.ts"
- import { original, changed } from "./keyed-approval.ts"
+ import { original, edited } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
  const assigned = step({ _tag: "Unassigned" }, { _tag: "Assign", assignee: "Ada" })
@@ -442,7 +442,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
    issues: findings,
    effect: Effect.isEffect(assign),
    advisories,
-   keys: [original, changed].map(x => PrimaryKey.value(x)),
+   keys: [original, edited].map(x => PrimaryKey.value(x)),
    deploy: { status: deploy.status, reached: deploy.reachability.reached },
    contention,
  }))
