@@ -48,7 +48,9 @@ function result(h: UI, witness: Witness): View.Content<string> {
     )
   const paths = [...new Set(witness.requirements.map((r) => r.path))]
   const needs = paths.map((path) => {
-    const rows = witness.requirements.filter((r) => r.path === path)
+    const rows = witness.requirements
+      .filter((r) => r.path === path)
+      .sort((a, b) => a.direction.localeCompare(b.direction))
     return h.div
       .class("rr-need")
       .children(
@@ -93,8 +95,8 @@ function lane(h: UI, run: Descent, input: boolean): View.Content<string> {
       .children(
         h.h3(input ? "Pool.Input" : "Report.Output"),
         h.code
-          .attrs({ title: id, "aria-label": id })
-          .children("Owner · " + Identity.digest(id).slice(0, 8)),
+          .attrs({ title: id, "aria-label": "Owner · provider " + id })
+          .children("Owner · provider " + Identity.digest(id).slice(0, 8)),
       ),
     h.div
       .class("rr-policy")
@@ -184,7 +186,7 @@ const Panel = Html.component({
               h.span(
                 "Depth " + depth + " · " + (depth === 2 ? leaves.map((l) => l.name).join(" + ") : name),
               ),
-              h.code(JSON.stringify(scope)),
+              h.code("scope " + JSON.stringify(scope)),
             ),
           ),
           h.div

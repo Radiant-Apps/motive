@@ -6,7 +6,7 @@ export const recursiveResourcePropagation = defineLesson({
   title: "Recursive Resource Propagation",
   pageLayout: "reference",
   examplePrefix: "recursive-resource-propagation",
-  deck: "Forward `Pool.Input` through a named slot at every recursive spawn. Let `Report.Output` reach its provider automatically. See which mistake stops assembly and which stops a worker at startup.",
+  deck: "Forward `Pool.Input` through a named slot at every recursive spawn, let `Report.Output` propagate to a dominating root provider automatically, and see which missing binding stops assembly versus runtime root boot.",
   summary:
     "How a recursive worker state machine shares an attenuated Pool Input slot and an unattenuated Report Output provider from one root host, and which exact error fires when a recursive .bind() is omitted versus when the open worker is started directly as a root.",
   keywords: [
@@ -46,28 +46,28 @@ export const recursiveResourcePropagation = defineLesson({
   exercises: [],
   proseSections: [
     {
-      id: "contract-directions",
-      heading: "Declare Pool.Input and Report.Output separately on Statechart.contract",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "A `Pool` Input Resource controls admission to a live handle. Its attenuation policy narrows which keys a descendant may claim. A `Report` Output Resource controls durable publication. Its key only exists once `prepare` runs after the Activity returns material, so Outputs cannot be attenuated.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'On `Statechart.contract`, put `Pool.Input` behind a named `Pool.slot("PoolSlot")` in `slots`. Every spawning parent must choose a provider or forward the slot. Put `Report.Output` in `resources` so it resolves to the single dominating `provide(Report)` on the root host.',
-        },
-      ],
-    },
-    {
       id: "live-propagation",
       heading: "Trace depths 0 to 2 and trigger both missing-binding errors",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Finish `left` to see `right` acquire the only permit. Follow each report to publication, then try omitting the recursive binding and starting the worker on its own.",
+          text: "Finish `left` to watch `right` acquire the single permit and follow both reports to publication, then trigger both missing-binding probes below.",
         },
         recursiveResourceExplorable,
+      ],
+    },
+    {
+      id: "contract-directions",
+      heading: "Declare Pool.Input and Report.Output separately on Statechart.contract",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "An input resource like `Pool` controls admission to a live handle, so its attenuation policy can narrow which keys a descendant may claim. An output resource like `Report` controls durable publication, and because its key only exists after `prepare` runs on returned material, outputs cannot be attenuated.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'On `Statechart.contract`, place `Pool.Input` behind a named `Pool.slot("PoolSlot")` in `slots` so every spawning parent must choose a provider or forward the slot. Place `Report.Output` in `resources` so it resolves upward to the single dominating `provide(Report)` on the root host.',
+        },
       ],
     },
     {
@@ -76,14 +76,15 @@ export const recursiveResourcePropagation = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Because `PoolSlot` is a named slot, every `spawn` targeting `Self` or a family built from `Self.each(...)` must forward it explicitly with `.bind(Self.PoolSlot, Self.PoolSlot)`. Because `Pool` has an attenuation policy, each spawn must also supply a scope with `.attenuate(Self.PoolSlot, ...)`. The prefix narrows from `""` to `"public"` to `"public/"`. Omitting the scope fails with `ChildInputMustBeAttenuated`. Returning a wider prefix fails `narrows({ parent, child })` with `ResourceScopeMustNarrow`.',
+          text: 'Every recursive `spawn` targeting `Self` or a `Self.each(...)` family must forward the named slot with `.bind(Self.PoolSlot, Self.PoolSlot)` and narrow its scope with `.attenuate(Self.PoolSlot, ...)`, stepping the prefix from `""` to `"public"` to `"public/"`. Omitting the scope fails with `ChildInputMustBeAttenuated`, and returning a wider prefix fails `narrows` with `ResourceScopeMustNarrow`.',
         },
         {
           _tag: "Code",
           language: "ts",
           expand: false,
           filename: "workNode.ts",
-          code: `import { Activity, Query, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
+          code: `import { Activity, Query, Resource, Rules,
+  State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
 export const Pool = Resource.make("Pool", {
@@ -122,7 +123,9 @@ const Self = Statechart.contract({
 const Descendants = Self.each("Descendants")
 const rules = Rules.of<typeof WorkNode>()
 
-class WorkNode extends State.Compound<WorkNode>()("WorkNode", { key: Schema.String }) {
+class WorkNode extends State.Compound<WorkNode>()("WorkNode", {
+  key: Schema.String,
+}) {
   static states = States.make(() => [Branch, Leaf])
 }
 
@@ -152,7 +155,9 @@ class Branch extends State.Atomic<Branch>()("Branch") {
   ])
 }
 
-class Leaf extends State.Atomic<Leaf>()("Leaf", { result: Schema.optionalKey(Schema.String) }) {
+class Leaf extends State.Atomic<Leaf>()("Leaf", {
+  result: Schema.optionalKey(Schema.String),
+}) {
   static rules = rules(this, ({ invoke, on }) => [
     invoke(
       ProcessShard,
@@ -160,7 +165,9 @@ class Leaf extends State.Atomic<Leaf>()("Leaf", { result: Schema.optionalKey(Sch
         return { lease: Pool.acquire((yield* WorkNode).key) }
       }),
     ).using(Self.PoolSlot),
-    on(ProcessShard.Done).update(Leaf, ({ event }) => ({ result: event.value.report })),
+    on(ProcessShard.Done).update(Leaf, ({ event }) => ({
+      result: event.value.report,
+    })),
     on(ProcessShard.Error),
   ])
 }
@@ -171,11 +178,11 @@ export const WorkerChart = Self.make(WorkNode, {
         },
         {
           _tag: "Paragraph",
-          text: 'Direction checks start at `Activity.make`. Putting `Pool.Output` in the input schema or `Report.Input` in the success schema fails with `ResourceMarkerWrongDirection`. When you close the contract, `Self.make` compares the actual open uses by Resource object identity, direction and slot name. A second `Resource.make("Pool", ...)` with the same tag is a different object.',
+          text: 'Direction checks start at `Activity.make`, where swapping input and output markers fails with `ResourceMarkerWrongDirection`. Closing the contract with `Self.make` compares open uses by resource object identity, direction, and slot name, so a second `Resource.make("Pool", ...)` with the same tag is treated as a distinct resource.',
         },
         {
           _tag: "Paragraph",
-          text: '`Report.Output` takes neither `.bind(...)` nor `.attenuate(...)`. It propagates upward automatically through every recursive edge to the root host’s `provide(Report)`. To route reports across multiple providers, give `Report` its own `Report.slot("ReportSlot")` with `resources: [Report.Output]`. A slot only accepts markers belonging to its own Resource.',
+          text: '`Report.Output` takes neither `.bind(...)` nor `.attenuate(...)` and propagates automatically through every recursive edge to the root host\'s `provide(Report)`. If preparation fails before commit, `abandon` cleans up the staged material without touching committed state. To route reports across multiple providers, give `Report` its own `Report.slot("ReportSlot")` with `resources: [Report.Output]`.',
         },
         {
           _tag: "Code",
@@ -199,14 +206,6 @@ class Owner extends State.Atomic<Owner>()("Owner") {
 
 export const OwnerChart = Statechart.make(Owner)`,
         },
-        {
-          _tag: "Paragraph",
-          text: "At runtime, `Owner` mounts two independent providers. Both leaves claim against the same `Pool` provider ID. With `capacity: 1` and `Pool.Input.pipe(Resource.wait)`, the second claim waits durably. In this run, `left` acquires first. The `release` hook closes its handle. Committing the grant release wakes `right` and schedules `releaseGrant`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'Both leaves publish through the same `Report` provider. After `prepare` stages material, the state machine commits the key manifest and the provider runs `settle` with `Publish`. Only after confirmation does `ProcessShard.Done` store `"report/public/a"` on `left`. If preparation fails before commit, `abandon` cleans up the stage.',
-        },
       ],
     },
     {
@@ -215,15 +214,7 @@ export const OwnerChart = Statechart.make(Owner)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Omit `.bind(Self.PoolSlot, ...)` inside `Branch` and TypeScript flags the spawn with `TS2375` under `exactOptionalPropertyTypes`. Even in JavaScript, `Self.make` throws a `ChildResourceSlotMustBeBound` Violation naming path `Branch` and slot `PoolSlot`. Omitting the binding on `Owner` fails at `Statechart.make` with the root path `""`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "A valid `WorkerChart` still has two open requirements. Look at the four entries in `WorkerChart.resourceRequirements`. Both `Pool.Input` on `PoolSlot` and unnamed `Report.Output` appear at the recursive spawn and the leaf invocation. Register the worker for spawning with `WorkerChart.register({ activities: { ProcessShard: handler } })`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'Try `Simulator.make(WorkerChart, { input: "root" })` without a providing ancestor. It fails with a `ResourceRequirementsNotClosed` Violation. On `StatechartEngine.layerMemory`, `(yield* WorkerChart.client)(Statechart.id("orphan")).start("root")` fails with the typed Effect error of the same name, listing the unresolved uses.',
+          text: 'An open recursive worker like `WorkerChart` still registers cleanly for spawning via `WorkerChart.register({ activities: { ProcessShard: handler } })`. Calling `.start("root")` directly on `StatechartEngine.layerMemory` without a providing ancestor fails with typed `ResourceRequirementsNotClosed` listing all four unresolved entries across `Branch.Descendants` and `Leaf.ProcessShard`.',
         },
         {
           _tag: "Table",
@@ -236,7 +227,7 @@ export const OwnerChart = Statechart.make(Owner)`,
               "Bind the slot before assembly.",
             ],
             [
-              "Omit `.attenuate()` for the scoped Input",
+              "Omit `.attenuate()` for the scoped input",
               "TypeScript and assembly",
               "`ChildInputMustBeAttenuated`",
               "Supply a scope on every edge.",
@@ -249,15 +240,15 @@ export const OwnerChart = Statechart.make(Owner)`,
             ],
             [
               "Try to attenuate `Report.Output`",
-              "TypeScript for `Report` and assembly for Outputs",
+              "TypeScript for `Report` and assembly for outputs",
               "`ResourceNeedsAttenuationPolicy` / `ResourceCannotBeAttenuated`",
-              "Publish through the Output provider without a scope.",
+              "Publish through the output provider without a scope.",
             ],
             [
-              "Omit `PoolSlot` or flip its direction",
-              "TypeScript and `Self.make`",
+              "Close a worker whose open slot uses disagree with the contract's slots list",
+              "`Self.make`",
               "`ContractSlotsMustMatchClosure`",
-              "Correct the named slot and retry closure.",
+              "Match the contract's declared slot names and directions to the worker's open uses.",
             ],
             [
               "Omit `Report.Output` or flip its direction",
@@ -275,7 +266,7 @@ export const OwnerChart = Statechart.make(Owner)`,
         },
         {
           _tag: "Paragraph",
-          text: "For an unattenuated named slot, `register(handlers, { slots: { ... } })` can bind a standalone root to a running provider in another root via `ProviderChart.resource(site).instance(...)`. Attenuated Inputs like `Pool` cannot cross independent roots. Unnamed requirements like `Report.Output` need a dominating provider or their own named slot. See [Providers and Requirement Closure](/docs/resource-boundaries/providers-and-requirement-closure) and [Delegating Resource Authority with Attenuation](/docs/resource-boundaries/delegating-resource-authority-with-attenuation).",
+          text: "For an unattenuated named slot, `register(handlers, { slots: { ... } })` can bind a standalone root to a running provider in another root via `ProviderChart.resource(site).instance(...)`. Attenuated inputs like `Pool` cannot cross independent roots. Unnamed requirements like `Report.Output` need a dominating provider or their own named slot. See [Providers and Requirement Closure](/docs/resource-boundaries/providers-and-requirement-closure) and [Delegating Resource Authority with Attenuation](/docs/resource-boundaries/delegating-resource-authority-with-attenuation).",
         },
       ],
     },

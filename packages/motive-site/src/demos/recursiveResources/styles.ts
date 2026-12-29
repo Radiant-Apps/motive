@@ -1,11 +1,11 @@
 export const styles = `
 @scope ([data-lesson="recursive-systems/recursive-resource-propagation"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
-  .ms-lesson-intro .ms-eyebrow { display: none; }
+  .ms-lesson-article { max-inline-size: 68rem; }
   .ms-lesson-article .ms-lesson-prose { margin-block-start: 24px; }
   .ms-lesson-article .ms-prose > section > :is(p,ul,ol) { max-inline-size: 64ch; line-height: 1.55; }
   .ms-prose > section > h2 { max-inline-size: 54ch; line-height: 1.2; }
   .ms-prose > section > p a { padding-block: 3px; }
-  .ms-lesson-prose .ms-prose :is(.rr-instrument,.ms-table-scroll,figure,.ms-source-fold) { max-inline-size: 60rem; }
+  .ms-lesson-prose .ms-prose { max-inline-size: 60rem; }
   .ms-prose figure .ms-code-scroll { overflow-x: auto; }
   .ms-prose figure .ms-code-scroll :is(pre,code,.ms-source) {
     white-space: pre; overflow-wrap: normal; inline-size: max-content; text-indent: 0; padding-inline-start: 0;
@@ -54,16 +54,16 @@ export const styles = `
     min-block-size: 40px; text-wrap: balance; line-height: 1.3; scroll-margin-block: calc(var(--ms-header) + 12px);
   }
   .rr-instrument button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 1; }
-  .rr-instrument button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); border-color: var(--ms-hairline); }
+  .rr-instrument button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); border-color: var(--ms-hairline); border-style: dashed; font-weight: 450; }
   .rr-bar button:enabled:not([data-command="reset"]) { color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent); }
   .rr-bar button:enabled:hover { box-shadow: inset 0 0 0 2px currentColor; }
   .rr-route, .rr-line, .rr-leaf, .rr-need { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
-  .rr-route { align-items: center; background: var(--ms-well); border-block: 1px solid var(--ms-hairline); padding: 12px var(--pad); }
+  .rr-route { align-items: center; justify-content: start; background: var(--ms-well); border-block: 1px solid var(--ms-hairline); padding: 12px var(--pad); }
   .rr-route > div { display: grid; font-size: 13px; }
   .rr-route > div:not(.rr-status) { position: relative; padding-inline-start: 26px; }
   .rr-route > div:not(.rr-status)::before { content: "→" / ""; position: absolute; inset-inline-start: 0; top: 4px; font-size: 18px; color: var(--ms-ink-muted); }
   .rr-route code, .rr-status strong { color: var(--ms-accent); }
-  .rr-status { text-align: end; }
+  .rr-status { margin-inline-start: auto; text-align: end; }
   .rr-lane { padding: var(--pad); }
   .rr-lane + .rr-lane { border-inline-start: 1px solid var(--ms-hairline); }
   .rr-line h3 { font-size: 18px; line-height: 1.25; }
@@ -74,8 +74,7 @@ export const styles = `
   .rr-leaf strong:last-child { margin-inline-start: auto; font-size: 13px; }
   .rr-log { display: grid; gap: 2px; padding-block-end: 0; font-size: 13px; }
   .rr-witness { border-block-start: 1px solid var(--ms-hairline); padding: 14px var(--pad); }
-  .rr-tray { background: var(--ms-well); border: 1px solid var(--ms-hairline); border-radius: var(--ms-inner); padding: 3px; gap: 4px; }
-  .rr-tray button { background: transparent; border-color: transparent; box-shadow: none; }
+  .rr-tray { gap: 8px; }
   .rr-tray button:enabled:hover, .rr-tray button[aria-pressed="true"] { color: var(--ms-accent); background: var(--ms-accent-subtle); }
   .rr-tray button[aria-pressed="true"] { border-color: var(--ms-accent); }
   .rr-result { margin-block-start: 12px; font-size: 13px; }
@@ -99,14 +98,13 @@ export const styles = `
   }
   @media (forced-colors: active) {
     :scope { --ms-accent: CanvasText; }
-    .rr-instrument, .rr-instrument button:enabled, .rr-tray { border-color: ButtonText; }
+    .rr-instrument, .rr-instrument button:enabled { border-color: ButtonText; }
     .rr-route code, .rr-status strong, .rr-instrument [data-ink] { color: CanvasText; }
 
-    .rr-instrument button:disabled { border-color: GrayText; color: ButtonText; border-style: dashed; }
+    .rr-instrument button:disabled { border-color: GrayText; color: ButtonText; }
     .rr-instrument button:focus-visible { outline-color: CanvasText; }
-    .rr-tray button[aria-pressed="false"]:enabled { color: ButtonText; border-color: transparent; }
     .rr-tray button[aria-pressed="true"]:enabled, .rr-bar button:enabled:not([data-command="reset"]) {
-      forced-color-adjust: none; background: ButtonText; border-color: ButtonText; color: ButtonFace;
+      forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText;
     }
   }
 }
