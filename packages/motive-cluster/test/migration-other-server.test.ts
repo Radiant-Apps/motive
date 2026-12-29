@@ -152,6 +152,7 @@ const servers = (
         const sharding = Context.get(context, Sharding.Sharding)
         return {
           context,
+          shutdown: sharding.isShutdown,
           engine: Context.get(context, Engine.StatechartEngine),
           messages: Context.get(context, MessageStorage.MessageStorage),
           holds: (id: string) => sharding.hasShardId(sharding.getShardId(EntityId.make(id), "default")),
@@ -249,11 +250,12 @@ if (postgres) {
     "a migration goes on when the server that cleans up stops and another one takes over",
     () =>
       Effect.gen(function* () {
-        const { a, b, db, onA, start, work } = yield* servers("stop_moved", 34463)
+        const { a, b, db, onA, start, work, open } = yield* servers("stop_moved", 34463)
         const [id] = onA as [string]
         yield* start(id)
         const clean = yield* Deferred.make<void>()
         const cleaning = yield* Deferred.make<void>()
+        yield* Effect.addFinalizer(() => Deferred.succeed(clean, undefined))
         work.cleanUp = Effect.andThen(Deferred.succeed(cleaning, undefined), Deferred.await(clean))
         const migration = yield* StatechartMigration.migrate({
           instanceId: id,
@@ -262,10 +264,13 @@ if (postgres) {
         // Server A cleans up, and has not answered yet.
         yield* Deferred.await(cleaning).pipe(Effect.timeout("10 seconds"))
         const stopped = yield* Effect.forkChild(a.stop)
-        yield* Effect.sleep("500 millis")
-        expect(work.running).toBe(1)
-        yield* Deferred.succeed(clean, undefined)
+        yield* Effect.gen(function* () {
+          yield* eventually(a.shutdown)
+          expect(yield* open).toHaveLength(1)
+          expect(work.running).toBe(1)
+        }).pipe(Effect.ensuring(Deferred.succeed(clean, undefined)))
         yield* Fiber.join(stopped)
+        yield* until(() => b.holds(id))
         expect(yield* Fiber.join(migration).pipe(Effect.timeout("10 seconds"))).toMatchObject({
           _tag: "Migrated",
         })

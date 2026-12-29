@@ -276,16 +276,17 @@ export function handlers<R, I = never, M = never>(
             yield* policy.authorizeRow({ operation: "redriveOutbox", target, rowId }, headers)
           if (delivery !== "engine") yield* checkRows(yield* delivery.inspect, target, rowIds)
         }
-        return yield* ops
-          .redriveOutbox(target.chartName, target.instanceId, rowIds)
-          .pipe(
-            Effect.mapError((error) =>
-              !concerns(error, target) ||
-              (error._tag === "StorageError" && error.operation === "OutboxRowUnavailable")
-                ? new AccessDenied()
-                : error,
-            ),
-          )
-      }).pipe(answered({ ...target, operation: "redriveOutbox" }, "Unknown")),
+        return yield* ops.redriveOutbox(target.chartName, target.instanceId, rowIds)
+      }).pipe(
+        answered({ ...target, operation: "redriveOutbox" }, "Unknown"),
+        // The preliminary inspection can fail about a different machine too.
+        Effect.mapError((error) =>
+          error._tag !== "AccessDenied" &&
+          (!concerns(error, target) ||
+            (error._tag === "StorageError" && error.operation === "OutboxRowUnavailable"))
+            ? new AccessDenied()
+            : error,
+        ),
+      ),
   }
 }

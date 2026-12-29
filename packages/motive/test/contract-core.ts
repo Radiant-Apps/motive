@@ -338,9 +338,9 @@ export function core<E>(contract: Contract, layer: EngineFactory<E>) {
     Effect.gen(function* () {
       const e = yield* Engine.StatechartEngine
       const handle = (yield* door.client)(id)
-      yield* handle.start()
+      const clientStart = yield* handle.start()
       const other = Statechart.id("other")
-      yield* e.start(name, other)
+      const engineStart = yield* e.start(name, other)
       let sim = yield* Simulator.make(door)
       const opens = door.select(
         Query.gen(function* () {
@@ -362,7 +362,7 @@ export function core<E>(contract: Contract, layer: EngineFactory<E>) {
         ).toEqual(expected)
         return expected.sequence
       })
-      const seq = [yield* compare("Started", "Started", "Started")]
+      const seq = [yield* compare("Started", engineStart.outcome, clientStart.outcome)]
       for (const command of [open, open, close]) {
         sim = ok(sim.send(command))
         const a = yield* e.send(name, other, command)

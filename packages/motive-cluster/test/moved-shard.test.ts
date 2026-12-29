@@ -142,6 +142,7 @@ const server = (prefix: string, port: number, file?: string, wraps = false) =>
     const shard = (id: string) => sharding.getShardId(EntityId.make(id), "default")
     return {
       engine,
+      address: "localhost:" + port,
       store,
       messages: Context.get(context, MessageStorage.MessageStorage),
       mailbox: Context.get(context, Mailbox),
@@ -212,17 +213,25 @@ const missOpening = ({ sharding, store, shard }: Server, id: string) =>
     return { reached: Deferred.await(reached), go: Effect.void }
   })
 const ids = Array.from({ length: 48 }, (_, i) => "m-" + i)
-/** Every machine has one server, and that stays so for a second. */
-const settled = (one: Server, two: Server) => {
-  let same = 0
+/** Both servers must agree with the leases PostgreSQL actually granted. */
+const settled = (one: Server, two: Server, moving?: string) => {
+  const { sql, prefix } = one.store.db
   return until(
-    Effect.sync(() => {
-      const theirs = ids.filter(two.holds)
-      const ok =
-        theirs.length > 10 && theirs.length < 38 && ids.every((id) => one.holds(id) !== two.holds(id))
-      return (same = ok ? same + 1 : 0)
-    }),
-    (n) => n >= 50,
+    sql<{ shard_id: string; address: string }>`SELECT shard_id,address FROM ${sql(prefix + "_c_locks")}`,
+    (rows) => {
+      const owners = new Map(rows.map(({ shard_id, address }) => [shard_id, address]))
+      // Exercise five other machines on each server beside the one that moves.
+      return (
+        (!moving || two.holds(moving)) &&
+        ids.filter(one.holds).length >= 5 &&
+        ids.filter(two.holds).length >= 6 &&
+        ids.every(
+          (id) =>
+            one.holds(id) !== two.holds(id) &&
+            owners.get(ShardId.toString(one.shard(id))) === (one.holds(id) ? one.address : two.address),
+        )
+      )
+    },
   )
 }
 
@@ -734,8 +743,7 @@ it.runIf(postgres)(
         // Which machines does a second server take? They are the same each time.
         const trial = yield* server("moved_join", 34474)
         yield* settled(one, trial)
-        const kept = ids.filter(one.holds)
-        const [x, ...moved] = ids.filter(trial.holds)
+        const [x] = ids.filter(trial.holds)
         yield* trial.stop
         yield* until(
           Effect.sync(() => ids.every(one.holds)),
@@ -747,7 +755,9 @@ it.runIf(postgres)(
         yield* opening.reached
         yield* one.leave(x!, 1)
         const two = yield* server("moved_join", 34474)
-        yield* settled(one, two)
+        yield* settled(one, two, x!)
+        const kept = ids.filter(one.holds)
+        const moved = ids.filter((id) => id !== x && two.holds(id))
         yield* opening.go
         yield* one.leave(x!, 2)
         for (const id of kept.slice(0, 5)) yield* one.start(id).pipe(Effect.timeout("5 seconds"))
@@ -763,6 +773,10 @@ it.runIf(postgres)(
 
         // The other server leaves. The machine that moved is here again.
         yield* two.stop
+        yield* until(
+          Effect.sync(() => one.holds(x!)),
+          (held) => held,
+        )
         expect(yield* one.add(x!, 4)).toMatchObject({ outcome: "Handled" })
         expect(yield* one.seen(x!)).toEqual([1, 2, 3, 4])
         for (const id of kept.slice(0, 5)) yield* one.add(id, 1).pipe(Effect.timeout("5 seconds"))

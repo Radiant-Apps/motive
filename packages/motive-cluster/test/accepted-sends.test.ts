@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync } from "node:fs"
-import { connect, createServer, type AddressInfo, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setFlagsFromString } from "node:v8"
@@ -23,7 +22,7 @@ import {
   Scope,
 } from "effect"
 import { Entity, Sharding } from "effect/cluster"
-import { SqlError } from "effect/sql"
+import { SqlError, Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Activity, Resource, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
@@ -38,6 +37,7 @@ import { layerSingle } from "../src/index.js"
 import { Mailbox } from "../src/internal.js"
 import { storageFailure } from "../src/Runtime.js"
 import { entity } from "../src/Transport.js"
+import { losing } from "./losing.js"
 
 const Note = Schema.TaggedStruct("Note", { text: Schema.String })
 const Ring = Schema.TaggedStruct("Ring", {})
@@ -349,52 +349,15 @@ const unconfirmed = (db: Database) =>
     return { lost: Deferred.await(lost) }
   })
 
-/** Sit between a runner and PostgreSQL. Wait for each of these texts in turn,
- * outside a transaction, where a send is stored, or `anywhere`. Let the server run
- * the statement with the last one, but drop the connection before its answer
- * arrives. While it is silent, nothing arrives and nobody is told. */
-const losing = (texts: readonly string[], anywhere = false) =>
-  Effect.acquireRelease(
-    Effect.promise(async () => {
-      const wire = { armed: false, silent: false, port: 0, close: () => {} }
-      const open = new Set<Socket>()
-      const left = [...texts]
-      const server = createServer((client) => {
-        const upstream = connect(pgConfig().port, pgConfig().host)
-        const end = () => {
-          client.destroy()
-          upstream.destroy()
-        }
-        let inside = false
-        let lost = false
-        client.on("data", (data) => {
-          if (wire.silent) return
-          if (data.includes("BEGIN")) inside = true
-          else if (data.includes("COMMIT") || data.includes("ROLLBACK")) inside = false
-          if (wire.armed && (anywhere || !inside) && left[0] !== undefined && data.includes(left[0])) {
-            left.shift()
-            lost = !left.length
-          }
-          upstream.write(data)
-        })
-        upstream.on("data", (data) => (lost ? end() : wire.silent || client.write(data)))
-        for (const socket of [client, upstream]) open.add(socket.on("error", end).on("close", end))
-      })
-      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
-      wire.port = (server.address() as AddressInfo).port
-      wire.close = () => {
-        server.close()
-        open.forEach((socket) => socket.destroy())
-      }
-      return wire
-    }),
-    (wire) => Effect.sync(wire.close),
+/** Mark only the chosen SQL in this Effect. The pool can use a different
+ * connection to notify other runners, and unrelated sends can also wake them. */
+const marker = "/* lose this reply */"
+const mark = (matches: (query: string, params: readonly unknown[]) => boolean) =>
+  Effect.provideService(Statement.CurrentTransformer, (statement, sql) =>
+    Effect.succeed(matches(...statement.compile()) ? sql`${sql.literal(marker)} ${statement}` : statement),
   )
 
-for (const [name, texts] of [
-  ["it is stored", ["Note"]],
-  ["other runners are told of it", ["Note", "pg_notify"]],
-] as const)
+for (const name of ["it is stored", "other runners are told of it"] as const)
   for (const discard of [true, false])
     it.runIf(postgres)(
       `runs ${discard ? "a discarded" : "an awaited"} send once when the connection drops as ` + name,
@@ -402,26 +365,33 @@ for (const [name, texts] of [
         Effect.runPromise(
           Effect.scoped(
             Effect.gen(function* () {
-              const wire = yield* losing(texts)
+              const wire = yield* losing
+              const store = name === "it is stored"
+              const prefix = `unsure_${store ? 1 : 2}_${discard ? 1 : 0}`
               yield* Effect.gen(function* () {
                 const engine = yield* Engine.StatechartEngine
                 yield* hall.register({ timers: { Bell: () => 3600000 } })
                 yield* engine.start(hall.name, id)
-                wire.armed = true
                 const note = Note.make({ text: "a" })
-                if (discard) yield* engine.send(hall.name, id, note, { discard })
-                else yield* engine.send(hall.name, id, note)
+                const send = discard
+                  ? engine.send(hall.name, id, note, { discard })
+                  : engine.send(hall.name, id, note)
+                wire.statement = marker
+                yield* Effect.asVoid(send).pipe(
+                  mark((query, params) =>
+                    store
+                      ? query.includes(`INSERT INTO "${prefix}_c_messages"`) && params.includes("Apply")
+                      : query.includes("pg_notify") && params.includes(prefix + "_c_wake"),
+                  ),
+                )
+                expect(wire.cuts).toBe(1)
                 yield* engine.send(hall.name, id, Note.make({ text: "b" }))
                 const log = Effect.map(
                   engine.snapshot(hall.name, id),
                   (frame) => Option.getOrThrow(frame.at(Hall)).log,
                 )
                 expect(yield* log).toBe("ab")
-              }).pipe(
-                Effect.provide(
-                  runner(`unsure_${texts.length}_${discard ? 1 : 0}`, [], undefined, wire.port),
-                ),
-              )
+              }).pipe(Effect.provide(runner(prefix, [], undefined, wire.port)))
             }),
           ),
         ),
@@ -434,12 +404,21 @@ it.runIf(postgres)(
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const wire = yield* losing([])
-          const scope = yield* Scope.make()
+          const wire = yield* losing
+          const scope = yield* Effect.acquireRelease(Scope.make(), Scope.close)
+          const withheld = yield* Deferred.make<void>()
+          wire.lose = () => {
+            wire.silent = true
+            Deferred.doneUnsafe(withheld, Effect.void)
+          }
           const logs: string[] = []
-          const context = yield* Scope.provide(
-            Layer.build(runner("close_silent", logs, undefined, wire.port, undefined, true)),
-            scope,
+          const context = yield* runner("close_silent", logs, undefined, wire.port, undefined, true).pipe(
+            Layer.buildWithScope(scope),
+            mark(
+              (query, params) =>
+                query.includes('INSERT INTO "close_silent_steps"') &&
+                params.includes(JSON.stringify(Note.make({ text: "a" }))),
+            ),
           )
           yield* Effect.gen(function* () {
             const { db } = yield* driverStorage
@@ -450,13 +429,13 @@ it.runIf(postgres)(
             yield* engine.send(hall.name, id, Note.make({ text: "a" }), { discard: true })
             yield* waiting(logs)
           }).pipe(Effect.provideContext(context))
-          wire.silent = true
-          // Long enough for the next try to begin.
-          yield* Effect.sleep("3 seconds")
-          const closing = yield* Effect.forkDetach(Scope.close(scope, Exit.void))
+          // The failed attempt has logged its retry. Withhold the server's
+          // answer to that same Note's next step, then close with it in flight.
+          wire.statement = marker
+          yield* Deferred.await(withheld).pipe(Effect.timeout("8 seconds"))
           // Cluster itself needs 15 seconds when nothing waits.
-          const closed = yield* Effect.timeoutOption(Fiber.await(closing), "25 seconds")
-          expect(Option.isSome(closed)).toBe(true)
+          yield* Scope.close(scope, Exit.void).pipe(Effect.timeout("25 seconds"))
+          expect(yield* Context.get(context, Sharding.Sharding).isShutdown).toBe(true)
         }),
       ),
     ),
@@ -1064,23 +1043,44 @@ it.runIf(postgres)(
       Effect.scoped(
         Effect.gen(function* () {
           const logs: string[] = []
-          const wire = yield* losing(['"Failure"', "COMMIT"], true)
+          const wire = yield* losing
+          let requestId: unknown
           yield* Effect.gen(function* () {
             const engine = yield* Engine.StatechartEngine
             const { db } = yield* driverStorage
             yield* hall.register({ timers: { Bell: () => 3600000 } })
             yield* engine.start(hall.name, id)
             const { heal } = yield* failing(db, "22P05")
-            wire.armed = true
+            wire.text = marker
             yield* engine.send(hall.name, id, Note.make({ text: "a" }), { discard: true })
             yield* logged(logs, "Dropped an accepted command")
+            expect(wire.cuts).toBe(1)
             yield* heal
             // The machine goes on, and does not repeat the lost one.
             yield* engine.send(hall.name, id, Note.make({ text: "b" }))
             const frame = yield* engine.snapshot(hall.name, id)
             expect(Option.getOrThrow(frame.at(Hall)).log).toBe("b")
             expect(logs.filter((line) => line.includes("Dropped"))).toEqual([naming("Hall", id, "Note")])
-          }).pipe(Effect.provide(runner("dropped_unsure", logs, undefined, wire.port)))
+          }).pipe(
+            Effect.provide(runner("dropped_unsure", logs, undefined, wire.port)),
+            mark((query, params) => {
+              // Only the transaction saving the failure for this Apply may lose COMMIT.
+              if (
+                query.includes('INSERT INTO "dropped_unsure_c_messages"') &&
+                params.includes("Apply") &&
+                params.includes("Statechart/Hall") &&
+                params.includes(id) &&
+                params.some((param) => typeof param === "string" && param.includes("Note"))
+              )
+                requestId = params[0]
+              return (
+                requestId !== undefined &&
+                query.includes('INSERT INTO "dropped_unsure_c_replies"') &&
+                params.includes(requestId) &&
+                params.some((param) => typeof param === "string" && param.includes('"Failure"'))
+              )
+            }),
+          )
         }),
       ),
     ),

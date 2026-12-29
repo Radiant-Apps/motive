@@ -1,5 +1,11 @@
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { NodeHttpServer } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Layer, Schema } from "effect"
+import { Deferred, Effect, Layer, Option, Schema } from "effect"
+import { HttpRouter } from "effect/http"
+import { HttpApiBuilder } from "effect/http-api"
+import * as Http from "@radiantops/motive-rpc/http"
 import { Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Activity, Rules, State, Statechart, Timer } from "@radiantops/motive"
@@ -94,6 +100,136 @@ it.effect("authorizes each lookup before reading and requires an incident redact
     expect(reads).toBe(0)
   }).pipe(Effect.provide(engine("memory"))),
 )
+
+const foreign = new Engine.StorageError({
+  chartName: "HiddenChart",
+  instanceId: "hidden-machine",
+  operation: "InspectionFailed",
+  phase: "Read",
+  evidence: [],
+})
+const allow = { authorize: () => Effect.void, authorizeRow: () => Effect.void }
+const withRedrive = (redriveOutbox: Engine.Ops["redriveOutbox"]) =>
+  Layer.effect(
+    Engine.StatechartOps,
+    Effect.map(Engine.StatechartOps, (ops) => ({ ...ops, redriveOutbox })),
+  ).pipe(Layer.provide(engine("memory")))
+const privateAnswer = (body: string) => {
+  expect(body).toContain("AccessDenied")
+  expect(body).not.toContain(foreign.chartName)
+  expect(body).not.toContain(foreign.instanceId)
+}
+
+for (const protocol of ["http", "websocket"] as const)
+  it.live(
+    protocol + " / checks the entire legacy outbox batch before redrive and conceals inspection failures",
+    () => {
+      const first = Array.from({ length: 1000 }, (_, actionIndex) => ({
+        ...target,
+        id: "row-" + actionIndex,
+        seq: 1,
+        actionIndex,
+        kind: "Emit",
+        source: "Step" as const,
+        destination: "Notify",
+        lane: null,
+        payload: null,
+        status: "pending" as const,
+        failures: 0,
+        redriven: false,
+        attempts: 0,
+        claimEpoch: null,
+        nextDeliverAt: Option.none(),
+      }))
+      const pages: unknown[] = []
+      const redrives: unknown[] = []
+      let broken = true
+      const outboxPending: InspectRpc.Reader["outboxPending"] = (request) => {
+        pages.push(request)
+        if (!request.after) return Effect.succeed(first)
+        if (broken) return Effect.fail(foreign)
+        return Effect.succeed([
+          { ...first[0]!, seq: 2, id: "later", status: "exhausted" },
+          { ...first[1]!, seq: 2, id: "wrong", instanceId: foreign.instanceId },
+          { ...first[2]!, seq: 2, id: "claimed", status: "delivering" },
+        ])
+      }
+      const handlers = OpsRpc.toLayer(allow, {
+        inspect: Effect.succeed({ outboxPending }),
+        mailbox: Effect.succeed({ wake: () => Effect.die("Unexpected wake") }),
+      })
+      return Effect.gen(function* () {
+        const { path, rpc } = yield* connect(protocol, OpsRpc.group)
+        const tag = "StatechartOps/redriveOutbox"
+        const rowIds = ["row-0", "later"] as const
+        const request = { target, rowIds }
+        const body = JSON.stringify({ _tag: "Request", id: "1", tag, headers: [], payload: request })
+        const reply = yield* Effect.promise(async () => {
+          if (protocol === "http")
+            return (await fetch("http://" + path, { method: "POST", body: body + "\n" })).text()
+          const socket = new WebSocket("ws://" + path)
+          try {
+            socket.addEventListener("open", () => socket.send(body))
+            const [message] = await once(socket, "message")
+            return String(message.data)
+          } finally {
+            socket.close()
+          }
+        })
+        privateAnswer(reply)
+        expect(pages).toEqual([
+          { ...target, limit: 1000 },
+          { ...target, limit: 1000, after: [1, 999] },
+        ])
+        broken = false
+        for (const id of ["wrong", "claimed", "missing"])
+          expect(yield* Effect.flip(rpc[tag]({ target, rowIds: ["row-0", id] }))).toBeInstanceOf(
+            AccessDenied,
+          )
+        expect(redrives).toEqual([])
+        yield* rpc[tag](request)
+        expect(redrives).toEqual([[target.chartName, target.instanceId, rowIds]])
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          handlers.pipe(
+            Layer.provide(
+              withRedrive((...args) =>
+                Effect.sync(() => {
+                  redrives.push(args)
+                }),
+              ),
+            ),
+          ),
+        ),
+      )
+    },
+  )
+
+// Unary HTTP always selects engine delivery. Check its actual response before decoding too.
+it.live("unary HTTP / conceals another machine in an outbox failure", () => {
+  const http = Http.makeOps(box)
+  const routes = HttpApiBuilder.layer(http.api).pipe(Layer.provide(http.toLayer(allow)))
+  return Effect.gen(function* () {
+    const web = createServer()
+    yield* Layer.build(
+      HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
+        Layer.provide(NodeHttpServer.layer(() => web, { host: "127.0.0.1", port: 0 })),
+      ),
+    )
+    const address = web.address()
+    if (!address || typeof address === "string") throw new Error("Missing TCP address")
+    const reply = yield* Effect.promise(() =>
+      fetch(`http://127.0.0.1:${address.port}/statecharts/Box/ops/redriveOutbox`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ instanceId: target.instanceId, rowIds: ["row"] }),
+      }),
+    )
+    expect(reply.status).toBe(403)
+    privateAnswer(yield* Effect.promise(() => reply.text()))
+  }).pipe(Effect.provide(withRedrive(() => Effect.fail(foreign))))
+})
 
 for (const protocol of protocols) {
   for (const backend of backends) {
