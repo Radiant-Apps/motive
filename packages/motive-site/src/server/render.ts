@@ -17,9 +17,11 @@ export function getStaticRoutes(catalog: SiteCatalog): readonly string[] {
     SiteRoute.Home.href(),
     SiteRoute.DocsIndex.href(),
     ...catalog.curriculum.map(({ id }) => SiteRoute.DocsSection.href({ params: { section: id } })),
-    ...catalog.lessons.map(({ sectionId, slug }) =>
-      SiteRoute.DocsLesson.href({ params: { section: sectionId, slug } }),
-    ),
+    ...catalog.lessons.flatMap(({ id, sectionId, slug }) => {
+      const canonical = SiteRoute.DocsLesson.href({ params: { section: sectionId, slug } })
+      const original = "/docs/" + id
+      return original === canonical ? [canonical] : [canonical, original]
+    }),
     SiteRoute.Playground.href(),
     SiteRoute.Workbench.href(),
     "/404",

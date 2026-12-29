@@ -55,7 +55,7 @@ export const gallery = defineLesson({
           rows: [
             [
               "Single decision",
-              "Switch in [Core Concepts](/docs/understand/concepts), Bikeshed in [Introduction](/docs/understand/introduction), or Order in [Atomic Publication](/docs/understand/macrosteps-and-atomic-publication)",
+              "Ticket in [Core Concepts](/docs/understand/core-concepts), Bikeshed in [Introduction](/docs/understand/introduction), or Order in [Atomic Publication](/docs/understand/macrosteps-and-atomic-publication)",
               "Targetless `.update()`, state transitions, and atomic fold rollback.",
             ],
             [

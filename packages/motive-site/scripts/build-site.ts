@@ -258,6 +258,12 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   for (const name of await readdir(join(rootDir, "assets")).catch(() => []))
     if (/\.(?:js|css|json)$/u.test(name)) await rm(join(rootDir, "assets", name))
   const canonicalRoutePath = (route: import("../dist/contracts.js").SiteRoute) => {
+    if (route._tag === "DocsLesson") {
+      const { section, slug } = route.params
+      const lesson = catalog.getLesson(section + "/" + slug)
+      if (lesson && lesson.slug !== slug)
+        return SiteRoute.DocsLesson.href({ params: { section, slug: lesson.slug } })
+    }
     if (route._tag !== "DocsSection") return undefined
     const landing = catalog.getLesson(
       catalog.curriculum.find(({ id }) => id === route.params.section)?.landing ?? "",

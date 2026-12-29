@@ -3,6 +3,7 @@ import type { ReadModel } from "@radiantops/motive-ui"
 import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
 import { Schema } from "effect"
 import { Route, type View } from "effect/ui"
+import type { SiteView } from "./components/Html.js"
 import type { LiveDemo } from "./components/LiveDemo.js"
 import { curriculum } from "./lessons/curriculum.js"
 
@@ -53,7 +54,15 @@ export interface TelemetryEntry {
   readonly tone: "neutral" | "active" | "ok" | "warn" | "error"
 }
 
+export interface Explorable {
+  readonly _tag: "Explorable"
+  readonly title: string
+  readonly outcome: string
+  readonly render: <Msg>(view: SiteView<Msg>, key: string) => View.Content<Msg>
+}
+
 export type DocBlock =
+  | Explorable
   | { readonly _tag: "Paragraph"; readonly text: string }
   | {
       readonly _tag: "Code"

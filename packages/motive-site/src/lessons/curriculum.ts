@@ -4,9 +4,9 @@ function section<const Id extends string>(
   group: CurriculumGroupId,
   id: Id,
   title: string,
-  entries: ReadonlyArray<readonly [string, string]>,
+  entries: ReadonlyArray<readonly [string, string, string?]>,
 ) {
-  const pages = entries.map(([slug, name]) => ({ id: id + "/" + slug, slug, title: name }))
+  const pages = entries.map(([key, name, slug = key]) => ({ id: id + "/" + key, slug, title: name }))
   return { group, id, title, pages, landing: pages[0]!.id }
 }
 
@@ -146,7 +146,7 @@ export const curriculum = [
     ["migrations", "Migrations"],
   ]),
   section("runtime", "understand", "Understand", [
-    ["concepts", "Core Concepts"],
+    ["concepts", "Core Concepts", "core-concepts"],
     ["introduction", "Introduction"],
     ["honest-comparison", "Comparing Motive, Effect & XState"],
     ["macrostep", "Macrosteps and Microsteps"],
@@ -172,3 +172,10 @@ export const curriculum = [
   ]),
   section("platform", "lint", "Chart Style & Linting", [["overview", "Chart Style & Linting"]]),
 ]
+
+// Stable publication IDs also serve as aliases for renamed lesson slugs.
+export function lessonId({ section, slug }: { readonly section: string; readonly slug: string }) {
+  return (
+    curriculum.find((s) => s.id === section)?.pages.find((p) => p.slug === slug)?.id ?? section + "/" + slug
+  )
+}

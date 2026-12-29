@@ -5,7 +5,7 @@ import { action, readout, valueOf } from "../runtime.js"
 import { apiReferenceData as data } from "./apiReferenceData.js"
 import { chart, ImportPath, Inspect } from "./charts/imports.js"
 import { SwitchChart } from "./charts/switch.js"
-import { ConceptsLiveChart } from "./concepts.js"
+import { SwitchRuntime } from "./switchRuntime.js"
 import { simulation } from "./lab.js"
 import { sources } from "./sources.js"
 
@@ -137,7 +137,7 @@ export const reference = defineLesson({
   ],
   beats: [
     {
-      ...demonstration(SwitchChart, ConceptsLiveChart),
+      ...demonstration(SwitchChart, SwitchRuntime),
       source: sources.switch,
       focus: ["const lit", "View.make"],
       title: "From package imports to a running View",

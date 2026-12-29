@@ -31,7 +31,9 @@ function prose(id: string) {
 }
 
 it("distinguishes engine cases, terminal sends, deep initials and counted microsteps", () => {
-  expect(prose("understand/concepts")).toContain("41-case")
+  expect(prose("understand/concepts")).toContain(
+    "SQLite or PostgreSQL checkpoints, outbox, timers, and parking",
+  )
   expect(prose("understand/testing-simulation-and-conformance")).toContain(
     "41 contract cases (26 common, 6 timer-control, 9 child)",
   )

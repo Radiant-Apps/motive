@@ -86,6 +86,8 @@ function blockView<Msg>(
           h.li(h.strong(renderInline(h, item.lead)), " ", renderInline(h, item.detail)),
         ),
       )
+    case "Explorable":
+      return block.render(h, key)
     case "Demo": {
       const { demo, title, question, options } = block
       return block.view(h, { key, props: { demo, title, question, options } })
