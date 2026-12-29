@@ -346,7 +346,7 @@ it.each([
   ["/docs/data-and-queries/query-option", ["ticket"]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["send"]],
   ["/docs/run-and-observe/persistence-and-recovery", ["send"]],
-  ["/docs/versioning-and-migrations/migrations", ["incident"]],
+  ["/docs/versioning-and-migrations/migrations", []],
   ["/docs/deployment/overview", ["desk"]],
   ["/404", [""]],
 ] as const)("pre-renders precise Workbench destinations on %s", async (path, destinations) => {
@@ -782,7 +782,7 @@ it("opens, filters, dismisses and follows palette destinations", async () => {
   key("Escape", {}, escape)
   await expect.poll(() => get(".ms-palette").hasAttribute("open")).toBe(false)
   expect(text("h1")).toBe("Page not found")
-  await search("docs deployment", false, 4)
+  await search("docs deployment", false, 3)
   click('[role="option"]')
   await expect.poll(() => text("h1")).toBe("Infrastructure as Effects")
   expect(document.title).toBe("Infrastructure as Effects · Motive Docs")

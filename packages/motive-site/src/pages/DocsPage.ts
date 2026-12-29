@@ -36,12 +36,11 @@ function blockView<Msg>(
 ): View.Content<Msg> {
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
-  const inline = (text: string, members = false) =>
-    renderInline(
-      h,
-      text,
-      lessonId === "operations/overview" ? "identifiers" : members ? "members" : undefined,
-    )
+  const inline = (text: string, members = false) => {
+    if (lessonId === "operations/overview") return renderInline(h, text, "identifiers")
+    if (lessonId === "versioning-and-migrations/migrations") return renderInline(h, text, "camelCase")
+    return renderInline(h, text, members ? "members" : undefined)
+  }
   switch (block._tag) {
     case "Subheading":
       return h.h3(renderInline(h, block.text))
@@ -62,7 +61,10 @@ function blockView<Msg>(
       return h.aside
         .class("ms-callout")
         .attrs({ "data-tone": block.tone, "aria-label": block.tone })
-        .children(h.strong(inline(block.title)), h.p(inline(block.text)))
+        .children(
+          h.strong(inline(block.title)),
+          block.text.split("\n\n").map((text) => h.p(inline(text))),
+        )
     case "Table":
       return h.div
         .class("ms-table-scroll")
@@ -105,10 +107,6 @@ function blockView<Msg>(
       )
     case "Explorable":
       return block.render(h, key)
-    case "Demo": {
-      const { demo, title, question, options } = block
-      return block.view(h, { key, props: { demo, title, question, options } })
-    }
   }
 }
 

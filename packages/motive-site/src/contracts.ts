@@ -4,7 +4,6 @@ import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
 import { Schema } from "effect"
 import { Route, type View } from "effect/ui"
 import type { SiteView } from "./components/Html.js"
-import type { LiveDemo } from "./components/LiveDemo.js"
 import { curriculum } from "./lessons/curriculum.js"
 
 export const ScenarioId = Schema.Literals(["ticket", "send", "desk", "migration"])
@@ -92,17 +91,6 @@ export type DocBlock =
         readonly detail: string
         readonly points?: readonly string[]
       }>
-    }
-  | {
-      /** Runs on the page. The lesson brings the view, so no other page loads it. */
-      readonly _tag: "Demo"
-      readonly view: typeof LiveDemo
-      readonly demo: "migration"
-      readonly title: string
-      readonly question: string
-      readonly options: ReadonlyArray<string>
-      /** What the run shows, for search and llms.txt, which cannot run it. */
-      readonly outcome: string
     }
 
 export interface DocSection {

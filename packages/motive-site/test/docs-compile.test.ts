@@ -239,7 +239,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       JSON.stringify({
         extends: "../tsconfig.base.json",
         compilerOptions,
-        include: ["*.ts"],
+        include: ["*.ts", "migrations/*.ts"],
         exclude: stackFiles,
       }),
     )
@@ -265,6 +265,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         include: stackFiles,
       }),
     )
+    mkdirSync(join(dir, "migrations"))
     const files = new Map<string, string>()
     for (const lesson of catalog.lessons) {
       for (const { blocks } of lesson.proseSections) {
@@ -274,6 +275,11 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
+          // Keep relative imports confined to the files readers can copy from this lesson.
+          if (lesson.id === "versioning-and-migrations/migrations") {
+            write("migrations/" + filename, code)
+            continue
+          }
           // Compile the deliberate counterexample only in the negative pass.
           if (filename !== "illegal-read.ts")
             write(filename, filename === "acknowledge-step.ts" ? sendingRule(code) : code)
@@ -313,8 +319,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       const { code } = deployTargets[id]
       write(id + ".alchemy.run.ts", code)
     }
-    for (const filename of ["migrationV1.ts", "migrationV2.ts"])
-      expect(files.get(filename)).toBe(chart(filename).trimEnd())
     for (const filename of ["ticketChart.ts", "sendChart.ts", "deskChart.ts"]) {
       expect(files.has(filename)).toBe(false)
       write(filename, chart(filename).trimEnd())

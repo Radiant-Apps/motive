@@ -17,6 +17,7 @@ import { bounded, patience, soon, until } from "../../motive-workbench/test/chro
 import { startStaticServer } from "../scripts/serve.ts"
 import { freezeRecorder } from "./chromium-freeze.ts"
 import { watchTurns } from "./chromium-turns.ts"
+import type { TreeFrame } from "../src/demos/migrations/treeUpgrade.ts"
 import type { MachineHandle } from "../src/machine/mount.ts"
 import type { Protocol } from "devtools-protocol"
 interface Vitals {
@@ -1793,7 +1794,6 @@ async function checkWorkbenchLink(ui: UI, path: string) {
       ["run-and-observe/persistence-and-recovery", "send"],
       ["observability/explorer", "ticket"],
       ["versioning-and-migrations/overview", "incident"],
-      ["versioning-and-migrations/migrations", "incident"],
       ["deployment/overview", "desk"],
     ])
     const expected = path === "/404" ? [""] : docs.has(lesson) ? [docs.get(lesson)] : []
@@ -2724,7 +2724,6 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
   ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
-  ["/docs/versioning-and-migrations/migrations", ["migrations", 3]],
   ["/docs/data-and-queries/query-option", ["queries", 2]],
   ["/docs/deployment/overview", ["deployment", 3]],
 ])
@@ -4716,7 +4715,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       assert.equal(await ui.evaluate(all(".ms-exercises li") + ".length > 0"), count > 0)
       assert((await ui.evaluate(get(".ms-lesson-sidebar [aria-current=page]") + ".pathname")) === path)
     })
-    if (["persistence", "migrations", "deployment"].includes(name)) {
+    if (["persistence", "deployment"].includes(name)) {
       // The sidebar scrolls to the current lesson a moment after the page hydrates.
       await ui.wait(get(".ms-lesson-sidebar") + ".scrollTop > 0")
       const current = await ui.soon(async () => {
@@ -4778,14 +4777,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       await ui.viewport(1440, 900, "dark")
     }
     await cover(ui, name)
-    if (name === "migrations") {
-      await ui.click(".ms-more-reads")
-      await ui.wait(get(".ms-lesson-panel") + '?.dataset.panel === "Evidence"')
-      await ui.soon(async () => {
-        assert.match(await read(ui, ".ms-lesson-evidence"), /Entry executions/)
-      })
-    }
-    if (name === "deployment" || name === "migrations") {
+    if (name === "deployment") {
       for (const [width, height] of [
         [390, 844],
         [320, 700],
@@ -5086,40 +5078,6 @@ async function press(ui: UI, selector: string) {
   await ui.frames()
   await ui.click(selector)
 }
-// Read the same evidence a visitor can expand. Attribute each value to its
-// own commit, rather than matching text anywhere in the accumulated log.
-interface DemoCommit {
-  epoch: string
-  root: { _tag: string }
-  committed: { chartName: string }[]
-}
-type DemoRows = { chartName: string; seq: number; migrations: unknown[] }[]
-interface DemoRecords {
-  "V1 · ReviewSla": { deadline: number }
-  "Interrupted · IndexedDB": { epoch: string; rows: DemoRows; after: DemoRecords["V1 · ReviewSla"] }
-  "V2 · Migrated": { commit: DemoCommit; rows: DemoRows; after: DemoRecords["V1 · ReviewSla"] }
-  "Root receipt · AlreadyMigrated": DemoCommit
-}
-async function demoRecord<K extends keyof DemoRecords>(ui: UI, title: K): Promise<DemoRecords[K]> {
-  const record = await ui.soon(async () => {
-    const record = await ui.evaluate(
-      all(".ms-demo-ledger section") +
-        '.find(section => section.querySelector("h4").textContent === ' +
-        JSON.stringify(title) +
-        ')?.querySelector("pre")?.textContent',
-    )
-    assert(record, title + " missing from " + (await read(ui, ".ms-demo-status")))
-    return record
-  })
-  return JSON.parse(record)
-}
-const demoButton = (id: string) => '[data-demo-action="' + id + '"]'
-const demoIdle = (ui: UI) => ui.wait(get('.ms-demo-actions[aria-busy="false"]') + " !== null", 35000)
-async function demoAction(ui: UI, id: string) {
-  await press(ui, demoButton(id))
-  if (id !== "predict" && id !== "reset") await demoIdle(ui)
-}
-
 // Count the receipts in IndexedDB itself, whatever the page says about them.
 function storedMigrations() {
   const settled = <T>(request: IDBRequest<T>) =>
@@ -5143,166 +5101,364 @@ function storedMigrations() {
   )
 }
 
+function migrationTargets() {
+  const controls = document.querySelectorAll(
+    "a[href], button, input, select, textarea, summary, [role=button], [role=link], [tabindex='0']",
+  )
+  const targets = [...controls]
+    .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    .map((el) => {
+      const { width, height } = el.getBoundingClientRect()
+      return { label: el.getAttribute("aria-label") ?? el.textContent.slice(0, 45), width, height }
+    })
+  return {
+    count: targets.length,
+    minWidth: Math.min(...targets.map((r) => r.width)),
+    minHeight: Math.min(...targets.map((r) => r.height)),
+    small: targets.filter((r) => r.width < 24 || r.height < 24),
+  }
+}
+
+async function checkMigrationCopies(ui: UI) {
+  const { migrations } = await import("../dist/lessons/migrations.js")
+  const hashes: Record<string, string> = {}
+  await ui.evaluate(`Object.defineProperty(navigator, "clipboard", { configurable: true,
+    value: { writeText: async value => { window.copied = value } } }); true`)
+  for (const section of migrations.lesson.proseSections) {
+    for (const block of section.blocks) {
+      if (block._tag !== "Code") continue
+      const { filename, code } = block
+      assert(filename)
+      const pane = '.ms-code-scroll[aria-label="' + filename + '"]'
+      const lines = await ui.evaluate(all(pane + " .ms-source") + ".map(el=>el.textContent)")
+      assert.equal(lines.join("\n"), code)
+      await ui.evaluate("window.copied = null")
+      await press(ui, ".ms-code-frame:has(" + pane + ") .ms-copy")
+      await ui.wait("!!window.copied")
+      const copied = await ui.evaluate("window.copied")
+      assert.equal(copied, code)
+      hashes[filename] = createHash("sha256").update(copied).digest("hex")
+    }
+  }
+  return hashes
+}
+
 async function migrationProof(ui: UI, chrome: Chrome) {
   const path = "/docs/versioning-and-migrations/migrations"
-  const stored = () => ui.evaluate("(" + storedMigrations.toString() + ")()")
+  const bench = '[data-explorable="migration-bench"]'
+  const tree = '[data-explorable="tree-upgrade"]'
+  let copies: Record<string, string> | undefined
+  const receipts = "(" + storedMigrations.toString() + ")()"
   const loaded = () =>
-    ui.evaluate(
-      'performance.getEntriesByType("resource").some(e=>e.name.includes("/chunks/migrationDemo-"))',
-    )
-  const focused = () => ui.evaluate("document.activeElement.dataset.demoAction ?? null")
-  const audits: ReturnType<typeof measure>[] = []
-  // Leave the pictured step where a reader would see all of it.
-  async function pictures(step: string) {
-    for (const [width, height, name] of [
-      [1440, 900, "desktop"],
-      [390, 844, "phone"],
-      [320, 700, "narrow"],
-    ] as const) {
-      for (const theme of themes) {
-        await ui.viewport(width, height, theme)
-        await ui.evaluate(get(".ms-demo") + '.scrollIntoView({block:"start",behavior:"instant"})')
-        audits.push(await activeAudit(ui, ".ms-demo"))
-        await ui.capture(["demo-migration", step, name, theme].join("-"), width, height, captureDir)
-      }
-    }
-    await ui.viewport(1440, 900, "dark")
+    ui.evaluate('performance.getEntriesByType("resource").some(e=>e.name.includes("/chunks/treeUpgrade-"))')
+  const evidence = async (): Promise<TreeFrame> => JSON.parse(await read(ui, ".mig-details pre"))
+  const layouts = []
+  const auditTargets = async () => {
+    const targets = await ui.evaluate("(" + migrationTargets.toString() + ")()")
+    assert.deepEqual(targets.small, [])
+    return targets
   }
-
-  await ui.viewport(1440, 900, "dark")
-  await chrome.navigate(path)
-  await ui.wait(get(demoButton("predict")) + "?.checkVisibility()")
-  await ui.soon(async () => {
-    assert.equal(await loaded(), false, "The demo loaded before it was asked for")
-  })
-  await pictures("question")
-
-  // Straight through, by keyboard alone.
-  await ui.evaluate(get(demoButton("predict")) + ".focus()")
-  await ui.key("Enter")
-  await ui.wait(get(demoButton("upgrade")) + "?.checkVisibility()")
-  await ui.soon(async () => {
-    assert.equal(await loaded(), true)
-    assert.equal(await focused(), "upgrade")
-  })
-  const rings = []
-  for (const theme of themes) {
-    await ui.viewport(1440, 900, theme)
-    const ring = await ui.evaluate(
-      "(" +
-        focusRing.toString() +
-        ")(" +
-        contrastRatio.toString() +
-        `,${get(demoButton("interrupt"))},${get(".ms-demo")})`,
-    )
-    assert(ring >= 3, theme + " focus ring " + ring)
-    rings.push(ring)
-  }
-  await ui.evaluate(get(demoButton("upgrade")) + ".focus()")
-  await pictures("before")
-  await ui.soon(async () => {
-    assert.deepEqual(await stored(), [])
-    assert.equal(await focused(), "upgrade")
-  })
-  await ui.key(" ")
-  await demoIdle(ui)
-  const direct = await ui.soon(async () => {
-    const direct = await demoRecord(ui, "V2 · Migrated")
-    assert.equal(await focused(), "again")
-    assert.deepEqual(
-      direct.commit.committed.map((c) => c.chartName),
-      ["Decision", "Node", "Graph"],
-    )
-    assert.deepEqual(direct.after, await demoRecord(ui, "V1 · ReviewSla"))
-    assert.deepEqual(await stored(), [3])
-    assert.equal(await ui.evaluate(get(".ms-demo-status") + '.getAttribute("role")'), "status")
-    assert.match(await read(ui, ".ms-demo-status"), /^(?:V2 · Migrated|Review overdue)/)
-    return direct
-  })
-  await pictures("after")
-  await demoAction(ui, "reset")
-  await ui.soon(async () => {
-    assert.equal(await focused(), "predict")
-  })
-  await ui.wait("(" + storedMigrations.toString() + ")().then(rows => rows.length === 0)")
-
-  // Stopped after the leaf, then resumed under the same epoch.
-  await demoAction(ui, "predict")
-  await demoAction(ui, "interrupt")
-  const { v1, leaf } = await ui.soon(async () => {
-    const v1 = await demoRecord(ui, "V1 · ReviewSla")
-    assert(Number.isFinite(v1.deadline))
-    const leaf = await demoRecord(ui, "Interrupted · IndexedDB")
-    assert.deepEqual(leaf.after, v1)
-    assert.deepEqual(
-      leaf.rows.map((r) => [r.chartName, r.migrations.length]),
-      [
-        ["Decision", 1],
-        ["Node", 0],
-        ["Graph", 0],
-      ],
-    )
-    assert.deepEqual(await stored(), [1])
-    return { v1, leaf }
-  })
-  await demoAction(ui, "retry")
-  const { v2, resumed } = await ui.soon(async () => {
-    const v2 = await demoRecord(ui, "V2 · Migrated")
-    assert.deepEqual(v2.after, v1)
-    assert.equal(v2.commit.epoch, leaf.epoch)
-    const resumed = v2.commit.committed.map((r) => r.chartName)
-    assert.deepEqual(resumed, ["Node", "Graph"])
-    assert(v2.rows.every((r) => r.seq === 2 && r.migrations.length === 1))
-    return { v2, resumed }
-  })
-  await demoAction(ui, "again")
-  const retry = await ui.soon(async () => {
-    const retry = await demoRecord(ui, "Root receipt · AlreadyMigrated")
-    assert.equal(retry.epoch, leaf.epoch)
-    assert.equal(retry.committed.length, 0)
-    assert.deepEqual(await stored(), [3])
-    return retry
-  })
-  const firing =
-    all(".ms-demo-ledger section") + '.find(s=>s.querySelector("h4").textContent==="ReviewSla · Paused")'
-  await ui.wait(firing + " !== undefined", 16000)
-  const fired = await ui.soon(async () => {
-    const fired = await ui.evaluate(
-      "Object.fromEntries([..." +
-        firing +
-        '.querySelectorAll("dt")].map(dt=>[dt.textContent,dt.nextElementSibling.textContent]))',
-    )
-    assert.deepEqual(fired, { Firings: "1", "Head seq": "3", Reason: "Review overdue", "Timers left": "0" })
-    return fired
-  })
-  await pictures("fired")
-
-  // A device scale of two also asks for reduced motion.
-  await ui.viewport(1440, 900, "dark", 2)
-  await ui.soon(async () => {
-    assert.deepEqual(
-      await ui.evaluate(
-        all(".ms-demo, .ms-demo *") +
-          '.map(el=>getComputedStyle(el)).filter(s=>s.transitionDuration!=="0s"||s.animationName!=="none").length',
-      ),
+  const overflow = async () => {
+    assert.equal(
+      await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
       0,
     )
-  })
-  await ui.viewport(1440, 900, "dark")
-  await demoAction(ui, "reset")
-  await ui.wait("(" + storedMigrations.toString() + ")().then(rows => rows.length === 0)")
-  return {
-    direct: direct.commit.root._tag,
-    leaf: leaf.rows[0]!.chartName,
-    resumed,
-    receipt: retry.root._tag,
-    newCommits: retry.committed.length,
-    deadline: v1.deadline,
-    retained: v2.after.deadline,
-    fired,
-    rings,
-    minTextContrast: Math.min(...audits.map((audit) => audit.textContrast)),
+    assert.deepEqual(
+      await ui.evaluate(
+        all(".mig-pane,.mig-tag,.mig-json,.ms-table-scroll,.ms-table-scroll td") +
+          ".filter(el=>el.checkVisibility() && el.scrollWidth>el.clientWidth).map(el=>el.className || el.tagName)",
+      ),
+      [],
+    )
   }
+  for (const [width, height] of [
+    [1440, 900],
+    [768, 1024],
+    [390, 844],
+    [320, 844],
+  ] as const) {
+    for (const theme of themes) {
+      await ui.viewport(width, height, theme, 2)
+      await chrome.navigate(path)
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.wait("document.documentElement.dataset.polarity===" + JSON.stringify(theme))
+      const audits: ReturnType<typeof measure>[] = []
+      async function picture(step: string, selector?: string, block = "start") {
+        if (selector === ".mig-output" && width >= 700) selector = bench
+        if (selector) {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"' + block + '",behavior:"instant"})')
+          await ui.frames()
+        }
+        await overflow()
+        await ui.capture([width, theme, step].join("-"), width * 2, height * 2, captureDir)
+        if (selector && !selector.startsWith(".ms-"))
+          audits.push(await activeAudit(ui, selector === ".mig-output" ? bench : selector))
+        const panels = await ui.evaluate(
+          all(".ms-prose .ms-code-scroll") +
+            ".filter(el=>el.checkVisibility()).map(el=>{const s=getComputedStyle(el);return [s.whiteSpace,s.overflowX,s.fontVariantLigatures]})",
+        )
+        for (const panel of panels) assert.deepEqual(panel, ["pre", "auto", "none"])
+      }
+      async function choose(group: string, value: string, expected: string) {
+        const buttons = ".mig-" + group + " button"
+        const index = await ui.evaluate(
+          all(buttons) + ".findIndex(el=>el.textContent===" + JSON.stringify(value) + ")",
+        )
+        assert(index >= 0, group + " " + value)
+        const selector = buttons + ":nth-child(" + (index + 1) + ")"
+        await press(ui, selector)
+        await ui.wait(get(selector) + '.getAttribute("aria-pressed")==="true"')
+        await ui.soon(async () =>
+          assert((await read(ui, ".mig-output")).includes(expected), await read(ui, ".mig-output")),
+        )
+        await overflow()
+      }
+      await picture("01-intro")
+      await picture("01-steps", ".ms-prose ol", "center")
+      await picture("01-companions", ".ms-prose .ms-source-fold", "center")
+      await picture("01-source", ".ms-prose section > figure")
+      await picture("01-table", ".ms-table-scroll")
+      await picture("01-running", ".ms-table-scroll tbody tr:nth-child(2)", "center")
+      await picture("01-provider", ".ms-table-scroll tbody tr:nth-child(6)", "center")
+      await picture("01-traps", ".ms-callout", "center")
+      assert.equal(
+        await ui.evaluate(
+          all(".ms-prose figure .ms-source") + '.every(el=>getComputedStyle(el).whiteSpace==="pre")',
+        ),
+        true,
+      )
+      assert.equal(
+        await ui.evaluate(
+          all(".mig button") +
+            ".every(el=>el.getBoundingClientRect().height>=38 && el.scrollWidth<=el.clientWidth)",
+        ),
+        true,
+      )
+      const prose = await ui.evaluate(
+        '(() => { const text = document.querySelector(".ms-lesson-article").cloneNode(true); text.querySelectorAll("code,pre,figure").forEach(el=>el.remove()); return text.textContent })()',
+      )
+      assert.doesNotMatch(prose, /\u2014|the guides|Statechart/iu)
+      assert.match(await read(ui, bench), /entries: 1/)
+      assert.match(await read(ui, ".mig-output"), /entries: 0/)
+      assert.match(await read(ui, bench), /Live Obligations/)
+      assert.deepEqual(await ui.evaluate(all(".mig-label") + ".map(el=>el.textContent)"), [
+        "Disposition",
+        "V1 state",
+        "Disposition",
+      ])
+      const [input, output] = await Promise.all([ui.rect(".mig-pane"), ui.rect(".mig-output")])
+      assert.equal(input.top === output.top, width >= 700)
+      await picture("02-prepared", bench)
+      if (width < 700) await picture("02-controls", ".mig-timer", "center")
+      if (width < 700) await picture("03-prepared-output", ".mig-output")
+      await choose("timer", "replace", "11:12:00Z")
+      await picture("04-replaced", ".mig-output")
+      await choose("timer", "omit", "MigrationSourceTimerMustBeDispositioned")
+      const address = await read(ui, ".mig-output pre")
+      assert.equal(address, JSON.stringify(JSON.parse(address), null, 2))
+      assert.equal(JSON.parse(address).occurrence, "ReviewSla")
+      assert.equal(await read(ui, ".mig-tag"), "MigrationSourceTimerMustBeDispositioned")
+      await picture("05-missing-timer", ".mig-output")
+      await choose("timer", "cancel", "Suppressed during restore")
+      await choose("activity", "cancel", "Stop(EnrichCard)")
+      await picture("06-cancelled", ".mig-output")
+      await choose("timer", "retain", "10:30:00Z")
+      await choose("activity", "omit", "MigrationSourceActivityMustBeDispositioned")
+      await picture("06-missing-activity", ".mig-output")
+      await choose("activity", "replace", "MigrationRunningActivityCannotReplace")
+      await picture("07-running-refusal", ".mig-output")
+      await choose("status", "Retrying", "empty retry journal")
+      await picture("08-retrying", bench)
+      if (width < 700) await picture("08-retrying-output", ".mig-output")
+      await choose("activity", "cancel", "Cancelled")
+      assert.doesNotMatch(await read(ui, ".mig-output"), /Stop\(/)
+      await choose("activity", "retain", "10:13:00Z")
+      await choose("status", "Running", "Retained (same Ref)")
+      await choose("preset", "Paused (deep history)", "Prepared V2")
+      assert.match(await read(ui, bench), /Ready.Deferred/)
+      assert.match(await read(ui, bench), /History Bookmark/)
+      assert.doesNotMatch(await read(ui, bench), /Live Obligations/)
+      await picture("09-paused", bench)
+      await choose("history", "History.carry", "MigrationHistoryMustMatchDestination")
+      await picture("10-bookmark", bench)
+      if (width < 700) await picture("10-bookmark-output", ".mig-output")
+      await choose("history", "Copy array (bug)", "MigrationHistoryMustMatchSource")
+      await picture("11-copied-history", bench)
+      await choose("history", "History.clear", "Prepared V2")
+      await choose("preset", "Round 0 draft", "MigrationRejected")
+      assert.match(await read(ui, ".mig-output"), /remains at seq\u00a0#1/)
+      assert.match(await read(ui, bench), /Migration guard: rejects when round < 1/)
+      assert.doesNotMatch(await read(ui, bench), /Live Obligations|History Bookmark/)
+      await picture("12-rejected", bench)
+      if (width < 700) await picture("12-rejected-output", ".mig-output")
+      await choose("preset", "Deferred (active work)", "Prepared V2")
+      await choose("timer", "cancel", "Suppressed during restore")
+      await press(ui, bench + " .mig-head button")
+      await ui.wait(get(".mig-output") + '.textContent.includes("10:30:00Z")')
+      assert.equal(await loaded(), false)
+      assert.deepEqual(await ui.evaluate(receipts), [])
+      assert.equal(await read(ui, ".mig-order span:first-child"), "Bottom-up order")
+      assert.equal(await read(ui, ".mig-order span:last-child"), "Decision → Node → Graph")
+      const committed = async (value: string) => {
+        assert.equal(await read(ui, ".mig-order span:first-child"), "Committed this pass")
+        assert.equal(await read(ui, ".mig-order span:last-child"), value)
+      }
+      assert.equal(await read(ui, ".mig-clock strong"), "Decision · ReviewSla")
+      assert.equal(await read(ui, ".mig-clock [role=status]"), "Decision leaf · V1 timer armed")
+      await picture("13-preview", tree)
+      const action = async (id: string, phase: TreeFrame["phase"]) => {
+        await press(ui, '[data-demo-action="' + id + '"]')
+        await ui.wait(
+          get(tree) +
+            ".dataset.phase === " +
+            JSON.stringify(phase) +
+            " || " +
+            get(tree) +
+            '.dataset.phase==="failed"',
+        )
+        assert.equal(await ui.evaluate(get(tree) + ".dataset.phase"), phase, await read(ui, tree))
+        await overflow()
+      }
+      const reset = async () => {
+        await action("reset", "preview")
+        await ui.wait(receipts + ".then(rows=>rows.length===0)")
+      }
+      await action("upgrade", "migrated")
+      assert.equal(await loaded(), true)
+      const direct = await evidence()
+      assert.deepEqual(
+        direct.commit?.committed.map((c) => c.chartName),
+        ["Decision", "Node", "Graph"],
+      )
+      assert.deepEqual(direct.after, direct.before)
+      await committed("Decision → Node → Graph")
+      await picture("14-upgraded", tree)
+      await reset()
+      await action("interrupt", "interrupted")
+      const leaf = await evidence()
+      assert.deepEqual(
+        leaf.rows?.map((row) => [row.chartName, row.seq, row.fence?.status]),
+        [
+          ["Decision", 2, "closed"],
+          ["Node", 1, "open"],
+          ["Graph", 1, "open"],
+        ],
+      )
+      assert.deepEqual(leaf.before, leaf.after)
+      assert.deepEqual(await ui.evaluate(receipts), [1])
+      await committed("Decision")
+      await picture("15-interrupted", tree)
+      await action("retry", "migrated")
+      const resumed = await evidence()
+      assert.equal(resumed.commit?.epoch, leaf.epoch)
+      assert.deepEqual(
+        resumed.commit?.committed.map((c) => c.chartName),
+        ["Node", "Graph"],
+      )
+      assert.deepEqual(resumed.after, leaf.before)
+      assert.deepEqual(resumed.rows?.[0]?.migrations, leaf.rows?.[0]?.migrations)
+      assert(resumed.rows?.every((r) => r.fence?.status === "closed" && r.migrations.length === 1))
+      await committed("Node → Graph")
+      await picture("16-resumed", tree)
+      await action("retry", "replayed")
+      const retry = await evidence()
+      assert.equal(retry.commit?.root._tag, "AlreadyMigrated")
+      assert.equal(retry.commit.epoch, leaf.epoch)
+      assert.deepEqual(retry.commit.committed, [])
+      assert.deepEqual(await ui.evaluate(receipts), [3])
+      await committed("AlreadyMigrated · committed: []")
+      assert.equal(await read(ui, '[data-node="Graph"] .mig-receipt'), "AlreadyMigrated")
+      await picture("17-replayed", tree)
+      await ui.wait(get(".mig-clock") + '.textContent.includes("Review overdue")', 16000)
+      const { fired } = await evidence()
+      assert.deepEqual(fired, {
+        firingCount: 1,
+        state: "Paused",
+        reason: "Review overdue",
+        seq: 3,
+        timers: [],
+      })
+      await picture("18-fired", tree)
+      assert.match(await read(ui, ".mig-clock"), /0 timers left/)
+      assert.match(await read(ui, ".mig-order"), /committed: \[\]/)
+      await press(ui, ".mig-details summary")
+      await ui.wait(get(".mig-details") + ".open")
+      await picture("19-evidence", ".mig-details")
+      assert.equal(
+        await ui.evaluate(`[...document.querySelectorAll(".mig pre")].every(el => {
+          const style = getComputedStyle(el)
+          return style.whiteSpace === "pre" && style.overflowX === "auto"
+            && el.clientHeight % parseFloat(style.lineHeight) === 0
+        })`),
+        true,
+      )
+      // Include all copy controls and the collapsed mobile navigation in the page audit.
+      await ui.evaluate('document.querySelectorAll("details:not([open])").forEach(el=>{el.open=true})')
+      await ui.frames()
+      const pageTargets = await auditTargets()
+      copies ??= await checkMigrationCopies(ui)
+      await overflow()
+      await press(ui, ".mig-details summary")
+      await reset()
+      const primary = '[data-demo-action="upgrade"]'
+      await ui.evaluate(get(primary) + ".focus({preventScroll:true})")
+      await ui.key("Tab")
+      assert.equal(await ui.evaluate("document.activeElement.dataset.demoAction"), "interrupt")
+      assert.equal(
+        await ui.evaluate(
+          "document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle!=='none'",
+        ),
+        true,
+      )
+      await ui.key("Enter")
+      await ui.wait(get(tree) + '.dataset.phase==="interrupted"')
+      await reset()
+      layouts.push({
+        width,
+        height,
+        theme,
+        dpr: 2,
+        pageTargets,
+        epoch: leaf.epoch,
+        resumed: resumed.commit?.committed.map((c) => c.chartName),
+        replay: retry.commit.root._tag,
+        deadline: leaf.before?.iso,
+        retained: resumed.after?.iso,
+        fired,
+        ...accessibility(audits),
+      })
+    }
+  }
+  const widths = [
+    350, 375, 412, 480, 520, 559, 560, 600, 640, 680, 699, 700, 720, 760, 800, 820, 900, 960, 1024, 1100,
+    1200, 1280, 1366,
+  ]
+  const additionalTargets = []
+  for (const theme of themes) {
+    for (const width of widths) {
+      await ui.viewport(width, 900, theme, 2)
+      await ui.wait("document.documentElement.dataset.polarity===" + JSON.stringify(theme))
+      await overflow()
+      additionalTargets.push({ width, theme, ...(await auditTargets()) })
+      assert.equal(
+        await ui.evaluate(all(".mig button") + ".every(el=>el.scrollWidth<=el.clientWidth)"),
+        true,
+        "wide control at " + width,
+      )
+    }
+  }
+  const { identifier } = await ui.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: 'Object.defineProperty(window,"indexedDB",{ get(){throw new Error("blocked")} })',
+  })
+  try {
+    await chrome.navigate(path)
+    await ui.wait(get(tree) + '.dataset.phase==="unavailable"')
+    assert.equal(await ui.evaluate(all(tree + " button:enabled") + ".length"), 0)
+    await overflow()
+  } finally {
+    await ui.send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+  }
+  return { layouts, copies, additionalWidths: widths, additionalTargets, blocked: true }
 }
 
 function savedCall() {
@@ -5957,6 +6113,11 @@ async function measureVisit(driven: UI, chrome: Chrome, path: string) {
     const growth = '[data-explorable="growth"]'
     await press(ui, growth + ' [data-command="Assign"]')
     await ui.wait(get(growth + " .hc-data") + '?.textContent.includes("Ada")')
+  } else if (path === "/docs/versioning-and-migrations/migrations") {
+    await press(ui, ".mig-timer button:nth-child(2)")
+    await ui.wait(get(".mig-output") + '.textContent.includes("11:12:00Z")')
+    await press(ui, '[data-demo-action="upgrade"]')
+    await ui.wait(get(".mig-live") + '.dataset.phase==="migrated"')
   } else if (path === "/playground") {
     await editorReady(ui, "call")
     await press(ui, '[data-pg-event="Connect"] button')
@@ -5998,6 +6159,7 @@ async function measureVisit(driven: UI, chrome: Chrome, path: string) {
 const visited = [
   "/",
   "/docs/start/getting-started",
+  "/docs/versioning-and-migrations/migrations",
   "/workbench",
   "/playground",
   "/docs/understand/honest-comparison",
@@ -6552,9 +6714,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async exercises({ ui, chrome }) {
     return {
       waveLessons: await checkWaveLessons(ui, chrome),
-      migrationDemo: await migrationProof(ui, chrome),
     }
   },
+  migrations: ({ ui, chrome }) => migrationProof(ui, chrome),
   workbench: checkWorkbench,
   async docs({ ui, chrome }) {
     const interactions = await checkSiteInteractions(ui, chrome)

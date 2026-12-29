@@ -102,13 +102,6 @@ function blockText(block: DocBlock, section: DocSection, href: string, program: 
         .join("\n")
     case "Explorable":
       return ["**" + link(block.title, href) + "**", block.outcome].join("\n\n")
-    case "Demo":
-      return [
-        "**Interactive lab** " + link(block.title, href),
-        block.question,
-        block.options.map((option) => "- " + option).join("\n"),
-        block.outcome,
-      ].join("\n\n")
     case "Code":
       return [block.filename, program(block.code, section.heading, href, block.language), block.caption]
         .filter(Boolean)
