@@ -5578,7 +5578,10 @@ async function checkSupervision(ui: UI, chrome: Chrome) {
   await run("index")
   await result("InstanceParked")
   assert.equal(await ui.evaluate(get(panel + " a") + ".pathname"), "/docs/operations/incidents-and-parking")
-  assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+  assert.equal(
+    await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+    0,
+  )
 }
 
 async function docsGeometry(ui: UI, chrome: Chrome) {
