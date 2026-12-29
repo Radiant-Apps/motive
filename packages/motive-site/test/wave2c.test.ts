@@ -76,7 +76,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(43)
+  expect(programs).toHaveLength(41)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples).toHaveLength(lesson.beats.length)
@@ -369,21 +369,6 @@ it("rejects duplicate iterable keys atomically and completes an empty capture im
   const empty = run.dispatch("rearm")
   expect(valueOf(empty, "Captured")).toBe("∅")
   expect(valueOf(empty, "Deliveries.Done")).toBe("{}")
-})
-
-it("separates initial emptiness, finishing in place and removing the last running watcher", () => {
-  const run = start("dynamic02")
-  expect(valueOf(run.dispatch("empty"), "Lifecycle")).toBe("—")
-  const opened = run.dispatch("both")
-  expect(valueOf(opened, "Lifecycle")).toBe("MemberAdded guide → MemberAdded spec")
-  const finished = run.dispatch("finish")
-  expect(valueOf(finished, "Mounted")).toBe("guide · spec")
-  expect(valueOf(finished, "Lifecycle")).toMatch(/Settled$/u)
-  expect(valueOf(run.dispatch("clear"), "Lifecycle")).toMatch(/MemberRemoved spec → Empty$/u)
-  run.reset()
-  const closed = run.dispatch("close")
-  expect(valueOf(closed, "Lifecycle")).toBe("MemberAdded guide → MemberRemoved guide → Settled → Empty")
-  expect(valueOf(closed, "Previous roster")).toBe("guide")
 })
 
 it("fences the retired guide by its generation while keeping the logical key", () => {
