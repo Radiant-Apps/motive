@@ -255,7 +255,7 @@ it.effect("retains a local waiter's original claim when the provider moves", () 
     })
     yield* violation(
       Migration.prepare(move, input, { allowProviderMoves: false }),
-      "MigrationResourceProviderMismatch",
+      "MigrationResourceProviderMoveUnsupported",
     )
     const admitted = yield* Migration.prepare(move, input)
     expect(admitted.snapshot.activities[0]).toMatchObject({
@@ -1335,3 +1335,32 @@ it.effect(
       }
     }),
 )
+
+it.effect("refuses an exchange of two occupied provider addresses", () => {
+  const a = Pool.as("A")
+  const b = Pool.as("B")
+  class Exchange extends State.Atomic<Exchange>()("Exchange") {
+    static rules = Rules.of<typeof Exchange>()(this, ({ provide }) => [provide(a), provide(b)])
+  }
+  const chart = Statechart.make(Exchange)
+  const swap = Migration.make({
+    from: chart,
+    to: chart,
+    migrationId: "swap",
+    rejection: Schema.Never,
+    migrate: (s) =>
+      chart.restore({
+        _tag: "Running",
+        configuration: [new Exchange()],
+        dispositions: [
+          Migration.retain(Option.getOrThrow(s.resourceProvider(a)), b),
+          Migration.retain(Option.getOrThrow(s.resourceProvider(b)), a),
+        ],
+      }),
+  })
+  const snapshot = Kernel.boot(compile(chart)).snapshot
+  return violation(
+    Migration.prepare(swap, Migration.source({ chart, snapshot })),
+    "MigrationResourceProviderMismatch",
+  )
+})

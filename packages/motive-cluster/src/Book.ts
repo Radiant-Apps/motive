@@ -4,7 +4,12 @@ import {
   ResourceScheduling as Scheduling,
   type Snapshot,
 } from "@radiantops/motive/driver"
-import type { Database, Target } from "@radiantops/motive-storage/internal"
+import {
+  coordinateColumns,
+  coordinates,
+  type Database,
+  type Target,
+} from "@radiantops/motive-storage/internal"
 import { convert } from "./Codec.js"
 import * as Expiry from "./Expiry.js"
 import {
@@ -96,6 +101,36 @@ export function local(who: Target, book: Protocol.LedgerTable) {
     ),
   )
 }
+/** Only a new independent root starts with authored mount addresses. Resolve
+ * those once, before locking its full provider set in the usual ID order.
+ * Checkpoint reads then validate the chosen rows under those locks. */
+export function pin(db: Database, routes: Snapshot.Facets["delegations"]) {
+  const owners = Object.values(routes).flatMap((route) => (route.foreign ? [route.foreign] : []))
+  if (!owners.length) return Effect.succeed(routes)
+  return Effect.gen(function* () {
+    const targets = db.rows(coordinates(owners), coordinateColumns)
+    const rows = yield* db.sql<{ provider_id: string; ledger_json: string }>`SELECT provider_id,ledger_json
+      FROM ${db.table("provider_ledgers")} WHERE (chart_name,instance_id) IN (${targets})`
+    const aliases = new Map<string, string>()
+    for (const row of rows) {
+      const { alias } = parse<Meta>(row.ledger_json)
+      if (!alias) continue
+      const owner = providerAddress(row.provider_id)
+      const id = Protocol.providerId(owner, { id: alias.destination })
+      if (aliases.has(id)) return reject("InvalidProviderAlias")
+      aliases.set(id, row.provider_id)
+    }
+    if (!aliases.size) return routes
+    return Object.freeze(
+      Object.fromEntries(
+        Object.entries(routes).map(([key, binding]) => {
+          const provider = aliases.get(binding.provider)
+          return [key, provider ? { ...binding, provider } : binding]
+        }),
+      ),
+    )
+  })
+}
 interface Image {
   ledger_json: string
   revision: number
@@ -108,10 +143,13 @@ interface Undo {
   readonly entries: readonly (readonly [string, Entry | null])[]
   readonly retained: readonly (readonly [string, Held | null])[]
 }
-function decode(registry: Reader, id: string, image: Image) {
+function decode(registry: Reader, id: string, image: Image, current?: Provider) {
   return Effect.gen(function* () {
     const { ledger_json } = image
-    const { open, profile, capacity, alias, totals: saved, ...meta } = parse<Meta>(ledger_json)
+    const { open, profile, capacity, alias: savedAlias, totals: saved, ...meta } = parse<Meta>(ledger_json)
+    // Rewind the ledger contents, but resolve its stable ID in the reader's
+    // program. A child's migration step can predate one or more owner moves.
+    const alias = current ? current.alias : savedAlias
     const { reg, source, who, m } = registry.provider(id, alias)
     const owners: Record<string, Protocol.Requester> = Object.create(null)
     const retention: Record<string, Protocol.Retention> = Object.create(null)
@@ -514,7 +552,7 @@ export function reader(db: Database, registry: Reader, head: Images, current: Pr
               }
             }
             offsets.set(id, offset)
-            decoded.set(id, yield* decode(registry, id, image))
+            decoded.set(id, yield* decode(registry, id, image, current[id]))
           }
           result[id] = decoded.get(id)!
         }

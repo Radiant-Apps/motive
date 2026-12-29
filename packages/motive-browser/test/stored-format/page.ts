@@ -3,6 +3,7 @@ import { Engine } from "@radiantops/motive/driver"
 import { Effect, ManagedRuntime } from "effect"
 import { IDBFactory as Simulated } from "fake-indexeddb"
 import { sameHistory } from "../../../motive-cluster/test/stored-format/replay.js"
+import { refuseProviderMove } from "../provider-move.js"
 import { recordings, type Recorded } from "./cases.js"
 import { answer, load, save, type Saved } from "./database.js"
 import type { Job } from "./worker.js"
@@ -147,6 +148,9 @@ async function write() {
     await writeOdd(indexedDB)
     same(await readOdd(indexedDB), await readOdd(simulated))
   })
+  await check("IndexedDB explains why a bound provider cannot move", () =>
+    Effect.runPromise(refuseProviderMove(indexedDB)),
+  )
   for (const file of files)
     await check(
       `A worker writes the history of ${file}.json and ends in the middle of its work`,

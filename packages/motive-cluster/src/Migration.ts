@@ -20,7 +20,6 @@ import {
   coordinateColumns,
   coordinates,
   failure,
-  Manifests,
   StatechartMigration as SM,
   transactionFailure,
   type Job,
@@ -169,37 +168,6 @@ function cancel(store: Storage, mailbox: Pick<Host, "request" | "quiesce">, requ
 export function cancelChild(request: Request) {
   return Effect.gen(function* () {
     return yield* cancel(yield* driverStorage, yield* Mailbox, request)
-  })
-}
-
-// The provider can still be on its previous release when the child is
-// checked, prepared and saved. Pin by the actual owner's manifest, not the
-// child's release or the first registration that happens to have this name.
-function providerSources(host: Host, read: SM.Read) {
-  const { db } = read.store
-  const { sql } = db
-  return Effect.gen(function* () {
-    const sources = new Map<string, Registration>()
-    if (!host.sources.length) return sources
-    const ids = Object.values(parse<WireFrame>(read.head.head_json).delegations).map(({ provider }) => ({
-      id: provider,
-    }))
-    if (!ids.length) return sources
-    const rows = yield* sql<{
-      provider_id: string
-      manifest_digest: string
-    }>`SELECT p.provider_id,h.manifest_digest
-      FROM ${db.table("provider_ledgers")} AS p JOIN ${db.table("heads")} AS h
-        ON (h.chart_name,h.instance_id)=(p.chart_name,p.instance_id)
-      WHERE p.provider_id IN (${db.rows(ids, { id: "text" })})`
-    const releases = new Map(
-      host.sources.map((source) => [Manifests.digest(Checkpoint.lineage(source)), source]),
-    )
-    for (const row of rows) {
-      const saved = releases.get(row.manifest_digest)
-      if (saved) sources.set(row.provider_id, saved)
-    }
-    return sources
   })
 }
 
@@ -743,7 +711,12 @@ export function participant(host: Host): SM.Participant {
           const { store, target, head } = read
           if (store !== host.store) return reject("MigrationStorageMismatch")
           const { from, to } = registrations(host, read)
-          const destination = host.registry.historical(yield* providerSources(host, read))
+          const destination = yield* Checkpoint.delegated(
+            store,
+            host.registry,
+            host.sources,
+            parse<WireFrame>(head.head_json).delegations,
+          )
           const registry = destination.with(from)
           const old = yield* Checkpoint.load(
             store,

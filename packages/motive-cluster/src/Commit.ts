@@ -595,7 +595,7 @@ function start(
             birth,
             bindings(reg, "decode", reg.program.requirements, parse(birth.delegations_json)),
           )
-        : routes(reg, owner)
+        : yield* Book.pin(store.db, routes(reg, owner))
     const facets = {
       ancestors: birth ? parse<Target[]>(birth.ancestors_json) : [],
       depth: birth?.depth ?? 0,
@@ -877,7 +877,7 @@ function step(
       if (registry !== env.registry)
         env = { ...env, registry, act: { ...env.act, reg: registry.require(owner.chartName, owner) } }
     }
-    const { registry, act } = env
+    const { act } = env
     const { reg } = act
     const Ended = cmd.kind === "Send" && cmd.discard ? AlreadyEnded : Engine.InstanceEnded
     const deliver = Effect.gen(function* () {
@@ -927,17 +927,27 @@ function step(
             : yield* failure(owner, "MigrationFenceActive", fence)
       }
       if (birth) {
+        const delegations = parse<WireFrame["delegations"]>(birth.delegations_json)
         yield* Book.lock(
           store.db,
           Book.ids(
             owner,
             reg,
-            parse(birth.delegations_json),
+            delegations,
             row.seq ? parse<WireFrame>(row.head_json).providers : undefined,
           ),
         )
         // This step ends its own children. Their locks come after those above it.
-        if (task?.kind === "Cancel") yield* Births.lockAbove(store.db, above)
+        if (task?.kind === "Cancel") {
+          yield* Births.lockAbove(store.db, above)
+          // Resolve the locked providers from the birth. A damaged head still
+          // belongs to the checkpoint reader and its diagnostics.
+          if (row.seq)
+            env = {
+              ...env,
+              registry: yield* Checkpoint.delegated(store, env.registry, env.sources, delegations),
+            }
+        }
       }
       const open =
         birth && task?.kind !== "Cancel"
@@ -1029,6 +1039,7 @@ function step(
         yield* afterCommit(store.db, warn)
         return yield* hold(env, row, accepted, id)
       }
+      const { registry } = env
       const state = yield* Checkpoint.load(store, registry, reg, owner, row, true, {}, env.resident).pipe(
         Effect.catchTag("CheckpointIncompatible", (error) =>
           accepted ? Effect.undefined : Effect.fail(error),

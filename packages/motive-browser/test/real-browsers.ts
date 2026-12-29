@@ -84,10 +84,10 @@ async function serve(modules: Map<string, string>, name: string) {
       } else if (url === "/done") {
         const { visit, replays, agent } = JSON.parse(body)
         const last = visits.length === 1
-        // Each visit has an outer check. Write also checks the odd keys and two operations per file.
+        // Write also checks the odd keys, provider moves and two operations per file.
         // Read checks the reopened databases and each replay. The page counts these in its list of cases.
         // Count a check here that you add to the page beside these.
-        const expected = last ? 2 + replays : 2 + 2 * recordings.length
+        const expected = last ? 2 + replays : 3 + 2 * recordings.length
         const complete =
           visit === visits.length + 1 &&
           checks.size === expected &&

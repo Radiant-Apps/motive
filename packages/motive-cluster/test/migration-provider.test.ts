@@ -1,14 +1,17 @@
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Layer, Option, Schedule, Schema } from "effect"
+import { Clock, Deferred, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Activity, Migration, Resource, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
+import { Activity, Migration, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Engine, compile, type Registration } from "@radiantops/motive/driver"
 import { StatechartMigration as SM, driverStorage } from "@radiantops/motive-storage/internal"
 import { database } from "../../motive-storage/test/backend.js"
 import { layerSingle, RecoveryReadiness } from "../src/index.js"
+import { File, writer, archive, moveFile, moveWriter, first, second } from "./provider-archive.js"
 
-const first = Migration.Lineage.make({ release: "1", build: "old" })
-const second = Migration.Lineage.make({ release: "2", build: "new", readsMessagesFrom: [first] })
 const id = Statechart.id("test")
 const runner = (
   prefix: string,
@@ -208,69 +211,6 @@ for (const versioned of [false, true]) {
   )
 }
 
-const File = Resource.make("File", { key: Schema.String, resource: Schema.String }).pipe(
-  Resource.expires(Timer.relative("Ttl", { input: Schema.String }).each("Deadlines")),
-)
-const Save = Activity.make("Save", { success: Schema.Struct({ key: File.Output }) })
-const Hide = Schema.TaggedStruct("Hide", {})
-class Writer extends State.Atomic<Writer>()("Writer") {
-  static rules = Rules.of<typeof Writer>()(this, ({ invoke, on }) => [
-    invoke(Save).using(File.slot("Sink")),
-    on(Save.Done),
-    on(Save.Error),
-  ])
-}
-const writer = Statechart.make(Writer)
-function archive(name: string) {
-  const site = File.as(name)
-  const rules = Rules.of<typeof Archive>()
-  class Archive extends State.Compound<Archive>()("Archive") {
-    static states = States.make(() => [Open, Closed])
-  }
-  class Open extends State.Atomic<Open>()("Open") {
-    static rules = rules(this, ({ provide, spawn, on }) => [
-      provide(site),
-      spawn(writer).bind(writer.Sink, site),
-      on(Hide, Closed),
-    ])
-  }
-  class Closed extends State.Atomic<Closed>()("Closed") {}
-  return { chart: Statechart.make(Archive, { accepts: [Hide] }), site, Archive, Open, Closed }
-}
-const moveFile = (from: ReturnType<typeof archive>, to: ReturnType<typeof archive>) =>
-  Migration.make({
-    from: from.chart,
-    to: to.chart,
-    migrationId: "move-" + to.site.name,
-    rejection: Schema.Never,
-    migrate: (s) =>
-      to.chart.restore({
-        _tag: "Running",
-        configuration: [
-          new to.Archive(),
-          from.chart.at(from.Open).isPresent(s.snapshot) ? new to.Open() : new to.Closed(),
-        ],
-        dispositions: [
-          Migration.retain(Option.getOrThrow(s.resourceProvider(from.site)), to.site),
-          ...Option.toArray(s.child(writer)).map((c) => Migration.retain(c, writer)),
-        ],
-      }),
-  })
-const moveWriter = Migration.make({
-  from: writer,
-  to: writer,
-  migrationId: "writer",
-  rejection: Schema.Never,
-  migrate: (s) =>
-    writer.restore({
-      _tag: "Running",
-      configuration: [new Writer()],
-      dispositions: [
-        Migration.retain(Option.getOrThrow(s.activity(Save)), Save),
-        ...s.publications.map(Migration.publish),
-      ],
-    }),
-})
 for (const destination of ["Last", "Old"]) {
   const prefix = "move_archive_" + destination.toLowerCase()
   it.effect(
@@ -381,3 +321,457 @@ for (const destination of ["Last", "Old"]) {
     30000,
   )
 }
+
+const grants = (taken: string[], released: string[]) =>
+  Pool.toLayer(
+    Pool.of({
+      acquire: ({ grant, key }) =>
+        Effect.sync(() => {
+          taken.push(grant.id)
+          return key
+        }),
+      release: () => Effect.void,
+      releaseGrant: ({ grant }) =>
+        Effect.sync(() => {
+          released.push(grant.id)
+        }),
+    }),
+  )
+
+it.live(
+  "authorizes both pinned and new independent roots at the moved provider",
+  () =>
+    Effect.gen(function* () {
+      const prefix = "moved_foreign"
+      const policy: { id: string; occurrence: string; consumer: string }[] = []
+      const taken: string[] = []
+      const released: string[] = []
+      const pool = grants(taken, released)
+      class Bank extends State.Atomic<Bank>()("Bank") {
+        static rules = Rules.of<typeof Bank>()(this, ({ provide }) => [provide(Old)])
+      }
+      class Branch extends State.Atomic<Branch>()("Bank") {
+        static rules = Rules.of<typeof Branch>()(this, ({ provide }) => [provide(New)])
+      }
+      const bank = Statechart.make(Bank)
+      const branch = Statechart.make(Branch)
+      const before = bank.resource(Old)
+      const after = branch.resource(New)
+      const v1 = yield* bank
+        .registration(undefined, {
+          lineage: first,
+          access: [before.authorize({ input: () => true })],
+        })
+        .pipe(Effect.provide(pool))
+      const v2 = yield* branch
+        .registration(undefined, {
+          lineage: second,
+          access: [
+            after.authorize({
+              input: ({ provider, consumerRoot }) => {
+                policy.push({
+                  id: provider.id,
+                  occurrence: provider.occurrence,
+                  consumer: consumerRoot.instanceId,
+                })
+                return consumerRoot.instanceId !== "denied"
+              },
+            }),
+          ],
+        })
+        .pipe(Effect.provide(pool))
+      const bindings = { activities: { Read: () => Effect.void } }
+      const oldWorker = yield* child.registration(bindings, { slots: { Need: before.instance(id) } })
+      const newWorker = yield* child.registration(bindings, { slots: { Need: after.instance(id) } })
+      const old = Statechart.id("existing")
+      const physical = yield* Effect.gen(function* () {
+        const provider = (yield* bank.client)(id)
+        yield* provider.start()
+        yield* (yield* child.client)(old).start()
+        return Option.getOrThrow(yield* provider.read(before.ledger)).provider.id
+      }).pipe(Effect.provide(runner(prefix, [v1, oldWorker]), { local: true }))
+      const declaration = Migration.make({
+        from: bank,
+        to: branch,
+        migrationId: "bank",
+        rejection: Schema.Never,
+        migrate: (s) =>
+          branch.restore({
+            _tag: "Running",
+            configuration: [new Branch()],
+            dispositions: [Migration.retain(Option.getOrThrow(s.resourceProvider(Old)), New)],
+          }),
+      })
+      yield* SM.migrate({ declaration, instanceId: id }).pipe(
+        Effect.provide(runner(prefix, [v2, newWorker], [v1]), { local: true }),
+      )
+      yield* Effect.gen(function* () {
+        for (const consumer of [old, Statechart.id("new"), Statechart.id("denied")]) {
+          const client = (yield* child.client)(consumer)
+          if (consumer !== old) yield* client.start()
+          yield* client.send.Go()
+          yield* client.awaitPresent(child.at(Idle))
+          expect(Object.values((yield* client.snapshot).facets.delegations)).toMatchObject([
+            { provider: physical },
+          ])
+        }
+        expect(policy).toEqual(
+          ["existing", "new", "denied"].map((consumer) => ({
+            id: physical,
+            occurrence: "New",
+            consumer,
+          })),
+        )
+        expect(taken).toHaveLength(2)
+        yield* Effect.sync(() => released.length).pipe(Effect.repeat({ ...poll, until: (n) => n === 2 }))
+        expect(released.toSorted()).toEqual(taken.toSorted())
+      }).pipe(Effect.provide(runner(prefix, [v2, newWorker]), { local: true }))
+    }).pipe(Effect.provide(database({ prefix: "moved_foreign" }))),
+  30000,
+)
+
+it.live(
+  "a cold runner cancels bound children and replaces a holder while moving their provider",
+  () =>
+    Effect.gen(function* () {
+      const prefix = "moved_cancel"
+      const taken: string[] = []
+      const released: string[] = []
+      const pool = grants(taken, released)
+      class Updated extends State.Atomic<Updated>()("Parent") {
+        static rules = Rules.of<typeof Updated>()(this, ({ provide, spawn }) => [
+          provide(New, { capacity: 1 }),
+          spawn(child).bind(child.Need, New),
+        ])
+      }
+      const updated = Statechart.make(Updated)
+      const before = yield* from.registration(undefined, { lineage: first }).pipe(Effect.provide(pool))
+      const after = yield* updated.registration(undefined, { lineage: second }).pipe(Effect.provide(pool))
+      const oldWorker = yield* child.registration(
+        { activities: { Read: () => Effect.never } },
+        { lineage: first },
+      )
+      const nextWorker = yield* child.registration(
+        { activities: { Read: () => Effect.void } },
+        { lineage: second },
+      )
+      const prior = yield* Effect.gen(function* () {
+        const parent = (yield* from.client)(id)
+        yield* parent.start()
+        const holder = yield* parent.child(child)
+        yield* holder.send.Go()
+        yield* Effect.sync(() => taken.length).pipe(Effect.repeat({ ...poll, until: (n) => n === 1 }))
+        yield* (yield* parent.child(waiting)).awaitPresent(child.at(Idle))
+        yield* (yield* parent.child(idle)).awaitPresent(child.at(Idle))
+        return holder.id
+      }).pipe(Effect.provide(runner(prefix, [oldWorker, before]), { local: true }))
+      const declaration = Migration.make({
+        from,
+        to: updated,
+        migrationId: "replace",
+        rejection: Schema.Never,
+        migrate: (s) =>
+          updated.restore({
+            _tag: "Running",
+            configuration: [new Updated()],
+            dispositions: [
+              Migration.retain(Option.getOrThrow(s.resourceProvider(Old)), New),
+              Migration.replace(Option.getOrThrow(s.child(child)), child),
+              Migration.cancel(Option.getOrThrow(s.child(waiting))),
+              Migration.cancel(Option.getOrThrow(s.child(idle))),
+              ...s.resourceGrants.map(({ grant }) =>
+                Migration.release(Option.getOrThrow(s.resourceGrant(Old, grant))),
+              ),
+            ],
+          }),
+      })
+      yield* Effect.gen(function* () {
+        const result = yield* SM.migrateTree({ rootId: id, declaration, child: SM.noChildren }).pipe(
+          Effect.retry({
+            while: (e) =>
+              e._tag === "MigrationSourceChanged" ||
+              (e._tag === "StorageError" && e.operation === "MigrationProviderChanged"),
+            times: 20,
+            schedule: Schedule.spaced(20),
+          }),
+        )
+        expect(result.committed.map((r) => r.chartName)).toEqual(["Parent"])
+        const { db } = yield* driverStorage
+        expect(
+          yield* db.sql`SELECT instance_id FROM ${db.table("heads")} WHERE status='cancelled'`,
+        ).toHaveLength(3)
+        const replacement = yield* (yield* updated.client)(id).child(child)
+        expect(replacement.id).not.toBe(prior)
+        yield* replacement.send.Go()
+        yield* replacement.awaitPresent(child.at(Idle))
+        yield* Effect.sync(() => released.length).pipe(Effect.repeat({ ...poll, until: (n) => n === 2 }))
+        expect(taken).toHaveLength(2)
+        expect(released.toSorted()).toEqual(taken.toSorted())
+      }).pipe(Effect.provide(runner(prefix, [nextWorker, after], [oldWorker, before]), { local: true }))
+    }).pipe(Effect.provide(database({ prefix: "moved_cancel" }))),
+  30000,
+)
+
+const Folder = Resource.make("Folder", { key: Schema.String, resource: Schema.String }).attenuate({
+  scope: Schema.String,
+  narrows: ({ parent, child }) => child.startsWith(parent),
+  allows: ({ scope, claim }) => claim.key.startsWith(scope),
+})
+const Fetch = Activity.make("Fetch", { input: Folder.Input, success: Schema.Void })
+const Open = Schema.TaggedStruct("Open", { path: Schema.String })
+const leafRules = Rules.of<typeof Leaf>()
+class Leaf extends State.Compound<Leaf>()("Leaf") {
+  static states = States.make(() => [Ready, Fetching, Denied])
+}
+class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = leafRules(this, ({ on }) => [on(Open, Fetching, ({ event }) => ({ path: event.path }))])
+}
+class Fetching extends State.Atomic<Fetching>()("Fetching", { path: Schema.String }) {
+  static rules = leafRules(this, ({ on, invoke }) => [
+    invoke(Fetch, ({ state }) => Folder.acquire(state.path)),
+    on(Fetch.Done, Ready),
+    on(Fetch.Error, Denied),
+  ])
+}
+class Denied extends State.Atomic<Denied>()("Denied") {}
+const leaf = Statechart.make(Leaf, { accepts: [Open] })
+class Middle extends State.Atomic<Middle>()("Middle") {
+  static rules = Rules.of<typeof Middle>()(this, ({ spawn }) => [
+    spawn(leaf).attenuate(Folder, "team/project/"),
+  ])
+}
+const middle = Statechart.make(Middle)
+function directory(name: string) {
+  const site = Folder.as(name)
+  class Directory extends State.Atomic<Directory>()("Directory") {
+    static rules = Rules.of<typeof Directory>()(this, ({ spawn, provide }) => [
+      provide(site),
+      spawn(middle).attenuate(Folder, "team/"),
+    ])
+  }
+  return { Directory, chart: Statechart.make(Directory), site }
+}
+it.live(
+  "reads each leaf migration and keeps its narrower authority after two provider moves",
+  () =>
+    Effect.gen(function* () {
+      const prefix = "moved_scope"
+      const keys: string[] = []
+      const service = Folder.toLayer(
+        Folder.of({
+          acquire: ({ key }) =>
+            Effect.sync(() => {
+              keys.push(key)
+              return key
+            }),
+          release: () => Effect.void,
+          releaseGrant: () => Effect.void,
+        }),
+      )
+      const release = (name: string, lineage: Migration.Lineage) =>
+        Effect.gen(function* () {
+          const d = directory(name)
+          const registrations = [
+            yield* leaf.registration({ activities: { Fetch: () => Effect.void } }, { lineage }),
+            yield* middle.registration(undefined, { lineage }),
+            yield* d.chart.registration(undefined, { lineage }).pipe(Effect.provide(service)),
+          ]
+          return { ...d, registrations }
+        })
+      const a = yield* release("A", first)
+      const b = yield* release("B", second)
+      const c = yield* release(
+        "C",
+        Migration.Lineage.make({ release: "3", build: "3", readsMessagesFrom: [first, second] }),
+      )
+      const clients = (version: typeof a) =>
+        Effect.gen(function* () {
+          const root = (yield* version.chart.client)(id)
+          const parent = yield* root.child(middle)
+          return yield* parent.child(leaf)
+        })
+      const original = yield* Effect.gen(function* () {
+        const owner = (yield* a.chart.client)(id)
+        yield* owner.start()
+        const client = yield* clients(a)
+        yield* client.awaitPresent(leaf.at(Ready))
+        return {
+          instance: client.id,
+          provider: Option.getOrThrow(yield* owner.read(a.chart.resource(a.site).ledger)).provider.id,
+        }
+      }).pipe(Effect.provide(runner(prefix, a.registrations), { local: true }))
+      const { db } = yield* driverStorage
+      const saved = db.sql`SELECT child_chart,delegations_json FROM ${db.table("births")} ORDER BY child_chart`
+      const births = yield* saved
+      const steps: number[] = []
+      for (const [from, to] of [
+        [a, b],
+        [b, c],
+      ] as const) {
+        const migrationId = "move-" + to.site.name
+        const base = { migrationId, rejection: Schema.Never }
+        const declaration = Migration.make({
+          ...base,
+          from: from.chart,
+          to: to.chart,
+          migrate: (s) =>
+            to.chart.restore({
+              _tag: "Running",
+              configuration: [new to.Directory()],
+              dispositions: [
+                Migration.retain(Option.getOrThrow(s.child(middle)), middle),
+                Migration.retain(Option.getOrThrow(s.resourceProvider(from.site)), to.site),
+              ],
+            }),
+        })
+        const up = Migration.make({
+          ...base,
+          from: middle,
+          to: middle,
+          migrate: (s) =>
+            middle.restore({
+              _tag: "Running",
+              configuration: [new Middle()],
+              dispositions: [Migration.retain(Option.getOrThrow(s.child(leaf)), leaf)],
+            }),
+        })
+        const move = Migration.make({
+          ...base,
+          from: leaf,
+          to: leaf,
+          migrate: () => leaf.restore({ _tag: "Running", configuration: [new Leaf(), new Ready()] }),
+        })
+        const result = yield* SM.migrateTree({
+          rootId: id,
+          declaration,
+          child: (candidate) =>
+            Option.some(candidate.chartName === middle.name ? SM.child(up) : SM.child(move)),
+        }).pipe(Effect.provide(runner(prefix, to.registrations, from.registrations), { local: true }))
+        expect(result.committed.map((r) => r.chartName)).toEqual(["Leaf", "Middle", "Directory"])
+        steps.push(result.committed[0]!.seq)
+        yield* Effect.gen(function* () {
+          expect(yield* saved).toEqual(births)
+          const client = yield* clients(to)
+          expect(client.id).toBe(original.instance)
+          const engine = yield* Engine.StatechartEngine
+          const page = yield* engine.timeline(leaf.name, client.id, { fromSeq: steps[0]! })
+          expect(page.entries.map((row) => row.seq)).toEqual(steps)
+          expect(Object.values((yield* client.snapshot).facets.delegations)).toEqual([
+            { provider: original.provider, scope: "team/project/" },
+          ])
+        }).pipe(Effect.provide(runner(prefix, to.registrations), { local: true }))
+      }
+      yield* Effect.gen(function* () {
+        const client = yield* clients(c)
+        yield* client.send.Open({ path: "team/project/inside" })
+        yield* client.awaitPresent(leaf.at(Ready))
+        yield* client.send.Open({ path: "team/outside" })
+        yield* client.awaitPresent(leaf.at(Denied))
+        expect(keys).toEqual(["team/project/inside"])
+      }).pipe(Effect.provide(runner(prefix, c.registrations), { local: true }))
+    }).pipe(Effect.provide(database({ prefix: "moved_scope" }))),
+  30000,
+)
+
+it.live(
+  "recovers a lost runner between the publishing leaf and its provider's migration",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.acquireRelease(
+        Effect.sync(() => mkdtempSync(join(tmpdir(), "motive-provider-"))),
+        (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+      )
+      const prefix = "move_crash"
+      const storage = () => database({ prefix }, join(directory, "archive.sqlite"))
+      const old = archive("Old")
+      const next = archive("New")
+      const calls: string[] = []
+      const timers = { timers: { Ttl: () => 600000 } }
+      const handlers = { activities: { Save: () => Effect.succeed({ key: "text" }) } }
+      const setup = (block: () => void) =>
+        File.toLayer(
+          File.of({
+            prepare: ({ material }) =>
+              Effect.sync(() => {
+                calls.push("prepare")
+                block()
+                return material
+              }),
+            abandon: () =>
+              Effect.sync(() => {
+                calls.push("abandon")
+              }),
+            settle: ({ _tag, key }) =>
+              Effect.sync(() => {
+                calls.push(_tag + "/" + key)
+              }),
+          }),
+        )
+      const original = yield* writer.registration(handlers, { lineage: first })
+      const upgraded = yield* writer.registration(handlers, { lineage: second })
+      const pending = Effect.flatMap(
+        driverStorage,
+        ({ db }) => db.sql`SELECT * FROM ${db.table("publication_obligations")}`,
+      )
+      const prior = yield* Effect.gen(function* () {
+        const { duties } = yield* driverStorage
+        const file = setup(() => {
+          duties.claim = () => Effect.succeed([])
+        })
+        const before = yield* old.chart.registration(timers, { lineage: first }).pipe(Effect.provide(file))
+        const after = yield* next.chart.registration(timers, { lineage: second }).pipe(Effect.provide(file))
+        const rows = yield* Effect.gen(function* () {
+          yield* (yield* old.chart.client)(id).start()
+          return yield* pending.pipe(Effect.repeat({ ...poll, until: (rows) => rows.length > 0 }))
+        }).pipe(Effect.provide(runner(prefix, [original, before]), { local: true }))
+        return { rows, before, after }
+      }).pipe(Effect.provide(storage(), { local: true }))
+      expect(prior.rows).toHaveLength(1)
+      const crash = spawnSync(
+        process.execPath,
+        [join(import.meta.dirname, "crash-provider.ts"), prefix, directory],
+        {
+          encoding: "utf8",
+          timeout: 20000,
+        },
+      )
+      expect(crash.error).toBeUndefined()
+      if (crash.signal !== "SIGKILL") throw new Error(crash.stdout + crash.stderr)
+      yield* Effect.gen(function* () {
+        const store = yield* driverStorage
+        const { duties } = store
+        const claim = duties.claim.bind(duties)
+        duties.claim = () => Effect.succeed([])
+        const [epoch] = yield* SM.recoverOrphaned({ beforeMs: (yield* Clock.currentTimeMillis) + 1 })
+        if (!epoch) throw new Error("No orphaned migration")
+        const receipts = yield* SM.listReceiptsByEpoch({ epoch })
+        expect(receipts.map((r) => r.chartName)).toEqual([writer.name])
+        expect(yield* pending).toEqual(prior.rows)
+        const retry = SM.migrateTree({
+          rootId: id,
+          declaration: moveFile(old, next),
+          child: () => Option.some(SM.child(moveWriter)),
+        })
+        const result = yield* retry.pipe(
+          Effect.provide(runner(prefix, [upgraded, prior.after], [original, prior.before]), {
+            local: true,
+          }),
+        )
+        expect(result.epoch).toBe(epoch)
+        expect(result.committed.map((r) => r.chartName)).toEqual([next.chart.name])
+        expect(yield* pending).toEqual(prior.rows)
+        duties.claim = claim
+        yield* Effect.gen(function* () {
+          const parent = (yield* next.chart.client)(id)
+          const child = yield* parent.child(writer)
+          const done = yield* child.snapshot.pipe(
+            Effect.repeat({ ...poll, until: (s) => s.activities.length === 0 }),
+          )
+          expect(done.activities).toEqual([])
+          expect(yield* pending).toEqual([])
+          expect(calls).toEqual(["prepare", "Publish/text"])
+        }).pipe(Effect.provide(runner(prefix, [upgraded, prior.after]), { local: true }))
+      }).pipe(Effect.provide(storage(), { local: true }))
+    }),
+  30000,
+)

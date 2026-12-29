@@ -15,6 +15,7 @@ import {
 } from "@radiantops/motive/driver"
 import * as Original from "@radiantops/motive/internal"
 import {
+  Manifests,
   type Head,
   type MemberRow,
   type Removed,
@@ -75,6 +76,38 @@ export function saved(registry: Reader, sources: readonly Registration[], chartN
   const source = sources.find((reg) => lineage(reg) === row.lineage_json)
   return source ? registry.with(source) : registry
 }
+// The provider can still be on its previous release when the child is
+// checked, prepared and saved. Pin by the actual owner's manifest, not the
+// child's release or the first registration that happens to have this name.
+export function delegated(
+  store: Storage,
+  registry: Registry,
+  releases: readonly Registration[],
+  delegations: WireFrame["delegations"],
+) {
+  const { db } = store
+  const { sql } = db
+  return Effect.gen(function* () {
+    if (!releases.length) return registry
+    const ids = Object.values(delegations).map(({ provider }) => ({ id: provider }))
+    if (!ids.length) return registry
+    const sources = new Map<string, Registration>()
+    const rows = yield* sql<{
+      provider_id: string
+      manifest_digest: string
+    }>`SELECT p.provider_id,h.manifest_digest
+      FROM ${db.table("provider_ledgers")} AS p JOIN ${db.table("heads")} AS h
+        ON (h.chart_name,h.instance_id)=(p.chart_name,p.instance_id)
+      WHERE p.provider_id IN (${db.rows(ids, { id: "text" })})`
+    const byDigest = new Map(releases.map((source) => [Manifests.digest(lineage(source)), source]))
+    for (const row of rows) {
+      const saved = byDigest.get(row.manifest_digest)
+      if (saved) sources.set(row.provider_id, saved)
+    }
+    return sources.size ? registry.historical(sources) : registry
+  })
+}
+
 /** Only the runner supplies a release label. A declaration can read the same
  * chart from a labelled release, but the whole stored shape must still match. */
 function matches(reg: Codecs, row: Head) {

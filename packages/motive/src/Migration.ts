@@ -989,9 +989,10 @@ function checkResources<F extends Chart>(
     const named = manifest.lineage?.providers[destination]
     const saved = Protocol.providerId(from.snapshot, { id: provider.mountId }, ledgers)
     const original = ledgers[saved]?.alias?.origin ?? provider.mountId
+    if (!allowProviderMoves && provider.mountId !== destination)
+      fail("MigrationResourceProviderMoveUnsupported", describe(from.manifest, provider))
     if (
       action !== "Retain" ||
-      (!allowProviderMoves && provider.mountId !== destination) ||
       destinations.has(destination) ||
       (original !== destination && program.mounts.some((m) => m.id === original)) ||
       (provider.mountId !== destination &&
