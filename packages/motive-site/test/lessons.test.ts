@@ -1990,9 +1990,43 @@ it("lets a runtime replace the animated call excerpt without changing its Playgr
   expect(element(host, ".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=call-07")
 })
 
+it("keeps Advance live after reset and compares a crash and a fork from one reservation", async () => {
+  const { host, get, click } = await mount(lesson("time/timers-and-arm"))
+  expect(host.querySelector(".ms-lesson, .ms-eyebrow, .ms-exercises")).toBeNull()
+  const act = async (id: string, command: string, expected: string) => {
+    const panel = '[data-explorable="' + id + '"]'
+    const selector = panel + ' [data-command="' + command + '"]'
+    expect(get(selector).hasAttribute("disabled")).toBe(false)
+    click(selector)
+    await expect.poll(() => get(panel + ' [role="status"]').textContent).toContain(expected)
+  }
+  const seat = (command: string, expected: string) => act("hold-lifetime", command, expected)
+  const race = (command: string, expected: string) => act("cutoff-race", command, expected)
+  await seat("reserve", "Held (ord-402)")
+  await seat("reset", "Available")
+  await seat("15", "advance → Noop")
+  expect(get(".ht-hint").textContent).toContain("Reserve seat")
+  await seat("reserve", "18:30:00Z")
+  expect(get(".ht-source").textContent).toContain("arm(HoldExpiry)")
+  for (const rule of host.querySelectorAll<HTMLElement>("[data-rule]")) {
+    const source = get('#state-lifetime [data-line="' + rule.dataset.rule + '"] .ms-source')
+    expect(rule.textContent).toContain(source.textContent!.trim())
+  }
+  await seat("release", "Available")
+  await seat("reserve", "Held (ord-403)")
+  await seat("fire", "Stale · Superseded")
+  await race("reserve", "19:05:00Z")
+  await race("5", "18:55:00Z")
+  await race("fork", "19:10:00Z")
+  await race("crash", "19:05:00Z")
+  await race("next", "window-cutoff")
+  expect(get(".ht-status").textContent).toContain("Mounted timers: 0")
+  expect(get(".ht-fields").textContent).toContain("ord-403")
+})
+
 it("defaults to six reads and retains the rest in Evidence", async () => {
-  const item = lesson("time/timers-and-arm")
-  const { host } = await render({ ...item, beats: [beat(item, 3)] })
+  const item = lesson("time/restart-and-cancel")
+  const { host } = await render({ ...item, beats: [beat(item, 2)] })
   expect(host.querySelectorAll(".ms-lesson-readouts dt")).toHaveLength(6)
   expect(element(host, ".ms-more-reads").textContent).toContain("+1 more read")
 })

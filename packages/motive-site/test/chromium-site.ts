@@ -5992,7 +5992,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     for (const path of [
       "/docs/understand/macrostep",
       "/docs/supervision/causes-and-defect-channels",
-      "/docs/time/timers-and-arm",
+      "/docs/time/timer-inputs",
     ]) {
       await chrome.navigate(path)
       await ui.evaluate("document.fonts.ready.then(()=>true)")

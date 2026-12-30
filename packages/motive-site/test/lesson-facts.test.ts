@@ -60,12 +60,7 @@ it("names the actual controls and every reserved event prefix", () => {
   expect(parallel.note).toContain("`Reset demo`")
   const tags = prose("events-and-transitions/event-schemas")
   for (const prefix of reservedEventPrefixes) expect(tags).toContain("`" + prefix + "`")
-  const timer = lesson("time/timers-and-arm").beats.at(-1)!
-  expect(timer.body).toMatch(/`Reset`.*`Begin waiting`.*`Advance 1600 ms`/u)
-  const run = timer.createRuntime!()
-  expect(run.reset().actions.find((action) => action.id === "1600")?.enabled).toBe(false)
-  expect(run.dispatch("BeginWaiting").actions.find((action) => action.id === "1600")?.enabled).toBe(true)
-  expect(run.dispatch("1600").activePaths).toContain("Expired")
+  expect(prose("time/timers-and-arm")).toMatch(/`Reset`.*`Reserve seat`.*`Advance \+15 min`/u)
 })
 
 it("separates membership and running counts, alias diagnostics and retained refs", () => {

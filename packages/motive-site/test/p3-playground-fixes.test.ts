@@ -39,6 +39,18 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("keeps the three timer programs available independently of lesson steps", () => {
+    for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item.beatId).toBeUndefined()
+      expect(item.lessonId).toBe("time/timers-and-arm")
+      expect(item.summary).toContain("BeginWaiting")
+    }
+    const { send } = session(source("timers-and-arm-01"))
+    send("BeginWaiting")
+    expect(send("Expire")).toMatchObject({ activePaths: ["", "Expired"], now: 0, runningTimers: [] })
+  })
+
   it("keeps a spent targetless timer spent after two partial advances and a third step", () => {
     const { initial, send, advance } = session(source("timers-and-arm-02"))
     expect(initial).toMatchObject({ hasTimers: true, runningTimers: [], now: 0 })

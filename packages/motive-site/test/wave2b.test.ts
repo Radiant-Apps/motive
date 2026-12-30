@@ -50,7 +50,7 @@ const references = [
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas"]
+const standalone = ["update", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -87,7 +87,7 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
     const size = triples.includes(lesson.slug) ? 3 : 2
-    const count = references.includes(lesson.slug) ? 0 : size
+    const count = standalone.includes(lesson.slug) || references.includes(lesson.slug) ? 0 : size
     expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
     expect(programs).toHaveLength(standalone.includes(lesson.slug) ? size : count)
     expect(lesson.beats).toHaveLength(count)
@@ -116,6 +116,20 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
       const excerpt = beat.sourceCode.split("\n").slice(start, end).join("\n")
       expect(ts.transpileModule(excerpt, { reportDiagnostics: true }).diagnostics).toEqual([])
     }
+  }
+})
+
+it("keeps the three original timer Playground programs available outside the new labs", () => {
+  const { lesson, examples: programs } = wave2bLessons.find(
+    ({ lesson }) => lesson.slug === "timers-and-arm",
+  )!
+  expect(lesson).toMatchObject({ pageLayout: "hub", beats: [], exercises: [] })
+  for (const [i, program] of programs.entries()) {
+    expect(program.beatId).toBeUndefined()
+    expect(program.sourceCode).toBe(
+      readFileSync(join(root, "charts", "timersAndArm0" + (i + 1) + ".ts"), "utf8").trimEnd(),
+    )
+    expect(issues(program.chart!)).toEqual([])
   }
 })
 
@@ -154,7 +168,10 @@ it.each(["typescript-ts6", "typescript"])(
       for (const [index, block] of blocks.entries()) {
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(
-            join(dir, lesson.slug + "-prose-" + index + ".ts"),
+            join(
+              dir,
+              lesson.slug === "timers-and-arm" ? block.filename! : lesson.slug + "-prose-" + index + ".ts",
+            ),
             entrySnippet(block.filename, block.code),
           )
       }
@@ -206,7 +223,9 @@ it("proves each exercise through its controls and forgets the result on reset", 
     raise: "reverse",
   }
   for (const { lesson } of wave2bLessons) {
-    expect(lesson.exercises.length > 0).toBe(!references.includes(lesson.slug))
+    expect(lesson.exercises.length > 0).toBe(
+      lesson.pageLayout !== "hub" && !references.includes(lesson.slug),
+    )
     for (const exercise of lesson.exercises) {
       const owner = lesson.beats.find((beat) => beat.id === exercise.beatId)
       if (!exercise.check || !owner?.createRuntime) throw new Error(lesson.id)
@@ -356,28 +375,6 @@ it("publishes Activity.Done as an explorable reference without Playground steps"
   const blocks = lesson.proseSections.flatMap((section) => section.blocks)
   expect(blocks.filter((block) => block._tag === "Explorable")).toHaveLength(1)
   expect(blocks.filter((block) => block._tag === "Code" && block.language === "ts")).toHaveLength(2)
-})
-
-it("distinguishes a host command, a spent timer and exit before expiry", () => {
-  const plain = play("timers-and-arm-01", "BeginWaiting", "Expire")
-  expect(plain.activePaths).toContain("Expired")
-  expect(valueOf(plain, "Mounted timers")).toBe("0")
-  expect(valueOf(plain, "Virtual clock")).toBe("0 ms")
-  const half = play("timers-and-arm-02", "BeginWaiting", "800")
-  expect(valueOf(half, "Mounted timers")).toBe("1")
-  expect(valueOf(half, "Resolved deadline")).toBe("1600 ms")
-  expect(valueOf(half, "Virtual clock")).toBe("800 ms")
-  const spent = play("timers-and-arm-02", "BeginWaiting", "1600", "1600")
-  expect(spent.activePaths).toContain("Waiting")
-  expect(valueOf(spent, "Mounted timers")).toBe("0")
-  expect(spent.trace.slice(-2).map((row) => row.outcome)).toEqual(["Step", "Noop"])
-  const completed = play("timers-and-arm-03", "BeginWaiting", "800", "Complete", "1000", "retired")
-  expect(valueOf(completed, "Virtual clock")).toBe("1800 ms")
-  expect(valueOf(completed, "Mounted timers")).toBe("0")
-  expect(completed.activePaths).toContain("Completed")
-  expect(completed.trace.at(-2)).toMatchObject({ seq: 3, outcome: "Noop" })
-  expect(completed.trace.at(-1)).toMatchObject({ seq: 3, outcome: "Stale", summary: "NotArmed" })
-  expect(play("timers-and-arm-03", "BeginWaiting", "1600").activePaths).toContain("Expired")
 })
 
 it("captures timer input once, then rereads the policy on explicit restart", () => {

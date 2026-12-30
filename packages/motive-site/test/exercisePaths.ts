@@ -43,7 +43,6 @@ export const proofs: Record<string, readonly string[]> = {
   exit: ["EnterGallery", "WriteNote", "StepOutside"],
   raise: ["Submit"],
   emit: ["bound", "redeliver"],
-  "timers-and-arm": ["BeginWaiting", "800", "Complete", "1000", "retired"],
   "timer-inputs": ["short", "ChangeDelay"],
   "named-timer-occurrences": ["swap", "800"],
   "restart-and-cancel": ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
