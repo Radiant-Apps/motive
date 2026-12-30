@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled, .rp-lab button:enabled"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -7402,6 +7403,139 @@ async function checkPorts(ui: UI, chrome: Chrome) {
   return { path, results }
 }
 
+async function checkRepeatedPlacements(ui: UI, chrome: Chrome) {
+  const path = "/docs/components/repeated-placements-and-occurrence-identity"
+  const board = '[data-explorable="placement-switchboard"]'
+  const desk = '[data-explorable="placement-domain"]'
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [320, 800],
+  ] as const) {
+    for (const theme of ["dark", "light", "forced"]) {
+      const prefix = width + "x" + height + "-" + theme + "-"
+      const audits: ReturnType<typeof measure>[] = []
+      await ui.viewport(width, height, theme === "dark" ? "dark" : "light")
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate(path)
+      await ui.wait(get(desk) + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.frames()
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(
+        await ui.evaluate(
+          all("article .ms-eyebrow,article .ms-exercises,article .ms-lesson-stage,article details[open]") +
+            ".length",
+        ),
+        0,
+      )
+      for (const id of ["indicator-boundary", "beat-1", "beat-2", "beat-3"]) await ui.rect("#" + id)
+      const check = async (selector: string) => {
+        audits.push(await activeAudit(ui, selector))
+        assert.deepEqual(
+          await ui.evaluate(
+            all(selector + " *") +
+              '.filter(el => el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only,.ms-source-fold[open] summary")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
+          ),
+          [],
+          prefix + selector,
+        )
+      }
+      const capture = async (selector: string, state: string) => {
+        await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const box = await ui.rect(selector)
+        const y = Math.floor(box.top)
+        await ui.capture(prefix + state, undefined, undefined, screenshots, {
+          x: 0,
+          y,
+          width,
+          height: Math.ceil(box.bottom) - y,
+          scale: 1,
+        })
+      }
+      await check("article")
+      await ui.capture(prefix + "opening", width, height)
+      await capture("body", "full-page")
+      for (const section of [
+        "placement-subtrees",
+        "indicator-boundary",
+        "occurrence-identity",
+        "parallel-reset-domain",
+        "placement-diagnostics",
+      ])
+        await capture("#" + section, section)
+      const act = async (panel: string, command: string, expected: string) => {
+        const control = panel + ' [data-command="' + command + '"]'
+        await ui.evaluate(get(control) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        await ui.click(control)
+        await ui.wait(
+          get(panel + " [role=status]") + ".textContent.includes(" + JSON.stringify(expected) + ")",
+        )
+        await check(panel)
+        await capture(panel, command)
+      }
+      await capture(board, "waiting")
+      await act(board, "left", "Left only")
+      await act(board, "global", "Both sides changed")
+      assert.deepEqual(await ui.evaluate(all(board + " .rp-pair > code") + ".map(el=>el.textContent)"), [
+        "count: 2",
+        "count: 1",
+      ])
+      await act(board, "right", "Right only")
+      await act(board, "bare-ping", "AmbiguousEventAddress")
+      await act(board, "bare-timer", "AmbiguousInjection")
+      await act(board, "reset", "Both timers armed")
+      await act(board, "fire-left", "Left only")
+      await ui.click(board + ' [data-command="fire-left"]')
+      await ui.wait(get(board) + '.textContent.includes("Stale · NotArmed")')
+      await capture(board, "not-armed")
+      await ui.click(board + ' [data-command="left"]')
+      await act(board, "replay", "Stale · Superseded")
+      await ui.click(board + " summary")
+      await check(board)
+      await capture(board, "full-refs")
+      await ui.click(board + " summary")
+      await act(board, "fire-right", "Right only")
+      await act(board, "advance", "Left only")
+      await ui.click(board + ' [data-command="advance"]')
+      await ui.wait(get(board) + '.textContent.includes("Noop")')
+      await capture(board, "noop")
+      await ui.click(board + ' [data-command="reset"]')
+      await ui.click(board + ' [data-command="advance"]')
+      await ui.wait(get(board) + '.textContent.includes("Step #2 · Step #3")')
+      await capture(board, "both-due")
+      await capture(desk, "approved")
+      await act(desk, "reset-leaf", "on(local.Reset, Waiting).reenter()")
+      await act(desk, "reopen", "Transition domain · Desk")
+      assert.match(await read(ui, desk + " .rp-trace"), /Reviewing.Right.Approved/u)
+      await act(desk, "approve", "Right/Approve")
+      await act(desk, "reset-root", "on(local.ResetFromRoot, Review)")
+      assert.match(await read(ui, desk + ' [data-side="Right"]'), /Preserved/u)
+      await act(desk, "restore", "Right/Approve")
+      for (const id of ["indicator-boundary", "parallel-reset-domain"]) {
+        const fold = "#" + id + " .ms-source-fold"
+        await ui.click(fold + " summary")
+        await ui.wait(get(fold) + ".open")
+        await check("article")
+        await capture(fold, id + "-source")
+        await ui.click(fold + " summary")
+      }
+      assert.deepEqual(chrome.exceptions, [])
+      results.push({ width, height, theme, audits })
+    }
+  }
+  return { path, results }
+}
+
 async function checkApprovalFactories(ui: UI, chrome: Chrome) {
   const path = "/docs/components/parameterized-component-factories"
   const modes = '[data-explorable="approval-modes"]'
@@ -11800,6 +11934,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   eventSchemas: ({ ui, chrome }) => checkEventSchemas(ui, chrome),
   dataAndFacets: ({ ui, chrome }) => checkDataAndFacets(ui, chrome),
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
+  placements: ({ ui, chrome }) => checkRepeatedPlacements(ui, chrome),
   factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {

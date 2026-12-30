@@ -1,3 +1,4 @@
+import { repeatedPlacements } from "./repeatedPlacements.js"
 import { providersAndRequirementClosure } from "./providersAndRequirementClosure.js"
 import { depthAndRecursionQueries } from "./depthAndRecursionQueries.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
@@ -608,62 +609,6 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  page({
-    id: "components/repeated-placements-and-occurrence-identity",
-    title: "Repeated Placements and Occurrence Identity",
-    deck: "Mount the same Component twice with isolated event addresses, shared namespaces, and placement-qualified timer references.",
-    summary:
-      "Place Left and Right indicator components in parallel, send local vs. global pings, and test stale timer delivery.",
-    keywords: ["indicator", "placement", "occurrence", "namespace", "timer"],
-    symbols: [
-      "Component.Context",
-      "Namespace.make",
-      "Left.events.Ping",
-      "Left.Waiting.timers.Pulse",
-      "run.fireTimer",
-    ],
-    diagnostics: ["AmbiguousInjection", "NotArmed", "Superseded"],
-    proseSections: [
-      {
-        id: "indicator-boundary",
-        heading: "Qualified event addresses and timer paths",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: 'The host declares which event addresses it accepts: `Left.events.Ping` and `Right.events.Ping` target individual placements, while `Namespace.make("Global", [Ping])` reaches both. Mounted timers carry both a placement path (`Left.Waiting.timers.Pulse`) and an arming generation, so inactive sites return `Stale · NotArmed` and replaced refs return `Stale · Superseded`.',
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "indicator01",
-        title: "Single placement with local event and timer",
-        body: "`Left` declares a relative `namespace([Ping])` event and a 5-second `Pulse` timer. Send `Left.events.Ping` once and advance 5 seconds to reach `Lit` with no timer armed.",
-        focus: ["namespace([Ping])", "arm(Pulse)"],
-        prompt: "Ping `Left` once and advance 5 seconds.",
-        expected: "`Pings` is `1` and `Armed` is `0` (`Lit` is active).",
-        check: shows({ Pings: "1", Armed: "0" }),
-      },
-      {
-        program: "indicator02",
-        title: "Local vs. shared namespaces across two placements",
-        body: "`Dashboard` mounts `Left` and `Right` in parallel and accepts `Left.events.Ping`, `Right.events.Ping`, and `Global.Ping`. Send one local `Left` ping, then one `Global.Ping`, and compare both counters.",
-        focus: ["accepts: [Left.events.Ping", "Namespace.make"],
-        prompt: "Ping `Left` once, then send the shared global ping.",
-        expected: "`Left` is `2` and `Right` is `1`.",
-        check: shows({ Left: "2", Right: "1" }),
-      },
-      {
-        program: "indicator03",
-        title: "Qualify timer refs per placement",
-        body: "Firing an unqualified `Pulse` fails with `AmbiguousInjection`. Fire `Left.Waiting.timers.Pulse`, try again while `Lit` (`NotArmed`), then ping `Left` to arm a new generation and replay the old ref (`Superseded`) while `Right` stays armed.",
-        focus: ["sim.fireTimer(Left", "sim.fireTimer(Right"],
-        prompt: "Fire `Left`, ping `Left`, and replay its original timer ref.",
-        expected: "`Last delivery` is `Stale · Superseded` and `Armed` is `2`.",
-        check: shows({ "Last delivery": "Stale · Superseded", Armed: "2" }),
-      },
-    ],
-  }),
+  repeatedPlacements,
   parameterization,
 ]

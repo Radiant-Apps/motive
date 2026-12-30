@@ -18,6 +18,7 @@ import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
 import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
+import { repeatedPlacements } from "../src/lessons/wave2d/repeatedPlacements.js"
 import { settlement } from "../src/lessons/wave2d/settlement.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
@@ -46,6 +47,10 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest.slice(0, 2), resources, ...rest.slice(2)]
+const indicators = repeatedPlacements.examples.map((example, index) => ({
+  example,
+  key: "indicator0" + (index + 1),
+}))
 const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
@@ -89,7 +94,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      ...[...programs, ...vouchers, ...indicators].map((p) => p.key + ".ts"),
       "identity01.ts",
       "identity02.ts",
       "identity03.ts",
@@ -122,7 +127,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
-  for (const { key, example } of vouchers) {
+  for (const { key, example } of [...vouchers, ...indicators]) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(issues(example.chart!)).toEqual([])
   }
@@ -303,7 +308,8 @@ it.each(["typescript-ts6", "typescript"])(
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           // docs-compile verifies the unnamed excerpts against their complete modules.
-          if (!block.filename && lesson === durableKeys.lesson) continue
+          if (!block.filename && (lesson === durableKeys.lesson || lesson === repeatedPlacements.lesson))
+            continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
@@ -871,24 +877,6 @@ it("contrasts one shared macrostep with two mailboxes in memory", async () => {
       expect((yield* remote.snapshot).configuration).toEqual([""])
     }),
   )
-})
-it("targets each placed timer and fences inactive and superseded injections", () => {
-  expect(inspect("indicator03", "bare")["Last delivery"]).toBe("AmbiguousInjection")
-  for (const id of ["fireLeft", "fireRight"]) {
-    const sim = start("indicator03")
-    expect(sim.dispatch(id).activePaths).toEqual([
-      "",
-      "Left",
-      id === "fireLeft" ? "Left.Lit" : "Left.Waiting",
-      "Right",
-      id === "fireRight" ? "Right.Lit" : "Right.Waiting",
-    ])
-    expect(inspect("indicator03", id + " " + id)["Last delivery"]).toBe("Stale · NotArmed")
-  }
-  const stale = inspect("indicator03", "fireLeft left old")
-  expect(stale["Last delivery"]).toBe("Stale · Superseded")
-  expect(stale["Original ref"]).not.toBe(stale["Left ref"])
-  expect(inspect("indicator03", "tick").Armed).toBe("0")
 })
 it("routes local and shared pings with two distinct live Pulse occurrences", async () => {
   await inMemory(

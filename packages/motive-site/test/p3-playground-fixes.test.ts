@@ -195,7 +195,11 @@ describe("Playground instructions", () => {
   })
 
   it("distinguishes two Pulse placements when firing one timer", () => {
-    const { initial, step } = session(source("repeated-placements-and-occurrence-identity-03"))
+    const id = "repeated-placements-and-occurrence-identity-03"
+    expect(catalog.getPlaygroundExample(id)!.summary).toBe(
+      "Fire Left.Waiting.Pulse now. Check that Right.Waiting.Pulse is still running.",
+    )
+    const { initial, step } = session(source(id))
     const left = initial.runningTimers.find((t) => t.label === "Left.Waiting.Pulse")!
     const next = step({ type: "fireTimer", ref: left.ref })
     expect(next.activePaths).toContain("Left.Lit")

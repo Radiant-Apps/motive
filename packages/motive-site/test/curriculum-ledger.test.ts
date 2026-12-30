@@ -116,7 +116,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["recursive-systems/mutually-recursive-groups", 0],
   ["recursive-systems/recursive-resource-propagation", 0],
   ["components/component-definitions-and-placements", 3],
-  ["components/repeated-placements-and-occurrence-identity", 3],
+  ["components/repeated-placements-and-occurrence-identity", 0],
   ["components/parameterized-component-factories", 0],
   ["components/parameterization-safety-and-identity", 0],
   ["run-and-observe/overview", 0],
@@ -219,7 +219,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "data-and-queries/data-and-facets" ||
+          id === "time/timers-and-arm" ||
+          id === "components/repeated-placements-and-occurrence-identity"
+            ? 3
+            : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),

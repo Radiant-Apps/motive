@@ -78,6 +78,7 @@ function blockView<Msg>(
       lessonId === "recipes/overview" ||
       lessonId === "recipes/build-a-machine" ||
       lessonId === "effect-ui/overview" ||
+      lessonId === "components/repeated-placements-and-occurrence-identity" ||
       lessonId === "components/parameterized-component-factories" ||
       lessonId === "recipes/nested-routing"
     )

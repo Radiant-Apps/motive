@@ -2918,3 +2918,24 @@ it("compares preserved and restarted deadlines, stale delivery and the post-cras
   expect(right().textContent).toContain("Expired\u00A0#2")
   expect(element(right(), "li:last-child").textContent).toContain("1400 → 1600\u00A0ms")
 })
+
+it("hydrates both placement labs under the original deep links", async () => {
+  const item = lesson("components/repeated-placements-and-occurrence-identity")
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { host, get, click } = await mount(item)
+  expect(host.querySelector(".ms-lesson-stage, .ms-eyebrow, .ms-exercises")).toBeNull()
+  expect(host.querySelectorAll("article .ms-source-fold:not([open])")).toHaveLength(2)
+  for (const [i, id] of ["placement-subtrees", "indicator-boundary", "occurrence-identity"].entries()) {
+    expect(get("#" + id + " #beat-" + (i + 1)).textContent).toBe(item.proseSections[i]!.heading)
+  }
+  const panel = "#indicator-boundary [role=status]"
+  click('[data-command="bare-ping"]')
+  await expect.poll(() => get(panel).textContent).toContain("AmbiguousEventAddress")
+  click('[data-command="left"]')
+  await expect.poll(() => get(panel).textContent).toContain("Left only")
+  click('[data-command="reopen"]')
+  await expect
+    .poll(() => get("#parallel-reset-domain [role=status]").textContent)
+    .toContain("Reviewing.Right.Approved")
+  expect(get(panel).textContent).toContain("Left only")
+})

@@ -393,7 +393,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           // Compile each excerpt in the full manuscript module that contains it.
           if (
             !filename &&
-            lesson.id === "resource-boundaries/durable-keys-and-resource-input" &&
+            (lesson.id === "resource-boundaries/durable-keys-and-resource-input" ||
+              lesson.id === "components/repeated-placements-and-occurrence-identity") &&
             lesson.proseSections.some(({ blocks }) =>
               blocks.some(
                 (module) =>
@@ -481,6 +482,8 @@ if (p.isPresent(snapshot)) {
 `,
     )
     for (const name of [
+      "switchboard-chart.ts",
+      "reset-domain-chart.ts",
       "payment-gateway.ts",
       "split-order.ts",
       "live-gateway.ts",

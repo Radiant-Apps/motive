@@ -109,7 +109,7 @@ export const resourceSyllabus = [
   ["recursive-systems/depth-and-recursion-queries", "depth", 0],
   ["recursive-systems/child-lifecycle-and-restart", "restart", 3],
   ["components/component-definitions-and-placements", "playback", 3],
-  ["components/repeated-placements-and-occurrence-identity", "indicator", 3],
+  ["components/repeated-placements-and-occurrence-identity", "indicator", 0],
   ["components/parameterization-safety-and-identity", "identity", 0],
 ] as const
 export const wave2dPaths = {
@@ -132,9 +132,6 @@ export const wave2dPaths = {
   playback01: "toggle",
   playback02: "toggle",
   playback03: "toggle reset",
-  indicator01: "ping tick",
-  indicator02: "left global",
-  indicator03: "fireLeft left old",
 } as const
 
 export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
