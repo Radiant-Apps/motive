@@ -41,8 +41,6 @@ import * as dashboard from "../src/lessons/wave2d/charts/indicator03.js"
 import { Comparison, OrderRun, manifestDigest } from "../src/demos/approval/orders.js"
 import * as factory from "../src/demos/approval/approval-factory.js"
 import * as reviewers from "../src/demos/approval/approval-runtime-data.js"
-import * as versions from "../src/lessons/wave2d/charts/identity03.js"
-import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
@@ -302,6 +300,15 @@ it.each(["typescript-ts6", "typescript"])(
           if (block._tag !== "Code" || block.language !== "ts") continue
           // docs-compile verifies the unnamed excerpts against their complete modules.
           if (!block.filename && lesson === durableKeys.lesson) continue
+          if (!block.filename && lesson.id === "components/parameterization-safety-and-identity") {
+            if (
+              !lesson.proseSections
+                .flatMap((s) => s.blocks)
+                .some((full) => full._tag === "Code" && full.filename && full.code.includes(block.code))
+            )
+              throw new Error("Gate excerpt missing from its module: " + block.code)
+            continue
+          }
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
@@ -1013,32 +1020,6 @@ it("assigns runtime reviewers without changing the live release representation",
     }),
   )
 })
-it("compares canonical manifests and declared message compatibility independently", () => {
-  const fresh = versions.assemble("standard")
-  expect(fresh.root).not.toBe(versions.chart.root)
-  expect(Migration.canonical(compile(fresh).manifest)).toBe(versions.representation)
-  expect(Migration.canonical(versions.next)).not.toBe(versions.representation)
-  expect(versions.next.states.map((s) => s.path)).toContain("OrderApproval.Escalated")
-  expect(versions.next.lineage).toMatchObject({ release: "2", build: "review" })
-  expect(Migration.readsMessages(versions.next, { release: "1", build: "standard" })).toBe(false)
-})
-it("accepts qualified repeats and separate definitions and repairs each real conflict", () => {
-  for (const kind of ["reuse", "fresh"] as const) {
-    const chart = collision.pair(kind)
-    expect(issues(chart)).toEqual([])
-    expect([...chart.paths.values()]).toEqual(expect.arrayContaining(["Left.Pending", "Right.Pending"]))
-  }
-  for (const [id, tag] of Object.entries({
-    sibling: "SiblingTagsMustBeDistinct",
-    mount: "StateMountsAtMostOnce",
-    event: "EventAddressConflict",
-    activity: "ConflictingDefinition",
-    shadow: "HostArmMustNotShadowDefinitionArm",
-  })) {
-    expect(inspect("identity04", id + " repair")).toMatchObject({ Probe: tag, Repair: "Accepted" })
-  }
-})
-
 it("continues an encoded parent and child after the original memory engine scope closes", async () => {
   const saved = await Effect.runPromise(
     Effect.gen(function* () {

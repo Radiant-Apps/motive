@@ -8025,6 +8025,142 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async parameterization({ ui, chrome }) {
+    const path = "/docs/components/parameterization-safety-and-identity"
+    const deployment = '[data-explorable="deployment"]'
+    const rollout = '[data-explorable="rollout"]'
+    const samples: Array<{ name: string; state: string; extent: number }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const mode of ["light", "dark", "forced"]) {
+        const name = "identity-" + width + "x" + height + "-" + mode
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.wait(get(rollout + " [data-command=shadow]") + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(
+          await ui.evaluate(
+            all("article :is(#identity-boundary,#beat-1,#beat-2,#beat-3,#beat-4)") + ".length",
+          ),
+          5,
+        )
+        assert.equal(
+          await ui.evaluate(all("article .ms-eyebrow,article .ms-lesson-progress") + ".length"),
+          0,
+        )
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors:active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        const heights = new Map<string, number>()
+        const capture = async (selector: string, state: string) => {
+          await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+          await ui.frames()
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".gi-lab,.gi-lab *, .ms-table-scroll,.ms-code-scroll") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            name,
+          )
+          const box = await ui.evaluate(get(selector) + ".getBoundingClientRect().toJSON()")
+          const y = selector === "body" ? 0 : Math.floor(box.top) - 10
+          const extent =
+            selector === "body"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(box.height) + 20
+          await ui.capture(name + "-" + state, width, extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+          const stats =
+            mode === "forced" && selector === "body"
+              ? {}
+              : await activeAudit(ui, selector === "body" ? "article" : selector)
+          if (state !== "canonical" && selector !== "body") {
+            const previous = heights.get(selector)
+            if (previous !== undefined) assert.equal(extent, previous, name + " " + state)
+            heights.set(selector, extent)
+          }
+          samples.push({ name, state, extent, ...stats })
+        }
+        await capture("body", "full")
+        for (const panel of [deployment, rollout]) {
+          await ui.evaluate(get(panel + " button") + ".focus()")
+          await ui.key("Tab")
+          assert.equal(
+            await ui.evaluate(
+              'document.activeElement.matches(":focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+            ),
+            true,
+          )
+          await ui.key("Enter")
+          await ui.wait(get(panel + " button:nth-child(2)") + '.getAttribute("aria-pressed")==="true"')
+        }
+        const click = async (selector: string, command: string, expected: string) => {
+          await press(ui, selector + " [data-command=" + command + "]")
+          await ui.wait(get(selector) + "?.textContent.includes(" + JSON.stringify(expected) + ")")
+          await ui.frames()
+        }
+        for (const [key, expected] of Object.entries({
+          fresh: "Canonical manifests match",
+          counter: "ReleaseApproval2.Pending",
+          reorder: "rule order changed",
+          release: "ReleaseApproval.Escalated",
+          urgent: "SchemaError",
+          self: "InvalidReleaseLineage",
+          provider: "UnknownProvider",
+        })) {
+          await click(deployment, key, expected)
+          await capture(deployment, "deployment-" + key)
+          if (key === "release") {
+            await press(ui, deployment + " summary")
+            await ui.wait(get(deployment + " details") + ".open")
+            assert.equal(await ui.evaluate(all(deployment + " pre") + ".length"), 2)
+            await capture(deployment, "canonical")
+            await press(ui, deployment + " summary")
+          }
+        }
+        for (const [key, expected] of Object.entries({
+          reuse: "Accepted",
+          fresh: "Accepted",
+          sibling: "SiblingTagsMustBeDistinct",
+          mount: "StateMountsAtMostOnce",
+          event: "EventAddressConflict",
+          activity: "ConflictingDefinition",
+          shadow: "HostArmMustNotShadowDefinitionArm",
+        })) {
+          await click(rollout, key, expected)
+          await capture(rollout, "rollout-" + key)
+          if (expected === "Accepted") continue
+          await click(rollout, "toggle", "Inject fault")
+          assert.equal(await read(ui, rollout + " [role=status] strong"), "Accepted")
+          assert.equal(await ui.evaluate(all(rollout + " .gi-branch") + ".length"), 2)
+          await capture(rollout, "fixed-" + key)
+          await click(rollout, "toggle", expected)
+        }
+      }
+    }
+    return { path, samples }
+  },
   async settlement({ ui, chrome, manifest }) {
     const path = "/docs/capacity-and-settlement/resource-settlement-and-retention"
     await ui.viewport(1440, 900, "light")
