@@ -5639,8 +5639,21 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       })()`),
       { diagnosticFits: true, clipped: [] },
     )
+    await chrome.navigate("/docs/data-and-queries/query-gen")
+    await ui.evaluate("document.fonts.ready.then(()=>true)")
+    await ui.frames()
+    assert.equal(await ui.evaluate(all(".ms-lesson-progress,.ms-eyebrow") + ".length"), 0)
+    assert.equal(await ui.evaluate(all('[data-explorable="query-gen"]') + ".length"), 1)
+    assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+    assert.deepEqual(
+      await ui.evaluate(
+        all(".ms-table-scroll,.ms-code-scroll,.qg-instrument,.qg-instrument button") +
+          ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)",
+      ),
+      [],
+    )
     for (const path of [
-      "/docs/data-and-queries/query-gen",
+      "/docs/data-and-queries/queries",
       "/docs/understand/macrostep",
       "/docs/supervision/causes-and-defect-channels",
       "/docs/time/timers-and-arm",
