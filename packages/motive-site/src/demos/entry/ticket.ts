@@ -7,7 +7,6 @@ export const AddNote = Schema.TaggedStruct("AddNote", { text: Schema.String })
 export const Reassign = Schema.TaggedStruct("Reassign", { assignee: Schema.String })
 export const Pause = Schema.TaggedStruct("Pause", {})
 export const Resume = Schema.TaggedStruct("Resume", {})
-export const Reset = Schema.TaggedStruct("Reset", {})
 
 const zero = Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
 const rules = Rules.of<typeof Ticket>()
@@ -29,7 +28,6 @@ export class Working extends State.Compound<Working>()("Working", {
       .update(Working, ({ target }) => ({ round: target.round + 1 }))
       .update(Ticket, ({ target }) => ({ workingEntries: target.workingEntries + 1 })),
     on(Pause, Paused),
-    on(Reset, Working),
   ])
 }
 
@@ -67,5 +65,5 @@ export class Paused extends State.Atomic<Paused>()("Paused") {
 }
 
 export const TicketChart = Statechart.make(Ticket, {
-  accepts: [Claim, Escalate, AddNote, Reassign, Pause, Resume, Reset],
+  accepts: [Claim, Escalate, AddNote, Reassign, Pause, Resume],
 })

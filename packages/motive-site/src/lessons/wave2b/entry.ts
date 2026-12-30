@@ -35,17 +35,35 @@ export const entry = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "If a state can be reached from more than one transition, or on initial birth, attaching setup logic to every incoming `on(...)` edge gets out of sync fast. You put it on the state itself with `entry()`. Any time that state enters the active configuration, its `entry()` actions run automatically.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Here is a ticket state machine that shows all the common cases in one place:",
+          text: "If a state can be reached from more than one transition, or on initial birth, attaching setup logic to every incoming `on(...)` edge gets out of sync fast. Put it on the state itself with `entry()`. Any time that state enters the active configuration, its `entry()` actions run automatically.",
         },
         {
           _tag: "Code",
           language: "ts",
-          filename: "entry-ticket.ts",
+          filename: "entry-minimal.ts",
           expand: true,
+          code: `export class Working extends State.Compound<Working>()("Working", {
+  round: zero,
+}) {
+  static states = States.make(() => [Unassigned, Assigned])
+  static rules = rules(this, ({ entry, on }) => [
+    entry()
+      .update(Working, ({ target }) => ({ round: target.round + 1 }))
+      .update(Ticket, ({ target }) => ({ workingEntries: target.workingEntries + 1 })),
+    on(Pause, Paused),
+  ])
+}`,
+        },
+        {
+          _tag: "Paragraph",
+          text: "Try birth, `Claim`, `AddNote`, `Reassign`, and `Pause` then `Escalate` on `TicketChart` below to watch which `entry()` counters advance and which stay put.",
+        },
+        ticketExplorer,
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "entry-ticket.ts",
+          expand: false,
           code: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
@@ -55,7 +73,6 @@ export const AddNote = Schema.TaggedStruct("AddNote", { text: Schema.String })
 export const Reassign = Schema.TaggedStruct("Reassign", { assignee: Schema.String })
 export const Pause = Schema.TaggedStruct("Pause", {})
 export const Resume = Schema.TaggedStruct("Resume", {})
-export const Reset = Schema.TaggedStruct("Reset", {})
 
 const zero = Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
 const rules = Rules.of<typeof Ticket>()
@@ -77,7 +94,6 @@ export class Working extends State.Compound<Working>()("Working", {
       .update(Working, ({ target }) => ({ round: target.round + 1 }))
       .update(Ticket, ({ target }) => ({ workingEntries: target.workingEntries + 1 })),
     on(Pause, Paused),
-    on(Reset, Working),
   ])
 }
 
@@ -115,44 +131,9 @@ export class Paused extends State.Atomic<Paused>()("Paused") {
 }
 
 export const TicketChart = Statechart.make(Ticket, {
-  accepts: [Claim, Escalate, AddNote, Reassign, Pause, Resume, Reset],
+  accepts: [Claim, Escalate, AddNote, Reassign, Pause, Resume],
 })`,
         },
-        {
-          _tag: "Paragraph",
-          text: "Trace five moves on that state machine and the whole rule clicks into place:",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "Startup (birth):",
-              detail:
-                "Starting `TicketChart` enters `Ticket -> Working -> Unassigned` before step #1 is published. `Working`'s `entry()` already ran, so `workingEntries` starts at `1` and `Working.round` is `1`. `Assigned` has not entered yet, so `assignedEntries` is `0`.",
-            },
-            {
-              lead: "Sibling transition (`Claim` from `Unassigned` to `Assigned`):",
-              detail:
-                "`Working` is the enclosing compound state, so `Working` stays active and skips its `entry()`. `Unassigned` exits, `Assigned` enters, and `Assigned`'s `entry()` bumps `assignedEntries` to `1` and reads `Working.round` (`1`).",
-            },
-            {
-              lead: "Targetless `on` (`AddNote` while in `Assigned`):",
-              detail:
-                "`on(AddNote).update(...)` has no target, so nothing exits and nothing enters. The note is appended, and `Assigned`'s `entry()` is skipped (`assignedEntries` stays `1`).",
-            },
-            {
-              lead: "Explicit `.reenter()` (`Reassign` while in `Assigned`):",
-              detail:
-                "Calling `.reenter()` exits `Assigned`, constructs a fresh `Assigned` instance with the new `assignee`, and runs `Assigned`'s `entry()` again (`assignedEntries` becomes `2`). `Working` still stays active, so `workingEntries` stays `1`.",
-            },
-            {
-              lead: "Multi-level arrival (`Pause`, then `Escalate` directly to `Assigned`):",
-              detail:
-                "`Pause` leaves both `Assigned` and `Working`. When `Escalate` targets `Assigned`, both `Working` and `Assigned` enter together, outermost first. `Working`'s `entry()` bumps `workingEntries` to `2` and `Working.round` to `1` on the fresh `Working` instance, and then `Assigned`'s `entry()` bumps `assignedEntries` to `3`.",
-            },
-          ],
-        },
-        ticketExplorer,
       ],
     },
     {
@@ -161,7 +142,7 @@ export const TicketChart = Statechart.make(Ticket, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every transition in Motive computes a **domain** (the nearest enclosing compound state that stays active across the move). Everything below that domain exits; everything along the target path below that domain enters. `entry()` fires if and only if its state is in that entry set.",
+          text: "Every transition decides which states exit and which enter. Targetless rules and atomic self-targets without `.reenter()` leave the configuration untouched, while a moving transition exits everything strictly below its retained domain (or the whole tree when exiting the root) and enters every state along the target path below that domain. `entry()` fires if and only if its state is in that entry set.",
         },
         { _tag: "Paragraph", text: "**`entry()` runs on:**" },
         {
@@ -202,7 +183,7 @@ export const TicketChart = Statechart.make(Ticket, {
             {
               lead: "Self-targets without `.reenter()`:",
               detail:
-                "On an atomic state, `on(E, Self)` retains `Self` and skips `entry()`. On a compound state, `on(Reset, Working)` keeps `Working` active (skipping `Working`'s `entry()`), exits the active child, and enters `Working`'s initial child `Unassigned` fresh. If you want `Working` itself to re-run `entry()`, add `.reenter()`.",
+                "On an atomic state, `on(E, Self)` retains `Self` and skips `entry()`. On a compound state, a rule like `on(Reset, Working)` keeps `Working` active (skipping `Working`'s `entry()`), exits the active child, and enters `Working`'s initial child `Unassigned` fresh. If you want `Working` itself to re-run `entry()`, add `.reenter()`.",
             },
             {
               lead: "Live migration `restore()`:",
@@ -263,47 +244,37 @@ export const TicketChart = Statechart.make(Ticket, {
           text: "Because `entry()` can fire on birth, `always`, completion, history, or any incoming event, it has **no triggering event**. Its callbacks receive `{ state, meta }` (plus `target` on `.update` and `to` on family `.send`). Reading `Query.event(...)` inside `entry()` is rejected at compile time.",
         },
         {
-          _tag: "Paragraph",
-          text: "You can chain any combination of Motive's seven state actions on `entry()`, in written order:",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "`.update(target, producer)`:",
-              detail:
-                "Patch `this` state or any provably active state (such as an ancestor). Later actions in the chain see earlier patches immediately.",
-            },
-            {
-              lead: "`.raise(event, producer?)`:",
-              detail:
-                "Queue an internal event for the current macrostep (processed after `always` edges settle, in FIFO arrival order alongside non-root completions). Requires a listener somewhere in the state machine.",
-            },
-            {
-              lead: "`.emit(event, producer?)`:",
-              detail:
-                'Record an outward notification with `origin.phase: "entry"` to publish after the macrostep commits. Local listeners do not receive emits.',
-            },
-            {
-              lead: "`.send(childEventRef, producer?)`:",
-              detail:
-                "Send an event to a live child state machine mounted on this state or an ancestor, including a child spawned by this very state.",
-            },
-            {
-              lead: "`.restart(site, selector?)`:",
-              detail:
-                "Restart a singular `Timer` or an open `.each` `Timer`/`Activity` family member mounted on this state or an ancestor.",
-            },
-            {
-              lead: "`.cancel(site, selector?)`:",
-              detail:
-                "Cancel a singular `Timer` or an open `.each` `Timer`/`Activity` family member mounted on this state or an ancestor.",
-            },
-            {
-              lead: "`.acknowledge(resourceSite, producer)`:",
-              detail:
-                "Acknowledge a `Resource.eraseOnAcknowledged` key on a provider mounted on this state or an ancestor.",
-            },
+          _tag: "Table",
+          headers: ["Method", "Effect inside `entry()`"],
+          rows: [
+            [
+              "[.update(target, producer)](/docs/actions/update)",
+              "Patch `this` or a provably active ancestor; later actions in the chain see the patch immediately.",
+            ],
+            [
+              "[.raise(event, producer?)](/docs/actions/raise)",
+              "Queue an internal event for this macrostep in FIFO order after `always` edges settle.",
+            ],
+            [
+              "[.emit(event, producer?)](/docs/side-effects/emit)",
+              'Record an outward notification with `origin.phase: "entry"` to publish after commit.',
+            ],
+            [
+              "[.send(childEventRef, producer?)](/docs/child-charts/child-mail-and-send)",
+              "Send to a live child mounted on `this` or an ancestor, including a child spawned by this state.",
+            ],
+            [
+              "[.restart(site, selector?)](/docs/time/restart-and-cancel)",
+              "Restart a singular `Timer` or open `.each` `Timer`/`Activity` member on `this` or an ancestor.",
+            ],
+            [
+              "[.cancel(site, selector?)](/docs/time/restart-and-cancel)",
+              "Cancel a singular `Timer` or open `.each` `Timer`/`Activity` member on `this` or an ancestor.",
+            ],
+            [
+              "[.acknowledge(resourceSite, producer)](/docs/capacity-and-settlement/expiration-and-acknowledgement)",
+              "Acknowledge an erase-on-acknowledge Resource key on a provider mounted on `this` or an ancestor.",
+            ],
           ],
         },
         {
@@ -375,10 +346,41 @@ export const TicketChart = Statechart.make(Ticket, {
             },
           ],
         },
+        {
+          _tag: "Paragraph",
+          text: "In the machine below, `Run` is a `State.Parallel` with two regions: `Setup` (a compound wrapper holding `Prep`) and `Worker`. Wrapping `Prep` in `Setup` lets `Prep` re-enter inside its own compound boundary without exiting `Worker`, whereas re-entering `Run` exits and re-enters both regions together. Because `Prep` updates `version` from `1` to `2` inside `entry()`, `ChildProbe` captures `{ version: 1 }` in step 2 while `AuditWork` and `Timeout` capture `2` in step 5:",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "entry-timing.ts",
+          expand: true,
+          code: `export class Job extends State.Compound<Job>()("Job") { static states = States.make(() => [Run]) }
+class Run extends State.Parallel<Run>()("Run") {
+  static states = States.make(() => [Setup, Worker])
+  static rules = rules(this, ({ on }) => [on(ReenterRun, Run).reenter()])
+}
+class Setup extends State.Compound<Setup>()("Setup") { static states = States.make(() => [Prep]) }
+export class Prep extends State.Atomic<Prep>()("Prep", { version: one, sawWorker: none }) {
+  static rules = rules(this, ({ spawn, invoke, arm, entry, on }) => [
+    spawn(ChildProbe, ({ state }) => ({ version: state.version })),
+    entry().update(Prep, Query.gen(function* () {
+      const worker = yield* Query.option(Worker)
+      return { version: 2, sawWorker: Option.isSome(worker) ? worker.value.mark : "none" }
+    })),
+    invoke(AuditWork, ({ state }) => ({ version: state.version })),
+    arm(Timeout, ({ state }) => ({ ms: state.version * 1000 })),
+    on(Timeout.Done), on(PrepOnly, Prep).reenter(),
+  ])
+}
+export class Worker extends State.Atomic<Worker>()("Worker", { mark: fresh }) {
+  static rules = rules(this, ({ exit }) => [exit().update(Worker, () => ({ mark: "departing" }))])
+}`,
+        },
         timingWorkbench,
         {
           _tag: "Paragraph",
-          text: "That split between steps 2 and 5 has three practical consequences you should know before shipping:",
+          text: "That split between steps 2 and 5 has three practical consequences:",
         },
         {
           _tag: "List",
@@ -406,7 +408,7 @@ export const TicketChart = Statechart.make(Ticket, {
             {
               lead: "Updating `this` in `entry()` splits what children and activities see.",
               detail:
-                "If a state mounts both `spawn(Worker, ({ state }) => ({ count: state.count }))` (or an `.each` family) and `invoke(Audit, ({ state }) => ({ count: state.count }))` (or a singular `arm(Timeout, ...)`), and its `entry()` increments `state.count` from `0` to `1`: `Worker` (and `.each` families) captured `0` in step 2, while `Audit` and `Timeout` capture `1` in step 5. If both need the updated value, compute it in the incoming transition producer (or `init`) rather than mutating it in `entry()`.",
+                "When a state mounts `spawn(Worker, ...)` or an `.each` family alongside `invoke(Audit, ...)` or a singular `arm(Timeout, ...)`, an `entry()` update to `state.count` from `0` to `1` lands between them. `Worker` and `.each` families captured `0` in step 2, while `Audit` and `Timeout` capture `1` in step 5. If both need the updated value, compute it in the incoming transition producer or `init` instead.",
             },
             {
               lead: "`entry().cancel(T)` and `entry().restart(T)` control the state's own singular timer.",

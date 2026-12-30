@@ -1,4 +1,4 @@
-import { entrySnippet } from "./entrySnippet.js"
+import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { application } from "@radiantops/motive-lint/config"
 import { execFileSync, spawnSync } from "node:child_process"
 import {
@@ -93,7 +93,9 @@ it.each([
   ["entry()", "EntryExitNeedsActions"],
   ["entry().when(() => true)", "GuardNotAllowed"],
 ] as const)("rejects %s at assembly on Working", async (row, law) => {
-  const block = catalog.getLesson("actions/entry")!.proseSections[0]!.blocks.find((b) => b._tag === "Code")
+  const block = catalog
+    .getLesson("actions/entry")!
+    .proseSections[0]!.blocks.find((b) => b._tag === "Code" && b.filename === "entry-ticket.ts")
   if (block?._tag !== "Code") throw new Error("Missing TicketChart")
   const dir = mkdtempSync(join(tmpdir(), "invalid-entry-"))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
@@ -375,6 +377,10 @@ export declare const connect: ConnectSandbox`,
       "ticket-app.ts",
       "standalone-node.ts",
       "migration-sources.ts",
+      "entry-minimal.ts",
+      "entry-ticket.ts",
+      "entry-timing.ts",
+      "entry-send.ts",
     ])
       expect(files.has(file)).toBe(true)
     expect(deployTargetIds).toHaveLength(7)
@@ -382,6 +388,7 @@ export declare const connect: ConnectSandbox`,
       const { code } = deployTargets[id]
       write(id + ".alchemy.run.ts", code)
     }
+    write("probe.ts", entrySource("probe"))
     for (const filename of ["ticketChart.ts", "sendChart.ts", "deskChart.ts"]) {
       expect(files.has(filename)).toBe(false)
       write(filename, chart(filename).trimEnd())
@@ -523,7 +530,7 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     expect(bad).not.toBe(composed)
     const invalidLine = bad.slice(0, bad.indexOf("Query.gen(", bad.indexOf("const bad"))).split("\n").length
     write("composed-query.ts", bad)
-    // Keep the invalid row isolated so it cannot poison type inference for
+    // Keep the invalid rows isolated so they cannot poison type inference for
     // the valid event listeners or their producers.
     write(
       "entry-guard.ts",
@@ -531,13 +538,39 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
 export class Working extends State.Atomic<Working>()("Working") {
   static rules = Rules.of<typeof Working>()(this, ({ entry }) => [
     entry().when(() => true),
+    entry().reenter(),
+    entry().escalate(),
+  ])
+}`,
+    )
+    write(
+      "entry-event.ts",
+      `import { Query, Rules, State } from "@radiantops/motive"
+import { Schema } from "effect"
+const Pause = Schema.TaggedStruct("Pause", {})
+export class Working extends State.Atomic<Working>()("Working", { round: Schema.Int }) {
+  static rules = Rules.of<typeof Working>()(this, ({ entry }) => [
+    entry().update(Working, Query.map(Query.event(Pause), () => ({ round: 1 }))),
   ])
 }`,
     )
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(4)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(7)
+    expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
+    expectFailure(
+      invalid.diagnostics,
+      "entry-guard.ts",
+      5,
+      /error TS2339: Property 'reenter' does not exist/u,
+    )
+    expectFailure(
+      invalid.diagnostics,
+      "entry-guard.ts",
+      6,
+      /error TS2339: Property 'escalate' does not exist/u,
+    )
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

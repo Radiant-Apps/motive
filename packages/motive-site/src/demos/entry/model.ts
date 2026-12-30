@@ -1,6 +1,6 @@
 import { Simulator } from "@radiantops/motive"
-import { Effect, Option, Result } from "effect"
-import { Both, JobChart, Prep, PrepOnly } from "./job.js"
+import { Effect, Option, Predicate, Result } from "effect"
+import { JobChart, Prep, PrepOnly, ReenterRun } from "./job.js"
 import {
   AddNote,
   Assigned,
@@ -9,7 +9,6 @@ import {
   Pause,
   Paused,
   Reassign,
-  Reset,
   Resume,
   Ticket,
   TicketChart,
@@ -41,7 +40,6 @@ export function ticketControls({ snapshot }: TicketRun) {
     },
     { event: AddNote.make({ text: "Checked logs" }), label: "Add note", enabled: assigned },
     { event: Reassign.make({ assignee: "Sam" }), label: "Reassign", enabled: assigned },
-    { event: Reset.make({}), label: "Reset working", enabled: working },
     { event: Pause.make({}), label: "Pause", enabled: working },
     { event: Resume.make({}), label: "Resume", enabled: paused },
     { event: Escalate.make({ assignee: "Kai" }), label: "Escalate", enabled: paused },
@@ -53,36 +51,73 @@ export function sendTicket(run: TicketRun, command: string) {
   return control?.enabled ? Result.getOrThrow(run.send(control.event)) : run
 }
 
+function lastEvent(run: TicketRun | JobRun) {
+  const { event } = run.trace.at(-1)!
+  return Predicate.hasProperty(event, "_tag") ? String(event._tag) : undefined
+}
+
+function lastMove(run: TicketRun, exits: string[], entries: string[]) {
+  const name = lastEvent(run)
+  if (!name) return `Birth: entered ${entries.join(", ")} (Working.entry() ran)`
+  if (!exits.length && !entries.length) return `${name}: targetless (no exit, no entry())`
+  if (entries.length > 1) return `${name}: entered ${entries.join(" and ")} outermost first`
+  if (entries[0] === exits[0])
+    return `${name}: .reenter() exited and entered ${entries[0]} (Working stayed active)`
+  const retained = Option.isSome(run.snapshot.at(Working)) && !entries.includes("Working")
+  return `${name}: exited ${exits.join(", ")}, entered ${entries.join(", ")}${retained ? " (Working stayed active)" : ""}`
+}
+
 export function inspectTicket(run: TicketRun) {
   const ticket = Option.getOrThrow(run.snapshot.at(Ticket))
   const assignment = Option.getOrUndefined(run.snapshot.at(Assigned))
+  const exits = path(run, "exits")
+  const entries = path(run, "entries")
   return {
     active: run.snapshot.active.map((i) => run.snapshot.program.nodes[i]!.tag),
-    initial: Option.getOrThrow(run.trace[0]!.step!.snapshot.at(Ticket)).workingEntries,
+    lastMove: lastMove(run, exits, entries),
     working: ticket.workingEntries,
     assigned: ticket.assignedEntries,
     assignee: assignment?.assignee,
     round: assignment?.startedInRound,
     notes: ticket.notes,
-    exits: path(run, "exits"),
-    entries: path(run, "entries"),
+    exits,
+    entries,
   }
 }
 
 export const jobControls = [
-  { event: Both.make({}), label: "Reenter parallel (Both)" },
-  { event: PrepOnly.make({}), label: "Reenter Prep only" },
-]
+  {
+    event: undefined,
+    label: "Birth",
+    verdict:
+      'Run -> Setup -> Prep -> Worker entered fresh. Worker was not installed yet when Prep.entry() ran ("none").',
+  },
+  {
+    event: ReenterRun.make({}),
+    label: "Reenter Run (both regions)",
+    verdict:
+      'Both regions exited and re-entered. Prep.entry() ran before Worker was replaced, so it saw Worker\'s exit patch ("departing").',
+  },
+  {
+    event: PrepOnly.make({}),
+    label: "Reenter Prep only",
+    verdict:
+      'Setup retained Worker untouched while Prep re-entered, so Prep.entry() saw the live Worker ("fresh").',
+  },
+] as const
 
 export function sendJob(run: JobRun, command: string) {
-  const control = jobControls.find((c) => c.event._tag === command)
-  return control ? Result.getOrThrow(run.send(control.event)) : run
+  if (command === "Birth") return startJob()
+  const event = jobControls.find((c) => c.event?._tag === command)?.event
+  return event ? Result.getOrThrow(run.send(event)) : run
 }
 
 export function inspectJob(run: JobRun) {
   const { snapshot } = run
   const prep = Option.getOrThrow(snapshot.at(Prep))
+  const event = lastEvent(run)
   return {
+    mode: jobControls.find((control) => control.event?._tag === event)!,
     entries: path(run, "entries"),
     sawWorker: prep.sawWorker,
     version: prep.version,

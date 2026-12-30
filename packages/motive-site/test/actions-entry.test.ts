@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs"
 import { Option } from "effect"
 import { expect, it } from "vitest"
 import { Worker } from "../src/demos/entry/job.js"
@@ -13,6 +12,7 @@ import {
 } from "../src/demos/entry/model.js"
 import { Working } from "../src/demos/entry/ticket.js"
 import { entry } from "../src/lessons/wave2b/entry.js"
+import { entrySource } from "./entrySnippet.js"
 
 it("publishes the running TicketChart verbatim and embeds both labs without exercises", () => {
   const { lesson } = entry
@@ -26,24 +26,53 @@ it("publishes the running TicketChart verbatim and embeds both labs without exer
   ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
-  const chart = readFileSync(new URL("../src/demos/entry/ticket.ts", import.meta.url), "utf8")
-  expect(blocks.find((b) => b._tag === "Code")?.code).toBe(chart.trimEnd())
+  const chart = entrySource("ticket")
+  const opening = lesson.proseSections[0]!.blocks
+  expect(opening).toMatchObject([
+    { _tag: "Paragraph" },
+    { _tag: "Code", filename: "entry-minimal.ts", expand: true },
+    { _tag: "Paragraph" },
+    { _tag: "Explorable" },
+    { _tag: "Code", filename: "entry-ticket.ts", code: chart.trimEnd(), expand: false },
+  ])
+  const minimal = opening[1]!
+  if (minimal._tag !== "Code") throw new Error("Missing Working")
+  expect(chart).toContain(minimal.code)
+  const timing = lesson.proseSections[4]!.blocks
+  const snippet = timing[timing.findIndex((b) => b._tag === "Explorable") - 1]
+  expect(snippet).toMatchObject({ filename: "entry-timing.ts", expand: true })
+  if (snippet?._tag !== "Code") throw new Error("Missing Job")
+  const job = entrySource("job")
+  const compact = (text: string) => text.replace(/\/\/.*|\s/gu, "").replace(/,(?=[})])/gu, "")
+  expect(compact(job)).toContain(compact(snippet.code))
+  const table = blocks.find((b) => b._tag === "Table")!
+  expect(table.headers).toEqual(["Method", "Effect inside `entry()`"])
+  expect(table.rows).toHaveLength(7)
 })
 
-it("retains the parent across sibling, targetless, re-entry and compound reset rules", () => {
+it("retains the parent across sibling, targetless and explicit re-entry rules", () => {
   const birth = startTicket()
   const working = Option.getOrThrow(birth.snapshot.at(Working))
   expect(working.round).toBe(1)
   expect(inspectTicket(birth)).toMatchObject({
-    initial: 1,
+    lastMove: "Birth: entered Ticket, Working, Unassigned (Working.entry() ran)",
     working: 1,
     assigned: 0,
     entries: ["Ticket", "Working", "Unassigned"],
   })
+  expect(ticketControls(birth).map((c) => c.event._tag)).toEqual([
+    "Claim",
+    "AddNote",
+    "Reassign",
+    "Pause",
+    "Resume",
+    "Escalate",
+  ])
   expect(sendTicket(birth, "Reassign")).toBe(birth)
   const claimed = sendTicket(birth, "Claim")
   expect(inspectTicket(claimed)).toMatchObject({
     assigned: 1,
+    lastMove: "Claim: exited Unassigned, entered Assigned (Working stayed active)",
     assignee: "Ada",
     round: 1,
     exits: ["Unassigned"],
@@ -52,6 +81,7 @@ it("retains the parent across sibling, targetless, re-entry and compound reset r
   const noted = sendTicket(claimed, "AddNote")
   expect(inspectTicket(noted)).toMatchObject({
     assigned: 1,
+    lastMove: "AddNote: targetless (no exit, no entry())",
     notes: ["Checked logs"],
     exits: [],
     entries: [],
@@ -60,18 +90,12 @@ it("retains the parent across sibling, targetless, re-entry and compound reset r
   expect(inspectTicket(reassigned)).toMatchObject({
     working: 1,
     assigned: 2,
+    lastMove: "Reassign: .reenter() exited and entered Assigned (Working stayed active)",
     assignee: "Sam",
     exits: ["Assigned"],
     entries: ["Assigned"],
   })
-  const reset = sendTicket(reassigned, "Reset")
-  expect(Option.getOrThrow(reset.snapshot.at(Working))).toBe(working)
-  expect(inspectTicket(reset)).toMatchObject({
-    assigned: 2,
-    notes: ["Checked logs"],
-    exits: ["Assigned"],
-    entries: ["Unassigned"],
-  })
+  expect(Option.getOrThrow(reassigned.snapshot.at(Working))).toBe(working)
 })
 
 it("takes either route out of Paused with fresh parent data and cumulative ticket counts", () => {
@@ -88,7 +112,7 @@ it("takes either route out of Paused with fresh parent data and cumulative ticke
     Option.getOrThrow(claimed.snapshot.at(Working)),
   )
   expect(inspectTicket(escalated)).toMatchObject({
-    initial: 1,
+    lastMove: "Escalate: entered Working and Assigned outermost first",
     working: 2,
     assigned: 2,
     round: 1,
@@ -104,18 +128,20 @@ it("takes either route out of Paused with fresh parent data and cumulative ticke
 
 it("distinguishes an absent, departing and retained peer while recapturing every mount", () => {
   const birth = startJob()
-  const both = sendJob(birth, "Both")
+  const both = sendJob(birth, "ReenterRun")
   const prep = sendJob(both, "PrepOnly")
   const peer = (run: typeof birth) => Option.getOrThrow(run.snapshot.at(Worker))
   expect(peer(both)).not.toBe(peer(birth))
   expect(peer(prep)).toBe(peer(both))
   expect(peer(both).mark).toBe("fresh")
-  for (const [run, sawWorker, entries] of [
-    [birth, "none", ["Job", "Run", "Setup", "Prep", "Worker"]],
-    [both, "departing", ["Run", "Setup", "Prep", "Worker"]],
-    [prep, "fresh", ["Prep"]],
+  expect(inspectJob(sendJob(prep, "Birth"))).toEqual(inspectJob(birth))
+  for (const [run, label, sawWorker, entries] of [
+    [birth, "Birth", "none", ["Job", "Run", "Setup", "Prep", "Worker"]],
+    [both, "Reenter Run (both regions)", "departing", ["Run", "Setup", "Prep", "Worker"]],
+    [prep, "Reenter Prep only", "fresh", ["Prep"]],
   ] as const) {
-    expect(inspectJob(run)).toEqual({
+    expect(inspectJob(run)).toMatchObject({
+      mode: { label, verdict: expect.stringContaining(JSON.stringify(sawWorker)) },
       entries,
       sawWorker,
       version: 2,

@@ -17,10 +17,20 @@ import { styles } from "./styles.js"
 
 type UI = SiteView<string>
 
-function button(h: UI, id: string, label: string, enabled = true, payload?: string) {
+function button(
+  h: UI,
+  id: string,
+  label: string,
+  {
+    enabled = true,
+    payload,
+    pressed,
+  }: { enabled?: boolean; payload?: string | undefined; pressed?: boolean } = {},
+) {
   return h.button
     .key(id)
     .attrs({ type: "button", "data-command": id })
+    .attr("aria-pressed", pressed === undefined ? undefined : pressed ? "true" : "false")
     .disabled(!enabled)
     .on("click", id)
     .children(label, payload && h.small(payload))
@@ -29,6 +39,7 @@ function button(h: UI, id: string, label: string, enabled = true, payload?: stri
 function field(h: UI, label: string, value: string | number, step?: number) {
   return h.div
     .key(label)
+    .attr("data-step", step === undefined ? undefined : String(step))
     .children(
       h.dt(step !== undefined && h.span.attr("aria-hidden", "true").children(String(step)), label),
       h.dd(String(value)),
@@ -80,34 +91,27 @@ function lab<Run>(
 function ticketView(h: UI, run: ReturnType<typeof startTicket>) {
   const data = inspectTicket(run)
   return [
-    h.div.class("en-top").children(h.h3(route(data.active)), button(h, "Restart", "Reset")),
-    h.div
-      .class("en-controls")
-      .children(
-        ticketControls(run).map(({ event, label, enabled }) =>
-          button(
-            h,
-            event._tag,
-            label,
-            enabled,
+    h.div.class("en-top").children(h.h3(route(data.active)), button(h, "Restart", "Restart")),
+    h.div.class("en-controls").children(
+      ticketControls(run).map(({ event, label, enabled }) =>
+        button(h, event._tag, label, {
+          enabled,
+          payload:
             "assignee" in event
               ? JSON.stringify(event.assignee)
               : "text" in event
                 ? JSON.stringify(event.text)
                 : undefined,
-          ),
-        ),
+        }),
       ),
+    ),
     h.div
       .attrs({ role: "status", "aria-atomic": "true" })
       .children(
+        h.div.class("en-verdict").children(h.strong("Last move"), " ", data.lastMove),
         h.dl
           .class("en-counts")
-          .children(
-            field(h, "Working entries at start", data.initial),
-            field(h, "Working entries now", data.working),
-            field(h, "Assigned entries", data.assigned),
-          ),
+          .children(field(h, "Working entries", data.working), field(h, "Assigned entries", data.assigned)),
         h.dl
           .class("en-data")
           .children(
@@ -144,13 +148,18 @@ export const timingWorkbench = lab(
   (h, run) => {
     const data = inspectJob(run)
     return [
-      h.div.class("en-top").children(h.h3("Job → Run"), button(h, "Restart", "Reset to birth")),
+      h.div.class("en-top").children(h.h3("Job → Run")),
       h.div
         .class("en-controls")
-        .children(jobControls.map(({ event, label }) => button(h, event._tag, label))),
+        .children(
+          jobControls.map((control) =>
+            button(h, control.event?._tag ?? "Birth", control.label, { pressed: control === data.mode }),
+          ),
+        ),
       h.div
         .attrs({ role: "status", "aria-atomic": "true" })
         .children(
+          h.div.class("en-verdict").children(data.mode.verdict),
           h.dl.class("en-paths").children(field(h, "Entered (document order)", route(data.entries))),
           h.dl
             .class("en-timeline")

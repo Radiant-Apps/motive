@@ -1,4 +1,4 @@
-import { entrySnippet } from "./entrySnippet.js"
+import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -132,6 +132,7 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(site, ".wave2b-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     writeFileSync(join(dir, "payment.ts"), payment)
+    writeFileSync(join(dir, "probe.ts"), entrySource("probe"))
     for (const example of examples) writeFileSync(join(dir, example.id + ".ts"), example.sourceCode)
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)

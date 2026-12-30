@@ -7267,7 +7267,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.viewport(width, height, theme)
         await chrome.navigate("/docs/actions/entry")
         await ui.evaluate("document.fonts.ready.then(() => true)")
-        await ui.wait(get(timing + " [data-command=Both]") + " != null")
+        await ui.wait(get(timing + " [data-command=ReenterRun]") + " != null")
         await ui.frames()
         const click = (panel: string, command: string) =>
           ui.click(panel + " [data-command=" + command + "]")
@@ -7286,11 +7286,28 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
         assert.deepEqual(
           await ui.evaluate(
-            all(".ms-code-scroll,.en-lab,.en-lab *") +
+            all(".ms-code-scroll,.ms-table-scroll,.en-lab,.en-lab *") +
               ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)",
           ),
           [],
         )
+        const call = '#ticket-chart figure .ms-code-line[data-line="6"] .ms-source'
+        assert.equal((await read(ui, call)).trim(), "entry()")
+        assert(await ui.evaluate(get(call) + ".getBoundingClientRect().bottom <= innerHeight"))
+        assert.equal(await ui.evaluate(get("#ticket-chart details") + ".open"), false)
+        assert.equal(await ui.evaluate(all("#entry-actions tbody tr a") + ".length"), 7)
+        assert.equal(await ui.evaluate(all(timing + " button[aria-pressed]") + ".length"), 3)
+        const events = await ui.evaluate(all(ticket + " .en-controls button") + ".map(el => el.offsetTop)")
+        assert.equal(events.length, 6)
+        if (width === 390) {
+          assert.deepEqual(events, [events[0], events[0], events[0], events[3], events[3], events[3]])
+          assert(events[0] < events[3])
+        }
+        const baseline = await ui.evaluate(
+          all(ticket + " .en-counts dd") + ".map(el => el.getBoundingClientRect().top)",
+        )
+        assert.equal(baseline.length, 2)
+        assert.equal(baseline[0], baseline[1])
         samples.push({ name, state: "default", ...(await activeAudit(ui, ".ms-lesson-article")) })
         await ui.capture(name + "-default", width, height)
         const full = await ui.evaluate("document.documentElement.scrollHeight")
@@ -7301,96 +7318,58 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: full,
           scale: 1,
         })
-        const birth = ["1", "1", "0", "None", "None", "[]", "None", "Ticket → Working → Unassigned"]
-        assert.deepEqual(await values(ticket), birth)
-        assert.deepEqual(await enabled(), ["Restart", "Claim", "Reset", "Pause"])
-        await show(ticket, "ticket-birth")
+        const birth = ["1", "0", "None", "None", "[]", "None", "Ticket → Working → Unassigned"]
+        const move = async (state: string, event: string, expected: string[]) => {
+          assert.deepEqual(await values(ticket), expected)
+          assert((await read(ui, ticket + " .en-verdict")).startsWith("Last move " + event + ":"))
+          await show(ticket, state)
+        }
+        assert.deepEqual(await enabled(), ["Restart", "Claim", "Pause"])
+        await move("ticket-birth", "Birth", birth)
         await click(ticket, "Claim")
-        assert.deepEqual(await enabled(), ["Restart", "AddNote", "Reassign", "Reset", "Pause"])
-        assert.deepEqual(await values(ticket), [
-          "1",
-          "1",
-          "1",
-          '"Ada"',
-          "1",
-          "[]",
-          "Unassigned",
-          "Assigned",
-        ])
+        assert.deepEqual(await enabled(), ["Restart", "AddNote", "Reassign", "Pause"])
+        await move("claim", "Claim", ["1", "1", '"Ada"', "1", "[]", "Unassigned", "Assigned"])
         await click(ticket, "AddNote")
         const notes = '["Checked logs"]'
-        assert.deepEqual(await values(ticket), ["1", "1", "1", '"Ada"', "1", notes, "None", "None"])
+        await move("add-note", "AddNote", ["1", "1", '"Ada"', "1", notes, "None", "None"])
         await click(ticket, "Reassign")
-        assert.deepEqual(await values(ticket), ["1", "1", "2", '"Sam"', "1", notes, "Assigned", "Assigned"])
-        await show(ticket, "reassign")
+        await move("reassign", "Reassign", ["1", "2", '"Sam"', "1", notes, "Assigned", "Assigned"])
         await click(ticket, "Pause")
         assert.deepEqual(await enabled(), ["Restart", "Resume", "Escalate"])
-        assert.deepEqual(await values(ticket), [
-          "1",
-          "1",
-          "2",
-          "None",
-          "None",
-          notes,
-          "Assigned → Working",
-          "Paused",
-        ])
+        await move("pause", "Pause", ["1", "2", "None", "None", notes, "Assigned → Working", "Paused"])
         await click(ticket, "Escalate")
-        assert.deepEqual(await values(ticket), [
-          "1",
-          "2",
-          "3",
-          '"Kai"',
-          "1",
-          notes,
-          "Paused",
-          "Working → Assigned",
-        ])
-        await show(ticket, "escalate")
-        await click(ticket, "Reset")
-        assert.deepEqual(await values(ticket), [
-          "1",
-          "2",
-          "3",
-          "None",
-          "None",
-          notes,
-          "Assigned",
-          "Unassigned",
-        ])
+        await move("escalate", "Escalate", ["2", "3", '"Kai"', "1", notes, "Paused", "Working → Assigned"])
         await click(ticket, "Pause")
         await click(ticket, "Resume")
-        assert.deepEqual(await values(ticket), [
-          "1",
-          "3",
-          "3",
-          "None",
-          "None",
-          notes,
-          "Paused",
-          "Working → Unassigned",
-        ])
+        await move("resume", "Resume", ["3", "3", "None", "None", notes, "Paused", "Working → Unassigned"])
         await click(ticket, "Restart")
         assert.deepEqual(await values(ticket), birth)
-        const job = (entered: string, worker: string) => [
-          entered,
-          "{ version: 1 }",
-          JSON.stringify(worker),
-          "2",
-          "{ version: 2 }",
-          "{ ms: 2000 }",
-        ]
-        const initial = job("Job → Run → Setup → Prep → Worker", "none")
-        assert.deepEqual(await values(timing), initial)
+        const mode = async (label: string, entered: string, worker: string) => {
+          assert.deepEqual(
+            await ui.evaluate(all(timing + " [aria-pressed=true]") + ".map(el => el.textContent)"),
+            [label],
+          )
+          assert((await read(ui, timing + " .en-verdict")).includes(JSON.stringify(worker)))
+          assert.deepEqual(await values(timing), [
+            entered,
+            "{ version: 1 }",
+            JSON.stringify(worker),
+            "2",
+            "{ version: 2 }",
+            "{ ms: 2000 }",
+          ])
+        }
+        const initial = () => mode("Birth", "Job → Run → Setup → Prep → Worker", "none")
+        await initial()
         await show(timing, "job-birth")
-        await click(timing, "Both")
-        assert.deepEqual(await values(timing), job("Run → Setup → Prep → Worker", "departing"))
+        await click(timing, "ReenterRun")
+        await mode("Reenter Run (both regions)", "Run → Setup → Prep → Worker", "departing")
         await show(timing, "parallel")
         await click(timing, "PrepOnly")
-        assert.deepEqual(await values(timing), job("Prep", "fresh"))
+        await mode("Reenter Prep only", "Prep", "fresh")
         await show(timing, "prep-only")
-        await click(timing, "Restart")
-        assert.deepEqual(await values(timing), initial)
+        await click(timing, "Birth")
+        await initial()
       }
     }
     await ui.send("Emulation.setEmulatedMedia", {
@@ -7399,7 +7378,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         { name: "prefers-reduced-motion", value: "reduce" },
       ],
     })
-    await ui.evaluate(get(timing + " [data-command=Both]") + ".focus()")
+    await ui.evaluate(get(timing + " [data-command=ReenterRun]") + ".focus()")
     await ui.key("Enter")
     await ui.wait(get(timing) + '.textContent.includes("departing")')
     assert.equal(
