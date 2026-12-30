@@ -6,7 +6,7 @@ import type { Explorable } from "../contracts.js"
 import { Bench, inspect, Rows, runBench, runChain } from "./observability/captureTrace.js"
 import { styles } from "./observability/tracingStyles.js"
 
-const Phase = Schema.Literals(["Ready", "Running", "Live", "Failed"])
+const Phase = Schema.Literals(["Running", "Live", "Failed"])
 const ChainResult = Schema.Union([Rows, Schema.Literal("Failed")])
 class Trace extends Command.Service<Trace>()("@radiantops/motive-site/TraceCapture", {
   args: {},
@@ -72,7 +72,7 @@ const Chain = Component.provide(
         case "Restart":
           return { ...m, restart: !m.restart }
         case "Reset":
-          return { phase: "Ready", rows: [], seq: 4, skew: false, restart: false }
+          return { ...m, seq: 4, skew: false, restart: false }
       }
     },
     view(h, { phase, rows, seq, restart, skew }) {
@@ -105,14 +105,14 @@ const Chain = Component.provide(
           h.div
             .class("pt-note")
             .children(
-              "Pick a commit to trace its cause. Hold runs for 20 ms. Only worker log times shift.",
+              "Pick a commit from the memory engine. Hold runs for 20 ms. Only worker log times shift.",
             ),
           h.div.class("pt-tools").children(
             h.div
               .class("pt-actions")
               .children(
                 command(h, "Run", phase === "Running" ? "Running…" : "Run", undefined, phase === "Running"),
-                command(h, "Reset", "Reset", undefined, phase === "Running"),
+                command(h, "Reset", "Reset", undefined, !live),
               ),
             h.div
               .class("pt-faults")
@@ -233,6 +233,13 @@ class Collect extends Command.Service<Collect>()("@radiantops/motive-site/Captur
   success: BenchResult,
   mode: "switch",
 }) {}
+function incidentJson<M>(h: SiteView<M>, json: string) {
+  return h.code.children(
+    json
+      .split(/("[a-f0-9]{64}")/u)
+      .map((part, i) => (i % 2 ? h.span.class("pt-digest").children(part) : part)),
+  )
+}
 const benchTitle = "Compare spans, evidence, and the original error"
 const Redaction = Component.provide(
   Html.component({
@@ -281,7 +288,7 @@ const Redaction = Component.provide(
           h.div
             .class("pt-note")
             .children(
-              "CheckRisk catches a simulated error and approves. Dropped simulates 0% export after collection.",
+              "CheckRisk catches a simulated error and approves the hold. See what survives when your collector drops the trace.",
             ),
           h.div.class("pt-tools").children(
             h.div
@@ -357,7 +364,7 @@ const Redaction = Component.provide(
                   h.span(
                     result.boundary.includes("Bearer")
                       ? "A raw logger or transport sees the bearer token."
-                      : "Token stripped at the boundary; safe for loggers and transports.",
+                      : "Token stripped at the boundary. Loggers and transports see only the safe defect.",
                   ),
               ),
               h.div
@@ -370,9 +377,12 @@ const Redaction = Component.provide(
                 .class("pt-output")
                 .children(
                   h.strong("Incident.redact · provenance and cause"),
-                  h.code(result?.excerpt ?? ""),
+                  incidentJson(h, result?.excerpt ?? ""),
                   result &&
-                    h.details.children(h.summary("Full redacted incident"), h.code(result.incident)),
+                    h.details.children(
+                      h.summary("Full redacted incident"),
+                      incidentJson(h, result.incident),
+                    ),
                   check(!!result?.cleanEvidence && result.noCorrelation, "No token or correlation"),
                 ),
             ),
@@ -398,7 +408,7 @@ export const captureTrace: Explorable = {
   title: chainTitle,
   render: (h, key) => Chain(h, { key, props: {} }),
   outcome:
-    "Hold.Done at #4 points to Capture/42 #3 · actionIndex 1. CheckRisk.Done points to #2 · actionIndex 0. The ExternalAdmission survives clock skew and a JSON round-trip, while Provenance.correlationOf returns Option.none() on the copy.",
+    "In memory, Hold.Done at #4 points to Capture/42 #3 · actionIndex 1. CheckRisk.Done points to #2 · actionIndex 0. The ExternalAdmission survives clock skew and a JSON round-trip, while Provenance.correlationOf returns Option.none() on the copy.",
 }
 export const captureBench: Explorable = {
   _tag: "Explorable",

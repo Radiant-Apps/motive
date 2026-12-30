@@ -81,6 +81,14 @@ it("walks retained coordinates across skew, restart, and missing history", async
   expect(inspect(rows, 1, false).chain).toHaveLength(1)
 })
 
+it("stops at the Cluster SQL packet admission even with all earlier rows present", async () => {
+  const rows = await Effect.runPromise(runChain)
+  const packet = { _tag: "ExternalAdmission", admissionId: "packet-3" } as const
+  const stored = rows.map((row) => (row.seq === 3 ? { ...row, provenance: packet } : row))
+  const chain = reconstructChain(stored, stored[3]!)
+  expect(chain.map((link) => link.kind === "Step" && link.row.seq)).toEqual([4, 3])
+})
+
 it.each([false, true])(
   "checks all span keys, redaction and the original boundary with sanitization %s",
   async (safe) => {

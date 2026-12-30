@@ -27,6 +27,7 @@ export function reconstructChain(rows: readonly IndexedStep[], start: Position) 
       row,
       hasCorrelation: Option.isSome(Provenance.correlationOf(row.provenance)),
     })
+    // On Cluster SQL, an Activity packet can end the walk here, even with every row retained.
     if (row.provenance._tag === "ExternalAdmission") break
     const { owner, seq, actionIndex } = row.provenance
     const target: Position = { ...owner, seq }

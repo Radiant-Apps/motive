@@ -10,6 +10,7 @@ export const styles = `
   .ms-lesson-prose .ms-prose :is(figure,.ms-source-fold,.ms-table-scroll) { max-inline-size: none; }
   .ms-prose .ms-code-line { grid-template-columns: auto minmax(0,1fr); }
   .ms-prose .ms-code-line .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ms-prose .ms-code-line:last-child:has(> .ms-source:empty) { display: none; }
   .ms-source-fold summary { padding-block: 10px; }
   .ms-source-fold summary code { overflow-wrap: anywhere; }
   .ms-prose .ms-table-scroll :is(th,td):nth-child(n) { min-inline-size: 0; padding: 10px 8px; vertical-align: top; }
@@ -22,7 +23,7 @@ export const styles = `
   #telemetry th:last-child { width: 49%; }
   .pt-lab, .pt-lab button, .ms-prose :is(summary, [tabindex], a, figure) { scroll-margin-top: calc(var(--ms-header) + 20px); }
   .pt-lab {
-    margin-block: 24px; border: 1px solid var(--ms-border); border-radius: var(--ms-radius);
+    overflow: clip; margin-block: 24px; border: 1px solid var(--ms-border); border-radius: var(--ms-radius);
     box-shadow: var(--ms-shadow); background: var(--ms-surface); color: var(--ms-ink);
     font: 14px/1.45 var(--ms-font); font-variant-numeric: tabular-nums; text-wrap: wrap;
     --pad: clamp(14px,2cqi,22px); --rule: 1px solid var(--ms-border);
@@ -93,18 +94,17 @@ export const styles = `
   .pt-evidence { grid-area: evidence; }
   .pt-output { grid-area: incident; }
   .pt-boundary { grid-area: boundary; }
-  .pt-results[data-dropped=true] { grid-template-areas: "spans incident" "evidence incident" "boundary incident"; }
+  .pt-digest { display: inline-block; vertical-align: top; margin-inline-start: 6ch; max-inline-size: calc(100% - 6ch); }
   .pt-output summary { cursor: pointer; padding-block: 6px; font-weight: 560; }
   .pt-output:has(details[open]) > code { display: none; }
-  .pt-results[data-dropped=false] .pt-evidence { border-inline-start: var(--rule); }
-  .pt-results[data-dropped=false] .pt-output { border-block-start: var(--rule); }
-  .pt-results[data-dropped=true] .pt-evidence { border-block-start: var(--rule); }
+  .pt-evidence { border-inline-start: var(--rule); }
+  .pt-output { border-block-start: var(--rule); }
   .pt-results[data-dropped=true] .pt-spans { background: var(--ms-ok-soft); }
   .pt-foot { align-items: baseline; }
   @container pt (width < 760px) {
     .pt-grid,.pt-results { grid-template-columns: minmax(0,1fr); grid-template-rows: auto; }
-    .pt-lab .pt-results[data-dropped] { grid-template-areas: "spans" "boundary" "evidence" "incident"; }
-    .pt-lab .pt-results[data-dropped] :is(.pt-boundary,.pt-evidence) { border-inline-start: 0; border-block-start: var(--rule); }
+    .pt-results { grid-template-areas: "spans" "boundary" "evidence" "incident"; }
+    .pt-evidence { border-inline-start: 0; border-block-start: var(--rule); }
     .pt-detail,.pt-output { border-inline-start: 0; border-block-start: var(--rule); }
     .pt-tools > div { flex: 1 1 100%; }
     .pt-tools button { flex: 1 1 auto; }
@@ -133,11 +133,13 @@ export const styles = `
     .pt-steps [data-linked=true]:has(+ [data-linked=true])::after { inset-inline-start: 22px; }
   }
   @media (forced-colors: active) {
+    .pt-role { color: CanvasText; }
+    .pt-head span,.pt-skew { border: 1px solid CanvasText; }
     .pt-lab button:enabled[aria-pressed=true],.pt-actions button:first-child:enabled {
       forced-color-adjust: none; color: HighlightText; background: Highlight; border-color: ButtonText; box-shadow: none;
     }
     .pt-lab button[aria-pressed=true] :is(.pt-role,.pt-stamp,.pt-stamp[data-offset=true]),
-    :scope[data-polarity=dark] .pt-steps button[aria-pressed=true] > span:nth-child(2) strong { color: HighlightText; background: Highlight; }
+    :scope[data-polarity=dark] .pt-steps button[aria-pressed=true] > span:nth-child(2) strong { color: HighlightText; background: transparent; }
     .pt-lab button:focus-visible { outline-color: Highlight; }
     [data-linked=true] .pt-marker { forced-color-adjust: none; background: CanvasText; color: Canvas; border: 2px solid Canvas; }
     .pt-steps button::before,.pt-steps button::after { forced-color-adjust: none; --ms-accent: CanvasText; }

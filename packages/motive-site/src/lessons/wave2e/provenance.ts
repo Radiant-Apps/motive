@@ -17,9 +17,9 @@ const { lesson } = defineLesson({
   beats: [],
   exercises: [],
   title: "Provenance, Causation & Tracing",
-  deck: "Trace any timer firing, Activity outcome, or child commit back to the external admission that triggered it, even when wall clocks drift, spans are sampled out, or process-local correlation disappears across a restart.",
+  deck: "A card hold expired and the trace is missing. Follow the timer back to the original command in memory, then see where the trail ends on Cluster SQL.",
   summary:
-    "Follow one card authorization hold from ExternalAdmission through an Activity outcome and a timer firing using CommittedIntent coordinates, separate WeakMap-backed ambient correlation from durable provenance, inspect allowlisted OpenTelemetry spans, and verify Engine.Evidence redaction and Activity boundary sanitization.",
+    "Trace a payment hold in memory, identify the Activity packet boundary on Cluster SQL, and compare committed provenance with process-local correlation, OpenTelemetry spans, and redacted evidence.",
   keywords: [
     "provenance",
     "causation",
@@ -149,7 +149,7 @@ export function received(meta: StepMeta) {
         paragraph(
           "When a step arms a timer or invokes an Activity, the resulting step can point back to the exact entry in the committed `plan`. Its `actionIndex` is zero-based. The same coordinates identify work such as spawning a child, sending it a message, emitting a notification, or settling a Resource.",
         ),
-        paragraph("Trace `Capture/42` step by step."),
+        paragraph("Here are the four commits for `Capture/42` on `StatechartEngine.layerMemory`."),
         {
           _tag: "Table",
           headers: ["Seq", "Trigger", "State", "Provenance", "Plan"],
@@ -248,7 +248,7 @@ export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
 }`,
         ),
         paragraph(
-          "The outer `withCorrelation` sets the base context. The inner `annotateCorrelation` changes the desk to `refunds` and replaces `route` with `{ lane: 2 }`. Both `CheckRisk` and `Hold` see that same envelope.",
+          "The outer `withCorrelation` sets the base context. The inner `annotateCorrelation` changes the desk to `refunds` and replaces `route` with `{ lane: 2 }`. In memory, `CheckRisk` and `Hold` both see that envelope.",
         ),
         paragraph("Three isolation rules matter in practice."),
         {
@@ -256,9 +256,9 @@ export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
           ordered: true,
           items: [
             {
-              lead: "Guards, transition actions, updates, and `Query` evaluations cannot read ambient correlation.",
+              lead: "The memory engine clears correlation while folding a step.",
               detail:
-                "During step folding, `CurrentCorrelation` is explicitly bound to `Option.none()`. Domain decisions stay deterministic functions of state and events.",
+                "In `layerMemory`, guards, actions, updates, and Queries evaluated during the step see `CurrentCorrelation` bound to `Option.none()`. A selection Query in `client.read(selection)` runs on the caller's fiber and keeps its ambient context.",
             },
             {
               lead: "In `layerMemory`, handlers inherit the admission’s correlation.",
@@ -268,7 +268,7 @@ export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
             {
               lead: "Ambient correlation never crosses serialization.",
               detail:
-                "Because it lives in a process-local `WeakMap` keyed by object identity, cloning `{ ...row.provenance }`, round-tripping through JSON, or persisting a duty to Cluster SQL or browser IndexedDB drops it cleanly (`Provenance.correlationOf` returns `Option.none()`). If an ID must survive a restart or be readable in a guard or `Query`, put it in a typed event or state field.",
+                "Because it lives in a process-local `WeakMap` keyed by object identity, cloning `{ ...row.provenance }`, round-tripping through JSON, or persisting a duty to Cluster SQL or browser IndexedDB drops it cleanly (`Provenance.correlationOf` returns `Option.none()`). If an ID must survive a restart or inform a guard or step Query, put it in a typed event or state field.",
             },
           ],
         },
@@ -302,7 +302,10 @@ export const inspectCapture = Effect.gen(function* () {
       heading: "Reconstructing the chain when spans drop or clocks skew",
       blocks: [
         paragraph(
-          "Start at `Hold.Done` (#4). Index retained steps by `(chartName, instanceId, seq)` and follow each `CommittedIntent` back to its owner until you reach an `ExternalAdmission`. Use `client.timeline()` for a running instance or read stored steps through the inspection service.",
+          "Index the rows from `client.timeline()` by `(chartName, instanceId, seq)`. Follow each `CommittedIntent` back to its owner. On `StatechartEngine.layerMemory`, that takes you from `Hold.Done` (#4) through `CheckRisk.Done` (#3) to `Reserve` (#2).",
+        ),
+        paragraph(
+          "On Cluster SQL, the timer still points to #3. Cluster validates the Activity’s `Packet` claim and records the outcome as an `ExternalAdmission`. The walk stops at #3 even if the inspection service returns every step. There is no `CommittedIntent` linking #3 to #2.",
         ),
         listing(
           "inspect-capture.ts",
@@ -331,9 +334,10 @@ export const readCapture = Effect.gen(function* () {
   const saved: typeof rows = JSON.parse(JSON.stringify(rows))
   return reconstructChain(saved, saved[3]!)
 })`,
+          false,
         ),
         paragraph(
-          "If step retention pruned `#2` on a long-lived state machine, the walk stops cleanly with `PrunedAncestor` naming the exact `(owner, seq, actionIndex)` rather than guessing by timestamp.",
+          "A missing row is different. If the memory timeline no longer contains #2, the link from #3 still names it. `PrunedAncestor` reports the missing `(owner, seq, actionIndex)`.",
         ),
       ],
     },
@@ -452,11 +456,9 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
         ),
         { _tag: "Subheading", text: "Sanitize raw exceptions at the Activity boundary" },
         paragraph(
-          "Payload-free `Engine.Evidence` protects structured faults (`StepDefect`, `ChildArmingDefect`, `Engine.Incident.cause`, and `Engine.Duty.failure`), and in `v0.1.3` Cluster parking logs emit only coordinates by default (`logParkedCauses` defaults to `false`).",
+          "`Engine.Evidence` keeps payloads out of structured faults. By default, Cluster logs only the coordinates of a parked instance (`logParkedCauses: false`).",
         ),
-        paragraph(
-          "Do not treat that as a blanket license to throw raw vendor SDK errors containing bearer tokens or request bodies.",
-        ),
+        paragraph("Raw vendor errors can still expose bearer tokens or request bodies in several places."),
         {
           _tag: "List",
           ordered: false,
@@ -496,15 +498,15 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
       blocks: [
         {
           _tag: "Table",
-          headers: ["Condition or call", "What happens in Motive 0.1.3"],
+          headers: ["Condition or call", "Runtime behavior"],
           rows: [
             [
               "The result encoded by `Provenance.withCorrelation` or `annotateCorrelation` is not a plain JSON record (for example, an array or a record that still contains a bigint)",
               "Fails with `Schema.SchemaError` before the wrapped `Effect` runs.",
             ],
             [
-              "Reading `Provenance.CurrentCorrelation` inside a guard, transition action, update, or `Query`",
-              "Always `Option.none()`. Motive strips ambient correlation during step folding.",
+              "Reading `Provenance.CurrentCorrelation` in a guard, action, update, or Query while `layerMemory` folds a step",
+              "`Option.none()` during the fold. Client selection Queries keep the caller’s context.",
             ],
             [
               "Sending an uncorrelated command in `layerMemory` after registering inside `withCorrelation`",

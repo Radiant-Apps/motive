@@ -8183,6 +8183,25 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           (await times()).map((t: number, i: number) => (t - before[i]! + 86400000) % 86400000),
           [0, 0, 15000, 15000],
         )
+        if (mode === "forced") {
+          const roles = chain + " button[aria-pressed=false] .pt-role"
+          assert.deepEqual(
+            await ui.evaluate(
+              all(roles) +
+                ".map(el=>[el.textContent,getComputedStyle(el).color===getComputedStyle(el.parentElement).color])",
+            ),
+            [
+              [" · Root", true],
+              [" · Ancestor", true],
+            ],
+          )
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(" + get(chain + " [aria-pressed=true] .pt-stamp") + ").backgroundColor",
+            ),
+            "rgba(0, 0, 0, 0)",
+          )
+        }
         await capture(chain, "skew")
         await act(chain, "Restart", "JSON copy")
         assert.doesNotMatch(await read(ui, chain), /C7/u)
@@ -8193,15 +8212,31 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture(chain, "restart")
         await act(chain, "Offset", "JSON copy")
         await capture(chain, "context")
-        await act(chain, "Reset", "Awaiting run")
+        await act(chain, "Offset", "Clock +15s")
+        await act(chain, "2", '["Capture","42",2]')
+        await act(chain, "Reset", "C7")
+        assert.deepEqual(await times(), before)
+        assert.deepEqual(
+          await ui.evaluate(all(chain + " [aria-pressed=true]") + ".map(el=>el.dataset.command)"),
+          ["4"],
+        )
+        assert.doesNotMatch(await read(ui, chain), /Awaiting run|JSON copy|Clock skewed/u)
         await capture(chain, "reset")
         await act(chain, "Run", "C7")
         assert.match(await read(ui, bench), /Bearer tok-live-secret/u)
         const retained = await read(ui, bench + " .pt-foot")
         await capture(bench, "raw")
+        // Measure within the grid. A clipped CDP capture can transiently change the viewport gutter.
+        const panePositions = () =>
+          ui.evaluate(
+            all(bench + " .pt-results > div:not(.pt-spans)") +
+              ".map(el=>{const r=el.getBoundingClientRect(),grid=el.parentElement.getBoundingClientRect();return [el.className,r.left-grid.left,r.top-grid.top,r.width,r.height]})",
+          )
+        const exported = await panePositions()
         const expanded = await ui.rect(bench + " .pt-spans")
         await act(bench, "Drop", "no spans sent")
-        assert((await ui.rect(bench + " .pt-spans")).height < expanded.height / 2)
+        if (width === 1440) assert.deepEqual(await panePositions(), exported)
+        else assert((await ui.rect(bench + " .pt-spans")).height < expanded.height / 2)
         assert.doesNotMatch(await read(ui, bench), /No header/u)
         assert.doesNotMatch(await read(ui, bench), /motive.chart.name/u)
         assert.equal(await read(ui, bench + " .pt-foot"), retained)
