@@ -5,7 +5,7 @@ import { EditorChart as restarted } from "./charts/reenter02.js"
 import { sources } from "./sources.js"
 
 const deck =
-  "Add `.reenter()` to a self or descendant transition when you want the state itself to exit, drop its fields, and restart its timers, activities, and child state machines."
+  "Use `.reenter()` on a self or descendant transition to exit the source state and enter it again with fresh timers, activities, and child state machines."
 const { lesson } = defineLesson({
   id: "events-and-transitions/reenter",
   title: ".reenter",
@@ -46,73 +46,74 @@ const { lesson } = defineLesson({
   exercises: [],
   proseSections: [
     {
-      id: "saved-workspace",
+      id: "beat-1",
       heading: "",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When a state declares a transition that targets itself or one of its own descendants, Motive keeps that state active by default. Its fields stay put, its timers keep their deadlines, and any activities or child state machines mounted on it keep running uninterrupted.",
+          id: "saved-workspace",
+          text: 'Two minutes into a five-minute timer, `Workspace` holds the draft `"Q3 plan"`. Switch `.reenter()` on to see what happens to the draft, deadline, and autosave activity when `SelectProfile` opens the next tab.',
         },
-        {
-          _tag: "Paragraph",
-          text: "Sometimes you actually want a clean slate. Maybe switching tabs in an `Editor` should wipe the current `Workspace` draft and restart its five-minute `DraftTimer` and `AutosaveSync` activity. That is what `.reenter()` is for.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'Toggle `.reenter()` below against a `Workspace` that already has `"Q3 plan"` saved two minutes into its timer, and watch what happens when `SelectProfile` arrives.',
-        },
-        workspaceLab,
       ],
     },
+    { id: "beat-2", heading: "", blocks: [workspaceLab] },
     {
       id: "reenter-lifecycle",
-      heading: "What .reenter() actually tears down and rebuilds",
+      heading: "What exits and what stays active",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Look closely at what changed when you flipped `.reenter()` on. Without it, `Workspace` was the transition domain: Motive exited `Overview` and entered `Profile` underneath it, so `Workspace` never left. With `.reenter()`, the transition domain climbs one level up to `Editor`, the nearest strict `State.Compound` ancestor.",
+          text: "The **exit domain** stays active. Only active states strictly below it exit. By default, a compound state targeting a descendant is its own domain. Here, `Workspace` stays active while `Overview` exits and `Profile` enters. With `.reenter()`, the domain moves up to `Editor`, so `Workspace` exits too.",
         },
         {
           _tag: "Paragraph",
-          text: "Inside that single committed macrostep, Motive runs a strict sequence:",
+          text: "A self-target also keeps its source active by default. Try **Self: Workspace** with `.reenter()` off. The child resets to the initial tab, `Overview`, while the draft and deadline survive.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "With `.reenter()` on and `Profile` selected, Motive computes the next snapshot and a plan for the engine in this order.",
         },
         {
           _tag: "List",
+          ordered: true,
           items: [
             {
-              lead: "History bookmarks record first.",
+              lead: "Save History.",
               detail:
-                "If `Workspace` has a shallow or deep history child, Motive snapshots its active configuration before any `exit()` actions run.",
+                "If `Workspace` owns a History bookmark, Motive saves its data and the active children covered by the bookmark before any exit action runs.",
             },
             {
-              lead: "`exit()` runs inside out, and mounted work shuts down.",
+              lead: "Exit from the inside out.",
               detail:
-                "`Overview` exits, then `Workspace` exits. Every timer mounted on `Workspace` is cancelled, every running activity is interrupted, any spawned child state machine is cancelled, and any local resource mount cleans up.",
+                "Motive runs the `exit()` actions of `Overview`, then `Workspace`, and retires their mounted work in the pending snapshot.",
             },
             {
-              lead: "Transition actions run.",
+              lead: "Run transition actions.",
               detail:
-                "Any `.emit()`, `.raise()`, or `.update()` chained on the rule runs now. You can still read departing fields and patch a retained ancestor above the exit domain (like `Editor`), but you cannot `.update()` `Workspace` itself because it is leaving.",
+                "Actions such as `.emit()`, `.raise()`, and `.update()` can still read departing fields. You can patch `Editor` because it stays active. You cannot patch the departing `Workspace`.",
             },
             {
-              lead: "Fresh state data is built.",
-              detail:
-                'Motive constructs a brand-new frozen instance of `Workspace` from your producer or its schema defaults, dropping the old `"Q3 plan"` draft.',
+              lead: "Construct the new state.",
+              detail: 'With no producer on this rule, the schema default sets `Workspace.draft` to `""`.',
             },
             {
-              lead: "`entry()` runs outside in, and fresh work arms.",
+              lead: "Enter from the outside in.",
               detail:
-                "`Workspace` enters and runs its `entry()` actions, then `Profile` enters. `DraftTimer` and `AutosaveSync` arm again with brand-new occurrence refs and a fresh five-minute deadline.",
+                "Motive enters `Workspace` before `Profile`. The new `DraftTimer` and `AutosaveSync` get fresh occurrence references. The five-minute timer now expires at minute seven.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Notice why `entries` and `exits` live on `Editor` in the workspace example rather than on `Workspace`. Because `Workspace` gets reconstructed fresh on re-entry, any counter stored on `Workspace` would reset back to its default every time. Keep data that needs to survive a restart on an enclosing parent that stays active.",
+          text: "The fold compares the original and final work sets and records `Stop` and `Start` instructions in the decision. After commit, the engine carries out the plan, including fiber interruption and resource cleanup. Closing a resource provider refuses waiting requests, preserves granted entries, and detaches retained keys.",
         },
         {
           _tag: "Paragraph",
-          text: "There is also a quiet safety guarantee baked into those new occurrence refs. If a delayed timer fire or late activity reply from the retired lifetime shows up after `.reenter()`, Motive rejects it as `Stale (Superseded)` without incrementing `seq` or touching the new run. You can test that directly in the lab above by clicking **Fire retired `DraftTimer`**.",
+          text: "The counters live on `Editor` so they survive each restart. Counters on `Workspace` would reset to their defaults on every fresh entry.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Choose **Fire retired DraftTimer** after re-entry. The simulator compares the old occurrence reference with the replacement and reports `Stale (Superseded)`. The new timer and `seq` stay unchanged.",
         },
         {
           _tag: "Code",
@@ -177,7 +178,7 @@ export const EditorChart = Statechart.make(Editor, {
         },
         {
           _tag: "Paragraph",
-          text: "One topology detail is worth keeping in mind if you use `State.Parallel`. Because Motive skips `State.Parallel` when searching upward for a common compound ancestor, putting `.reenter()` on a compound state that sits directly inside a parallel region climbs all the way to the enclosing compound above the `Parallel`, exiting and re-entering its sibling regions too. If you want one region to reset independently without disturbing its peers, put `.reenter()` on a child inside that region (so the region's own compound stays as the domain) or wrap the region in a compound state. See [Internal Descendant Transitions](/docs/events-and-transitions/internal-descendant-transitions) for a full walkthrough of exit domains.",
+          text: "A `State.Parallel` source targeting a descendant exits by default. Motive skips parallel states when finding the enclosing compound domain. For the same reason, re-entering a compound region directly under a parallel state also restarts its sibling regions. To reset one region independently, put the rule on a child within that region so the compound region stays active. See [Internal Descendant Transitions](/docs/events-and-transitions/internal-descendant-transitions).",
         },
       ],
     },
@@ -187,20 +188,16 @@ export const EditorChart = Statechart.make(Editor, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "The place where `.reenter()` bites people most often is a state with required fields and no defaults.",
+          text: "A support ticket starts in `Unassigned`. The rule `on(Assign, Assigned, makeAssignee)` enters `Assigned`, supplies its required `assignee` field, and starts a 30-minute `Reminder`.",
         },
         {
           _tag: "Paragraph",
-          text: "Suppose a support `Ticket` moves from `Unassigned` to `Assigned`, where `Assigned` holds a required `assignee` string and arms a 30-minute `Reminder` timer. On `Unassigned`, writing `on(Assign, Assigned, makeAssignee)` works as expected because the transition enters `Assigned` and uses `makeAssignee` to build it.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Now suppose you want to support reassigning a ticket that is already `Assigned`, so you copy that exact line onto `Assigned`:",
+          text: "What happens if you copy that rule onto `Assigned` to handle reassignment?",
         },
         {
           _tag: "Code",
           language: "ts",
-          code: `// Fails TypeScript and Statechart.make assembly with TransitionPropsTargetMustBeEntered
+          code: `// Rejected because Assigned stays active.
 class Assigned extends State.Atomic<Assigned>()("Assigned", {
   assignee: Schema.NonEmptyString,
 }) {
@@ -213,15 +210,15 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
         },
         {
           _tag: "Paragraph",
-          text: "Motive rejects that rule with `TransitionPropsTargetMustBeEntered` (both in TypeScript on the rule table and at `Statechart.make` assembly). Why? Because a self-target on `Assigned` is internal by default. It retains `Assigned`, so its entry path is empty and `Assigned` is never entered. Rather than silently throwing away your producer function, Motive stops and asks you to say which behavior you actually meant:",
+          text: "TypeScript and `Statechart.make` reject the rule. A self-target keeps `Assigned` active, so there is no entry on which to use the producer. Choose the rule based on what should happen to the deadline.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "Keep the current lifetime and change only the assignee:",
+              lead: "Keep the deadline.",
               detail:
-                "use a targetless `.update()` rule. `Assigned` stays active, `exit()` and `entry()` do not run, and the existing 30-minute `Reminder` keeps ticking toward its original deadline.",
+                "A targetless `.update()` changes the assignee without running `exit()` or `entry()`. The original `Reminder` keeps ticking.",
             },
           ],
         },
@@ -234,9 +231,9 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
           _tag: "List",
           items: [
             {
-              lead: "Start a fresh lifetime with a new SLA window:",
+              lead: "Start a new 30-minute window.",
               detail:
-                "keep the producer and add `.reenter()`. `Assigned` exits, cancels the old `Reminder`, constructs a fresh `Assigned` from the producer, runs `entry()`, and arms a new 30-minute `Reminder`.",
+                "Add `.reenter()` to exit `Assigned`, build it again from the producer, and arm a new `Reminder`.",
             },
           ],
         },
@@ -247,7 +244,7 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
         },
         {
           _tag: "Paragraph",
-          text: 'Try all of them below on the same ticket, already assigned to `"Sam"` with 18 minutes left on his reminder, when `Assign({ assignee: "Mina" })` arrives.',
+          text: "Sam has 18 minutes left on the reminder. Compare the three rules, then try assigning the ticket to Mina or Devon.",
         },
         assignmentLab,
         {
@@ -256,30 +253,26 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
         },
         {
           _tag: "Paragraph",
-          text: "The producer syntax depends on whether you target the source itself or one of its descendants:",
+          text: "The target determines how you supply the producer.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "Self-target:",
+              lead: "Self-target.",
               detail:
-                "pass the producer directly to `on`, as in `on(Assign, Assigned, makeAssignee).reenter()`.",
+                "Pass the producer directly to `on`, as in `on(Assign, Assigned, makeAssignee).reenter()`.",
             },
             {
-              lead: "Descendant target:",
+              lead: "Descendant target.",
               detail:
-                "a single positional producer supplies the target, not the source. To supply fresh fields for the re-entered parent (and for any entered descendant that also needs fields), pass a pair list instead. For example, if `Workspace` requires a fresh draft without a default, write `on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()`.",
+                "A positional producer supplies the target. To supply fresh fields for the re-entered parent (and for any entered descendant that also needs fields), pass a pair list instead. For example, if `Workspace` requires a fresh draft without a default, write `on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()`.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "`.reenter()` applies only to transitions targeting the source state or a descendant (targetless rules cannot re-enter). Supply a producer if the re-entered state has required fields without defaults, and do not `.update()` a state that the same transition exits.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Use `.reenter()` when you genuinely want to tear down and restart everything owned by that state: timers, activities, child state machines, and resource bindings. Reach for a lighter tool whenever only one piece needs to change:",
+          text: "Choose the smallest change that gives you the deadline, fields, and active children you need.",
         },
         {
           _tag: "Table",
@@ -293,17 +286,17 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
             [
               "Change a field and push back one timer",
               "`on(Assign).update(Assigned, patch).restart(Reminder)`",
-              "State stays active; only `Reminder` re-arms with fresh input",
+              "The state stays active and only `Reminder` re-arms with fresh input",
             ],
             [
               "Reset child tab without wiping parent data or work",
               "`on(ResetTabs, Workspace)`",
-              "`Workspace` keeps its fields, timer, and activity; child resets to initial",
+              "`Workspace` keeps its fields, timer, and activity while the child resets",
             ],
             [
               "Tear down state, rebuild fields fresh, and restart all mounted work",
               "`on(Assign, Assigned, makeAssignee).reenter()`",
-              "Only ancestors above the exit domain survive",
+              "The exit domain and its ancestors stay active. Only active states strictly below the domain exit.",
             ],
           ],
         },
@@ -315,19 +308,20 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`.reenter()` is available anywhere a transition names a target: `on(...)`, `always(...)`, `on(Union, Target).except(...)`, and inside `match` arms via `then(Target, producer).reenter()`. It is not present on `entry()` or `exit()`, and it cannot accompany `.escalate()`.",
+          text: "Use `.reenter()` with targeted transitions such as `on(...)`, `always(...)`, `on(Union, Target).except(...)`, and `then(Target, producer)` inside `match` arms. It is not present on `entry()` or `exit()`, and it cannot accompany `.escalate()`.",
         },
         {
           _tag: "Paragraph",
-          text: "Every target on a `.reenter()` edge must be the source state itself or a descendant of the source. That includes a `History` child of the source: `on(Restart, LastWorking).reenter()` on `Working` records the current child before exit, re-enters `Working` with fresh mounted work, and restores the bookmarked child (or runs `HistoryDefault` if none was saved yet).",
+          text: "Each target must be the source or one of its descendants. If `Overview` targets its sibling `Profile`, the transition already exits `Overview`. To restart `Workspace`, declare the rule on `Workspace`. Even one outside target in a tuple makes `.reenter()` invalid.",
         },
         {
           _tag: "Paragraph",
-          text: "What happens if you try to put `.reenter()` on a transition to an outside state, such as `Overview` targeting its sibling `Profile`? Both TypeScript and assembly reject it with `ReentryMustTargetSourceOrDescendant`. That is not an arbitrary restriction: an outside target already exits `Overview` on its own because the least common compound ancestor (`Workspace`) sits strictly above `Overview`. Allowing `.reenter()` there would look like it should also restart `Workspace`, when in fact the rule belongs to `Overview`. If you want `Workspace` to restart, declare the `.reenter()` rule on `Workspace` itself. The same rule holds for multi-target transitions: if even one target in a tuple lies outside the source, `.reenter()` is invalid.",
+          id: "reenter-history",
+          text: "A History child is a valid descendant. On `Working`, the rule `on(Restart, LastWorking).reenter()` saves the `LastWorking` bookmark as `Working` exits. The same microstep then resolves the History target, restoring the saved owner and child data with fresh mounted work. Even the first restart has a bookmark, so `HistoryDefault` never runs on this path.",
         },
         {
           _tag: "Paragraph",
-          text: "You also cannot chain `.update()` on the source state alongside `.reenter()`, in either order (`.update(Workspace, ...).reenter()` or `.reenter().update(Workspace, ...)`). Both fail with `UpdateTargetMustRemainActive` because the state you tried to patch is leaving in the same microstep. Patching an ancestor above the exit domain (like `.update(Editor, ...)`) stays completely valid.",
+          text: "You cannot combine `.update(Workspace, ...)` with `.reenter()` on `Workspace` in either order. Both forms fail with `UpdateTargetMustRemainActive`. You can update the exit domain itself, `Editor`, or another ancestor that stays active.",
         },
         {
           _tag: "Table",
@@ -349,7 +343,7 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
               "`TransitionPropsTargetMustBeEntered`",
               "Compile time, assembly & runtime",
               "Passing a producer for a retained self-target without `.reenter()`, like `on(Assign, Assigned, makeAssignee)` on `Assigned`.",
-              "Add `.reenter()` to exit and construct fresh data, or switch to `on(Assign).update(Assigned, patch)` to mutate in place.",
+              "Add `.reenter()` to exit and construct fresh data, or switch to `on(Assign).update(Assigned, patch)` to update the field in place.",
             ],
             [
               "`ReentryNeedsProducer`",
@@ -373,7 +367,7 @@ class Assigned extends State.Atomic<Assigned>()("Assigned", {
               "`UpdateTargetMustRemainActive`",
               "Compile time & assembly",
               "Calling `.update(Source, ...)` on a transition that exits `Source` via `.reenter()` (in either order).",
-              "Supply new fields through the re-entry producer, or `.update()` a retained ancestor above the exit domain instead.",
+              "Supply fields through the producer, or use `.update()` on the exit domain or another retained ancestor.",
             ],
           ],
         },
@@ -389,6 +383,7 @@ export const reenter: PublishedLesson = {
   examples: [
     {
       id: "reenter-01",
+      lessonAnchor: "beat-1",
       lessonId: lesson.id,
       title: ".reenter · Default transition keeps Workspace active",
       filename: "reenter.ts",
@@ -399,6 +394,7 @@ export const reenter: PublishedLesson = {
     },
     {
       id: "reenter-02",
+      lessonAnchor: "beat-2",
       lessonId: lesson.id,
       title: ".reenter · Exit and re-enter Workspace with .reenter()",
       filename: "reenter.ts",

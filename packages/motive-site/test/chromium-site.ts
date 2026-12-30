@@ -10157,10 +10157,40 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           variant === "forced",
         )
         assert.equal(await ui.evaluate("document.documentElement.dataset.motiveTheme"), theme)
-        assert.equal(await ui.evaluate(get("#beat-1") + ".getAttribute('aria-pressed')"), "true")
+        assert.equal(
+          await ui.evaluate(get(hero + " [data-command=off]") + ".getAttribute('aria-pressed')"),
+          "true",
+        )
         await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
         await ui.frames()
+        assert.equal(await ui.evaluate(get(hero) + ".querySelector('button:focus-visible')"), null)
+        if (width === 1440) assert((await ui.rect(hero)).bottom <= height, name)
         await ui.capture(name + "-page", width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const section = async (selector: string, label: string) => {
+          const box = await ui.rect(selector)
+          const y = Math.floor(box.top + (await ui.evaluate("scrollY"))) - 8
+          const extent = Math.ceil(box.height) + 16
+          await ui.capture(name + "-" + label, width, extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        }
+        await section("#reenter-lifecycle", "lifecycle")
+        await section("#restart-scope", "restart-scope")
+        await section("#restart-scope .ms-table-scroll", "exit-domain")
+        await section("#reenter-rules", "rules")
+        await section("#reenter-history", "history")
         const shot = async (panel: string, state: string, proof: RegExp) => {
           const header = (await ui.rect(".ms-header")).height
           const box = await ui.rect(panel)
@@ -10186,35 +10216,48 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         const row = (label: string) => read(ui, hero + ' [data-field="' + label + '"] td:last-child')
         await shot(hero, "off", /Original · gen 1/u)
+        assert.equal(await row("Workspace lifecycle"), "0 exits · 1 entry")
         if (variant === "forced") {
           const send = get(hero + " [data-command=send]")
           assert.equal(await ui.evaluate("getComputedStyle(" + send + ").forcedColorAdjust"), "none")
+          assert.notEqual(
+            await ui.evaluate("getComputedStyle(" + send + ").backgroundColor"),
+            await ui.evaluate(
+              "getComputedStyle(" + get(hero + " [data-command=reset]") + ").backgroundColor",
+            ),
+          )
         }
         assert.equal(await row("Workspace.draft"), '"Q3 plan"')
-        await ui.click("#beat-2")
+        await press(hero, "on")
         await shot(hero, "on", /Replaced · gen 3/u)
         assert.equal(await row("Workspace.draft"), '""')
+        assert.equal(await row("Workspace lifecycle"), "1 exit · 2 entries")
         assert.match(await row("DraftTimer"), /Due 07:00 5m left/u)
         assert.match(await row("AutosaveSync"), /Restarted · gen 3/u)
         await press(hero, "fire")
         await shot(hero, "stale", /Stale \(Superseded\), seq 3 unchanged/u)
         await press(hero, "send")
         await shot(hero, "again", /Workspace.Profile → Workspace/u)
-        assert.equal(await row("Workspace exits / entries"), "2 / 3")
+        assert.equal(await row("Workspace lifecycle"), "2 exits · 3 entries")
         await press(hero, "self")
         await shot(hero, "self", /on\(ResetWorkspace, Workspace\).reenter\(\)/u)
         assert.equal(await row("Active"), "Editor → Workspace → Overview")
-        await ui.click("#beat-1")
+        await press(hero, "off")
         await shot(hero, "self-kept", /Kept Workspace/u)
         assert.equal(await row("Workspace.draft"), '"Q3 plan"')
         await press(hero, "reset")
         assert.equal(await row("Active"), "Editor → Workspace → Overview")
         assert.equal(await ui.evaluate(get(hero + " [data-command=reset]") + ".disabled"), true)
         await shot(ticket, "rejected", /TransitionPropsTargetMustBeEntered/u)
+        assert.equal(await read(ui, ticket + " .re-rule span"), "Rejected at assembly")
+        assert.equal(await ui.evaluate(all(ticket + " .re-switch button:disabled") + ".length"), 2)
+        assert.equal(await ui.evaluate(get(ticket + " .re-actions")), null)
         await press(ticket, "update")
+        assert.equal(await read(ui, ticket + " .re-rule span"), "Updated in place")
         await shot(ticket, "update", /Due 30:00 18m leftOriginal · gen 2/u)
         assert.match(await read(ui, ticket), /"Mina"/u)
         await press(ticket, "reenter")
+        assert.equal(await read(ui, ticket + " .re-rule span"), "Re-entered Assigned")
         await shot(ticket, "fresh", /Due 42:00 30m leftReplaced · gen 3/u)
         await press(ticket, "fire")
         await shot(ticket, "reminder", /Stale \(Superseded\), seq 3 unchanged/u)
@@ -10229,6 +10272,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.evaluate("window.scrollBy({top:-72,behavior:'instant'})")
         await ui.frames()
         await ui.capture(name + "-source", width, height)
+        await section("#reenter-lifecycle details", "program")
         assert.deepEqual(
           await ui.evaluate(
             all("article .ms-code-scroll,article .ms-table-scroll") +
@@ -10241,9 +10285,26 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await chrome.navigate(route + "#beat-2")
         await ui.wait(get(hero) + "?.checkVisibility()")
         await ui.frames()
-        assert.equal(await ui.evaluate(get("#beat-2") + ".getAttribute('aria-pressed')"), "true")
+        assert.equal(
+          await ui.evaluate(get(hero + " [data-command=on]") + ".getAttribute('aria-pressed')"),
+          "true",
+        )
         assert.equal(await row("Workspace.draft"), '""')
       }
+    }
+    await ui.viewport(1440, 900, "light")
+    for (const [id, anchor, command] of [
+      ["reenter-01", "beat-1", "off"],
+      ["reenter-02", "beat-2", "on"],
+    ] as const) {
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      const link = 'a[href="' + route + "#" + anchor + '"]'
+      assert.match(await read(ui, link), /Open lesson/u)
+      await ui.click(link)
+      await ui.wait(
+        get(hero + " [data-command=" + command + "]") + "?.getAttribute('aria-pressed') === 'true'",
+      )
     }
     return { samples, exceptions: chrome.exceptions }
   },

@@ -96,7 +96,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||
-        (doc.id === "events-and-transitions/reenter" && section.id === "saved-workspace") ||
+        (doc.id === "events-and-transitions/reenter" && /^beat-[12]$/u.test(section.id)) ||
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
         (doc.id === "actions/update" && section.id === "incident") ||
         (doc.id === "time/timers-and-arm" && section.id === "checkout") ||

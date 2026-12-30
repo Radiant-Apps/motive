@@ -17,7 +17,6 @@ function button(h: UI, command: string, label: string, selected?: boolean, disab
     .attrs({
       type: "button",
       "data-command": command,
-      id: command === "off" ? "beat-1" : command === "on" ? "beat-2" : undefined,
       "aria-pressed": selected === undefined ? undefined : selected ? "true" : "false",
     })
     .disabled(disabled)
@@ -29,13 +28,19 @@ function choices(h: UI, label: string, ...buttons: Content[]) {
   return h.div.class("re-choices").attrs({ role: "group", "aria-label": label }).children(buttons)
 }
 
-function rule(h: UI, code: string, suffix: string, outcome?: string) {
+function rule(h: UI, code: string, suffix: string, outcome: string) {
   return h.div
     .class("re-rule")
     .children(
       h.code(breakLongIdentifier(h, code), suffix && [h.wbr, h.strong(breakLongIdentifier(h, suffix))]),
-      outcome && h.span(outcome),
+      h.span(outcome),
     )
+}
+
+function path(h: UI, value: string) {
+  return value
+    .split(" → ")
+    .flatMap((state, index) => (index ? [h.span.class("re-arrow").children(" → "), state] : [state]))
 }
 
 function comparison(h: UI, saved: Frame, current: Frame, probe?: Probe) {
@@ -48,12 +53,7 @@ function comparison(h: UI, saved: Frame, current: Frame, probe?: Probe) {
       .key(label)
       .attr("data-field", label)
       .children(
-        h.th
-          .attr("scope", "row")
-          .children(
-            label,
-            label === "AutosaveSync" && "activity" in current && " · " + current.activity.status,
-          ),
+        h.th.attr("scope", "row").children(label),
         h.td(cell(saved)),
         h.td.attr("data-changed", String(different)).children(cell(current)),
       )
@@ -80,7 +80,7 @@ function comparison(h: UI, saved: Frame, current: Frame, probe?: Probe) {
     h.table.attr("aria-label", owner + " before and after").children(
       h.thead(
         h.tr(
-          h.th.attr("scope", "col").children("t = " + time(saved.clock)),
+          h.th.attr("scope", "col").children("Both at t = " + time(saved.clock)),
           h.th.attr("scope", "col").children("Saved · seq " + saved.seq),
           h.th.attr("scope", "col").children((sent ? current.outcome : "Saved") + " · seq " + current.seq),
         ),
@@ -109,9 +109,14 @@ function comparison(h: UI, saved: Frame, current: Frame, probe?: Probe) {
             saved.activity.ref !== current.activity.ref,
           ),
         row(
-          owner + " exits / entries",
-          (f) => f.exits + " / " + f.entries,
-          saved.entries !== current.entries,
+          owner + " lifecycle",
+          (f) =>
+            f.exits +
+            (f.exits === 1 ? " exit" : " exits") +
+            " · " +
+            f.entries +
+            (f.entries === 1 ? " entry" : " entries"),
+          saved.entries !== current.entries || saved.exits !== current.exits,
         ),
         row("Active", (f) => f.active, saved.active !== current.active),
       ),
@@ -120,15 +125,16 @@ function comparison(h: UI, saved: Frame, current: Frame, probe?: Probe) {
       .class("re-paths")
       .children(
         h.dt("Exited"),
-        h.dd(sent ? current.exited : "None"),
+        h.dd(path(h, sent ? current.exited : "None")),
         h.dt("Entered"),
-        h.dd(sent ? current.entered : "None"),
+        h.dd(path(h, sent ? current.entered : "None")),
       ),
     probe &&
       h.div
         .class("re-probe")
         .children(
-          h.code(probe.op + " (gen " + saved.timer.revision + ") → "),
+          h.code(probe.op + " (gen " + saved.timer.revision + ")"),
+          h.span.class("re-arrow").children(" → "),
           h.strong(probe.outcome + " (" + probe.reason + ")"),
           ", seq " + probe.seq + (probe.seq === current.seq ? " unchanged" : ""),
         ),
@@ -286,8 +292,8 @@ export const assignmentLab = lab(
               choices(
                 h,
                 "Assignee",
-                button(h, "Mina", "Mina", who === "Mina"),
-                button(h, "Devon", "Devon", who === "Devon"),
+                button(h, "Mina", "Mina", who === "Mina", !current),
+                button(h, "Devon", "Devon", who === "Devon", !current),
               ),
             ),
         ),
@@ -298,6 +304,11 @@ export const assignmentLab = lab(
             h,
             mode === "update" ? "on(Assign)" : "on(Assign, Assigned, makeAssignee)",
             mode === "update" ? ".update(Assigned, patch)" : mode === "reenter" ? ".reenter()" : "",
+            !current
+              ? "Rejected at assembly"
+              : mode === "update"
+                ? "Updated in place"
+                : "Re-entered Assigned",
           ),
           current
             ? comparison(h, saved, current, probe)
@@ -319,15 +330,23 @@ export const assignmentLab = lab(
                       "m left · gen " +
                       saved.timer.revision,
                   ),
-                  h.strong("Assembly error: ", breakLongIdentifier(h, error!)),
-                  h.code(result.path + " · domain = Assigned · entries = []"),
-                  h.div("TypeScript"),
-                  h.code('Problem<"', breakLongIdentifier(h, error!), '", "Assigned">'),
+                  h.div
+                    .class("re-diagnostic")
+                    .children(
+                      h.strong(h.code(String(error))),
+                      h.code(result.path + " · domain = Assigned · entries = []"),
+                      h.div("TypeScript"),
+                      h.code("Problem<", h.wbr, h.span('"' + error + '",'), ' "Assigned">'),
+                    ),
                 ),
         ),
-      h.div
-        .class("re-actions")
-        .children(button(h, "fire", "Fire Sam's retired reminder", undefined, mode !== "reenter")),
+      ...(current
+        ? [
+            h.div
+              .class("re-actions")
+              .children(button(h, "fire", "Fire Sam's retired reminder", undefined, mode !== "reenter")),
+          ]
+        : []),
     ]
   },
 )

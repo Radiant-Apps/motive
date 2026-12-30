@@ -6,6 +6,8 @@ export const styles = `@layer site-components {
   :scope .ms-lesson-article .ms-lesson-prose .ms-prose { max-inline-size: 900px; }
   .ms-prose :is(p,li) a { padding-block: 3px; }
   .ms-prose .ms-inline-code { box-decoration-break: slice; }
+  #beat-2 { border: 0; padding: 0; margin: 0; }
+  #beat-1, #beat-2 { scroll-margin-block-start: calc(var(--ms-header) + 16px); }
   .ms-prose li + li { margin-block-start: .75em; }
   .ms-prose h2 { max-inline-size: 42ch; }
   .ms-prose :is(p,li) { text-wrap: pretty; }
@@ -20,7 +22,12 @@ export const styles = `@layer site-components {
   .ms-table-scroll :is(th,td):nth-child(n) { min-inline-size: 0; overflow-wrap: anywhere; }
   .ms-table-scroll th { background: var(--ms-well); color: var(--ms-ink); }
   .ms-table-scroll .ms-inline-code { background: transparent; padding: 0; }
+  #reenter-rules th:first-child { width: 32%; }
   #reenter-rules th:nth-child(2) { width: 16%; }
+  @media (width < 560px) {
+    #reenter-rules td:first-child code { display: inline-block; white-space: nowrap; font-size: 12px; }
+    #reenter-rules td:first-child wbr { display: none; }
+  }
 
   .re-lab {
     --pad: clamp(12px, 1.3vw, 18px);
@@ -46,8 +53,9 @@ export const styles = `@layer site-components {
     scroll-margin-block: calc(var(--ms-header) + 24px); text-wrap: balance;
   }
   .re-choices button { flex: 1 0 auto; border: 1px solid transparent; min-inline-size: 58px; }
-  .re-choices button[aria-pressed=true] { background: var(--ms-ink); color: var(--ms-canvas); }
-  .re-switch button[aria-pressed=true] { background: var(--ms-accent); color: var(--ms-on-accent); }
+  .re-choices button:enabled[aria-pressed=true] { background: var(--ms-ink); color: var(--ms-canvas); }
+  .re-switch button:enabled[aria-pressed=true] { background: var(--ms-accent); color: var(--ms-on-accent); }
+  .re-switch:has(button:disabled) :is(code,button) { color: var(--ms-ink-muted); opacity: 1; }
   .re-lab button:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
   .re-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 1; }
   .re-rule {
@@ -56,7 +64,7 @@ export const styles = `@layer site-components {
   }
   .re-rule code { font-size: 14px; }
   .re-rule strong { color: var(--ms-accent); font-weight: 720; text-decoration: underline; text-underline-offset: 3px; }
-  .re-rule span { color: var(--ms-ink-muted); font-size: 13px; }
+  .re-rule span { margin-inline-start: auto; color: var(--ms-ink-muted); font-size: 13px; }
   .ms-prose .re-lab table { margin: 0; table-layout: fixed; }
   .ms-prose .re-lab :is(td,th) {
     padding: 8px var(--pad); vertical-align: middle; text-align: start;
@@ -64,9 +72,9 @@ export const styles = `@layer site-components {
   }
   .ms-prose .re-lab th:first-child { width: 29%; color: var(--ms-ink-muted); font-size: 13px; }
   .ms-prose .re-lab thead th { font-weight: 650; }
-  .re-lab tr > :last-child { border-inline-start: 1px solid var(--ms-hairline); background: var(--ms-accent-subtle); }
+  .re-lab tr > :last-child { border-inline-start: 1px solid var(--ms-hairline); }
   .ms-prose .re-lab td[data-changed=true] {
-    color: var(--ms-accent); font-weight: 670; box-shadow: inset 3px 0 currentColor;
+    background: var(--ms-accent-subtle); color: var(--ms-accent); font-weight: 670; box-shadow: inset 3px 0 currentColor;
   }
   .re-result td code { font-size: 15px; font-weight: 640; }
   .re-timer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
@@ -80,6 +88,7 @@ export const styles = `@layer site-components {
   }
   .re-paths dt { color: var(--ms-ink-muted); font-weight: 570; }
   .re-paths dd { margin: 0; }
+  .re-arrow { font: 550 15px/1 var(--ms-font); }
   .re-actions { justify-content: start; border-block-start: 1px solid var(--ms-hairline); }
   .re-actions button { border: 1px solid var(--ms-ink-muted); }
   .re-actions [data-command=send] { color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent); }
@@ -88,16 +97,17 @@ export const styles = `@layer site-components {
   .re-probe strong { display: inline-block; }
   .re-probe { text-wrap: balance; padding: 10px var(--pad); color: var(--ms-accent); background: var(--ms-accent-subtle); }
   .re-error { display: grid; padding: var(--pad); gap: 5px; }
-  .re-error strong { color: var(--ms-warn); font-size: 15px; margin-block-start: 12px; }
-  .re-error :is(strong,code) { text-wrap: balance; }
-  .re-error code + div { margin-block-start: 10px; }
+  .re-diagnostic { display: grid; gap: 5px; margin-block-start: 12px; }
+  .re-diagnostic strong code { color: var(--ms-warn); font-weight: 700; }
+  .re-diagnostic :is(strong,span) { white-space: nowrap; }
+  .re-diagnostic code + div { margin-block-start: 10px; }
   .re-saved code { margin-inline-start: .5em; }
   @container reentry (width < 650px) {
     .re-bar, .re-actions { padding: 10px; gap: 6px; }
     .re-lab button { min-block-size: 34px; }
-    .re-result tr[data-field=Active] td { font-size: 12px; }
+    .ms-prose .re-result thead tr th:first-child { text-align: center; padding-block: 4px; background: var(--ms-well); }
     .re-rule, .re-probe { padding-block: 7px; }
-    .re-result tr[data-field=Active] td { text-wrap: balance; }
+    .ms-prose .re-result tr[data-field=Active] td { font-size: 12px; text-wrap: balance; }
     .re-bar > * { flex-basis: 100%; }
     .re-switch .re-choices { flex: 1; }
     .re-choices button { min-inline-size: 0; padding-inline: 6px; }
@@ -122,7 +132,9 @@ export const styles = `@layer site-components {
     .ms-prose .re-result :is(th,td) { padding-inline: 8px; }
     .re-actions button { font-size: 12px; padding-inline: 5px; }
     .re-rule { padding-inline: 8px; }
-    .re-timer { gap: 1px 4px; }
+    .re-timer { gap: 4px 6px; padding-block: 3px; }
+    .re-error { padding-inline: 8px; }
+    .re-diagnostic code { font-size: 12px; }
     .re-timer > span { font-size: 12px; }
     .re-paths { padding: 6px 8px; gap: 4px 6px; }
     .re-actions { gap: 5px; }
@@ -130,12 +142,15 @@ export const styles = `@layer site-components {
     .re-rule code { font-size: 12px; }
   }
   @media (forced-colors: active) {
+    .re-lab { --ms-accent: CanvasText; --ms-accent-subtle: Canvas; }
     .ms-prose a, .ms-pagination a { color: LinkText; background: Canvas; text-decoration: underline; }
-    .re-lab button, .re-actions [data-command=send] { forced-color-adjust: none; color: ButtonText; background: ButtonFace; border-color: ButtonText; }
+    .re-lab button { forced-color-adjust: none; color: ButtonText; background: ButtonFace; border-color: ButtonText; }
     .re-lab button:disabled { forced-color-adjust: none; color: CanvasText; background: Canvas; border-style: dashed; }
-    .re-lab button[aria-pressed=true] { forced-color-adjust: none; color: HighlightText; background: Highlight; text-decoration: underline; }
+    .re-lab .re-switch button:disabled { color: CanvasText; background: Canvas; border-color: GrayText; }
+    .re-error { border-inline-start: 3px solid CanvasText; }
+    .re-actions [data-command=send], .re-lab button:enabled[aria-pressed=true] { forced-color-adjust: none; color: HighlightText; background: Highlight; text-decoration: underline; }
     .re-lab button:focus-visible { outline-color: CanvasText; }
-    .re-lab td[data-changed=true] { border-inline-start: 3px solid CanvasText; }
+    .ms-prose .re-lab td[data-changed=true] { border-inline-start: 3px solid CanvasText; }
     .re-track { forced-color-adjust: none; background: Canvas; outline: 1px solid CanvasText; }
     .re-track span { background: CanvasText; }
     .re-probe { border-block-start: 1px solid CanvasText; }

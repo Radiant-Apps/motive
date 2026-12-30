@@ -43,6 +43,8 @@ describe("Playground instructions", () => {
     const item = catalog.getPlaygroundExample(id)!
     expect(item.beatId).toBeUndefined()
     expect(item.lessonId).toBe("events-and-transitions/reenter")
+    expect(item.lessonAnchor).toBe(id === "reenter-01" ? "beat-1" : "beat-2")
+    expect(catalog.sourceIdentities[id]).toBeTruthy()
     expect(item.summary).toContain("Send SaveDraft and then SelectProfile")
     const { initial, send } = session(item.sourceCode)
     send("SaveDraft", { draft: "Q3 plan" })
