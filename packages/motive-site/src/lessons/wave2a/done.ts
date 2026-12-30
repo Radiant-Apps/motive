@@ -188,7 +188,7 @@ export class Completed extends State.Done<Completed>()("Completed", Schema.Strin
           items: [
             {
               detail:
-                "**Missing handler** (`StateCompletionNeedsHandler`). Select **Omit handler** to see why TypeScript and `Statechart.make` reject `Publishing`. A nested state that can finish needs an unconditional handler on itself or a guaranteed active ancestor. A guarded rule alone leaves a gap. Regions whose parent `Parallel` can collect all outcomes are exempt.",
+                "**Missing handler** (`StateCompletionNeedsHandler`). Select **Omit handler** to see why TypeScript and `Statechart.make` reject `Publishing`. A nested state that can finish needs an unconditional handler guaranteed to be active when it finishes. A guarded rule alone leaves a gap. Regions whose parent `Parallel` can collect all outcomes are exempt.",
             },
             {
               detail:
