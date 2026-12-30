@@ -18,7 +18,7 @@ import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
 import * as retained from "./fixtures/spawn02.js"
 import * as retired from "./fixtures/spawn03.js"
-import * as artwork from "../src/lessons/wave2c/charts/named02.js"
+import { namedOccurrences } from "../src/lessons/wave2c/namedOccurrences.js"
 import * as identity from "../src/lessons/wave2c/charts/identity03.js"
 import * as queue from "../src/lessons/wave2c/charts/epochs02.js"
 import * as rollout from "../src/lessons/wave2c/charts/regions03.js"
@@ -78,7 +78,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(27)
+  expect(programs).toHaveLength(25)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -147,10 +147,22 @@ it.each(["typescript-ts6", "typescript"])(
       modeledErrorAndDefect,
       childDefect,
       fixedFamilies,
+      namedOccurrences,
     ])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
+          if (
+            lesson === namedOccurrences.lesson &&
+            !block.filename &&
+            blocks.some(
+              (full) =>
+                full._tag === "Code" &&
+                full.filename === "asset-release.ts" &&
+                full.code.includes(block.code),
+            )
+          )
+            continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
@@ -324,21 +336,6 @@ for (const [m, status] of [
   })
 }
 
-it.each(["hero", "thumbnail"])("settles %s first and restarts only its owner", (first) => {
-  const run = start("named02")
-  const second = first === "hero" ? "thumbnail" : "hero"
-  const initial = run.snapshot()
-  const other = second === "hero" ? "Hero" : "Thumbnail"
-  const own = first === "hero" ? "Hero" : "Thumbnail"
-  expect(valueOf(run.dispatch(first), other + " ref")).toBe(valueOf(initial, other + " ref"))
-  expect(valueOf(run.dispatch(second), own)).toBe(first + ".png")
-  const restarted = run.dispatch("restart" + own)
-  expect(valueOf(restarted, own)).toBe("Running")
-  expect(valueOf(restarted, own + " ref")).not.toBe(valueOf(initial, own + " ref"))
-  expect(valueOf(restarted, other)).toBe(second + ".png")
-  expect(valueOf(run.dispatch(first), own)).toBe(first + ".png")
-})
-
 it("fences the retired guide by its generation while keeping the logical key", () => {
   const run = start("identity03")
   const first = run.snapshot()
@@ -422,28 +419,6 @@ function waitFor(
     Effect.map((row) => Option.getOrThrow(row).snapshot),
   )
 }
-
-it("runs both named sites through one live renderer", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      yield* artwork.ArtworkChart.register(artwork.bindings)
-      const client = (yield* artwork.ArtworkChart.client)(Statechart.id("live"))
-      yield* client.start()
-      const first = yield* waitFor(engine, "Artwork", (frame) => !frame.activities.length)
-      expect(Option.getOrThrow(first.at(artwork.Hero)).file).toBe("hero.png")
-      expect(Option.getOrThrow(first.at(artwork.Preview)).file).toBe("thumbnail.png")
-      yield* client.send.RestartThumbnail()
-      const next = yield* waitFor(
-        engine,
-        "Artwork",
-        (frame) => frame.seq > first.seq && !frame.activities.length,
-      )
-      expect(Option.getOrThrow(next.at(artwork.Preview)).file).toBe("thumbnail.png")
-      expect(next.seq).toBe(first.seq + 2)
-    }),
-  )
-})
 
 it("controls a live keyed watcher without replacing its admitted input", async () => {
   await inMemory(

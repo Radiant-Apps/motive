@@ -21,6 +21,7 @@ import { childDefect } from "./supervision/childDefect.js"
 import { defectDispositions } from "./supervision/defectDispositions.js"
 import { retryPolicies } from "./supervision/retryPolicies.js"
 import { childChartsAndSpawn } from "./wave2c/childChartsAndSpawn.js"
+import { namedOccurrences } from "./wave2c/namedOccurrences.js"
 import { fixedFamilies } from "./wave2c/fixedFamilies.js"
 import { dynamicFamilies } from "./wave2c/dynamicFamilies.js"
 import { wave2cLessons } from "./wave2c/index.js"
@@ -52,6 +53,7 @@ const publications = [
   modeledErrorAndDefect,
   childDefect,
   retryPolicies,
+  namedOccurrences,
   fixedFamilies,
   defectDispositions,
   dynamicFamilies,

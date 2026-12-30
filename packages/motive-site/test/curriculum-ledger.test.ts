@@ -91,7 +91,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["supervision/causes-and-defect-channels", 2],
   ["supervision/retry-policies-and-exhaustion", 0],
   ["supervision/required-and-optional-defect-dispositions", 0],
-  ["multiplicity/named-occurrences", 2],
+  ["multiplicity/named-occurrences", 0],
   ["multiplicity/fixed-families", 0],
   ["multiplicity/dynamic-families", 0],
   ["multiplicity/keys-and-incarnation-identity", 3],

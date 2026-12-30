@@ -7401,6 +7401,140 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async namedOccurrences({ ui, chrome }) {
+    const dual = '[data-explorable="dualOccurrenceLab"]'
+    const probe = '[data-explorable="occurrenceProbeLab"]'
+    const ready = () =>
+      ui.wait(get(dual + ' [aria-busy="false"]') + " && " + get(dual + " [data-site]") + " !== null")
+    const fire = async (command: string) => {
+      await ui.click(dual + ' [data-command="' + command + '"]')
+      await ready()
+    }
+    const refs = () => ui.evaluate(all(dual + " [data-ref]") + ".map(el => el.dataset.ref)")
+    const choose = async (id: string, text: string, group = false) => {
+      const row = group ? ".no-groups" : ".no-presets"
+      await ui.click(probe + " " + row + ' [data-command="' + id + '"]')
+      await ui.wait(
+        get(probe + ' [data-probe="' + id + '"]') + "?.textContent.includes(" + JSON.stringify(text) + ")",
+      )
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light"]) {
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/multiplicity/named-occurrences")
+        await ready()
+        await ui.evaluate("document.fonts.ready.then(() => true)")
+        const prefix = "named-" + width + "-" + theme + "-"
+        const picture = async (name: string, selector: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center", behavior:"instant"})')
+          await ui.frames()
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.capture(prefix + name, width, height)
+        }
+        assert.equal(
+          await ui.evaluate(get('[data-lesson="multiplicity/named-occurrences"]') + ".dataset.polarity"),
+          theme,
+        )
+        assert.equal(
+          await ui.evaluate(
+            get("#two-mounts-one-handler figure") + ".getBoundingClientRect().bottom < innerHeight",
+          ),
+          true,
+        )
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all(".ms-table-scroll") +
+              ".every(el => el.clientWidth <= 768 && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.closest('section').getBoundingClientRect().right + 1)",
+          ),
+          true,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all(".no-instrument button") + ".every(el => el.offsetHeight >= 24 && el.offsetWidth >= 24)",
+          ),
+          true,
+        )
+        const hero = await ui.rect(dual + ' [data-site="Hero"]')
+        const thumbnail = await ui.rect(dual + ' [data-site="Thumbnail"]')
+        if (width === 1440) assert.equal(hero.top, thumbnail.top)
+        else assert(hero.bottom <= thumbnail.top)
+        await ui.capture(prefix + "full", undefined, undefined, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: await ui.evaluate("document.documentElement.scrollHeight"),
+          scale: 1,
+        })
+        const before = await refs()
+        await fire("Fail:Thumbnail")
+        assert.deepEqual(await refs(), before)
+        assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] [data-attempt]'), "2 / 2")
+        assert.equal(await read(ui, dual + ' [data-site="Hero"] [data-attempt]'), "1 / 3")
+        await fire("Fail:Thumbnail")
+        assert.match(await read(ui, dual), /thumbnailWarning.*thumbnail unavailable/su)
+        assert.equal(await read(ui, dual + " .no-count"), "3 invocations")
+        await picture("warning", width === 390 ? dual + " .no-cards" : dual)
+        await fire("Resolve:Hero")
+        assert.equal(await read(ui, dual + " [data-phase]"), "Ready")
+        await fire("Reset")
+        await fire("Fail:Hero")
+        const old = await refs()
+        await fire("Reenter")
+        const fresh = await refs()
+        assert.notEqual(fresh[0], old[0])
+        assert.notEqual(fresh[1], old[1])
+        assert.equal(await read(ui, dual + ' [data-site="Hero"] [data-attempt]'), "1 / 3")
+        await fire("Resolve:Thumbnail")
+        await fire("Fail:Hero")
+        await fire("Fail:Hero")
+        await fire("Fail:Hero")
+        assert.equal(await read(ui, dual + " [data-phase]"), "Failed")
+        assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] .no-status'), "Done")
+        await choose("reserved", "OccurrenceNameReserved")
+        assert.match(await read(ui, probe + " [role=status]"), /InvalidOccurrenceName/u)
+        await picture("reserved", probe)
+        await choose("empty", "InvalidOccurrenceName")
+        await choose("dotted", "InvalidOccurrenceName")
+        await choose("pool", "ResourceNameReserved")
+        await choose("poolDot", "InvalidResourceName")
+        await choose("child", "DuplicateOccurrence", true)
+        await choose("timer", "/Timer/Audit")
+        assert.match(await read(ui, probe + " [role=status]"), /\/Activity\/Audit/u)
+        await picture("timer", probe)
+        await choose("resource", "/Provider/Audit")
+        await choose("reuse", "OccurrenceMountsAtMostOnce", true)
+        await choose("distinct", "Review/Activity/Check")
+        await choose("spread", "InvalidOccurrence")
+        await choose("spreadPool", "ResourceSiteRequired")
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    await ui.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ],
+    })
+    const selected = probe + ' .no-presets [aria-pressed="true"]'
+    await ui.evaluate(get(selected) + ".focus()")
+    await ui.key("Tab", 8)
+    await ui.key("Enter")
+    await ui.wait(get(probe + ' [data-violation="InvalidOccurrence"]') + " !== null")
+    assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid")
+    assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).transitionDuration"), "0s")
+    return { exceptions: chrome.exceptions }
+  },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'
     const timing = '[data-explorable="entry-timing"]'
