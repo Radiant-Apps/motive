@@ -42,6 +42,7 @@ function blockView<Msg>(
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "lint/overview" ||
       lessonId === "observability/explorer" ||
+      lessonId === "recipes/build-a-machine" ||
       lessonId === "recipes/nested-routing"
     )
       return renderInline(h, text, "identifiers")
@@ -203,6 +204,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                   lesson.id !== "time/timer-done" &&
                   lesson.id !== "multiplicity/fixed-families" &&
                   lesson.id !== "operations/incidents-and-parking" &&
+                  lesson.id !== "recipes/build-a-machine" &&
                   lesson.id !== "observability/inspect-an-instance" &&
                   lesson.id !== "observability/explorer" &&
                   lesson.id !== "recursive-systems/mutually-recursive-groups" &&

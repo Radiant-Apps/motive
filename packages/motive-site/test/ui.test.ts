@@ -701,6 +701,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
         lesson.id === "understand/determinism-canonical-ir-and-identity" ||
         lesson.id === "understand/scxml-conformance" ||
         lesson.id === "understand/laws" ||
+        lesson.id === "recipes/build-a-machine" ||
         (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
         ? undefined
         : sectionTitle,

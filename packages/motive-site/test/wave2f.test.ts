@@ -37,7 +37,6 @@ import { sources } from "../src/lessons/wave2f/sources.js"
 import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
 import { ReceiverChart } from "../src/demos/eventsSelection/receiver.js"
 import { SwitchRuntime } from "../src/lessons/wave2f/switchRuntime.js"
-import { rehearsal } from "../src/lessons/wave2f/charts/host.js"
 
 const root = join(import.meta.dirname, "../src/lessons/wave2f")
 const workspace = join(import.meta.dirname, "../../..")
@@ -93,7 +92,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 2, 0, 0, 2, 2, 0]
+const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 0, 0, 0, 2, 2, 0]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -110,12 +109,9 @@ it("publishes all nineteen pages in curriculum order with nine reserved story ID
       ),
     ),
   )
-  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([
-    "build-a-machine-02",
-    "views-and-rpc-02",
-  ])
+  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual(["views-and-rpc-02"])
   expect(new Set(examples.map((e) => e.sourceCode))).toEqual(
-    new Set([...Object.values(sources), hostSource]),
+    new Set([...Object.values(sources).filter((source) => source !== sources.switch), hostSource]),
   )
 })
 
@@ -180,7 +176,6 @@ it("keeps memory scopes isolated and repeats a start without publishing", () => 
   expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
   expect(pair.snapshot().seq).toBe(1)
   expect(valueOf(runtime("introduction-05").dispatch("Paint"), "East now")).toBe("pine #2")
-  expect(Effect.runSync(rehearsal).outcome).toBe("Started")
 })
 
 it.each(["introduction-05", "introduction-06"])("repaints only east in %s", (id) => {
@@ -204,8 +199,9 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   const page = await Effect.runPromise(HtmlServer.renderToHtml(SiteApp, { catalog, initialRoute }))
   expect(page.failures).toEqual([])
   const dom = new DOMParser().parseFromString(page.html, "text/html")
-  const links = Array.from(dom.querySelectorAll("#scale td a"), (a) => a.getAttribute("href")!)
-  expect(links).toHaveLength(10)
+  const links = Array.from(dom.querySelectorAll("#footprint td a"), (a) => a.getAttribute("href")!)
+  expect(dom.querySelectorAll("#footprint tbody tr")).toHaveLength(15)
+  expect(links).toContain("/workbench?scenario=ticket")
   const guides = catalog.lessons.map(({ sectionId, slug }) => "/docs/" + sectionId + "/" + slug)
   for (const href of links.filter((path) => path.startsWith("/docs/"))) {
     expect(guides).toContain(href)

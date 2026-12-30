@@ -485,6 +485,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "motive-rpc/dist/http",
     "motive-workbench/dist/Scrubber",
     "motive-alchemy/dist/index",
+    "motive-alchemy/dist/node",
     "motive-alchemy/dist/sandbox",
   ].map((name) => join(workspace, "packages", name + ".d.ts"))
   const aliases = new Map(
@@ -492,6 +493,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
       ["motive-rpc/dist/http", "ViewHttpApi"],
       ["motive-workbench/dist/Scrubber", "Scrubber"],
       ["motive-alchemy/dist/index", "Motive"],
+      ["motive-alchemy/dist/node", "Node"],
       ["motive-alchemy/dist/sandbox", "Sandbox"],
     ].map(([file, name]) => [join(workspace, "packages", file + ".d.ts"), name]),
   )
@@ -527,6 +529,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     if (!mod) throw Error("Missing declaration " + file)
     const alias = aliases.get(file)
     if (alias) add(alias, mod)
+    if (alias === "Motive") add("MotiveAlchemy", mod)
     for (const symbol of checker.getExportsOfModule(mod)) add(symbol.name, symbol)
   }
   function member(symbol: ts.Symbol, key: string) {

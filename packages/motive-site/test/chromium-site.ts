@@ -1814,11 +1814,26 @@ async function checkWorkbenchLink(ui: UI, path: string) {
               ["Open Workbench →", "/workbench?scenario=ticket", "Open Ticket in Workbench"],
               ["Ticket Workbench", "/workbench?scenario=ticket", null],
             ]
-          : expected.map((id) => [
-              "Open Workbench →",
-              id ? "/workbench?scenario=" + id : "/workbench",
-              id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
-            ]),
+          : lesson === "recipes/build-a-machine"
+            ? [
+                ["Workbench ↗", "/workbench?scenario=ticket", null],
+                ["Incident", "/workbench?scenario=incident", null],
+                ["Ticket", "/workbench?scenario=ticket", null],
+                ["Desk", "/workbench?scenario=desk", null],
+                ["Lost Reply", "/workbench?scenario=send", null],
+                ["Workbench", "/workbench?scenario=ticket", null],
+                ["Incident SLA", "/workbench?scenario=incident", null],
+                ["Workbench", "/workbench?scenario=incident", null],
+                ["Review Desk", "/workbench?scenario=desk", null],
+                ["Workbench", "/workbench?scenario=desk", null],
+                ["Lost Reply", "/workbench?scenario=send", null],
+                ["Workbench", "/workbench?scenario=send", null],
+              ]
+            : expected.map((id) => [
+                "Open Workbench →",
+                id ? "/workbench?scenario=" + id : "/workbench",
+                id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
+              ]),
       path,
     )
   })
@@ -5626,7 +5641,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     )
     for (const path of [
       "/docs/data-and-queries/query-gen",
-      "/docs/recipes/build-a-machine",
+      "/docs/understand/macrostep",
       "/docs/supervision/causes-and-defect-channels",
       "/docs/time/timers-and-arm",
     ]) {
