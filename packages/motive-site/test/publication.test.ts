@@ -54,7 +54,7 @@ it("publishes modeled errors at Cause paths and redacts a dying handler", () => 
   ])
   expect(b.status).toBe("Publishing")
   b.dispatch("settle")
-  expect(b.issuing?.result).toBe("Error · evidence-1")
+  expect(b.issuing?.result).toBe("Error · rejection-1")
   const died = start("error", "die")
   expect(died.store.log).toEqual(["Effect.die → ActivityHandlerDefect", "IssueToken.Defect"])
   expect(died.duties).toEqual([])

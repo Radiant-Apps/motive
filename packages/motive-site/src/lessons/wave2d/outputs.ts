@@ -12,7 +12,7 @@ const { lesson } = defineLesson({
   title: "Durable Publication with Resource.Output",
   pageLayout: "reference",
   examplePrefix: prefix,
-  deck: "Your Activity just signed a token. How do you keep the bytes out of the checkpoint and still publish the token if the runner crashes?",
+  deck: "Your Activity just signed a token. How do you keep the bytes out of the checkpoint and still publish the token if the process crashes?",
   summary:
     "Stage private material, commit the keys and confirm each publication before delivering Done or Error.",
   keywords: ["publication", "manifest", "token evidence", "settlement", "recovery", "staging", "redrive"],
@@ -35,7 +35,7 @@ const { lesson } = defineLesson({
   beats: [],
   exercises: [],
   opening: [
-    "Suppose `IssueToken` writes the token straight to a visible store. If the runner dies before the state machine records the result, someone can already use the token. A new runner can still see `IssueToken` running and issue it again.",
+    "Suppose `IssueToken` writes the token straight to a visible store. If the process crashes before the state machine records the result, someone can already use the token. On recovery, Motive can still see `IssueToken` running and issue the token again.",
     "With `Resource.Output`, the handler returns **material** to a provider. The provider stages it privately and returns a **key**. Once the state machine commits the list of keys, called the **manifest**, the provider owes publication.",
   ],
   proseSections: [
@@ -45,7 +45,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "In `Session`, the `Issuing` state mounts `EvidenceStore` and invokes `IssueToken`. We’ll keep two pieces of evidence so you can see what happens when only one reply makes it back.",
+          text: "In `Session`, the `Issuing` state mounts `EvidenceStore` and invokes `IssueToken`. The handler returns the signed token in `evidence` and a second copy in `audit` by default.",
         },
         {
           _tag: "Code",
@@ -61,7 +61,7 @@ const { lesson } = defineLesson({
           rows: [
             [
               "Handler · `Resource.HandlerSchemaOf`",
-              'The handler returns `{ rawToken: "signed-payload" }` in the `evidence` field. If you omit `material`, it defaults to `resource`.',
+              'The material is `{ rawToken: "signed-payload" }`. If you omit `material`, it defaults to `resource`.',
             ],
             [
               "Checkpoint · `Resource.DurableSchemaOf`",
@@ -71,7 +71,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Even without an explicit `error` schema, `IssueToken.Error` can receive `PreparationFailed` or `Resource.PublicationRefused(TokenEvidence)`. The latter tells you whether the request was `Unauthorized` or the provider was `Closed`. Putting an output marker in an input gives `ResourceMarkerWrongDirection`.",
+          text: "Even without an explicit `error` schema, `IssueToken.Error` can receive `PreparationFailed` or `Resource.PublicationRefused(TokenEvidence)`. The latter tells you whether the request was `Unauthorized` or the provider was `Closed`.",
         },
       ],
     },
@@ -99,18 +99,16 @@ const { lesson } = defineLesson({
           text: "For each output, Motive calls `prepare` with the material, path and grant. Your provider stages the bytes under `(grant.id, path)` and returns a key. Motive checks that key against the schema and encodes it with the provider’s codec.",
         },
         {
-          _tag: "Table",
-          headers: ["Before commit", "After commit"],
-          rows: [
-            [
-              "Only the store knows what it staged. If the attempt fails or gets cancelled, `abandon` clears the whole grant.",
-              'The checkpoint holds the outcome with keys and the manifest. Recovery replays `settle` with `_tag: "Publish"` for outstanding paths.',
-            ],
-          ],
+          _tag: "Paragraph",
+          text: "**Before commit**, only the provider knows what it staged. If the attempt fails or gets cancelled, Motive calls `abandon` once for the grant.",
         },
         {
           _tag: "Paragraph",
-          text: "One `Publish` step changes the Activity from `Running` to `Publishing`, releases any input grants and schedules a settlement for each path. An empty collection such as `{ created: [] }` has nothing to publish. It takes the ordinary `Outcome` path and skips all three hooks.",
+          text: '**At commit**, Motive saves the outcome with its keys and the manifest. The same step moves the Activity from `Running` to `Publishing`, releases any input grants and schedules a call to `settle` with `_tag: "Publish"` for each path.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "**After commit**, recovery repeats `settle` for each unconfirmed path. If the handler returned an empty collection such as `{ created: [] }`, there are no paths to publish. Motive delivers the result without calling `prepare`, `abandon` or `settle`.",
         },
       ],
     },
@@ -120,7 +118,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Try **Before commit**. Motive visits the fields in key order, so `audit` stages first. Now let `prepare` fail on `evidence`. The store has a staged row, but the state machine never got a complete list of keys. What could it ask the store to delete?",
+          text: "Try [Before commit](#publication-failure) in the lab. Motive visits the fields in key order, so `audit` stages first. Now let `prepare` fail on `evidence`. The store has a staged row, but the state machine never got a complete list of keys. What could it ask the store to delete?",
         },
         {
           _tag: "Paragraph",
@@ -136,12 +134,17 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Motive can now deliver `PreparationFailed` to `IssueToken.Error` or retry with a fresh grant. It never tries to prepare the preparation error. A crash alone can leave the same attempt running. The crash control restores the checkpoint and sends `Leave` to cancel that attempt.",
+          text: "Motive can now deliver `PreparationFailed` to `IssueToken.Error` or retry with a fresh grant. It never tries to prepare the preparation error. If the process crashes before commit, Motive can repeat `prepare` with the same grant and path. Reuse the staged row on a repeat call. Sending `Leave` after recovery cancels the attempt and triggers `abandon`.",
         },
-        { _tag: "Subheading", text: "What if both paths have the same key?" },
+      ],
+    },
+    {
+      id: "same-key",
+      heading: "What if both paths have the same key?",
+      blocks: [
         {
           _tag: "Paragraph",
-          text: "Once the manifest commits, each `settle` promotes only its own staged row. A `Published` reply identifies the provider, path and `keyId`. Repeat the first confirmation. The kernel returns `Duplicate`, and `IssueToken` stays in `Publishing` until `audit` confirms too.",
+          text: "In [Happy path](#publication-success), keep **Keys: Same** and confirm `evidence` twice. Motive matches each reply by provider, path and key. The second reply for `evidence` is a `Duplicate`. Even though `audit` has the same key, `IssueToken` stays in `Publishing` until the store confirms `audit` too.",
         },
         {
           _tag: "Paragraph",
@@ -149,7 +152,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Inspect the [two output fields in the Playground](/playground?example=durable-publication-with-resource-output-02).",
+          text: "Inspect the [two output fields in the Playground](/playground?example=durable-publication-with-resource-output-02). All three legacy Playground helpers delete only the supplied path on `abandon`. Motive passes `path: []`, so cancellation leaves staged rows behind. For production cleanup, follow [store.ts](#beat-2) and clear every path on the grant.",
         },
       ],
     },
@@ -159,7 +162,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Suppose a denial needs a signed receipt of its own. In **Error or defect**, prepare the rejection. The paths are now relative to the Effect `Cause`. Both `["cause", 0, "rejection"]` and `["cause", 0, "audit"]` belong to the first failure reason. Each additional `Fail` keeps its own index.',
+          text: 'Suppose a denial needs a signed receipt of its own. In [Error or defect](#publication-error), prepare the rejection. The paths are now relative to the Effect `Cause`. Both `["cause", 0, "rejection"]` and `["cause", 0, "audit"]` belong to the first failure reason. Each additional `Fail` keeps its own index.',
         },
         {
           _tag: "Paragraph",
@@ -167,11 +170,11 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Now reset and throw a defect with `Effect.die`. Even with a `Fail` in the same cause, the host skips preparation and redacts the output-bearing failure before routing `IssueToken.Defect`. The driver rejects a defect paired with output keys as `DefectCannotCarryOutputs`.",
+          text: "Now reset and throw a defect with `Effect.die`. Even with a `Fail` in the same cause, Motive skips preparation and redacts the output-bearing failure before routing `IssueToken.Defect`. Pairing a defect with output keys gives `DefectCannotCarryOutputs`.",
         },
         {
           _tag: "Paragraph",
-          text: "Try the [single rejection receipt in the Playground](/playground?example=durable-publication-with-resource-output-01).",
+          text: "Try the [single rejection receipt in the Playground](/playground?example=durable-publication-with-resource-output-01). Its `abandon` deletes only one path. Use [store.ts](#beat-2) for grant-wide cleanup.",
         },
       ],
     },
@@ -181,7 +184,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "In **Lost reply**, settle `evidence` and drop the reply. The token is already visible. The checkpoint still says `Publishing`. Recovery replays the very same settlement, with the same `commit.id` and `order`. It skips the handler, `prepare` and `abandon`.",
+          text: "In [Lost reply](#publication-lost), settle `evidence` and drop the reply. The token is already visible. The checkpoint still says `Publishing`. Recovery replays the very same settlement, with the same `commit.id` and `order`. It skips the handler, `prepare` and `abandon`.",
         },
         {
           _tag: "Paragraph",
@@ -191,10 +194,15 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: "An older decision can still arrive after a newer one with a different ID. If your store overwrites values or reuses deleted keys, check the provider’s increasing `order` with [Resource.orderedSettlement](/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order).",
         },
-        { _tag: "Subheading", text: "Leaving while audit is still due" },
+      ],
+    },
+    {
+      id: "owner-exit",
+      heading: "Leaving while audit is still due",
+      blocks: [
         {
           _tag: "Paragraph",
-          text: "Try **Owner exit**. Confirm `evidence`, then send `Leave`. The state machine moves to `Closed`, the provider closes to new requests and `IssueToken` retires. Who still owes the audit record?",
+          text: "Try [Owner exit](#publication-leave) in the lab. Confirm `evidence`, then send `Leave`. The state machine moves to `Closed`, the provider closes to new requests and `IssueToken` retires. Who still owes the audit record?",
         },
         {
           _tag: "Paragraph",
@@ -202,7 +210,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Send [Leave in the Playground](/playground?example=durable-publication-with-resource-output-03) to inspect the change of state.",
+          text: "Send [Leave in the Playground](/playground?example=durable-publication-with-resource-output-03) to inspect the change of state. Its `abandon` deletes only one path, so staged rows survive cancellation. Follow [store.ts](#beat-2) to clear the whole grant.",
         },
       ],
     },
@@ -247,6 +255,9 @@ export const outputs: PublishedLesson = {
     },
   ].map((example, index) => ({
     ...example,
+    summary:
+      example.summary +
+      " This legacy helper deletes only one path on abandon. Motive passes an empty path, so staged rows remain. For production cleanup, clear the whole grant as in the lesson’s store.ts.",
     id: prefix + "-0" + (index + 1),
     lessonId: lesson.id,
     lessonAnchor: "beat-" + (index + 1),

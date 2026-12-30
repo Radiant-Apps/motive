@@ -50,6 +50,8 @@ describe("Playground instructions", () => {
       mode: "browser",
       filename: slug + ".ts",
     })
+    expect(item.summary).toContain("only one path on abandon")
+    expect(item.summary).toContain("clear the whole grant as in the lesson’s store.ts")
     const { initial, send } = session(source(id))
     expect(initial.activePaths).toContain(index === 3 ? "Issuing" : "")
     const after = index === 3 ? send("Leave") : initial

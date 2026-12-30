@@ -933,6 +933,8 @@ it("adopts one publication lab and resets staged work when switching scenarios",
   expect(host.querySelectorAll(lab)).toHaveLength(1)
   for (const anchor of ["output-boundary", "beat-1", "beat-2", "beat-3"])
     expect(host.querySelectorAll("article #" + anchor)).toHaveLength(1)
+  expect(get("#same-key > h2").textContent).toBe("What if both paths have the same key?")
+  expect(get("#owner-exit > h2").textContent).toBe("Leaving while audit is still due")
   const prose = get(".ms-prose").cloneNode(true) as HTMLElement
   for (const node of prose.querySelectorAll("pre,code")) node.remove()
   expect(prose.textContent).not.toMatch(/statechart|\u2014/iu)

@@ -8034,8 +8034,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       "publish-token",
       "output-boundary",
       "beat-2",
+      "same-key",
       "beat-1",
       "beat-3",
+      "owner-exit",
       "manual-publication",
     ]
     for (const [width, height] of [
@@ -8113,17 +8115,48 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await capture(id + "-expanded", fold)
           await press(ui, fold + " summary")
         }
+        if (width === 1440)
+          assert.deepEqual(
+            await ui.evaluate(
+              all("#material-and-keys td code") +
+                ".filter(el=>new Set([...el.getClientRects()].map(r=>r.top)).size>1).map(el=>el.textContent)",
+            ),
+            [],
+          )
         let revision = 0
+        const resetPosition = () =>
+          ui.evaluate(`(() => {
+            const box = ${get(lab)}.getBoundingClientRect()
+            const reset = ${get(lab + " [data-command=reset]")}.getBoundingClientRect()
+            return [Math.round(box.right-reset.right),Math.round(reset.top-box.top)]
+          })()`)
+        const origin = await resetPosition()
+        const introductions = new Set<string>()
+        const jump = async (id: string) => {
+          await press(ui, 'article a[href="#publication-' + id + '"]')
+          await ui.wait(get(lab) + ".dataset.revision===" + JSON.stringify(String(++revision)))
+          await ui.wait(`(() => {
+            const lab = ${get(lab)}
+            const tab = ${get("#publication-" + id)}
+            const top = lab.getBoundingClientRect().top
+            return document.activeElement === tab && tab.getAttribute("aria-pressed")==="true" &&
+              top >= 0 && top < 160
+          })()`)
+          introductions.add(await read(ui, ".pub-rule"))
+        }
         const act = async (id: string, state: string, proof: string) => {
           await press(ui, lab + ' [data-command="' + id + '"]')
           await ui.wait(get(lab) + ".dataset.revision===" + JSON.stringify(String(++revision)))
           assert((await read(ui, lab)).includes(proof), state + " " + (await read(ui, lab)))
           assert.equal(await read(ui, ".pub-scan"), "rawToken in checkpoint: 0")
+          assert.deepEqual(await resetPosition(), origin, state)
           await capture(state)
         }
+        await jump("success")
         await capture("ready")
         await act("prepare", "staged", "signed-payload")
         await act("commit", "committed", "Publishing")
+        assert.match(await read(ui, ".pub-manifest"), /audit.*evidence →/su)
         await press(ui, lab + " summary")
         await capture("identities")
         await press(ui, lab + " summary")
@@ -8131,31 +8164,39 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await act("duplicate", "duplicate", "Duplicate")
         await act("settle", "done", "Done · evidence-1")
         await act("reset", "reset", "Running")
-        await act("keys", "distinct", "Distinct keys")
+        await act("keys", "distinct", "Keys: Distinct")
         await act("prepare", "distinct-staged", "signed-audit")
         await act("commit", "distinct-commit", "evidence-2")
         await act("settle", "distinct-partial", "Publishing")
         await act("settle", "distinct-done", "Done · evidence-1")
-        await act("failure", "failure", "Prepare audit")
+        assert.equal(await read(ui, lab + " [data-command=keys]:disabled"), "Keys: Distinct")
+        await jump("failure")
+        await capture("failure")
         await act("prepare", "audit", "signed-payload")
         await act("fail", "abandon", "Error · PreparationFailed")
         await act("reset", "failure-reset", "Running")
         await act("prepare", "before-crash", "signed-payload")
         await act("crash", "crash", "abandon(path: [])")
-        await act("error", "error", "Throw defect")
+        await jump("error")
+        await capture("error")
         await act("prepare", "rejection", "cause.0.rejection")
         await act("commit", "error-commit", "Publishing")
         await act("settle", "error-partial", "Publishing")
-        await act("settle", "error-delivered", "Error · evidence-1")
+        assert.match(await read(ui, ".pub-rule"), /cause\.0\.audit/u)
+        await act("settle", "error-delivered", "Error · rejection-1")
+        assert.match(await read(ui, ".pub-rule"), /IssueToken\.Error received the rejection key/u)
         await act("reset", "error-reset", "Running")
         await act("die", "defect", "ActivityHandlerDefect")
-        await act("lost", "lost", "Running")
+        await jump("lost")
+        await capture("lost")
         await act("prepare", "lost-staged", "signed-payload")
         await act("commit", "lost-commit", "Publishing")
         await act("drop", "dropped", "Reply lost")
         await act("replay", "redriven", "deduplicated by commit.id")
         await act("settle", "recovered", "Done · evidence-1")
-        await act("leave", "owner", "Running")
+        await jump("leave")
+        assert.equal(introductions.size, 5)
+        await capture("owner")
         await act("prepare", "owner-commit", "Publishing")
         await act("settle", "owner-partial", "Publishing")
         await act("exit", "closed", "Retired")

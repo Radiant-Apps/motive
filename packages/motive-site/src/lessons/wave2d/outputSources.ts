@@ -72,7 +72,12 @@ export function makeStore(failEvidence = false) {
           log.push("prepare(evidence) → PreparationFailed")
           return yield* Effect.fail(PreparationFailed.make({}))
         }
-        const key = material.rawToken === "signed-audit" ? "evidence-2" : "evidence-1"
+        const key =
+          path[0] === "cause"
+            ? "rejection-1"
+            : material.rawToken === "signed-audit"
+              ? "evidence-2"
+              : "evidence-1"
         const rows = staged.get(grant.id) ?? new Map<string, Stage>()
         rows.set(field, { path: field, rawToken: material.rawToken, key })
         staged.set(grant.id, rows)
@@ -120,4 +125,5 @@ const first = publishing.pendingPublications[0]!
 const partial = Result.getOrThrow(publishing.confirmPublication(first))
 const recovered = Result.getOrThrow(partial.crash())
 const last = recovered.pendingPublications[0]!
-export const done: Simulator.Simulator<typeof chart> = Result.getOrThrow(recovered.confirmPublication(last))`
+const confirmed = recovered.confirmPublication(last)
+export const done: Simulator.Simulator<typeof chart> = Result.getOrThrow(confirmed)`

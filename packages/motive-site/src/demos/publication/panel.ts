@@ -15,9 +15,44 @@ class SessionCursor extends Schema.Class<SessionCursor, { readonly brand: unique
 const Lifetime = Mount.make(
   "PublicationLifetime",
   { args: { cursor: SessionCursor } },
-  (_node: HTMLElement, { cursor }) =>
-    Effect.callback<never>(() => Effect.sync(() => cursor.current.dispose())),
+  (lab: HTMLElement, { cursor }) =>
+    Effect.callback<never>(() => {
+      const prose = lab.closest(".ms-prose")
+      const jump = (event: MouseEvent) => {
+        if (
+          event.defaultPrevented ||
+          event.button ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey
+        )
+          return
+        const link = event.currentTarget as HTMLAnchorElement
+        const tab = lab.querySelector<HTMLButtonElement>(link.hash)
+        if (!tab) return
+        event.preventDefault()
+        tab.click()
+        tab.focus({ preventScroll: true })
+        const reduce = lab.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches
+        lab.scrollIntoView({ block: "start", behavior: reduce ? "instant" : "smooth" })
+      }
+      const links = prose?.querySelectorAll<HTMLAnchorElement>('a[href^="#publication-"]')
+      links?.forEach((link) => link.addEventListener("click", jump))
+      return Effect.sync(() => {
+        links?.forEach((link) => link.removeEventListener("click", jump))
+        cursor.current.dispose()
+      })
+    }),
 )
+
+const introductions: Record<Scenario, string> = {
+  success: "Prepare both outputs. Each path needs its own confirmation, even if the keys match.",
+  failure: "Stage audit, then fail the next preparation or crash before the manifest commits.",
+  error: "Publish a rejection receipt or throw a defect to see which one reaches the store.",
+  lost: "Publish evidence and lose its reply. Can the store handle the same request twice?",
+  leave: "Leave Issuing after the first confirmation. Who still owes the audit record?",
+}
 
 function rule(b: Bench) {
   if (!b.open)
@@ -27,25 +62,32 @@ function rule(b: Bench) {
         : "The store published audit. Closed ignored the late reply."
       : "Leave retired the attempt. One keyless abandon cleared staging."
   if (b.issuing?.result === "Defect")
-    return "The host redacted the defect before preparation. No keys committed."
+    return "Motive redacted the defect before preparation. No keys committed."
   if (!b.duties.length && b.store.staged.size)
     return "The bytes are private. If the attempt ends here, abandon clears the whole grant."
   if (!b.duties.length)
     return b.issuing?.result
       ? "Preparation failed. One keyless abandon cleared the grant before Error."
-      : "Prepare stages the bytes. Before commit, abandon can clear them. After commit, settle publishes them."
+      : introductions[b.scenario]
   if (b.duties.some((d) => d.status === "Reply lost"))
     return "The store has evidence. Recovery replays settle with the same commit.id and order."
-  if (!b.actions.length) return "Both paths confirmed. Issuing received the key."
-  return b.run.member?.confirmed?.length
-    ? "One path confirmed. IssueToken still needs the reply for audit."
-    : "After commit, recovery replays settle for each unconfirmed path."
+  if (!b.actions.length)
+    return b.scenario === "error"
+      ? "Both paths confirmed. IssueToken.Error received the rejection key."
+      : "Both paths confirmed. IssueToken.Done received the evidence key."
+  if (b.run.member?.confirmed?.length) {
+    const pending = b.duties.find((d) => d.status === "Pending")!
+    return "One path confirmed. IssueToken still needs the reply for " + pending.row.path.join(".") + "."
+  }
+  return "After commit, recovery replays settle for each unconfirmed path."
 }
 
 type UI = SiteView<string>
-function button(h: UI, id: string, label: string, pressed?: boolean) {
+function button(h: UI, id: string, label: string, pressed?: boolean, disabled = false) {
   return h.button
     .attrs({ type: "button", "data-command": id })
+    .attr("id", Object.hasOwn(scenarios, id) ? "publication-" + id : undefined)
+    .disabled(disabled)
     .attr("aria-pressed", pressed === undefined ? undefined : pressed ? "true" : "false")
     .on("click", id)
     .children(label)
@@ -94,15 +136,17 @@ function manifest(h: UI, b: Bench) {
   return h.div.class("pub-manifest").children(
     h.h4("Manifest", b.duties.length > 0 && " #" + b.duties[0]!.op.commit.seq),
     b.duties.length
-      ? b.duties.map(({ op, status }) =>
-          h.div
-            .class("pub-row")
-            .children(
-              h.strong.attr("data-reply", status).children(status),
-              h.code(op.path.join(".") + " → " + op.key),
-              h.span(stamp(op.commit.seq, op.commit.actionIndex, op.order)),
-            ),
-        )
+      ? b.duties
+          .toSorted((a, b) => a.op.order - b.op.order)
+          .map(({ op, status }) =>
+            h.div
+              .class("pub-row")
+              .children(
+                h.strong.attr("data-reply", status).children(status),
+                h.code(op.path.join(".") + " → " + op.key),
+                h.span(stamp(op.commit.seq, op.commit.actionIndex, op.order)),
+              ),
+          )
       : h.span("No committed keys"),
     h.div
       .class("pub-scan")
@@ -144,7 +188,6 @@ const Panel = Html.component({
   view(h, { cursor, revision }) {
     const b = cursor.current
     const actions = b.actions
-    const keyChoice = b.scenario === "success" && actions[0]?.[0] === "prepare"
     const grant = b.store.grants.values().next().value
     return h.section
       .class("pub-lab")
@@ -161,11 +204,20 @@ const Panel = Html.component({
           .children(
             Object.entries(scenarios).map(([id, label]) => button(h, id, label, id === b.scenario)),
           ),
-        h.div.class("pub-actions").children(
-          actions.map(([id, label]) => button(h, id, label)),
-          keyChoice && button(h, "keys", b.distinct ? "Distinct keys" : "Same key", b.distinct),
-          button(h, "reset", "Reset"),
-        ),
+        h.div
+          .class("pub-actions")
+          .children(
+            h.div.class("pub-steps").children(actions.map(([id, label]) => button(h, id, label))),
+            b.scenario === "success" &&
+              button(
+                h,
+                "keys",
+                b.distinct ? "Keys: Distinct" : "Keys: Same",
+                undefined,
+                actions[0]?.[0] !== "prepare",
+              ),
+            button(h, "reset", "Reset"),
+          ),
         h.div
           .class("pub-rule")
           .attr("role", "status")

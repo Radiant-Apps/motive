@@ -10,4 +10,5 @@ const first = publishing.pendingPublications[0]!
 const partial = Result.getOrThrow(publishing.confirmPublication(first))
 const recovered = Result.getOrThrow(partial.crash())
 const last = recovered.pendingPublications[0]!
-export const done: Simulator.Simulator<typeof chart> = Result.getOrThrow(recovered.confirmPublication(last))
+const confirmed = recovered.confirmPublication(last)
+export const done: Simulator.Simulator<typeof chart> = Result.getOrThrow(confirmed)
