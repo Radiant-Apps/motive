@@ -8816,6 +8816,223 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async providerClosure({ ui, chrome }) {
+    const placement = '[data-explorable="provider-placement"]'
+    const claim = '[data-explorable="provider-claim"]'
+    const hoverChecks: string[] = []
+    const checks: { forced: boolean; text: number; control: number; target: number[] }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const)
+      for (const theme of [...themes, "forced"]) {
+        const name = "providers-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced") {
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        }
+        await chrome.navigate("/docs/resource-boundaries/providers-and-requirement-closure")
+        let baseline: number[][] | undefined
+        const verify = async (selector: string, expected: string) => {
+          await ui.wait(get(selector) + "?.getAttribute('aria-busy') === 'false'")
+          assert.equal(await read(ui, selector + " .pc-outcome strong"), expected)
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll(".pc-lab, .pc-field, .ms-table-scroll, .ms-code-scroll, .pc-select > div, .pc-outcome")].filter(el=>el.scrollWidth>el.clientWidth).map(el=>el.className)`,
+            ),
+            [],
+            name,
+          )
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+          )
+          const stats: ReturnType<typeof measure> = await ui.evaluate(
+            "(" +
+              measure.toString() +
+              ")(" +
+              contrastRatio.toString() +
+              (theme === "forced" ? ",'.ms-lesson-page')" : ",'.ms-lesson-article')"),
+          )
+          if (theme !== "forced") assert.equal(stats.polarity, theme)
+          else
+            assert(
+              await ui.evaluate(
+                "matchMedia('(forced-colors: active) and (prefers-reduced-motion: reduce)').matches",
+              ),
+            )
+          assert.deepEqual([stats.small, stats.faint, stats.faintControls], [[], [], []], name)
+          assert(stats.controlContrast >= 4.5, name + " control contrast " + stats.controlContrast)
+          if (selector === placement) {
+            const positions: number[][] = await ui.evaluate(`(() => {
+              const lab = ${get(placement)}
+              const top = lab.getBoundingClientRect().top
+              return [...lab.querySelectorAll(".pc-field dt, .pc-field dd, .pc-outcome strong")].map(el => {
+                const r = el.getBoundingClientRect()
+                return [r.left, r.top - top]
+              })
+            })()`)
+            assert.equal(positions.length, 9)
+            baseline ??= positions
+            assert.deepEqual(positions, baseline, name + " " + expected)
+          }
+          checks.push({
+            forced: theme === "forced",
+            text: stats.textContrast,
+            control: stats.controlContrast,
+            target: stats.minTarget,
+          })
+        }
+        const choose = async (selector: string, value: string, expected: string) => {
+          await press(ui, selector + ' [data-command="' + value + '"]')
+          await verify(selector, expected)
+        }
+        const capture = async (selector: string, state: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          await ui.capture(name + "-" + state, width, height)
+        }
+        const primary = "Done (served by Primary)"
+        const denied = "ResourceUnavailable · Unauthorized"
+        const closed = "ResourceUnavailable · Closed"
+        const success = 'Done ("ready")'
+        await verify(placement, primary)
+        await verify(claim, denied)
+        assert.equal(await ui.evaluate(all('.pc-lab [data-command="run"]') + ".length"), 0)
+        assert.doesNotMatch(await read(ui, placement + " .pc-tree"), /Standby|Fallback/u)
+        assert.deepEqual(
+          await ui.evaluate(`[...${get(placement)}.querySelectorAll("dt")].map(el => el.textContent)`),
+          ["Statechart.make()", "chart.resourceRequirements", "register()", "client.start()"],
+        )
+        assert.deepEqual(
+          await ui.evaluate(`[...${get(claim)}.querySelectorAll("dt code")].map(el => el.textContent)`),
+          ["consumerRoot", "claimant"],
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            `[...document.querySelectorAll('.ms-prose :is(p,li) code[data-long-identifier]')].filter(el=>el.getClientRects().length>1).map(el=>el.textContent)`,
+          ),
+          [],
+          name,
+        )
+        if (width === 390) {
+          assert.equal(
+            await ui.evaluate(
+              `[...document.querySelectorAll('.pc-select[aria-label="Access policy"] button')].filter(el=>el.offsetWidth===el.parentElement.clientWidth).length`,
+            ),
+            3,
+          )
+        } else {
+          const columns = (label: string) =>
+            ui.evaluate(`[...document.querySelectorAll('.pc-select[aria-label="${label}"] button')].map(el =>
+              [el.offsetLeft, el.offsetWidth])`)
+          assert.deepEqual(await columns("Access policy"), await columns("Pool root state"))
+        }
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        assert.deepEqual(
+          await ui.evaluate(
+            `[...document.querySelectorAll('.ms-source-fold summary code')].map(el=>el.textContent)`,
+          ),
+          ["provider-service.ts", "provider-relay.ts", "pool-access.ts"],
+        )
+        await ui.evaluate(get(placement + ' [data-command="Same state"]') + ".focus()")
+        await ui.key("Tab")
+        assert(
+          await ui.evaluate(
+            get(placement + ' [data-command="Ancestor"]') +
+              '.matches(":focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+        )
+        await capture(placement, "placement-focus")
+        await ui.evaluate("document.querySelectorAll('.ms-source-fold').forEach(el => el.open = true)")
+        await choose(placement, "Same state", primary)
+        await choose(placement, "No provider", "ResourceRequirementsNotClosed")
+        await choose(placement, "Parallel peer", primary)
+        await choose(placement, "Exclusive sibling", "ResourceRequirementsNotClosed")
+        assert.equal(await read(ui, placement + " .pc-select:last-child strong"), "Ancestor provider")
+        assert.equal(
+          await read(ui, placement + ' [data-field="chart.resourceRequirements"] code'),
+          "1 open",
+        )
+        assert.equal(await read(ui, placement + " .pc-detail"), "Working.CompletePrompt (Unresolved)")
+        assert.equal(await read(ui, placement + ' [data-field="client.start()"] code'), "Failed")
+        await capture(placement, "placement-unresolved")
+        await choose(placement, "Also provide Primary on Service", primary)
+        assert.match(await read(ui, placement + " .pc-winner"), /Primary/u)
+        await capture(placement, "placement-closed")
+        await choose(placement, "Two providers", "AmbiguousResourceProvider")
+        assert.equal(await read(ui, placement + " .pc-detail"), "Working · candidates: Primary, Fallback")
+        assert.equal(await read(ui, placement + ' [data-field="register()"] code'), "Not run")
+        assert.match(await read(ui, placement + " .pc-consumer"), /Ambiguous/u)
+        await capture(placement, "placement-ambiguous")
+        await choose(placement, "Explicit binding", primary)
+        await choose(placement, "Fallback", "Done (served by Fallback)")
+        assert.match(await read(ui, placement), /WorkerCompletion → Completion → Fallback/u)
+        assert.match(await read(ui, placement + " .pc-winner"), /FallbackBound/u)
+        await capture(placement, "placement-binding")
+        await choose(placement, "Backup", "BoundProviderMustBeActive")
+        assert.equal(await read(ui, placement + ' [data-field="client.start()"] code'), "Not run")
+        await verify(claim, denied)
+        assert.match(
+          await read(ui, claim),
+          /Gate 1Pools.authorizeCalledYesconsumerRootJobclaimantSandboxClaimkey "small", 1 permitPolicy returnedfalseGate 2Provider mountNot reached \(denied at Gate 1\)/u,
+        )
+        await capture(claim, "claim-unauthorized")
+        await choose(claim, "Job", closed)
+        assert.match(
+          await read(ui, claim),
+          /Policy returnedtrueGate 2Provider mountMount statePool.DrainingResultClosed/u,
+        )
+        const omitted = claim + ' [data-command="Omit input policy"]'
+        await ui.evaluate(get(claim) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        await ui.frames()
+        const box = await ui.rect(omitted)
+        await ui.mouse("mouseMoved", { x: box.left + box.width / 2, y: box.top + box.height / 2 })
+        await ui.wait(get(omitted) + ".matches('[aria-pressed=\"false\"]:hover')")
+        assert.deepEqual(
+          await ui.evaluate(`[...document.querySelectorAll('.pc-lab button')].filter(button =>
+            getComputedStyle(button).textDecorationLine.includes('underline') !==
+              (${theme === "forced"} && button.matches('[aria-pressed="true"]'))
+          ).map(button => button.textContent)`),
+          [],
+          name + " claim-closed button underlines",
+        )
+        hoverChecks.push(name + "-claim-closed")
+        await capture(claim, "claim-closed")
+        await choose(claim, "Open", success)
+        assert.match(await read(ui, claim), /Mount statePool.OpenResultOpen/u)
+        await choose(claim, "Sandbox", denied)
+        await choose(claim, "Allow both", success)
+        await choose(claim, "Not started", closed)
+        assert.match(await read(ui, claim), /Mount stateNot startedResultClosed/u)
+        await choose(claim, "Omit input policy", denied)
+        assert.match(await read(ui, claim), /CalledNoPolicy returnedOmitted → deny/u)
+        await choose(placement, "Primary", primary)
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    await ui.send("Emulation.setEmulatedMedia", { features: [] })
+    const forced = checks.filter((s) => s.forced)
+    return {
+      states: checks.length,
+      hoverChecks,
+      forcedContrast: Math.min(...forced.flatMap((s) => [s.text, s.control])),
+      minimumText: Math.min(...checks.map((s) => s.text)),
+      minimumControl: Math.min(...checks.map((s) => s.control)),
+      minimumTarget: Math.min(...checks.flatMap((s) => s.target)),
+    }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

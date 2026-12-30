@@ -643,6 +643,15 @@ export const fromRoot = PackingListChart.at(PackingList).select(summary)
       .replace("error: event.error", "error: event.defect")
       .replace("defect: event.defect", "defect: event.error")
     write("orderReview.ts", swapped)
+    const closure = files.get("provider-relay.ts")!
+    const unbound = closure
+      .replace(".bind(PromptWorkerChart.WorkerCompletion, RelayCompletion)", "")
+      .split("const hostRules")[0]!
+    const duplicate = files
+      .get("prompt-worker.ts")!
+      .replace(".using(WorkerCompletion)", ".using(WorkerCompletion).using(WorkerCompletion)")
+    write("unbound.ts", unbound)
+    write("duplicate-slot.ts", duplicate)
     // Keep the invalid rows isolated so they cannot poison type inference for
     // the valid event listeners or their producers.
     write(
@@ -785,7 +794,7 @@ Statechart.make(Interlocking)`,
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
     expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(
-      17 + atomicFailures.length + witnesses.length + names.length,
+      19 + atomicFailures.length + witnesses.length + names.length,
     )
     for (const [index, [, , diagnostic]] of witnesses.entries()) {
       expectFailure(
@@ -840,6 +849,18 @@ Statechart.make(Interlocking)`,
       )
       expect(error).toContain(`Problem<"InvalidOccurrenceName", "${name}">`)
     }
+    expectFailure(
+      invalid.diagnostics,
+      "unbound.ts",
+      unbound.split("\n").findIndex((line) => line.includes("spawn(PromptWorkerChart)")) + 1,
+      /ChildResourceSlotMustBeBound/u,
+    )
+    expectFailure(
+      invalid.diagnostics,
+      "duplicate-slot.ts",
+      duplicate.split("\n").findIndex((line) => line.includes(".using(WorkerCompletion)")) + 1,
+      /ActivitySlotAlreadySelected/u,
+    )
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

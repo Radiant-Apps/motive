@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { issues, Migration, Selection, Statechart, StatechartEngine, type Frame } from "@radiantops/motive"
@@ -19,8 +19,6 @@ import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
 import * as docs from "../src/lessons/wave2d/charts/input02.js"
 import * as evidence from "../src/lessons/wave2d/charts/output03.js"
-import * as pool from "../src/lessons/wave2d/charts/provider03.js"
-import * as leaf from "../src/lessons/wave2d/charts/provider01.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
 import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
@@ -79,7 +77,15 @@ function literal(value: string) {
 it("derives the entire source catalog verbatim from the compiled chart modules", async () => {
   const folder = join(root, "charts")
   const files = readdirSync(folder).sort()
-  expect(files).toEqual(["overview01.ts", ...programs.map((p) => p.key + ".ts")].sort())
+  expect(files).toEqual(
+    [
+      "overview01.ts",
+      "provider01.ts",
+      "provider02.ts",
+      "provider03.ts",
+      ...programs.map((p) => p.key + ".ts"),
+    ].sort(),
+  )
   const header = "// Generated from charts by wave2d.test.ts --update.\n"
   const overview =
     header +
@@ -236,7 +242,9 @@ it.each(["typescript-ts6", "typescript"])(
   (compiler) => {
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2d-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
-    const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
+    const files = new Map(
+      wave2dLessons.flatMap(({ examples }) => examples.map((e) => [e.id + ".ts", e.sourceCode] as const)),
+    )
     for (const { lesson } of [
       ...wave2dLessons,
       recursiveOverview,
@@ -251,8 +259,19 @@ it.each(["typescript-ts6", "typescript"])(
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
-    expect(files.size).toBeGreaterThanOrEqual(52)
+    expect(files.size).toBeGreaterThanOrEqual(56)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
+    // Execute the same files once to catch ordering errors that types cannot detect.
+    if (compiler === "typescript") {
+      for (const name of [
+        "provider-service.ts",
+        "prompt-worker.ts",
+        "provider-relay.ts",
+        "pool-access.ts",
+      ]) {
+        execFileSync(process.execPath, [name], { cwd: dir, timeout: 10000 })
+      }
+    }
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({
@@ -346,25 +365,6 @@ it("abandons uncommitted stages and confirms distinct paths before delivering ei
     "Last reply": "Stale",
     "Provider calls": "prepare → prepare → Publish evidence-1 → Publish evidence-1",
   })
-})
-it("distinguishes implicit dominance, explicit binding and foreign admission", () => {
-  expect(leaf.chart.resourceRequirements).toMatchObject([
-    {
-      source: leaf.ModelPool.source,
-      direction: "Input",
-      mount: 0,
-      path: "CompletePrompt",
-      reason: "Unresolved",
-    },
-  ])
-  expect(inspect("provider02").Resolution).toBe("Unresolved")
-  expect(inspect("provider02", "double").Resolution).toBe("AmbiguousResourceProvider")
-  expect(inspect("provider02", "single").Requirements).toBe("[]")
-  expect(inspect("provider02", "bind")["Pinned provider"]).toContain("ModelPools")
-  expect(pool.chart.resourceRequirements).toEqual([])
-  expect(inspect("provider03", "job").Authorization).toBe("Granted")
-  expect(inspect("provider03", "other").Authorization).toBe("Unauthorized")
-  expect(inspect("provider03", "sandbox").Authorization).toBe("Unauthorized")
 })
 it("guards every narrowing dimension at birth and models invalid claims as errors", () => {
   expect(inspect("scope02", "narrow")["Middle boot"]).toBe("Accepted")
@@ -615,34 +615,6 @@ it("keeps a live modeled error behind both equal-key publication confirmations",
       expect(Option.getOrThrow(done.at(evidence.Issuing)).result).toBe("Error · evidence-1")
       expect(paths.sort()).toEqual(["cause.0.audit", "cause.0.rejection"])
       expect(store.visible.size).toBe(2)
-    }),
-  )
-})
-
-it("fails an open root and checks the requesting descendant against a live foreign pool", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      yield* leaf.chart.register({ activities: { CompletePrompt: () => Effect.never } })
-      expect((yield* Effect.flip(engine.start(leaf.chart.name, "open")))._tag).toBe(
-        "ResourceRequirementsNotClosed",
-      )
-      yield* pool.registerPool
-      yield* pool.sandboxChart.register(pool.bindings)
-      yield* pool.registerJob
-      yield* engine.start(pool.PoolChart.name, "pool")
-      const job = (yield* pool.jobChart.client)(Statechart.id("live"))
-      yield* job.start()
-      const sandbox = yield* job.child(pool.sandboxChart)
-      const done = yield* waitFor(engine, pool.jobChart.name, (f) => !f.activities.length)
-      const refused = yield* waitFor(
-        engine,
-        pool.sandboxChart.name,
-        (f) => !f.activities.length,
-        sandbox.id,
-      )
-      expect(Option.getOrThrow(done.at(pool.Job)).result).toBe("ready")
-      expect(Option.getOrThrow(refused.at(pool.Sandbox)).result).toBe("Unauthorized")
     }),
   )
 })
