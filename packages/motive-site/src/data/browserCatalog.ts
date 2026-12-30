@@ -7,7 +7,7 @@ import type {
   SiteRoute,
 } from "../contracts.js"
 import type { PublishedLesson } from "../lessons/authoring.js"
-import { curriculum, lessonId } from "../lessons/curriculum.js"
+import { curriculum, inLessonOrder, lessonId } from "../lessons/curriculum.js"
 import { outline, extraPrograms } from "../lessons/outline.js"
 import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
 
@@ -195,12 +195,16 @@ export function createBrowserCatalog() {
   const examples = new Map<string, PlaygroundExample>(
     builtInPlaygroundExamples.map((item) => [item.id, item]),
   )
-  for (const item of extraPrograms) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
+  const standalone = extraPrograms.filter(inLessonOrder)
+  for (const item of extraPrograms)
+    if (!inLessonOrder(item)) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
   const sourceIdentities: Record<string, string> = {}
   let lessonView: SiteCatalog["lessonView"]
   const lessons = new Map<string, LessonDefinition>()
   const pending = new Map<string, () => Promise<void>>()
   for (const { id, title, sectionId, slug, sections, examples: menu } of outline) {
+    for (const item of standalone)
+      if (item.lessonId === id) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
     lessons.set(id, {
       id,
       title,

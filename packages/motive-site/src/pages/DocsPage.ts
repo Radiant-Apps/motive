@@ -91,7 +91,10 @@ function blockView<Msg>(
   }
   switch (block._tag) {
     case "Subheading":
-      return h.h3.attr("id", block.id).children(renderInline(h, block.text))
+      const title = renderInline(h, block.text)
+      return h.h3
+        .attr("id", block.id)
+        .children(block.headingAlias ? h.span.attr("id", block.headingAlias).children(title) : title)
     case "Paragraph":
       return h.p.attr("id", block.id).children(inline(block.text, wrapMembers))
     case "Code":

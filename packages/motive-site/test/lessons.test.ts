@@ -2001,7 +2001,7 @@ it.each(["cold", "visited"])(
   "hydrates and switches a cross-lesson variant with a %s catalog",
   async (visit) => {
     const browser = createBrowserCatalog()
-    const foreign = catalog.getPlaygroundExample("data-and-facets-03")!
+    const foreign = catalog.getPlaygroundExample("parallel-states-03")!
     if (visit === "visited")
       await browser.loader(SiteRoute.Playground({ search: { example: foreign.id } }))?.()
     await browser.loader(Option.getOrThrow(SiteRoute.parse("/docs/" + checkout.id)))?.()
@@ -2014,7 +2014,7 @@ it.each(["cold", "visited"])(
     const missing = { ...base, playgroundExampleId: foreign.id }
     for (const view of [catalog, browser.catalog]) {
       expect(() => lessonSource({ lesson: checkout, catalog: view }, original, missing)).toThrow(
-        /complete sourceCode for data-and-facets-03/u,
+        /complete sourceCode for parallel-states-03/u,
       )
     }
     expect(() =>
@@ -2045,7 +2045,7 @@ it.each(["cold", "visited"])(
     const ssr = await render(item)
     const preview = (host: ParentNode) => element(host, ".ms-lesson-preview").textContent
     expect(preview(ssr.host)).toContain(foreign.filename)
-    expect(preview(ssr.host)).toContain("PackingList")
+    expect(preview(ssr.host)).toContain("OrderEvent")
     const { host, get, click, panel } = await mount(item, browser.catalog)
     expect(preview(host)).toBe(preview(ssr.host))
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)

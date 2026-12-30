@@ -7052,6 +7052,214 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
   return { path, results }
 }
 
+async function checkDataAndFacets(ui: UI, chrome: Chrome) {
+  const path = "/docs/data-and-queries/data-and-facets"
+  const tree = '[data-explorable="deployment-facets"]'
+  const seeds = '[data-explorable="parallel-seeds"]'
+  const control = (lab: string, action: string) => lab + ' [data-command="' + action + '"]'
+  const send = async (lab: string, action: string) => {
+    await press(ui, control(lab, action))
+    await ui.frames()
+  }
+  const row = (name: string) => read(ui, tree + ' [data-state="' + name + '"]')
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [320, 700],
+  ] as const) {
+    for (const theme of [...themes, "forced"]) {
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate("/docs")
+      await chrome.navigate(path)
+      await ui.wait(get(seeds + " .df-shapes") + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(await ui.evaluate(all("article .ms-eyebrow, .ms-lesson-progress") + ".length"), 0)
+      assert.equal(await ui.evaluate(all("article figure") + ".length"), 7)
+      assert.equal(await ui.evaluate(all("article table") + ".length"), 3)
+      for (const id of [
+        "beat-1",
+        "beat-2",
+        "beat-3",
+        "state-scoped-lifetimes",
+        "startup-seeding",
+        "state-owns-the-lifetime",
+        "initialization-covers-the-active-path",
+        "schemas-defaults-and-types",
+        "supplying-data-on-transitions",
+      ])
+        await ui.rect("#" + id)
+      const audits: ReturnType<typeof measure>[] = []
+      const rings: number[] = []
+      async function capture(state: string, selector: string, focus?: string) {
+        const lab = selector.startsWith(tree) ? tree : seeds
+        await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        await ui.evaluate(
+          'scrollBy({top:-document.querySelector(".ms-header").offsetHeight/2,behavior:"instant"})',
+        )
+        await ui.frames()
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article *") +
+              '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.matches(".ms-code-scroll") && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
+          ),
+          [],
+        )
+        audits.push(
+          await activeAudit(ui, selector.startsWith(tree) || selector.startsWith(seeds) ? lab : "article"),
+        )
+        if (focus) {
+          const button = control(lab, focus)
+          await ui.evaluate(get(button) + ".focus({preventScroll:true})")
+          await ui.key("Tab", 8)
+          await ui.key("Tab")
+          assert.equal(await ui.evaluate("document.activeElement === " + get(button)), true)
+          const ratio = await ui.evaluate(
+            "(" +
+              focusRing.toString() +
+              ")(" +
+              contrastRatio.toString() +
+              "," +
+              get(button) +
+              "," +
+              get(lab) +
+              ")",
+          )
+          assert(ratio >= 3, JSON.stringify({ theme, button, ratio }))
+          rings.push(ratio)
+          const rect = await ui.rect(button)
+          assert(rect.top > (await ui.rect(".ms-header")).bottom && rect.bottom < height)
+        }
+        const name = [width + "x" + height, theme, state].join("-") + (focus ? "-focus-visible" : "")
+        await ui.capture(name, width, height)
+      }
+      const transitions = await read(ui, "#supplying-data-on-transitions")
+      assert.match(transitions, /\.update\(Canary,/u)
+      assert.doesNotMatch(transitions, /\.updateState/u)
+      await capture("opening", "article h1")
+      await capture("preflight", tree + " .df-buttons", "RecordCheck")
+      await send(tree, "RecordCheck")
+      assert.match(await row("Preflight"), /checksPassed: 1.*Updated/u)
+      for (const action of ["StartRollout", "BumpCanary", "MuteAlerts"]) await send(tree, action)
+      assert.match(await row("Canary"), /retries: 1/u)
+      await capture("canary", tree + " .df-tree")
+      await send(tree, "Promote")
+      assert.match(await row("Canary"), /Option.none\(\).*Exited/u)
+      assert.match(await row("Telemetry"), /alertsMuted: true.*Survived/u)
+      assert.match(await row("Full"), /sam.*Entered fresh/u)
+      await capture("promoted", tree + " .df-tree")
+      await send(tree, "Rollback")
+      assert.match(await row("RolledBack"), /p99 latency spike/u)
+      assert.match(await row("Telemetry"), /Exited/u)
+      await send(tree, "RetryRollout")
+      assert.match(await row("Canary"), /retries: 0.*Entered fresh/u)
+      assert.match(await row("Telemetry"), /alertsMuted: false/u)
+      await send(tree, "Promote")
+      await send(tree, "Complete")
+      assert.match(await row("Live"), /sam/u)
+      await send(tree, "Reset")
+      assert.match(await row("Preflight"), /checksPassed: 0/u)
+      await capture("seed-table", "#initialization-covers-the-active-path .ms-table-scroll")
+      await capture("startup", seeds + " .df-faults", "billing-v19")
+      await capture("constructor", seeds + " .df-shapes")
+      await send(seeds, "billing-v19")
+      const snapshot = () => read(ui, seeds + " [data-snapshot]")
+      assert.match(await snapshot(), /billing-worker/u)
+      assert.doesNotMatch(await snapshot(), /changeTicket/u)
+      assert.equal(await ui.evaluate(all(control(seeds, "Promote")) + ".length"), 0)
+      assert.match(await snapshot(), /Traffic.*\{\}.*Canary/su)
+      for (const [action, law] of [
+        ["Omit init", "Assembly · InitiallyEnteredStatesNeedSeeds"],
+        ["Drop Telemetry seed", "Boot · SimulatorDefect"],
+        ["Seed RolledBack", "Boot · SeedMustBeInitiallyEntered"],
+        ["Duplicate Canary", "Boot · DuplicateSeed"],
+        ["Omit input schema", "Assembly · InitRequiresInput"],
+      ] as const) {
+        await send(seeds, action)
+        const feedback = await read(ui, seeds + " .df-feedback")
+        assert(feedback.includes(law), feedback)
+        assert.equal(
+          await ui.evaluate(get(control(seeds, "billing-v19")) + ".getAttribute('aria-pressed')"),
+          "true",
+        )
+        assert.match(await snapshot(), /No snapshot/u)
+        assert.match(
+          await snapshot(),
+          law.startsWith("Assembly") ? /Assembly failed before boot/u : /Boot aborted before Snapshot #1/u,
+        )
+        if (action === "Drop Telemetry seed") {
+          assert.match(feedback, /dashboardUrl/u)
+          assert.doesNotMatch(feedback, /InitiallyEnteredStatesNeedSeeds/u)
+          await capture("missing-seed", seeds + " .df-tuple")
+        }
+      }
+      await capture("fault-reset", seeds + " .df-faults", "Reset")
+      await ui.key("Enter")
+      await ui.wait(get(seeds + " [data-snapshot]") + '?.textContent.includes("Snapshot #1")')
+      assert.match(await snapshot(), /billing-worker/u)
+      await send(seeds, "10..50%")
+      const shapes = () => read(ui, seeds + " .df-shapes")
+      assert.match(
+        await shapes(),
+        /"minPercent": 5.*"maxPercent": 20.*Boot constructor input · #1.*"minPercent": 10.*"maxPercent": 50.*"retries": 1.*canary.span === 40.*"maxErrorBps": "10"/su,
+      )
+      await capture("billing-bumped", seeds + " .df-shapes")
+      await send(seeds, "api-v42")
+      assert.match(await shapes(), /canary.span === 15.*"maxErrorBps": "25"/su)
+      await send(seeds, "10..50%")
+      assert.match(await shapes(), /canary.span === 40.*"maxErrorBps": "25"/su)
+      const before = await snapshot()
+      await send(seeds, "80..20%")
+      assert.equal(await snapshot(), before)
+      assert.match(
+        await read(ui, seeds + " [data-rejected=true]"),
+        /BumpCanary\(80\.\.20%\).*\["maxPercent"\].*unchanged at #2/su,
+      )
+      await capture("rejected", seeds + " .df-window", "80..20%")
+      await capture("shapes", seeds + " .df-shapes")
+      await ui.evaluate(all("article .ms-source-fold") + ".forEach(fold => { fold.open = true })")
+      await ui.frames()
+      assert.equal(
+        await ui.evaluate(all("article .ms-code-scroll") + ".filter(el => el.checkVisibility()).length"),
+        7,
+      )
+      await capture("producer-table", "#supplying-data-on-transitions .ms-table-scroll")
+      const programs = ["data-and-facets-01", "data-and-facets-02", "data-and-facets-03"]
+      for (const id of programs) {
+        await chrome.navigate("/playground?example=" + id)
+        await editorReady(ui, id, width >= 700)
+        if (width < 700) await press(ui, '[data-pg-action="simulator"]')
+        const active = (state: string) =>
+          ui.wait(get('.pg-topology [data-state-path="' + state + '"]') + '?.dataset.active === "true"')
+        await active("Collecting")
+        await press(ui, '[data-pg-event="FinishPacking"] button')
+        await active("Ready")
+        await ui.wait(get(".pg-time strong") + '?.textContent === "Live at #2"')
+        await ui.capture([width + "x" + height, theme, id].join("-"), width, height)
+      }
+      results.push({
+        programs,
+        width,
+        height,
+        theme,
+        minRing: Math.min(...rings),
+        text: Math.min(...audits.map((a) => a.textContrast)),
+        controls: Math.min(...audits.map((a) => a.controlContrast)),
+      })
+    }
+  }
+  return { path, results }
+}
+
 async function checkPorts(ui: UI, chrome: Chrome) {
   const path = "/docs/child-charts/ports"
   const lab = "#beat-1 [data-explorable=gateway-layers]"
@@ -10909,6 +11117,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     return { path }
   },
   eventSchemas: ({ ui, chrome }) => checkEventSchemas(ui, chrome),
+  dataAndFacets: ({ ui, chrome }) => checkDataAndFacets(ui, chrome),
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
   factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),

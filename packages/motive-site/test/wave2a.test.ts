@@ -15,6 +15,7 @@ import { checkSource } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
+import { facetDiagnostics } from "./facetDiagnostics.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
@@ -22,7 +23,6 @@ import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
 import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
 import { program, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
-import { finish } from "../src/lessons/wave2a/charts/facets.js"
 import * as report from "../src/lessons/wave2a/charts/reportTerminal.js"
 import * as keep from "../src/lessons/wave2a/charts/reportAlternate.js"
 import * as archive from "../src/lessons/wave2a/charts/reportNested.js"
@@ -76,7 +76,10 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toHaveLength(19)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
-      Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
+      Array.from(
+        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
+      ),
     ),
   )
 })
@@ -86,7 +89,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   it(experiment + " checks each " + title + " beat, program, focus, chart and live action", () => {
     expect(lesson.title).toBe(title)
     expect(lesson.beats).toHaveLength(count)
-    expect(examples).toHaveLength(count)
+    expect(examples.filter((example) => example.beatId)).toHaveLength(count)
     for (const [i, beat] of lesson.beats.entries()) {
       const example = examples[i]!
       expect(beat.id).toBe("beat-" + (i + 1))
@@ -127,6 +130,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     expect(solutions.length === 0).toBe(
       id === "state-modeling/chart-and-instance" ||
         id === "state-modeling/atomic-states" ||
+        id === "data-and-queries/data-and-facets" ||
         id === "data-and-queries/queries" ||
         id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
@@ -236,20 +240,6 @@ it("moves each region independently without changing the immediate region values
   expect(valueOf(closed, "Query.substate(Payment)")).toBe("Paid")
   expect(valueOf(closed, "Query.substates(Order)")).toBe(valueOf(initial, "Query.substates(Order)"))
   expect(run.dispatch("Refund").activePaths).toEqual(initial.activePaths)
-})
-
-it("drops the exited facet in both default and input-seeded orders", () => {
-  const { before, after } = Effect.runSync(finish)
-  expect(before.collecting._tag).toBe("Some")
-  expect(after.collecting._tag).toBe("None")
-  expect(after.list).toEqual(before.list)
-  const run = runtime("data-and-facets-03")
-  expect(valueOf(run.snapshot(), "Collecting.items")).toBe('["label","seal"]')
-  run.dispatch("order-456")
-  const done = run.dispatch("FinishPacking")
-  expect(valueOf(done, "Collecting.items")).toBe("None")
-  expect(valueOf(done, "PackingList.orderId")).toBe("order-456")
-  expect(valueOf(run.dispatch("order-123"), "Collecting.items")).toBe('["label","seal"]')
 })
 
 it("separates atomic labels from results on both running roots", () => {
@@ -580,17 +570,25 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(22)
+    expect(files.size).toBe(29)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
     expect(witnesses).toHaveLength(7)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)
+    const facets = Object.entries(facetDiagnostics(files))
+    for (const [law, source] of facets) write("reject-" + law + ".ts", source)
     const { status, diagnostics } = compile()
     expect([1, 2]).toContain(status)
     const errors = diagnostics.trim().split(/\n(?=\S.*\(\d+,\d+\): error TS)/u)
-    expect(errors).toHaveLength(witnesses.length)
+    for (const [law] of facets) {
+      const failures = errors.filter((message) => message.startsWith("reject-" + law + ".ts("))
+      if (failures.length !== 1)
+        throw new Error("Expected one " + law + " diagnostic\n" + failures.join("\n"))
+      expect(failures[0]!.split(": error TS")[1]).toContain(law)
+    }
+    expect(errors).toHaveLength(witnesses.length + facets.length)
     for (const { name, line, state, diagnostic } of witnesses) {
       const message = errors.find((text) => text.startsWith(name + "(" + line + ","))
       if (!message) throw new Error("Missing diagnostic at " + name + "(" + line + ")\n" + diagnostics)

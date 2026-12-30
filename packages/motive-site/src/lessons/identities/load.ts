@@ -2,7 +2,6 @@
 export const load = {
   start: () => import("./start.js"),
   "state-modeling": () => import("./state-modeling.js"),
-  "data-and-queries": () => import("./data-and-queries.js"),
   "completion-and-history": () => import("./completion-and-history.js"),
   "events-and-transitions": () => import("./events-and-transitions.js"),
   actions: () => import("./actions.js"),
