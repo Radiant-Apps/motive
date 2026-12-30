@@ -5716,6 +5716,73 @@ function wireLayoutFailures() {
   return failures
 }
 
+// Read the stores independently of the two tab clients and the inspector.
+async function engineRows() {
+  const name = (await indexedDB.databases()).find((db) => db.name?.startsWith("motive-docs-engines-"))?.name
+  if (!name) return []
+  const request = <T>(r: IDBRequest<T>) =>
+    new Promise<T>((resolve, reject) => {
+      r.onsuccess = () => resolve(r.result)
+      r.onerror = () => reject(r.error)
+    })
+  const db = await request(indexedDB.open(name))
+  try {
+    const names = ["heads", "steps", "receipts", "duties"]
+    const tx = db.transaction(names)
+    return await Promise.all(names.map((store) => request(tx.objectStore(store).count())))
+  } finally {
+    db.close()
+  }
+}
+
+async function checkEngines(ui: UI, chrome: Chrome) {
+  await chrome.navigate("/docs/run-and-observe/engines")
+  const memory = '[data-explorable="commit-bench"]'
+  const worker = '[data-explorable="worker-succession"]'
+  const run = async (panel: string, cmd: string, proof: string) => {
+    await press(ui, panel + ' [data-command="' + cmd + '"]')
+    await ui.wait(get(panel + " [aria-busy=false]") + "?.innerText.includes(" + JSON.stringify(proof) + ")")
+    assert.equal(
+      await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+      0,
+    )
+  }
+  const stores = "(" + engineRows.toString() + ")()"
+  assert.deepEqual(await ui.evaluate(stores), [])
+  await run(memory, "birth", "Started #1")
+  await run(memory, "publish", "IndexRequested × 1 · held")
+  await run(memory, "replay", "CommandReceipt")
+  await run(memory, "conflict", "Conflict")
+  await press(ui, memory + " .eng-compare summary")
+  await run(memory, "before", "No new duty")
+  await run(memory, "handoff", "StaleProviderEpoch")
+  await run(memory, "after", "IndexRequested · pending")
+  await run(memory, "close", "InstanceNotStarted")
+  assert.match(String(await read(ui, memory + " .eng-compare")), /Published #2/u)
+  await run(worker, "connect", "Draft #1")
+  await run(worker, "keyed", "Handled #2 · CommandReceipt")
+  assert.deepEqual(await ui.evaluate(stores), [1, 2, 1, 1])
+  const history = String(await read(ui, worker + " ol:last-child"))
+  assert.match(
+    history,
+    /Response · Step · dropped.*Retiring.*RetireAck.*Request · Send.*Response · Receipt/u,
+  )
+  const ids = () => ui.evaluate(all(worker + " details:first-of-type dd") + ".map(x=>x.textContent)")
+  const welcome = await ids()
+  await run(worker, "reload", "Tab A reloaded")
+  assert.deepEqual(await ids(), welcome)
+  assert.equal(
+    await ui.evaluate(all(worker + " dd") + '.filter(x=>x.textContent==="Published #2").length'),
+    2,
+  )
+  await run(worker, "interrupt", "GenerationOutcomeUnknown")
+  await run(worker, "inspect", "interrupted #3")
+  await run(worker, "clear", "GenerationProtocolFailure · StoreLost")
+  assert.deepEqual(await ui.evaluate(stores), [0, 0, 0, 0])
+  await run(worker, "Reset", "Connect tabs to start")
+  await ui.wait(stores + ".then(rows=>!rows.length)")
+}
+
 async function checkViewsRpc(ui: UI, chrome: Chrome) {
   await chrome.navigate("/docs/views-and-rpc/overview")
   const gate = '[data-explorable="operator-surface-gate"]'
@@ -5814,7 +5881,10 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     [320, 700],
   ] as const) {
     await ui.viewport(width, height, "light")
-    if (width === 390) await checkViewsRpc(ui, chrome)
+    if (width === 390) {
+      await checkEngines(ui, chrome)
+      await checkViewsRpc(ui, chrome)
+    }
     await chrome.navigate("/docs/recipes/overview")
     await ui.wait(get("#dynamic-watchers [data-explorable]") + " != null")
     assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 1)
@@ -5873,6 +5943,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     }
   }
   await ui.viewport(1440, 900, "dark")
+  await checkEngines(ui, chrome)
   await checkViewsRpc(ui, chrome)
   await checkSupervision(ui, chrome)
   const capacity = "/docs/capacity-and-settlement"
