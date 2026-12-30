@@ -8047,6 +8047,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
+      [320, 844],
     ] as const)
       for (const theme of ["dark", "light", "forced"]) {
         const name = "recovery-" + width + "-" + theme
@@ -8062,10 +8063,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         await ui.frames()
         await ui.rect(".pr-lab")
-        assert.equal(await ui.evaluate(all(".pr-lab") + ".length"), 3)
+        assert.equal(await ui.evaluate(all(".pr-lab") + ".length"), 2)
         assert.equal(await ui.evaluate(all("article .ms-source-fold:not([open])") + ".length"), 6)
         assert.equal(await ui.evaluate(all("article .ms-eyebrow, .ms-lesson-stage") + ".length"), 0)
         for (const id of [
+          "order-42",
+          "sql-transaction",
+          "diagnostics",
           "beat-1",
           "beat-2",
           "keeping-the-head",
@@ -8099,13 +8103,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           for (const [i, [action, expected]] of sequence.entries()) {
             if (action) await ui.click(panel + ' [data-command="' + action + '"]')
             await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(expected) + ")")
-            if (["recent", "none", "lose"].includes(action))
+            if (["Recent", "None", "lose"].includes(action))
               await ui.wait(
                 get(panel + ' [data-command="' + action + '"]') + '.getAttribute("aria-pressed")==="true"',
               )
             const audit = await activeAudit(ui, panel)
             const current = await ui.rect(panel)
             assert.equal(current.height, box.height, name + " " + id + " " + action)
+            if (id === "receiver-fence")
+              assert.equal(
+                await ui.evaluate(get(panel + ' [data-command="repeat"]') + " !== null"),
+                await ui.evaluate(
+                  get(panel + ' [data-command="lose"]') + '.getAttribute("aria-pressed")==="true"',
+                ),
+              )
+            if (["boot", "deliver"].includes(action))
+              assert((await read(ui, panel + " [role=status] strong")).includes(expected))
             const y = await ui.evaluate(
               "Math.floor(scrollY+" + get(panel) + ".getBoundingClientRect().top)-6",
             )
@@ -8133,20 +8146,20 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ["", "Pending (#1)"],
           ["before", "Rolled back"],
           ["exact", "Handled (#2)"],
+          ["before", "Rolled back"],
+          ["edited", "Sam Patel approved"],
+          ["before", "Rolled back"],
+          ["boot", "Successor ready"],
+          ["edited", "Conflict"],
           ["after", "Committed · reply lost"],
-          ["exact", "CommandReceipt (#2, replay)"],
+          ["Recent", "1 row"],
+          ["None", "0 rows"],
+          ["exact", "Receipt replayed"],
           ["edited", "Conflict"],
           ["expire", "ReceiptExpired"],
-          ["boot", "awaitReady resolved"],
-          ["deliver", "The receiver saved one row"],
+          ["boot", "Successor ready"],
+          ["deliver", "Duty settled"],
           ["reset", "Pending (#1)"],
-        ])
-        const retention = await steps("sql-restart", [
-          ["", "#1, #2"],
-          ["recent", "Steps kept#2"],
-          ["none", "None"],
-          ["restart", "Recovered #2"],
-          ["reset", "#1, #2"],
         ])
         const race = await steps("receiver-fence", [
           ["", "Pending emit"],
@@ -8174,7 +8187,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ),
           [],
         )
-        samples.push({ name, article, boundary, retention, race })
+        samples.push({ name, article, boundary, race })
         assert.deepEqual(chrome.exceptions, [])
       }
     await ui.viewport(1440, 900, "dark")

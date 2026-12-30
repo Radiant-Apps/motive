@@ -1,5 +1,5 @@
 import type { DocBlock } from "../contracts.js"
-import { boundary, retention, takeover } from "../demos/persistence/instruments.js"
+import { boundary, takeover } from "../demos/persistence/instruments.js"
 import { storage, receiver, worker, rpc } from "../demos/persistence/snippets.js"
 import { defineLesson, type PublishedLesson } from "./authoring.js"
 import { OrderChart } from "./charts/approval.js"
@@ -44,9 +44,9 @@ const { lesson } = defineLesson({
   pageLayout: "reference",
   beats: [],
   exercises: [],
-  deck: "Follow one order approval from a tentative command through a crash before commit, a crash after commit before delivery, a SQL restart, and a split-brain takeover with receiver fencing.",
+  deck: "Ada approves `order-42`, but the reply never arrives. Crash the runner on either side of commit and follow the approval to the receipt ledger.",
   summary:
-    "See what commits together in one SQL transaction, how delta checkpoints and `stepRetention` keep recovery fast, how `RecoveryReadiness` wakes pending work, and how `ProviderFence` plus `CurrentGrant` protect downstream stores during takeover.",
+    "Trace a keyed command through SQL recovery, history pruning and a runner takeover. Check the saved decision separately from delivery.",
   keywords: [
     "durability",
     "SQL",
@@ -122,16 +122,14 @@ const { lesson } = defineLesson({
       heading: "One approval, four places a process can die",
       blocks: [
         p(
-          "When a server dies in the middle of handling a command, you care about two questions. Did the state transition become durable? Did the outside world already see its side effect?",
+          "Did the order change? Did the ledger get its receipt? After a crash, the answer to the first question can be yes while the second is still open.",
         ),
         p(
-          "To make that concrete, follow one instance (`order-42`) of a small approval state machine. `Approve` carries a caller-supplied `PrimaryKey` (`approvalId`) so retries after a dropped response stay idempotent. Moving from `Pending` to `Approved` emits `ReceiptRequested`, which a downstream receipt ledger turns into a settled row.",
+          "Ada sends `Approve` for `order-42`. Her `approvalId` is the command’s `PrimaryKey`. The rule moves the order from `Pending` to `Approved` and emits `ReceiptRequested`.",
         ),
         excerpt(order, "export class Approve", "export const ReceiptRequested"),
         excerpt(order, "export class Pending", "export class Approved"),
-        p(
-          "Notice that `Pending` never calls the receipt database directly. Rules decide the next state and declare outbound work with `emit`, `invoke`, `arm`, `spawn` and Resource settlements. The durable engine commits the decision first and runs handlers afterward.",
-        ),
+        p("The rule declares the work. A registered handler writes to the ledger after commit."),
         moduleCode("order.ts", order),
       ],
     },
@@ -140,10 +138,10 @@ const { lesson } = defineLesson({
       heading: "What commits together in one SQL transaction",
       blocks: [
         p(
-          "On `@radiantops/motive-cluster` backed by `@radiantops/motive-storage`, `ClusterStatechartEngine.layerSingle()` runs each state machine step inside Effect Cluster's `WithTransaction` handler over one shared `SqlClient` (SQLite or PostgreSQL 18.4). If Storage and Cluster do not share that exact `SqlClient`, construction fails with `JointTransactionRequiresSharedSqlClient`.",
+          "`ClusterStatechartEngine.layerSingle()` runs the `Apply` handler with Effect Cluster’s `WithTransaction`. Cluster and SQL storage must share one `SqlClient` or setup fails with `JointTransactionRequiresSharedSqlClient`.",
         ),
         p(
-          "When `order-42` processes `Approve`, the kernel folds all microsteps to rest in memory, encodes the new state and every planned duty, validates that the result fits and decodes cleanly, and writes the whole step in one SQL transaction.",
+          "Motive validates the command, runs the rules to rest and encodes the checkpoint and duties before commit. `Approved` is atomic, so the checkpoint stays `Running`. Only migrations and `Done`, `Error` or `Escalated` outcomes get a full frame decode check here. The worker decodes `ReceiptRequested` at delivery.",
         ),
         {
           _tag: "Table",
@@ -180,8 +178,8 @@ const { lesson } = defineLesson({
             ],
             [
               "Incidents (on root park)",
-              "`_park_incidents`, `_park_duties`, `_park_dispositions`",
-              "Overlays `status = 'parked'` and records the failing duty atomically when an unhandled engine defect parks a root.",
+              "`_park_incidents`, `_park_duties`",
+              "Records the incident and failing duty when a root parks. Operator action later writes `_park_dispositions`.",
             ],
             [
               "Cluster reply",
@@ -200,13 +198,13 @@ const { lesson } = defineLesson({
       heading: "Crash before commit",
       blocks: [
         p(
-          "Suppose the runner receives `Approve` for `order-42`, computes the tentative `#2` snapshot (`Approved`) and the planned `ReceiptRequested` emit in memory, and dies before SQL `COMMIT` succeeds (or SQL rolls the transaction back because of a lock timeout or serialization conflict).",
+          "Ada’s runner computes `Approved` at `#2` and dies before commit. SQL rolls back to `Pending` at `#1`. At that moment there’s no `ReceiptRequested` duty and no receipt for `appr-order-42-v1`.",
         ),
         p(
-          "Recovery loads head `#1` (`Pending`). The outbox has no `ReceiptRequested` duty. No receipt exists for `appr-order-42-v1`, so a retry gets a fresh decision.",
+          "Cluster persisted the `Apply` request separately. If a successor replays it first, Ada’s approval commits and Sam’s retry with the same key gets `Conflict`. If Sam’s retry reaches the decision first, Sam can approve the order.",
         ),
         p(
-          "You can rehearse that split with `Simulator.fromSnapshot` without opening a database. Save the chart as `order.ts` beside the examples below.",
+          "Fork the surviving snapshot with `Simulator.fromSnapshot`. Save the chart as `order.ts` beside these examples.",
         ),
         excerpt(crash, "const before =", "return {"),
         moduleCode("crash-boundary.ts", crash),
@@ -220,52 +218,12 @@ const { lesson } = defineLesson({
       heading: "Crash after commit, before delivery",
       blocks: [
         p(
-          "Now move the crash point forward by a millisecond. The SQL transaction commits, so head `#2` (`Approved`), the `ReceiptRequested` row in `_duties`, and the `appr-order-42-v1` row in `_receipts` all land together. Then the runner dies before `ReceiptRequested` finishes delivering or before the HTTP response gets back to the caller.",
+          "This time SQL commits `Approved` at `#2`, the keyed command receipt and the pending emit together. The caller loses the reply. The ledger still has no row.",
+        ),
+        p(
+          "Try both cuts in Playground [before commit](/playground?example=approval-01) and [after commit](/playground?example=approval-02).",
         ),
         boundary,
-        p(
-          "Try the same cuts in Playground [before commit](/playground?example=approval-01) and [after commit](/playground?example=approval-02).",
-        ),
-        sub("The caller retries Approve"),
-        p(
-          'Because `Approve` defines `PrimaryKey`, Motive looks up `(Order, order-42, Approve, "appr-order-42-v1")` in `_receipts` and compares the canonical SHA-256 digest of the incoming payload.',
-        ),
-        list(
-          "Same address, key and canonical bytes. The stored `CommandReceipt` points to `#2`. No second step or duty.",
-          "Same key, different bytes. Changing the approver to Sam Patel gives `Conflict`.",
-          "Same key after `receiptTtlMs` elapsed. A retry gets `ReceiptExpired`. SQL keeps the key as a tombstone with `content_digest`, `position_seq` and `expires_at` set to `NULL`.",
-        ),
-        p(
-          "Refused commands leave no receipt. If no rule is enabled, the next attempt evaluates the command again.",
-        ),
-        sub("A successor runner boots"),
-        p(
-          "Start the runner on the same SQLite file or shared PostgreSQL database. For SQLite, here’s the whole storage Layer.",
-        ),
-        excerpt(storage, "export const singleRunnerSqlite", "export const bootAndInspect"),
-        p(
-          "Register `OrderChart` with its emit handler, then await `RecoveryReadiness` before serving traffic. Use `StatechartInspect` to see what’s still pending.",
-        ),
-        excerpt(storage, "export const bootAndInspect", "// Run once"),
-        moduleCode("storage-and-recovery.ts", storage),
-        p(
-          "The scan checks `_duties` for pending and previously claimed (`delivering`) work on shards currently owned by this runner, recovers due expiries, enqueues `Perform` wakeups, and calls `sharding.pollStorage`.",
-        ),
-        p(
-          "If another chart registers or shard ownership changes mid-pass, the scan loops until one complete pass matches the current registration generation and shard assignment.",
-        ),
-        p(
-          "Returning from `awaitReady` means the scan finished and the runner scheduled eligible work. Delivery and cleanup can still be outstanding. The [downloadable SQLite host](/playground?example=recovery-readiness-01) holds a receipt handler open across a restart so you can see this happen.",
-        ),
-        p(
-          "On SQLite, writes serialize through `BEGIN IMMEDIATE`, which fits local dev, CLIs, and single-runner hosts with persistent disk.",
-        ),
-        p(
-          "On PostgreSQL 18.4, Motive enforces `READ COMMITTED` (`ReserveRequiresReadCommitted`), applies a 5 s `statement_timeout` and 250 ms `lock_timeout` per step transaction, retries `SerializationError`, `DeadlockError`, and `LockTimeoutError` up to four times, and uses advisory locks on ancestors so sibling children advance concurrently.",
-        ),
-        p(
-          'Multi-runner deployments set `runnerStorage: "sql"` and need `maxConnections >= 3` (`SqlRunnerStorageNeedsThreeConnections`) because shard lease renewal and `LISTEN`/`NOTIFY` wakeups each hold a connection.',
-        ),
       ],
     },
     {
@@ -273,49 +231,57 @@ const { lesson } = defineLesson({
       heading: "Step history retention and recovery",
       blocks: [
         p(
-          "A long-lived state machine should not get slower to load or heavier to write just because it has processed thousands of events. Motive separates current state from step history in three ways.",
-        ),
-        list(
-          "Inline small heads, chunked large fields (`_head_fields`, `_member_fields`). If an encoded checkpoint is 1,024 bytes or smaller, it stays inline in `_heads.head_json`. Once a checkpoint grows past that, any eligible state, history, work, result, or delegation field of 512 bytes or more is stored separately by SHA-256 digest in `_head_fields` (and long values are split into content-addressed pieces starting at 16,384 UTF-16 code units, up to 16 pieces per field). On subsequent transitions that only touch a small field, unchanged digests are reused instead of rewritten.",
-          "Dedicated rows for family members and manifests. Keyed `.batch` and `.each` members live in `_members` (with their own `_member_fields`), and chart manifests live deduplicated by digest in `_manifests`. Updating one member writes only that member's row, not the entire roster.",
-          "Reverse deltas in `_steps`. Each row in `_steps` stores the reverse difference (`undo_json`) needed to step backward from head, rather than duplicating a full snapshot at every sequence number. Recovery never replays `_steps` from `#1`. It reads the head checkpoint (`_heads` + `_head_fields` + `_members`) plus unfinished rows in `_duties`.",
-        ),
-        p(
-          "Configure history and receipt bounds on `SqlStatechartStorage.layerWith` (or `StatechartStorage.layerSqlite` / `layerPostgres`).",
+          "Set step history to None above. The successor reads `_heads` and unfinished `_duties` even with zero `_steps` rows. The presets compare separate runs of the same order, born 11 minutes before approval.",
         ),
         {
           _tag: "Table",
-          headers: ["Option", "Default", "What it controls"],
+          headers: ["History", "`stepRetention`", "`redeliveryWindowMs`"],
           rows: [
-            [
-              "`stepRetention`",
-              "`100`",
-              'Target number of recent step rows kept per instance (`0`, positive integer, or `"all"`).',
-            ],
-            [
-              "`redeliveryWindowMs`",
-              "`600_000` (10 min)",
-              "Minimum age floor before a step row can be pruned, preserving a contiguous suffix of recent redelivery evidence even if `stepRetention` is `0`.",
-            ],
-            [
-              "`receiptTtlMs`",
-              "`undefined` (forever)",
-              "Lifetime of keyed command receipts in `_receipts`. Expired entries become tombstones (`ReceiptExpired`) until purged with `Purge.purgeExpiredReceiptTombstones`.",
-            ],
+            ["All", '`"all"`', "`600_000` (10 min). Both steps remain."],
+            ["Recent", "`0`", "`600_000`. Only approval is recent enough."],
+            ["None", "`0`", "`0`. No Activity pins history here."],
           ],
         },
         p(
-          "There is one more automatic retention floor. SQL never prunes steps at or after `oldestActivitySeq`, the arming sequence of the oldest still-unsettled Activity on that instance (including an Activity currently waiting in retry backoff). Setting both `stepRetention: 0` and `redeliveryWindowMs: 0` still keeps history back to any live Activity, and skips writing new `_steps` rows only when no Activity is active.",
-        ),
-        retention,
-        p(
-          "PostgreSQL `maxMessageSize` (16 MiB default). Motive checks row sizes before committing a checkpoint or enqueueing a duty, failing pre-write with `PostgresCheckpointExceedsMaxMessageSize` or `PostgresMessageExceedsMaxMessageSize` rather than saving a row the driver cannot read back. Keep the same `maxMessageSize` across all runners and readers.",
+          "SQL defaults to 100 steps and a ten-minute redelivery window. Both protect recent rows. An unsettled Activity also keeps every step from its arming sequence (`oldestActivitySeq`), even during retry backoff.",
         ),
         p(
-          "When a root finishes and pending duties and unanswered requests have settled, reclaim its rows with `Purge.purgeEndedTree(store.db, target)`. Purge leaves the old epoch and a fresh `next_start` in `_retired`. A future instance that reuses `order-42` starts at a higher epoch with a new `start_id`.",
+          "Each `_steps` row holds a reverse delta (`undo_json`) for reading backward. The current checkpoint can reuse unchanged large fields by digest in `_head_fields` and store keyed family members separately in `_members`.",
+        ),
+        sub("The caller retries Approve"),
+        p(
+          "Receipts survive step pruning. A handled keyed send records the chart, instance, event address and key. A refusal leaves no receipt.",
+        ),
+        list(
+          "Same key and canonical bytes. The `CommandReceipt` returns position `#2` without another duty.",
+          "Same key, different bytes. Sam gets `Conflict` if Ada’s receipt is live.",
+          "`receiptTtlMs` elapsed. A read can return `ReceiptExpired` as soon as `expires_at` passes. A writable lookup can then set `content_digest`, `position_seq` and `expires_at` to `NULL`, leaving a tombstone. By default receipts never expire.",
+        ),
+        sub("Inspect without starting a runner"),
+        p(
+          "Provide a read-only `SqlClient` to `StatechartInspect`. It reads existing tables without registering a chart or starting a runner.",
+        ),
+        excerpt(storage, "export const inspectOrders", "// Disposable"),
+        p(
+          "Use `bootDemo` only with a disposable local database. Its logging handler acknowledges the emit and lets the worker delete the duty without writing the ledger. For live orders, use an [idempotent receiver](/docs/run-and-observe/persistence-and-recovery#receiver-fences).",
+        ),
+        moduleCode("storage-and-recovery.ts", storage),
+        sub("A successor runner boots"),
+        p(
+          "Register the chart and its real handlers on the same store. The successor advances the epoch when it reserves the head after taking the shard. `RecoveryReadiness.awaitReady` waits for a clean scan of current registrations and assigned shards.",
         ),
         p(
-          "Use `Purge.purgeExpiredReceiptTombstones` only after old retries can no longer arrive. Once the key disappears, Motive can’t tell that it was used.",
+          "The scan schedules eligible work, including pending and previously claimed duties. Delivery can still be outstanding. The [SQLite restart example](/playground?example=recovery-readiness-01) holds the handler open so you can see the difference.",
+        ),
+        p(
+          'SQLite serializes writes with `BEGIN IMMEDIATE`. On PostgreSQL 18.4 use `READ COMMITTED` and the same `maxMessageSize` on every runner and reader. With `runnerStorage: "sql"`, allow at least three connections for application work, lease renewal and wakeups.',
+        ),
+        sub("Before you purge"),
+        p(
+          "Stop incoming sends and rule out old retries before purging an ended tree or reusing an instance ID. Once duties and unanswered requests settle, `Purge.purgeEndedTree` deletes every command receipt, including permanent and unexpired keys.",
+        ),
+        p(
+          "A replacement `order-42` gets a higher epoch and fresh `start_id` to fence old grants. Without the receipt, an old command can still run against the replacement. Only use `Purge.purgeExpiredReceiptTombstones` once old retries can no longer arrive.",
         ),
       ],
     },
@@ -324,26 +290,19 @@ const { lesson } = defineLesson({
       heading: "Protect the receiver during takeover",
       blocks: [
         p(
-          "A row lock in `_heads` prevents two runners from committing conflicting steps to the state machine. It cannot stop a paused runner from talking to an outside database or API.",
-        ),
-        list(
-          "Runner A owns the shard for `order-42` at `epoch: 1`, claims the `ReceiptRequested` outbox duty (`attempts: 1`), and enters the emit handler.",
-          "Runner A stalls (GC pause, kernel freeze, network partition) right before executing its `INSERT` against the receipts database.",
-          'Runner A\'s shard lease expires (35 seconds by default via `shardingConfig.shardLockExpiration`). Runner B takes over the shard, reserves `order-42` at `epoch: 2`, reclaims the `delivering` duty where `claim_epoch < 2` (`attempts: 2`, `redelivery: "reclaimed"`), writes the receipt, and settles the duty.',
-          "Runner A wakes up and sends its delayed write. A’s old claim can’t settle the duty, but the external receipts database never checked the epoch.",
+          "Runner A claims the emit at epoch 1 and pauses just before the ledger insert. Its lease expires. Runner B reserves `order-42` at epoch 2 and reclaims the duty. When A wakes, it can still reach the ledger.",
         ),
         p(
-          'Across takeovers (`ProviderFence` + `CurrentGrant`). Construct `new ProviderFence(receiptSql, { prefix })` against the downstream SQL database (it can be a completely separate database from the chart store, or you can reuse `(yield* StatechartStorage).fence` when they share a DB). Run `yield* fence.initialize()` once to create `<prefix>_provider_fences`, and pass `{ fence }` to `ClusterStatechartEngine.layerSingle({ runnerStorage: "sql", fence })`. Every time a runner activates or takes over `order-42`, Cluster calls `fence.install(grant)` to advance the epoch and record `start_id` at the receiver. Inside your handler, wrap the downstream write in `fence.mutate(grant, write)` (or `fence.current(write)`), which verifies `(epoch, start_id)` in the same SQL transaction as the write and fails with `StorageError` (`operation: "StaleProviderEpoch"`) if a newer owner took over.',
+          "Initialize `ProviderFence` on the receiver’s SQL client and pass the fence to Cluster. The new owner installs its grant there. `fence.current` checks the epoch and `start_id` in the same transaction as the write.",
         ),
         excerpt(receiver, "export const writeReceiptOnce", "export const fencedApprovalHost"),
         p(
-          "Within one epoch (`idempotencyKey`). Even without a takeover, a runner can crash after the downstream write commits and before its `Work` acknowledgement deletes the row from `_duties`. The same epoch (or the next one) will redeliver the duty with the same opaque `idempotencyKey`. Key your downstream table or API call on `idempotencyKey` (or `commit.id` plus monotonic `order` for Resource settlements, see [Expiration and Acknowledgement](/docs/capacity-and-settlement/expiration-and-acknowledgement)) so a repeat delivery is a no-op.",
+          "B can also lose its acknowledgement after the insert. Even a valid grant can repeat a write. The unique constraint on `idempotencyKey` prevents a second insert. For Resource settlements, see [Expiration and Acknowledgement](/docs/capacity-and-settlement/expiration-and-acknowledgement).",
         ),
-        excerpt(receiver, "const registration =", "const engine ="),
         moduleCode("receiver-fence.ts", receiver),
         takeover,
         p(
-          "Cluster injects `CurrentGrant` into each instance’s activation context at runtime. Calling `fence.current(...)` directly inside `OrderChart.toLayer` carries `CurrentGrant` into the Layer’s `R` channel. Read `Effect.serviceOption(CurrentGrant)` and provide it locally or call `fence.mutate(grant.value, write)`. The handler uses `Effect.orDie` to satisfy `E = never` so a failed write aborts this delivery attempt.",
+          "Cluster supplies `CurrentGrant` at activation. The full handler reads it with `Effect.serviceOption` and fails the attempt if the grant is missing or the write fails.",
         ),
       ],
     },
@@ -352,34 +311,7 @@ const { lesson } = defineLesson({
       heading: "One chart across three runtimes",
       blocks: [
         p(
-          "The same `OrderChart` definition, typestate queries, and keyed `Approve` rules run without edits on all three Motive engines. Pick the runtime by the failure boundary that matters for that state machine.",
-        ),
-        {
-          _tag: "Table",
-          headers: ["Runtime", "Package", "Storage & Recovery", "Typical Role"],
-          rows: [
-            [
-              "Memory",
-              "`@radiantops/motive`",
-              "In-process RAM, tied to one Effect `Scope`",
-              "Unit tests, ephemeral tab-local UI state",
-            ],
-            [
-              "Browser Worker",
-              "`@radiantops/motive-browser`",
-              "`SharedWorker` + IndexedDB + Web Locks",
-              "Cross-tab drafts, offline approval queues, reload-safe Workbench",
-            ],
-            [
-              "Effect Cluster",
-              "`@radiantops/motive-cluster` + `@radiantops/motive-storage`",
-              "Shared `SqlClient` (SQLite or PostgreSQL 18.4) + `TimelySqlMessageStorage`",
-              "Authoritative server workflows, child trees, durable timers, multi-runner failover",
-            ],
-          ],
-        },
-        p(
-          "For full host setup and capacity/failure tradeoffs across all three engines, see [Engines](/docs/run-and-observe/engines) and [Choose an Engine](/docs/run-and-observe/choose-an-engine).",
+          "Keep `OrderChart` and [choose an engine](/docs/run-and-observe/choose-an-engine) by what must survive. Memory lasts for one Effect scope. IndexedDB can survive a reload. Cluster with durable SQL can survive a runner loss.",
         ),
       ],
     },
@@ -388,24 +320,9 @@ const { lesson } = defineLesson({
       heading: "Resident SharedWorker and IndexedDB transactions",
       blocks: [
         p(
-          "In the browser, `@radiantops/motive-browser` runs one active worker generation inside a `SharedWorker` backed by `IndexedDbStorage`. Each macrostep commits its checkpoint, step delta, outbox duties, and keyed command receipt inside one IndexedDB `readwrite` transaction.",
+          "A [SharedWorker](/docs/run-and-observe/engines#worker) commits the head, retained step, duties and receipt in one IndexedDB transaction. On handoff, awaited keyed sends can retry. `StoreLost` stops retries. Unkeyed sends can report `GenerationOutcomeUnknown`.",
         ),
-        p(
-          "IndexedDB names its diary limit `retention` (default `100`, matching SQL `stepRetention`). Pass `0` to skip new step rows or `Infinity` to keep them all.",
-        ),
-        excerpt(worker, "const storage =", "Effect.runFork"),
         moduleCode("worker.ts", worker),
-        p(
-          "`runResident` holds a Web Lock derived from `database` and `namespace` until the worker exits, serializing handoff across reloads. Tabs connect via `BrowserStatechartClient.layerResident({ workerUrl, workerName })` without repeating chart registrations.",
-        ),
-        list(
-          "Normal handoff. Reads, `start`, and awaited keyed sends retry safely against the successor worker while receipts remain in IndexedDB.",
-          "`StoreLost`. If the user or browser cleared site storage, the client stops retrying instead of guessing and duplicating an earlier approval.",
-          "`GenerationOutcomeUnknown`. Unkeyed sends and interrupts report an unknown outcome because the previous worker may have committed before disconnecting.",
-        ),
-        p(
-          "See [Engines](/docs/run-and-observe/engines#worker) for the complete worker plus tab client setup and vocabulary sealing rules.",
-        ),
       ],
     },
     {
@@ -413,18 +330,9 @@ const { lesson } = defineLesson({
       heading: "Server-projected Views, revocation, and causal reads",
       blocks: [
         p(
-          "Durable state machines often hold internal data that a browser tab should never receive. Expose a narrow projection with `View.make` and serve it over `@radiantops/motive-rpc`.",
+          "Expose just the approval through a [View](/docs/views-and-rpc/overview). Pass `{ after: ack.position }` to `handle.read` to wait for at least the committed position. A configured `authorize` hook checks each eligible frame before duplicate suppression.",
         ),
-        excerpt(order, "export const selectApproval"),
-        excerpt(rpc, "const ApprovalSummary", "export const approveAndRead"),
-        excerpt(rpc, "export const approveAndRead"),
         moduleCode("order-rpc.ts", rpc),
-        p(
-          "Passing `{ after: ack.position }` makes the follow-up read causally consistent with the committed write (on Cluster, unary reads wait up to `readAfterTimeoutMillis`, 30 seconds by default, before failing with `PositionMismatch`). If a View supplies an `authorize` hook, the server checks it before projecting each eligible frame even when duplicate values are suppressed, and revoking access drops any cached value.",
-        ),
-        p(
-          "See [Views & RPC](/docs/views-and-rpc/overview) for two-layer authorization, streaming over WebSocket/NDJSON, unary HTTP (`ViewHttpApi`), and keeping operator recovery (`OpsRpc`, `InspectRpc`) off customer endpoints.",
-        ),
       ],
     },
     {
@@ -432,21 +340,7 @@ const { lesson } = defineLesson({
       heading: "Binding charts to effect/ui without duplicating state",
       blocks: [
         p(
-          "`@radiantops/motive-ui-effect` connects your components to either a trusted client (`fromClient`) or a server-projected View (`fromView`) via `ChartUI.view`. Internally it sets `model: Schema.Null` and `restore: false` so browser Back navigation cannot resurrect an older snapshot inside UI state.",
-        ),
-        p(
-          "Render reads through `ChartUI.render`, handling all four branches (`initial`, `failure`, `absent`, `present`). When authorization is revoked or a stream fails, `ChartUI.render` clears any previous `present` value so stale approval data never stays on screen.",
-        ),
-        p(
-          "If a network call drops while submitting an approval, keep the original `PrimaryKey` (`approvalId`) and original encoded payload when retrying from the UI.",
-        ),
-        list(
-          "Resending identical bytes under the same key recovers the committed receipt at `#2`.",
-          "Changing the payload under the same key fails with `Conflict`.",
-          "Retrying after `receiptTtlMs` fails with `ReceiptExpired`.",
-        ),
-        p(
-          "Neither failure creates a duplicate approval. See [Effect UI & ChartUI](/docs/effect-ui/overview) for `ChartUI.mounted`, SSR hydration, and UI testing helpers.",
+          "A delivered refusal selects the `failure` branch of `ChartUI.render`, even if the result retains `previousSuccess`. During a transient reconnect, [Effect UI](/docs/effect-ui/overview) can show the last success with `waiting: true` for up to 30 seconds. Hide sensitive values while waiting.",
         ),
       ],
     },
@@ -454,69 +348,65 @@ const { lesson } = defineLesson({
       id: "diagnostics",
       heading: "What to check after a failure",
       blocks: [
+        p(
+          "For `StorageError`, check `operation` and `phase` before retrying. A failure after commit can leave a saved approval behind.",
+        ),
         {
           _tag: "Table",
-          headers: ["Diagnostic / Operation", "Where it originates", "What happened and what is safe next"],
+          headers: ["Diagnostic or operation", "What to check"],
           rows: [
             [
               "`Conflict`",
-              "`_receipts` check on keyed `send`",
-              "The same `(chartName, instanceId, address, key)` already committed with a different canonical SHA-256 `content_digest`. Retry with the original bytes or mint a new key for a genuinely different command.",
+              "The key already committed with a different `content_digest`. Retry the original bytes. Use a new key only for a new command.",
             ],
             [
               "`ReceiptExpired`",
-              "`_receipts` check after `receiptTtlMs`",
-              "The receipt aged out and is now tombstoned (`content_digest = NULL`). Inspect committed state before deciding whether to send a new command. Never blindly re-run.",
+              "The TTL elapsed or a tombstone remains. Check committed state before sending a new command, even if the digest is still present.",
             ],
             [
-              '`StorageError` (`operation: "StaleEpochOrSequence"`, `phase: "BeforeCommit"`)',
-              "`_heads` conditional update or `duties.claim`",
-              "Another runner advanced `epoch` or `seq` (or purged and restarted the ID). The step did not commit. Reload or let the new owner handle it.",
+              "`StaleEpochOrSequence`",
+              "The head or duty claim lost a race before commit. Reload `epoch` and `seq` or let the new owner proceed.",
             ],
             [
-              '`StorageError` (`operation: "StaleProviderEpoch"`)',
-              "`ProviderFence.install` or `ProviderFence.mutate` / `fence.current`",
-              "A newer runner installed a higher `(epoch, startId)` at the external receiver. The downstream mutation rolled back. Drop this stale delivery.",
+              "`StaleProviderEpoch`",
+              "Stop the mutation. Check the installed grant before discarding work. A missing grant, any epoch mismatch or a different `start_id` blocks a write. Installation rejects older epochs and conflicting starts at the same epoch.",
             ],
             [
-              '`StorageError` (`operation: "ReplyUnavailable"`, `phase: "AfterCommit"`)',
-              "Cluster `Apply` reply pruned or oversized",
-              "The step may already have committed. Only retry a keyed command within `receiptTtlMs` with the exact original key and encoded bytes.",
+              "`ReplyUnavailable`",
+              "Cluster lost the `Apply` reply or it exceeded the size limit. The step may have committed. Retry only with the original key and bytes within the receipt window.",
             ],
             [
-              '`StorageError` (`operation: "RecoveryScan"`, `phase: "Read"`)',
-              "`RecoveryReadiness.awaitReady`",
-              "Storage failed during the recovery scan. Fix connectivity or credentials and retry readiness before marking the runner healthy.",
+              "`RecoveryScan`",
+              "Storage failed during `awaitReady`. Check connectivity and credentials, then retry readiness before serving traffic.",
             ],
             [
-              '`StorageError` (`operation: "PostgresCheckpointExceedsMaxMessageSize"` / `"PostgresMessageExceedsMaxMessageSize"`)',
-              "`Fields.checkSize` / `Duties.checkPayload`",
-              "A checkpoint, duty, or row exceeds PostgreSQL client `maxMessageSize` (16 MiB default). `BeforeCommit` means nothing was saved. `Read` means a server with a higher limit wrote the row.",
+              "`PostgresCheckpointExceedsMaxMessageSize` `PostgresMessageExceedsMaxMessageSize`",
+              "Check PostgreSQL `maxMessageSize` (16 MiB by default). `BeforeCommit` means the write failed. For `Read`, compare the reader’s limit with the writer’s.",
             ],
             [
-              '`StorageError` (`operation: "ReserveRequiresReadCommitted"`)',
-              "`Heads.reserve` on PostgreSQL",
-              "An enclosing external transaction used a stricter isolation level than `READ COMMITTED`. Start reservations outside non-read-committed transactions.",
+              "`ReserveRequiresReadCommitted`",
+              "Run PostgreSQL reservations at `READ COMMITTED`. Check the enclosing transaction’s isolation level.",
             ],
             [
-              '`StorageError` (`operation: "UnknownFormat"`)',
-              "`checkFormat` against `_version` (`0x4D4F5401`)",
-              "Prefix points at an incompatible or partial schema. Check `prefix` and `search_path` or open with the release that created it.",
+              "`UnknownFormat`",
+              "Check `prefix` and `search_path` for a partial or incompatible schema. Open it with the release that created it.",
             ],
             [
-              "`JointTransactionRequiresSharedSqlClient` / `SqlRunnerStorageNeedsThreeConnections` / `SQLiteNamespaceCaseCollision`",
-              "Storage / Cluster host boot",
-              'Share one `SqlClient` layer across Storage and Cluster, give PostgreSQL `maxConnections >= 3` when `runnerStorage: "sql"`, and keep SQLite prefix casing consistent.',
+              "`JointTransactionRequiresSharedSqlClient`",
+              "Share one `SqlClient` Layer across storage and Cluster.",
             ],
             [
-              "`CheckpointIncompatible` (`BeforeCommit`, `Read`, `Reply`)",
-              "`Checkpoint.load` or cross-runner reply decode",
-              "Stored manifest or codec does not match this release. `BeforeCommit`/`Read` changed nothing. `Reply` means the step committed on another runner and only decoding the reply failed. See [Versioning & Migrations](/docs/versioning-and-migrations/overview).",
+              "`SqlRunnerStorageNeedsThreeConnections`",
+              'Give PostgreSQL `maxConnections >= 3` when `runnerStorage: "sql"`.',
+            ],
+            ["`SQLiteNamespaceCaseCollision`", "Keep SQLite prefix casing consistent across hosts."],
+            [
+              "`CheckpointIncompatible`",
+              "Check [manifest and codec compatibility](/docs/versioning-and-migrations/overview). `BeforeCommit` and `Read` changed nothing. `Reply` means the step committed but the reply failed to decode.",
             ],
             [
               "`InstanceParked`",
-              "Root defect during engine-driven step",
-              "Only roots park. Commands fail with `InstanceParked`, while `StatechartInspect` and `timeline` remain readable. Resolve via `StatechartOps` (`listParked`, `redriveParked`, `interruptParked`). See [Incidents & Parking](/docs/operations/incidents-and-parking).",
+              "Keyed sends check retained receipts first. A matching retry can replay while fresh commands fail. Read `StatechartInspect` or `timeline`, then [resolve the incident](/docs/operations/incidents-and-parking) with `StatechartOps`.",
             ],
           ],
         },

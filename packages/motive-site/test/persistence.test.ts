@@ -9,11 +9,11 @@ import {
   operate,
   policies,
   replay,
-  restart,
+  retainedSteps,
   startRace,
 } from "../src/demos/persistence/model.js"
 
-it("rolls the entire proposal back and admits a fresh command on the surviving order", () => {
+it("rolls back the decision and lets either a new retry or the persisted Apply arrive first", () => {
   const before = operate(initial(), "before")
   expect(before).toMatchObject({
     proposedSeq: 2,
@@ -29,7 +29,12 @@ it("rolls the entire proposal back and admits a fresh command on the surviving o
     recoveredSeq: 2,
     duty: "ReceiptRequested",
   })
-  expect(Option.getOrThrow(operate(before, "edited").approved).approver).toBe("Sam Patel")
+  const sam = operate(before, "edited")
+  expect(Option.getOrThrow(operate(sam, "boot").approved).approver).toBe("Sam Patel")
+  expect(operate(sam, "exact").outcome).toBe("Conflict")
+  const ada = operate(before, "boot")
+  expect(Option.getOrThrow(ada.approved).approver).toBe("Ada Chen")
+  expect(operate(ada, "edited").outcome).toBe("Conflict")
 })
 it("answers with the original position, a conflict or a tombstone independently of delivery", () => {
   const after = operate(initial(), "after")
@@ -46,7 +51,7 @@ it("answers with the original position, a conflict or a tombstone independently 
   })
   expect(Option.getOrThrow(after.approved).approver).toBe("Ada Chen")
   const replayed = operate(after, "exact")
-  expect(replayed.outcome).toBe("CommandReceipt (#2, replay)")
+  expect(replayed.outcome).toBe("Receipt replayed")
   expect(replayed.snapshot).toBe(after.snapshot)
   const conflict = operate(replayed, "edited")
   expect(conflict).toMatchObject({ outcome: "Conflict", receipt: after.receipt, duty: after.duty })
@@ -55,17 +60,23 @@ it("answers with the original position, a conflict or a tombstone independently 
   expect(operate(expired, "exact").outcome).toBe("ReceiptExpired")
   expect(operate(expired, "deliver")).toBe(expired)
   const ready = operate(expired, "boot")
-  expect(ready).toMatchObject({ ready: true, duty: after.duty })
-  expect(operate(ready, "deliver")).toMatchObject({ delivered: true, duty: undefined })
+  expect(ready).toMatchObject({ ready: true, duty: after.duty, outcome: "Successor ready" })
+  expect(operate(ready, "deliver")).toMatchObject({
+    delivered: true,
+    duty: undefined,
+    outcome: "Duty settled",
+  })
   expect(operate(operate(operate(after, "boot"), "deliver"), "exact")).toMatchObject({
     duty: undefined,
     outcome: replayed.outcome,
   })
 })
 it("recovers the same head and duty with two, one or no history rows", () => {
-  expect(policies.map((p) => restart(p).rows)).toEqual([[1, 2], [2], []])
+  const order = operate(initial(), "after")
+  expect(policies.map((p) => retainedSteps(operate(order, p)))).toEqual([[1, 2], [2], []])
   for (const p of policies)
-    expect(restart(p, true).result).toMatchObject({
+    expect(operate(operate(operate(initial(), p), "after"), "boot")).toMatchObject({
+      policy: p,
       recoveredSeq: 2,
       duty: "ReceiptRequested",
       receipt: { seq: 2 },

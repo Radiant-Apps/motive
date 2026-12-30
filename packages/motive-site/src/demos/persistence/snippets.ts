@@ -25,36 +25,34 @@ export const clusterOverSharedSql = (
   }).pipe(Layer.provideMerge(storage))
 }
 
-// Or open a dedicated SQLite file for a single runner.
-export const singleRunnerSqlite = ClusterStatechartEngine.layerSingle().pipe(
-  Layer.provideMerge(
-    StatechartStorage.layerSqlite(
-      { filename: "orders.sqlite" },
-      { prefix: "orders", stepRetention: 100, receiptTtlMs: 86_400_000 },
-    ),
-  ),
-)
-
-export const bootAndInspect = Effect.gen(function* () {
-  yield* OrderChart.register({
-    emits: {
-      ReceiptRequested: ({ event, idempotencyKey, redelivery }) =>
-        Effect.logInfo("deliver receipt", { event, idempotencyKey, redelivery }),
-    },
-  })
-
-  // Waits for a clean recovery scan of current local registrations and assigned shards.
-  yield* (yield* RecoveryReadiness).awaitReady
-
+// Supply a read-only SqlClient for the existing orders tables.
+export const inspectOrders = Effect.gen(function* () {
   const inspect = yield* StatechartInspect
   const target = { chartName: OrderChart.name, instanceId: "order-42" }
   const head = yield* inspect.headCheckpoint(target)
   const pending = yield* inspect.outboxPending(target)
   return { seq: head?.seq, pendingCount: pending.length }
-})
+}).pipe(Effect.provide(StatechartInspect.layerWith({ prefix: "orders" })))
 
-// Run once the receiver is ready to accept deliveries.
-export const inspectOrders = bootAndInspect.pipe(Effect.provide(singleRunnerSqlite))`
+// Disposable local demo only. Logging acknowledges the duty without
+// writing a receipt to the ledger. Never point this at live orders.
+export const singleRunnerSqlite = ClusterStatechartEngine.layerSingle().pipe(
+  Layer.provideMerge(
+    StatechartStorage.layerSqlite(
+      { filename: "orders-demo.sqlite" },
+      { prefix: "orders", stepRetention: 100, receiptTtlMs: 86_400_000 },
+    ),
+  ),
+)
+
+export const bootDemo = Effect.gen(function* () {
+  yield* OrderChart.register({
+    emits: {
+      ReceiptRequested: ({ event }) => Effect.logInfo("demo receipt", event),
+    },
+  })
+  yield* (yield* RecoveryReadiness).awaitReady
+}).pipe(Effect.provide(singleRunnerSqlite))`
 
 export const receiver = `import { ClusterStatechartEngine } from "@radiantops/motive-cluster"
 import {
@@ -154,6 +152,7 @@ const storage = IndexedDbStorage.layer({
   retention: 100,
 })
 
+// Demo only. A real ledger must persist the receipt before acknowledging.
 export const generation = BrowserStatechartEngine.layer(
   OrderChart.toLayer({
     emits: { ReceiptRequested: ({ event }) => Effect.logInfo(event) },

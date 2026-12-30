@@ -20,9 +20,20 @@ function checkpoint(committed: boolean, event = command) {
     duty: result.plannedOutbox[0],
   }
 }
+// Each preset models a separate run. Birth precedes approval by 11 minutes.
+// No Activity pins history, so Recent's ten-minute window keeps only the last step.
+export const policies = ["All", "Recent", "None"] as const
+type Policy = (typeof policies)[number]
+export function retainedSteps({ policy, recoveredSeq }: Boundary) {
+  if (policy === "None") return []
+  if (policy === "Recent" || recoveredSeq === 1) return [recoveredSeq]
+  return [1, 2]
+}
+
 export const initial = () => ({
   ...checkpoint(false),
   cut: "initial",
+  policy: policies[0] as Policy,
   ready: false,
   delivered: false,
   outcome: "Pending (#1)",
@@ -30,6 +41,8 @@ export const initial = () => ({
 })
 export type Boundary = ReturnType<typeof initial>
 export function operate(s: Boundary, action: string): Boundary {
+  const policy = policies.find((p) => p === action)
+  if (policy) return { ...s, policy }
   switch (action) {
     case "before":
     case "after": {
@@ -38,10 +51,11 @@ export function operate(s: Boundary, action: string): Boundary {
         ...initial(),
         ...checkpoint(after),
         cut: action,
-        outcome: after ? "Committed · reply lost" : "Rolled back (BeforeCommit)",
+        policy: s.policy,
+        outcome: after ? "Committed · reply lost" : "Rolled back",
         note: after
           ? "Ada’s approval and the emit survived. The caller never got the reply."
-          : "The proposal disappeared. A retry will run the rule again.",
+          : "Pending survived. Retry first, or boot the successor to replay Ada’s request.",
       }
     }
     case "exact":
@@ -55,7 +69,7 @@ export function operate(s: Boundary, action: string): Boundary {
           ...s,
           ...checkpoint(true, event),
           outcome: "Handled (#2)",
-          note: event.approver + " approved the order. This is the first durable send.",
+          note: event.approver + " approved the order. The retry committed first.",
         }
       }
       if (action === "expire" || !s.receipt.digest)
@@ -73,17 +87,20 @@ export function operate(s: Boundary, action: string): Boundary {
         }
       return {
         ...s,
-        outcome: "CommandReceipt (#2, replay)",
-        note: "The stored position answers the retry. No new step or duty.",
+        outcome: "Receipt replayed",
+        note: "The receipt points to #2. No new step or duty.",
       }
     }
     case "boot":
+      if (s.cut === "initial" || s.ready) return s
       return {
         ...s,
+        ...(!s.receipt && checkpoint(true)),
         ready: true,
-        note: s.duty
-          ? "awaitReady resolved. Delivery is scheduled and the receiver still has no row."
-          : "awaitReady resolved. The successor found no outstanding work.",
+        outcome: "Successor ready",
+        note: s.receipt
+          ? "The successor reserved epoch 2. The scan scheduled delivery."
+          : "Ada’s saved Apply ran first. Her approval committed at #2.",
       }
     case "deliver":
       return s.ready && s.duty
@@ -91,28 +108,13 @@ export function operate(s: Boundary, action: string): Boundary {
             ...s,
             duty: undefined,
             delivered: true,
+            outcome: "Duty settled",
             note: "The receiver saved one row. The worker acknowledged the duty.",
           }
         : s
     default:
       return s
   }
-}
-
-// Birth was eleven minutes before approval. No Activity pins earlier rows.
-export const policies = [
-  { id: "default", label: "Defaults", steps: 100, window: 600_000 },
-  { id: "recent", label: "Window only", steps: 0, window: 600_000 },
-  { id: "none", label: "Neither", steps: 0, window: 0 },
-]
-export function restart(policy = policies[0]!, booted = false) {
-  const result = checkpoint(true)
-  const rows = [1, 2].filter(
-    (seq) =>
-      seq > result.recoveredSeq - policy.steps ||
-      (policy.window > 0 && (2 - seq) * 660_000 <= policy.window),
-  )
-  return { policy, rows, booted, result }
 }
 
 export const startRace = () => ({ phase: 0, fenced: true, lost: false })
