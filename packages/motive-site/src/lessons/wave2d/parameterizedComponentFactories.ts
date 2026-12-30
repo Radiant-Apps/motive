@@ -64,10 +64,6 @@ export const parameterizedComponentFactories = defineLesson({
           ],
         },
         {
-          _tag: "Paragraph",
-          text: 'In purchase order approval, the approval mode (`"standard"` vs. `"escalated"`) changes topology: `"escalated"` adds the `Escalated` state and the `Confirm` command, while `"standard"` has neither. The assigned `reviewer` does not change topology at all. Whether `"Ada"`, `"Grace"`, or nobody is assigned, the states and transitions are the same.',
-        },
-        {
           _tag: "Table",
           headers: ["Question", "Factory parameter (`mode`)", "Runtime state data (`reviewer`)"],
           rows: [
@@ -241,7 +237,7 @@ export const parameterizedComponentFactories = defineLesson({
           _tag: "Callout",
           tone: "warning",
           title: "Nondeterminism breaks restart recovery, not just tests",
-          text: 'Two calls to `assembleOrder("standard")` create fresh JavaScript class constructors, which is fine as long as the compiled topology is identical. If anything inside the factory varies between runs, durable recovery treats the restarted process as an incompatible release.',
+          text: 'Two calls to `assembleOrder("standard")` create fresh JavaScript class constructors, which is fine as long as the compiled manifest is identical. If a manifest-visible piece (a state path, field schema, accepted event, outcome, or mount) varies between boots, durable recovery rejects existing checkpoints with `CheckpointIncompatible`. Worse, if a guard, producer, or action closure varies without changing the manifest, the restarted runner silently reopens the same checkpoint with different runtime behavior.',
         },
         {
           _tag: "Paragraph",

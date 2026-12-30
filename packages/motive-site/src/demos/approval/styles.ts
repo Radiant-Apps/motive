@@ -1,11 +1,13 @@
 export const styles = `
 @scope ([data-lesson="components/parameterized-component-factories"]) {
-  .ms-lesson-article, .ms-lesson-prose .ms-prose { max-inline-size: 60rem; }
+  .ms-lesson-article, .ms-lesson-prose .ms-prose { max-inline-size: 72rem; }
   .ms-lesson-article .ms-lesson-prose { margin-block-start: 24px; }
   .ms-prose > p, .ms-prose > section > :is(p,ul,ol), .ms-lesson-intro .ms-deck {
     max-inline-size: 66ch; line-height: 1.58;
   }
-  .ms-prose figure { scroll-margin-block-start: calc(var(--ms-header) + 14px); }
+  .ms-prose figure .ms-source { white-space: pre; overflow-wrap: normal; }
+  .ms-prose figure .ms-code-scroll pre { inline-size: max-content; }
+  .ms-prose figure { max-inline-size: none; scroll-margin-block-start: calc(var(--ms-header) + 14px); }
   .ms-prose .ms-inline-code { padding-inline: .17em; box-decoration-break: slice; }
   .ms-prose .ms-table-scroll { scroll-margin-block-start: calc(var(--ms-header) + 14px); container: approval-table / inline-size; }
   .ms-table-scroll table { table-layout: fixed; }
@@ -45,6 +47,10 @@ export const styles = `
   .ap-lab button:enabled:is([data-command$="-approve"],[data-command$="-confirm"]) {
     background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
   }
+  .ap-actions button[aria-current] {
+    background: var(--ms-accent-subtle); border-color: var(--ms-accent); color: var(--ms-accent); font-weight: 650;
+  }
+  .ap-actions button[aria-current]::before { content: "✓ " / ""; }
   .ap-lab button:enabled:hover { box-shadow: inset 0 0 0 1px currentColor; }
   .ap-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
   .ap-probe, .ap-digest, .ap-tree span, .ap-step span, .ap-lab dt { color: var(--ms-ink-muted); font-size: 13px; }
@@ -62,9 +68,9 @@ export const styles = `
   .ap-title h3 { letter-spacing: normal; }
   .ap-tree { display: grid; }
   .ap-tree > div { display: flex; align-items: baseline; justify-content: space-between; gap: 4px;
-    padding: 3px 6px; border-inline-start: 2px solid transparent; }
-  .ap-tree [data-child] { margin-inline-start: 14px; border-color: var(--ms-border); }
-  .ap-tree .ap-absent { grid-row: 3; color: var(--ms-ink-muted); margin-inline-start: 14px; border-color: var(--ms-border); border-inline-start-style: dashed; font-size: 13px; }
+    padding: 3px 6px; }
+  .ap-tree :is([data-child],.ap-absent) { margin-inline-start: 14px; border-inline-start: 2px solid var(--ms-border); }
+  .ap-tree .ap-absent { grid-row: 3; color: var(--ms-ink-muted); border-inline-start-style: dashed; font-size: 13px; }
   .ap-tree [data-extra] { color: var(--ms-warn); font-weight: 600; }
   .ap-tree [aria-current] { background: var(--ms-accent-subtle); border-color: var(--ms-accent); color: var(--ms-accent); }
   .ap-tree [aria-current] code { font-weight: 650; }
@@ -101,7 +107,9 @@ export const styles = `
     .ap-header { background: var(--ms-well); }
   }
   @media (forced-colors: active) {
-    :scope { --ms-accent: CanvasText; --ms-on-accent: Canvas; }
+    .ms-lesson-sidebar .ms-doc-section a { border-inline-start: 0; padding-inline-start: 10px; }
+    .ms-lesson-sidebar .ms-doc-section a[aria-current] { text-decoration: underline 2px; }
+    .ms-code-line:not([data-highlight]) { border-inline-start: 0; }
     .ap-lab button:enabled { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
     .ap-lab button:enabled:is([data-command$="-approve"],[data-command$="-confirm"]) {
       forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: ButtonText;

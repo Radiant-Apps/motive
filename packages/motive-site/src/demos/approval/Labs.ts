@@ -8,9 +8,9 @@ import { styles } from "./styles.js"
 
 type UI = SiteView<string>
 
-function button(h: UI, command: string, label: string, enabled = true) {
+function button(h: UI, command: string, label: string, enabled = true, current = false) {
   return h.button
-    .attrs({ type: "button", "data-command": command })
+    .attrs({ type: "button", "data-command": command, "aria-current": current ? "true" : undefined })
     .disabled(!enabled)
     .on("click", command)
     .children(label)
@@ -24,8 +24,9 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
   const active = configuration.at(-1)!
   const title = runtime ? snapshot.instanceId : 'assembleOrder("' + run.name + '")'
   const done = snapshot._tag === "Done"
+  const reviewer = runtime && !done ? run.reviewer : undefined
   const action = (name: string, label: string, enabled = true) =>
-    button(h, run.name + "-" + name, label, enabled)
+    button(h, run.name + "-" + name, label, enabled, name === reviewer)
   return h.div
     .class("ap-order")
     .attrs({ role: "group", "aria-label": title, "data-order": run.name })
@@ -50,8 +51,8 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
       h.div
         .class("ap-actions")
         .children(
-          runtime && action("Ada", "Assign Ada"),
-          runtime && action("Grace", "Assign Grace"),
+          runtime &&
+            ["Ada", "Grace"].map((name) => action(name, (done ? "Probe Assign " : "Assign ") + name)),
           action("approve", "Approve", active === "OrderApproval.Pending"),
           accepted.includes("Confirm") &&
             action("confirm", "Confirm", active === "OrderApproval.Escalated"),
@@ -70,9 +71,9 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
           runtime &&
             h.dl.children(
               h.dt("OrderApproval.reviewer"),
-              h.dd(h.code(done ? "Exited" : (run.reviewer ?? "Unassigned"))),
+              h.dd(h.code(done ? "Exited" : (reviewer ?? "Unassigned"))),
               h.dt("snapshot.value"),
-              h.dd(h.code(done ? JSON.stringify(snapshot.value) : "Pending")),
+              h.dd(h.code(done ? JSON.stringify(snapshot.value) : "Unsettled")),
             ),
           h.div.class("ap-step").children(h.span("Last step"), h.code(run.lastStep)),
         ),
