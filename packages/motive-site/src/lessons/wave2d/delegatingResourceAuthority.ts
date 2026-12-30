@@ -158,7 +158,7 @@ export const owner = Statechart.make(Owner, {
         },
         {
           _tag: "Paragraph",
-          text: 'For a `.batch` or `.each` family, you can supply a callback that receives `{ state, member }`, or a `Query`. Motive evaluates it once per child birth. You could give each member its own directory with `state.scope.prefix + member.key + "/"`.',
+          text: 'For a `.batch` or `.each` family, you can supply a callback that receives `{ state, member }`, or a `Query`. Motive captures the scope when it arms each member. You could give each member its own directory with `state.scope.prefix + member.key + "/"`.',
         },
       ],
     },
