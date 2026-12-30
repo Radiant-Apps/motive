@@ -2,6 +2,11 @@ export const styles = `
 @layer site-components {
  @scope ([data-lesson="multiplicity/member-outcomes-and-aggregate-barriers"]) {
   .ms-lesson-article { --ms-measure: 65ch; }
+  :scope[data-polarity=dark] .ms-lesson-article { --ms-ink-muted: oklch(82% .02 256); }
+  @media (width >= 768px) {
+    .ms-lesson-article td[data-column="Channel"] .ms-inline-code { white-space:nowrap; overflow-wrap:normal; }
+    td[data-column="Channel"] wbr { display:none; }
+  }
   .ms-lesson-prose, .ms-pagination { max-inline-size: 960px; }
   .ms-lesson-prose .ms-prose :is(figure,.ms-source-fold,.ms-table-scroll) { max-inline-size: 100%; }
   @media (width < 365px) { .ms-lesson-article .ms-lesson-intro h1 { font-size: 7.9vw; } }
@@ -13,7 +18,7 @@ export const styles = `
     border-radius: var(--ms-radius); box-shadow: var(--ms-shadow);
   }
   .mo-lab > * { --pad: clamp(12px,2cqi,18px); }
-  .mo-controls, .mo-pick, .mo-actions, .mo-policy, .mo-buttons, .mo-roster, .mo-row, .mo-heading, .mo-progress {
+  .mo-controls, .mo-pick, .mo-actions, .mo-policy, .mo-buttons, .mo-row, .mo-heading, .mo-progress {
     display:flex; align-items:center; flex-wrap:wrap; gap: 6px;
   }
   .mo-controls, .mo-regions, .mo-barrier, .mo-trace { padding: var(--pad); }
@@ -29,24 +34,30 @@ export const styles = `
   .mo-lab button:disabled { border-style:dashed; color:var(--ms-ink-muted); box-shadow:none; }
   .mo-pick { gap: 0; padding: 2px; background:var(--ms-well); border: 1px solid var(--ms-ink-muted); border-radius:9px; }
   .mo-pick button { box-shadow: none; background:transparent; border-color: transparent; min-block-size:30px; }
-  .mo-pick button[aria-pressed=true] { background:var(--ms-accent); color:var(--ms-on-accent); }
+  .mo-policy:has(button:disabled) { color:var(--ms-ink-muted); }
+  .mo-pick button:enabled[aria-pressed=true] { background:var(--ms-accent); color:var(--ms-on-accent); }
   .mo-lab button:enabled:hover { border-color:var(--ms-accent); text-decoration:underline; text-underline-offset:3px; }
   .mo-grid { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); border-block:1px solid var(--ms-border); }
   .mo-barrier { background:var(--ms-well); border-inline-start:1px solid var(--ms-border); }
   .mo-lab small, .mo-progress, .mo-roster { color:var(--ms-ink-muted); font-size:13px; }
-  .mo-roster, .mo-progress { gap:4px 12px; }
-  .mo-roster { display:grid; grid-template-columns:auto 1fr; margin-block-end:10px; }
-  .mo-roster span, .mo-progress, .mo-key, .mo-heading, .mo-commit, .mo-exit, .mo-barrier pre, .mo-buttons strong {
+  .mo-progress { gap:4px 12px; }
+  .mo-roster { padding-block-end:10px; text-wrap:pretty; }
+  .mo-roster span { white-space:nowrap; }
+  .mo-progress, .mo-key, .mo-heading, .mo-commit, .mo-exit, .mo-barrier pre, .mo-buttons strong {
     font-family:var(--ms-mono); font-variant-ligatures:none;
   }
-  .mo-roster span, .mo-progress span, .mo-exit strong { color:var(--ms-ink); }
+  .mo-progress span, .mo-exit strong { color:var(--ms-ink); }
   .mo-row { padding-block: 11px; border-block-start:1px solid var(--ms-hairline); gap: 6px 10px; }
   .mo-key { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 10px; }
   .mo-key strong, .mo-heading strong { font-size:15px; }
   .mo-slot { margin-inline-start:auto; font-size:13px; font-weight:570; color:var(--ms-ink-muted); }
   [data-slot=Running] .mo-slot { color:var(--ms-accent); }
   .mo-buttons { inline-size:100%; min-block-size:34px; }
-  .mo-buttons button { flex:auto; }
+  .mo-commands { inline-size:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+  .mo-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 6px; }
+  .mo-pair small { grid-column:1/-1; }
+  .mo-pair small span::after { content:" · "; }
+  .mo-pair + .mo-pair button { background:var(--ms-well); border-style:dashed; box-shadow:none; }
   .mo-buttons [data-command^=Again] { margin-inline-start:auto; flex:none; }
   .mo-buttons strong { font-size:13px; }
   .mo-progress { padding-block-start:12px; border-block-start:1px solid var(--ms-border); }
@@ -57,12 +68,16 @@ export const styles = `
   [data-channel=MemberError] { color:var(--ms-warn); }
   [data-channel=MemberDefect], .mo-warning { color:var(--ms-error); }
   .mo-row .mo-key { color:var(--ms-ink); }
-  .mo-barrier > small { display:block; padding-block: 8px; }
-  .mo-lab .mo-token summary { border:0; font-size:13px; padding-block:8px; }
+  .mo-token { display:block; padding-block:4px 10px; }
+  .mo-empty, .mo-short { display:flex; align-items:baseline; gap:10px; padding-block-start:10px; border-block-start:1px solid var(--ms-border); }
+  .mo-empty { font:13px/1.45 var(--ms-mono); }
+  .mo-warning { inline-size:100%; border-inline-start:3px solid currentColor; padding-inline-start:9px; font-size:13px; }
+  .mo-trace .mo-warning { margin-block-start:8px; }
+  .mo-warning strong { font-weight:700; }
   .mo-exit:not([data-channel]) { color:var(--ms-ink-muted); }
   .mo-exit { display:grid; gap:4px; padding-block:11px; border-block-start:1px solid var(--ms-hairline); font-size:13px; }
   .mo-lab summary { color:var(--ms-accent); padding-block:9px; font-weight:560; border-block-start:1px solid var(--ms-border); }
-  .mo-barrier pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+  .mo-barrier pre { white-space:pre; overflow-x:auto; margin:0; font-size:13px; }
   .mo-commit { display:grid; grid-template-columns:minmax(0, 29ch) minmax(0,1fr); gap:4px 16px; padding-block:8px; font-size:13px; }
   .mo-commit + .mo-commit { border-block-start:1px solid var(--ms-hairline); }
   .mo-commit:last-child { padding-block-end:0; }
@@ -72,12 +87,17 @@ export const styles = `
   .mo-step + .mo-step { margin-block-start:5px; }
   .mo-step[data-rule="Regions.Done"] { color:var(--ms-ok); font-weight:600; }
   @container rollout (width >= 685px) {
-    .mo-roster { min-block-size:47px; align-content:start; }
-    .mo-row, .mo-exit { min-block-size:85px; align-content:center; }
+    .mo-regions, .mo-barrier { display:grid; grid-template-rows:subgrid; grid-row:span 5; }
+    .mo-grid:not(:has(.mo-row)) > * { grid-row:span 2; }
+    .mo-roster { align-self:center; }
+    .mo-row, .mo-exit { align-content:center; }
+    .mo-commands { gap:12px; }
+    .mo-pair button { padding-inline:4px; }
   }
   @container rollout (width < 850px) {
     .mo-policy { order:1; inline-size:100%; }
     .mo-controls { gap:8px; }
+    .mo-pair small { font-size:12px; }
     .mo-lab button { padding-inline:7px; }
   }
   @container rollout (width < 685px) {
@@ -92,19 +112,27 @@ export const styles = `
     .mo-policy { display:grid; gap:4px; }
     .mo-actions, .mo-buttons { gap:4px; }
     .mo-actions button { flex:auto; }
-    .mo-roster { gap:4px 8px; font-size:12px; }
-    .mo-roster span, .mo-key small, .mo-slot, .mo-progress, .mo-exit { font-size:12px; }
+    .mo-roster, .mo-warning { font-size:12px; }
+    .mo-commands { gap:12px; }
+    .mo-pair { gap:4px; }
+    .mo-key small, .mo-slot, .mo-progress, .mo-exit { font-size:12px; }
   }
   @container rollout (width < 335px) {
     .mo-controls > .mo-pick, .mo-actions { width:100%; }
-    .mo-policy .mo-pick, .mo-buttons { flex-wrap:nowrap; }
-    .mo-buttons button { padding-inline:3px; }
+    .mo-policy .mo-pick { flex-wrap:nowrap; }
+    .mo-commands { grid-template-columns:1fr; gap:8px; }
+    .mo-pair { grid-template-columns: 39% repeat(2,minmax(0,1fr)); }
+    .mo-pair small { grid-column:auto; align-self:center; }
+    .mo-pair small span { display:block; font-weight:600; color:var(--ms-ink); }
+    .mo-pair small span::after { content:none; }
     .mo-exit { grid-template-columns:1fr; gap:2px; }
+    .mo-json pre { font-size:12px; }
     .mo-key { gap:5px; }
   }
   @media (forced-colors:active) {
     .mo-lab { --ms-accent: CanvasText; --ms-ok: CanvasText; --ms-error: CanvasText; --ms-warn: CanvasText; }
-    .mo-pick button[aria-pressed=true] { forced-color-adjust:none; color:HighlightText; background:Highlight; border-color:Highlight; }
+    .mo-warning { border-inline-start-color:CanvasText; }
+    .mo-pick button:enabled[aria-pressed=true] { forced-color-adjust:none; color:HighlightText; background:Highlight; border-color:Highlight; }
     .mo-lab :is(button,summary):focus-visible { outline-color:CanvasText; }
     .mo-step[data-rule="Regions.Done"] span { text-decoration:underline; }
   }

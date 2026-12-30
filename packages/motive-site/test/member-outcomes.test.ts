@@ -4,7 +4,7 @@ import { Cause, Exit } from "effect"
 import { expect, it } from "vitest"
 import { SiteRoute } from "../src/contracts.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
-import { RolloutLab } from "../src/demos/memberOutcomes/simulation.js"
+import { describe, RolloutLab } from "../src/demos/memberOutcomes/simulation.js"
 import { memberOutcomes } from "../src/lessons/wave2c/memberOutcomes.js"
 import { playgroundSummary } from "../src/playground/PlaygroundExamples.js"
 
@@ -34,7 +34,7 @@ it("sends to the keyed child, retains its Exit and rejects further mail without 
   expect(JSON.parse(after.json!)).toEqual({ "eu-west": { _tag: "Success", value: "deployed" } })
   const frame = lab.parent.frame
   lab.dispatch("Again:eu-west")
-  expect(lab.diagnostic).toBe("SendTargetMustBeRunning · eu-west")
+  expect(lab.diagnostic).toEqual({ tag: "SendTargetMustBeRunning", key: "eu-west" })
   expect(lab.parent.frame).toBe(frame)
   expect(lab.read()).toEqual(after)
   expect(lab.history).toHaveLength(3)
@@ -80,6 +80,7 @@ it("encodes both reasons of a mixed failure in the aggregate record", () => {
     .dispatch("Reject:us-east")
     .dispatch("Mixed:ap-south")
     .read()
+  expect(describe(reading.exits["ap-south"]!)).toBe("Failure · quota / Defect · Adapter offline")
   expect(JSON.parse(reading.json!)["ap-south"]).toEqual({
     _tag: "Failure",
     cause: [

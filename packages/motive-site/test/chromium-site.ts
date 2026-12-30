@@ -8059,7 +8059,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           const stats = await activeAudit(ui, selector === "body" ? "article" : selector, selector === lab)
           assert.deepEqual(
             await ui.evaluate(
-              all(".mo-lab,.mo-lab *,article .ms-table-scroll,article .ms-code-scroll") +
+              all(".mo-lab,.mo-lab *:not(.mo-json pre),article .ms-table-scroll,article .ms-code-scroll") +
                 ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
             ),
             [],
@@ -8087,12 +8087,51 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const disclose = async (selector: string, state: string) => {
           await press(ui, selector + " summary")
           await ui.wait(get(selector) + ".open")
+          if (selector === ".mo-json") {
+            assert.equal(
+              await ui.evaluate("getComputedStyle(" + get(".mo-json pre") + ").whiteSpace"),
+              "pre",
+            )
+            assert.equal(
+              await ui.evaluate("getComputedStyle(" + get(".mo-json pre") + ").overflowX"),
+              "auto",
+            )
+          }
           await capture(state, selector.startsWith(".mo-") ? lab : selector)
           await press(ui, selector + " summary")
         }
         await capture("full", "body")
         await capture("waiting")
-        await disclose(".mo-token", "token")
+        assert.equal(await read(ui, ".mo-token"), "Cohort #1 · active")
+        const actions = await ui.evaluate(
+          all(".mo-commands button") + ".map(el=>el.getBoundingClientRect().top)",
+        )
+        if (width === 320) {
+          assert.equal(actions[0], actions[1])
+          assert.equal(actions[2], actions[3])
+          assert(actions[2] > actions[0])
+        }
+        if (width === 1440)
+          assert.deepEqual(
+            await ui.evaluate(
+              all('td[data-column="Channel"] .ms-inline-code') + ".map(el=>el.getClientRects().length)",
+            ),
+            [1, 1, 1],
+          )
+        const notice = async (selector: string, label: string) => {
+          assert.equal(await read(ui, selector + " strong"), label)
+          assert(
+            await ui.evaluate(
+              "parseFloat(getComputedStyle(" + get(selector) + ").borderInlineStartWidth) > 0",
+            ),
+          )
+        }
+        const retired = async () => {
+          await notice(".mo-trace .mo-warning", "Regions.Done did not fire")
+          assert.equal(await read(ui, ".mo-token"), "Cohort #1 · retired")
+          assert.equal(await ui.evaluate(all(".mo-exit") + ".length"), 3)
+          assert.doesNotMatch(await read(ui, ".mo-barrier"), /Pending/u)
+        }
         await ui.evaluate(get(lab + " button") + ".focus()")
         await ui.key("Tab")
         assert.equal(
@@ -8101,10 +8140,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ),
           true,
         )
+        await capture("keyboard")
         await act("Finish:eu-west", "finish")
         await act("Again:eu-west", "probe")
-        assert.match(await read(ui, ".mo-warning"), /SendTargetMustBeRunning/u)
+        await notice('.mo-row[aria-label="eu-west"] .mo-warning', "SendTargetMustBeRunning")
+        await notice(".mo-trace .mo-warning", "SendTargetMustBeRunning")
+        assert.match(await read(ui, ".mo-row .mo-warning"), /No commit/u)
         await act("Reject:us-east", "reject")
+        assert.equal(await ui.evaluate(all(".mo-warning") + ".length"), 0)
         await disclose(".mo-json", "partial-json")
         await act("Defect:ap-south", "reviewed")
         await phase("Reviewed")
@@ -8118,24 +8161,34 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await act("Finish:eu-west")
         await act("Abort", "abort")
         await phase("Aborted")
+        await retired()
+        assert.deepEqual(await ui.evaluate(all(".mo-exit span") + ".map(el=>el.textContent)"), [
+          "Cancelled · no outcome",
+          "Settled · result discarded",
+          "Cancelled · no outcome",
+        ])
         await act("Halt", "halt-policy")
         await act("Defect:us-east", "halt-peers")
         await phase("Halted")
+        await retired()
         await act("Reset")
         await act("Finish:us-east")
         await act("Reject:eu-west")
         await act("Halt")
         await act("Defect:ap-south", "halt-last")
         await phase("Halted")
+        await retired()
         assert.equal(await ui.evaluate(all('.mo-trace [data-rule="Regions.Done"]') + ".length"), 0)
-        assert.match(await read(ui, ".mo-trace"), /Regions\.Done skipped/u)
         await act("Unhandled", "unhandled")
         await act("Mixed:eu-west", "escalated")
         await phase("Escalated")
+        await retired()
         await act("Empty", "empty")
         await phase("Reviewed")
-        await disclose(".mo-json", "empty-json")
-        await act("Three")
+        assert.equal(await ui.evaluate(all(".mo-policy button:disabled") + ".length"), 3)
+        assert.equal(await ui.evaluate(get(".mo-json")), null)
+        assert.equal(await read(ui, ".mo-empty pre"), "{}")
+        await act("Three", "restored")
         await act("Record")
         await act("Finish:us-east")
         await act("Finish:eu-west")

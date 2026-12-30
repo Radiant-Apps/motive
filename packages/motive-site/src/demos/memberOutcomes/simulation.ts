@@ -37,7 +37,7 @@ export class RolloutLab {
   readonly parent: Run
   readonly children: { key: string; child: Run; channel?: string }[]
   readonly history: ReturnType<typeof commit>[]
-  diagnostic?: string
+  diagnostic?: { key: string; tag: string }
 
   constructor(
     public policy: Policy = "Record",
@@ -108,7 +108,7 @@ export class RolloutLab {
       const next = parent.sim.send(event)
       if (Result.isFailure(next)) {
         if (!(next.failure instanceof Violation)) throw next.failure
-        this.diagnostic = next.failure._tag + " · " + key
+        this.diagnostic = { tag: next.failure._tag, key }
         return this
       }
       parent.accept(next)
@@ -151,13 +151,14 @@ export class RolloutLab {
 }
 
 export function describe(exit: Exit.Exit<string, string>) {
-  if (Exit.isSuccess(exit)) return "Exit.succeed(" + JSON.stringify(exit.value) + ")"
-  const reasons = exit.cause.reasons.map((reason) =>
-    Cause.isFailReason(reason)
-      ? "Fail(" + JSON.stringify(reason.error) + ")"
-      : Cause.isDieReason(reason)
-        ? "Die(" + JSON.stringify(reason.defect) + ")"
-        : "Interrupt",
-  )
-  return "Exit.failCause(" + reasons.join(" + ") + ")"
+  if (Exit.isSuccess(exit)) return "Success · " + exit.value
+  return exit.cause.reasons
+    .map((reason) =>
+      Cause.isFailReason(reason)
+        ? "Failure · " + reason.error
+        : Cause.isDieReason(reason)
+          ? "Defect · " + String(reason.defect)
+          : "Interrupted",
+    )
+    .join(" / ")
 }

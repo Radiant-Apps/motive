@@ -107,23 +107,23 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Every member listener is optional on a `.batch`. Even if you leave out `MemberError`, a quota failure still goes into the aggregate record. Add a listener when you want to log progress or react right away. With [a live family](/docs/multiplicity/dynamic-families), a modeled `MemberError` needs a handler.",
+          text: "Batch member listeners are optional. A quota failure still reaches the aggregate even without a listener. Add one to record progress or react immediately. In [a live family](/docs/multiplicity/dynamic-families), modeled failures require a handler.",
         },
         {
           _tag: "Paragraph",
-          text: "A child with `output: Schema.Never` has no `MemberDone` channel. If the child can’t return a modeled failure at its boundary, it has no `MemberError` either.",
+          text: "The child’s contract determines which channels exist. A child with `output: Schema.Never` has no success channel. A child that can’t return a modeled failure has no error channel.",
         },
         {
           _tag: "Paragraph",
-          text: "On `MemberError`, `event.error` gives you the first modeled failure. If a child escalates several failures, `event.cause` keeps them all.",
+          text: "For a modeled failure, `event.error` gives you the first error and `event.cause` keeps them all.",
         },
         {
           _tag: "Paragraph",
-          text: 'Try Fail + Die. Even with `Fail("quota")` first, a single `Die` anywhere in the cause picks `MemberDefect`. Here `event.defect` comes from `Cause.squash`, which can give you the quota error. Look in `event.incident` for the full cause. A nearer `on(Regions.MemberDefect)` takes priority over an enclosing `on(State.defect(RollingOut))`.',
+          text: "Try Fail + Die. The quota failure comes first, but the adapter defect routes the whole cause to `MemberDefect`. The squashed value in `event.defect` can still be the quota error. Read `event.incident` for both reasons. A nearer member listener takes priority over an enclosing defect listener.",
         },
         {
           _tag: "Paragraph",
-          text: "Now settle the last region. With Record in Done selected, the member handler updates `Rollout.progress` in the first microstep. `Regions.Done` runs in the second microstep of that same parent commit. Observers never see the last region in `progress` with the rollout still waiting.",
+          text: "Settle the last region with Record in Done selected. The member handler updates `Rollout.progress` in the first microstep. `Regions.Done` runs in the second. Both belong to one parent commit, so observers see the final progress and the review together.",
         },
       ],
     },
@@ -156,11 +156,11 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
         },
         {
           _tag: "Paragraph",
-          text: 'Expand `Reviewed.results` after finishing one region, rejecting another and trying Fail + Die on the last. You’ll see `"deployed"` on the success, `"quota"` on the modeled failure and both reasons on the mixed failure. `Schema.Defect()` gives the defect a JSON representation for checkpoints.',
+          text: 'Expand `Reviewed.results as JSON` after finishing one region, rejecting another and trying Fail + Die on the last. You’ll see `"deployed"` on the success, `"quota"` on the modeled failure and both reasons on the mixed failure. `Schema.Defect()` gives the defect a JSON representation for checkpoints.',
         },
         {
           _tag: "Paragraph",
-          text: 'Compare the keys with `Rollout.progress`. Your listeners run in arrival order. Motive captures the roster in ascending UTF-16 code unit order, so `ap-south` comes first in the record even if you finished it last. JavaScript lists array-index keys numerically first, so `Object.keys` puts `"2"` before `"10"`.',
+          text: "Compare the keys with `Rollout.progress`. Listeners run in arrival order. Motive captures the roster in ascending UTF-16 code unit order, so `ap-south` comes first in this record even if you finished it last.",
         },
         {
           _tag: "Paragraph",
@@ -214,10 +214,6 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
           _tag: "Paragraph",
           text: "Watch out for `on(Regions.Done, RollingOut).reenter()` with an empty roster. Every entry queues another completion in the same macrostep. Without a guard, the next decision past the 256-microstep limit fails with `MicrostepLimitExceeded`. Check for remaining work first, as in [Membership Epochs](/docs/multiplicity/membership-epochs).",
         },
-        {
-          _tag: "Paragraph",
-          text: "There’s one other way a batch can stop short. If arming a recursive child would exceed `maximumDepth`, `MemberDefect` reports `RecursiveDepthExceeded`. Even if you handle it in place, that refusal prevents aggregate completion for this pass.",
-        },
         { _tag: "Subheading", id: "diagnostics", text: "Which rule should I check?" },
         {
           _tag: "Table",
@@ -247,7 +243,11 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
               "Check whether the addressed child has settled or been replaced.",
             ],
             ["`MicrostepLimitExceeded`", "Step", "Guard reentry when a batch can be empty."],
-            ["`RecursiveDepthExceeded`", "Arming", "Check the recursive group’s `maximumDepth`."],
+            [
+              "`RecursiveDepthExceeded`",
+              "Arming",
+              "Check the recursive group’s `maximumDepth`. Exceeding it triggers `MemberDefect` before the child starts. Even if you handle the refusal in place, this batch can’t reach `Regions.Done`.",
+            ],
           ],
         },
         {

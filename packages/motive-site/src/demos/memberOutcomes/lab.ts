@@ -36,9 +36,9 @@ function controls(h: UI, lab: RolloutLab) {
         .class("mo-pick")
         .attrs({ role: "group", "aria-label": "On defect" })
         .children(
-          button(h, "Record", "Record in Done", lab.policy === "Record"),
-          button(h, "Halt", "Halt early", lab.policy === "Halt"),
-          button(h, "Unhandled", "Unhandled", lab.policy === "Unhandled"),
+          button(h, "Record", "Record in Done", lab.policy === "Record", lab.empty),
+          button(h, "Halt", "Halt early", lab.policy === "Halt", lab.empty),
+          button(h, "Unhandled", "Unhandled", lab.policy === "Unhandled", lab.empty),
         ),
     ),
     h.div
@@ -50,17 +50,41 @@ function controls(h: UI, lab: RolloutLab) {
   )
 }
 
-function regions(h: UI, { members, progress }: Reading) {
-  return h.div.class("mo-regions").children(
+function commands(h: UI, key: string) {
+  const group = (label: string, commits: string, ...actions: ReturnType<typeof button>[]) =>
     h.div
-      .class("mo-roster")
-      .children(
-        h.strong("Spawn"),
-        h.span(members.length ? roster.join(", ") : "[]"),
-        h.strong("UTF-16"),
-        h.span(members.map((m) => m.key).join(", ") || "[]"),
+      .class("mo-pair")
+      .attrs({ role: "group", "aria-label": label + " · " + commits })
+      .children(h.small(h.span(label), commits), ...actions)
+  return h.div
+    .class("mo-commands")
+    .children(
+      group(
+        "Mail",
+        "2 parent commits",
+        button(h, "Finish:" + key, "Finish"),
+        button(h, "Reject:" + key, "Reject"),
       ),
-    members.length === 0 && h.div.class("mo-row").children("No children to start."),
+      group(
+        "Fault",
+        "1 parent commit",
+        button(h, "Defect:" + key, "Defect"),
+        button(h, "Mixed:" + key, "Fail + Die"),
+      ),
+    )
+}
+
+function warning(h: UI, label: string, detail: string) {
+  return h.div.class("mo-warning").children(h.strong(label), " · " + detail)
+}
+
+function regions(h: UI, { members, progress }: Reading, diagnostic: RolloutLab["diagnostic"]) {
+  return h.div.class("mo-regions").children(
+    members.length > 0
+      ? h.div
+          .class("mo-roster")
+          .children("Spawned " + roster.join(", ") + " · shown in ", h.span("UTF-16 order"))
+      : h.div.class("mo-roster").children("No children to start."),
     members.map(({ key, seq, slot, channel, state }) =>
       h.div
         .class("mo-row")
@@ -70,14 +94,7 @@ function regions(h: UI, { members, progress }: Reading) {
           h.div.class("mo-key").children(h.strong(key), h.small(state + " · #" + seq)),
           h.span.class("mo-slot").children(slot),
           slot === "Running"
-            ? h.div
-                .class("mo-buttons")
-                .children(
-                  button(h, "Finish:" + key, "Finish"),
-                  button(h, "Reject:" + key, "Reject"),
-                  button(h, "Defect:" + key, "Defect"),
-                  button(h, "Mixed:" + key, "Fail + Die"),
-                )
+            ? commands(h, key)
             : h.div
                 .class("mo-buttons")
                 .children(
@@ -86,6 +103,7 @@ function regions(h: UI, { members, progress }: Reading) {
                     : h.small(state === "Cancelled" ? "No outcome" : "Unhandled defect"),
                   slot === "Settled" && button(h, "Again:" + key, "Send again"),
                 ),
+          diagnostic?.key === key && warning(h, diagnostic.tag, "No commit"),
         ),
     ),
     h.div
@@ -94,52 +112,55 @@ function regions(h: UI, { members, progress }: Reading) {
   )
 }
 
-function barrier(h: UI, reading: Reading) {
-  const { members, token, phase, exits, json } = reading
+function barrier(h: UI, { members, token, phase, exits, json }: Reading, cohort: number) {
   const waiting = phase === "RollingOut"
+  const count = Object.keys(exits).length
   const status = waiting
-    ? "Waiting · " + Object.keys(exits).length + " settled"
+    ? count + "/" + members.length + " settled"
     : phase === "Reviewed"
-      ? members.length
-        ? "Done → Reviewed"
-        : "Done({}) → Reviewed"
+      ? "Done → Reviewed"
       : "Cut short → " + phase
   return h.div.class("mo-barrier").children(
-    h.div
-      .class("mo-heading")
-      .children(h.strong("Regions.Done"), h.span.class("mo-outcome").children(status)),
-    token
-      ? h.details.class("mo-token").children(h.summary("Cohort token"), h.pre(token))
-      : h.small(
-          phase !== "Reviewed"
-            ? "No aggregate record was stored."
-            : members.length
-              ? "Reviewed.results"
-              : "Empty cohort settled in the arming step.",
-        ),
-    json !== undefined && [
-      ...members.map(({ key, channel }) => {
-        const exit = exits[key]
-        return h.div
-          .class("mo-exit")
-          .key(key)
-          .attr("data-channel", channel)
-          .children(h.strong(key), h.span(exit ? describe(exit) : "Pending"))
-      }),
-      !members.length && h.div.class("mo-exit").children("{}"),
-      h.details
-        .class("mo-json")
-        .key("json")
-        .children(h.summary(waiting ? "Settled Exits as JSON" : "Reviewed.results as JSON"), h.pre(json)),
-    ],
-    !json &&
+    h.div.children(
       h.div
-        .class("mo-short")
-        .children(
-          phase === "Escalated"
-            ? "No listener handled the defect."
-            : "RollingOut exited before the barrier.",
-        ),
+        .class("mo-heading")
+        .children(h.strong("Regions.Done"), h.span.class("mo-outcome").children(status)),
+      h.small.class("mo-token").children("Cohort #" + cohort + (token ? " · active" : " · retired")),
+    ),
+    members.map(({ key, channel, state }) => {
+      const exit = exits[key]
+      const outcome = exit
+        ? describe(exit)
+        : waiting
+          ? "Pending"
+          : state === "Cancelled"
+            ? "Cancelled · no outcome"
+            : channel
+              ? "Settled · result discarded"
+              : "Unhandled defect"
+      return h.div
+        .class("mo-exit")
+        .key(key)
+        .attr("data-channel", exit ? channel : undefined)
+        .children(h.strong(key), h.span(outcome))
+    }),
+    json === undefined
+      ? h.small
+          .class("mo-short")
+          .children(
+            phase === "Escalated"
+              ? "No listener handled the defect. No aggregate was stored."
+              : "RollingOut exited before it could store the aggregate.",
+          )
+      : count === 0
+        ? h.div.class("mo-empty").children(waiting ? "Settled Exits" : "Reviewed.results", h.pre(json))
+        : h.details
+            .class("mo-json")
+            .key("json")
+            .children(
+              h.summary(waiting ? "Settled Exits as JSON" : "Reviewed.results as JSON"),
+              h.pre(json),
+            ),
   )
 }
 
@@ -173,13 +194,15 @@ function trace(h: UI, lab: RolloutLab) {
     .children(
       h.div.class("mo-heading").children(h.strong("Parent commits"), h.span(lab.phase)),
       lab.diagnostic &&
-        h.div
-          .class("mo-warning")
-          .children(lab.diagnostic + " · No commit. Still at #" + lab.parent.frame.seq + "."),
+        warning(
+          h,
+          lab.diagnostic.tag,
+          lab.diagnostic.key + " · No commit. Still at #" + lab.parent.frame.seq + ".",
+        ),
       lab.history.map(line),
       lab.phase !== "RollingOut" &&
         lab.phase !== "Reviewed" &&
-        h.div.class("mo-warning").children("Regions.Done skipped · Cohort token retired"),
+        warning(h, "Regions.Done did not fire", "Cohort token retired"),
     )
 }
 
@@ -213,7 +236,9 @@ const Panel = Html.component({
       })
       .children(
         controls(h, lab),
-        h.div.class("mo-grid").children(regions(h, reading), barrier(h, reading)),
+        h.div
+          .class("mo-grid")
+          .children(regions(h, reading, lab.diagnostic), barrier(h, reading, lab.history[0]!.seq)),
         h.div.attrs({ role: "status", "aria-atomic": "true" }).children(trace(h, lab)),
       )
   },
