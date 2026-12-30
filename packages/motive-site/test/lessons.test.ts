@@ -1322,6 +1322,63 @@ it("compares send outcomes and switches Receiver states without a reset", async 
     expect(get(button(id)).getAttribute("aria-pressed")).toBe("true")
 })
 
+it("hydrates Query.fn on the initial shipment and keeps arguments separate from the sealed record", async () => {
+  const { host, click, get } = await mount(lesson("data-and-queries/query-fn"))
+  expect(host.querySelector(".ms-eyebrow, .ms-lesson")).toBeNull()
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(1)
+  const command = (id: string) => click('.qf-instrument [data-command="' + id + '"]')
+  const read = () => get(".qf-live").textContent
+  const status = () => get(".qf-status").textContent
+  function edit(type: string, value: string) {
+    const input = get(".qf-params input[type=" + type + "]") as HTMLInputElement
+    input.value = value
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+  expect(read()).toContain('buildSealRecord("Air Express")')
+  expect(host.querySelectorAll(".ms-source-fold")).toHaveLength(1)
+  expect(host.querySelectorAll(".ms-prose section > figure")).toHaveLength(2)
+  expect(get("#live-explorable > figure + .qf-instrument")).toBeTruthy()
+  expect(get(".qf-presets button").getAttribute("aria-pressed")).toBe("true")
+  expect(get("[data-command=Seal]").textContent).toContain("≤ 10 kg")
+  edit("text", "   ")
+  await expect.poll(() => get("[data-command=Seal]").hasAttribute("disabled")).toBe(true)
+  edit("text", "Pacific")
+  await expect.poll(read).toContain('buildSealRecord("Pacific")')
+  expect(get(".qf-presets button").getAttribute("aria-pressed")).toBe("false")
+  expect(status()).toBe("Snapshot #1Initial")
+  command("AddItem")
+  await expect.poll(status).toBe("Snapshot #2Handled")
+  command("AddItem")
+  await expect.poll(read).toContain("Option.some(false)")
+  command("Seal")
+  await expect.poll(status).toBe("Snapshot #3Refused: fitsCarrierLimit returned false")
+  edit("range", "15")
+  await expect.poll(read).toContain("fitsCarrierLimit(15)Option.some(true)")
+  command("Seal")
+  await expect.poll(status).toBe("Snapshot #4Handled")
+  expect(read()).toContain("Option.none()")
+  command("optional")
+  await expect.poll(read).toContain("grossKg: Option.none()")
+  click(".qf-presets button:last-child")
+  await expect.poll(read).toContain('warehouseHeadroom("Ground", 25)')
+  expect(get(".qf-states").textContent).toContain("Pacific (4 items, 11.5 kg)")
+  command("invalid")
+  await expect.poll(read).toContain('StrictReadMustBeProvablyActive<"Packing", "perspective">')
+  expect(read()).toContain("Not evaluated")
+  expect(read()).toContain("ShipmentChart.at(Warehouse).select(...) · Compile-time error")
+  expect(read()).not.toContain("Selection.option")
+  expect(get(".qf-presets button:last-child").getAttribute("aria-pressed")).toBe("true")
+  command("Dispatch")
+  await expect.poll(status).toBe("Snapshot #5Handled")
+  command("optional")
+  await expect.poll(read).toContain('warehouseHeadroom("Ground", 25)Option.none()')
+  command("strict")
+  await expect.poll(read).toContain('buildSealRecord("Ground")Option.none()')
+  command("Reset")
+  await expect.poll(status).toBe("Snapshot #1Initial")
+  expect(read()).toContain('buildSealRecord("Air Express")')
+})
+
 it("keeps the type check and live read separate as the ticket and query change", async () => {
   const { click, get } = await mount(lesson("understand/concepts"))
   const scope = '[data-explorable="typestate"] '

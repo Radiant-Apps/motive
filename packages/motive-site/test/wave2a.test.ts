@@ -76,10 +76,10 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 25 reserved IDs in reading order", () => {
+it("uses exactly the 23 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(25)
+  expect(actual).toHaveLength(23)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
@@ -131,7 +131,9 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
     expect(solutions.length === 0).toBe(
-      id === "state-modeling/chart-and-instance" || id === "data-and-queries/composing-queries",
+      id === "state-modeling/chart-and-instance" ||
+        id === "data-and-queries/query-fn" ||
+        id === "data-and-queries/composing-queries",
     )
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
@@ -263,19 +265,14 @@ it("reads a count and compares all three perspectives before the sibling takes o
   expect(valueOf(run.dispatch("FinishPacking"), "Item count")).toBe("None")
 })
 
-it("evaluates every variant on the same frame and preserves only the warehouse read", () => {
+it("loses the generator Packing read when Collecting exits", () => {
   const gen = runtime("query-gen-02")
-  const fn = runtime("query-fn-02")
   const values = (run: typeof gen) => run.snapshot().readouts.map((r) => r.value)
   const sentence = "Some(order-123 · West · 2 items)"
-  const status = ["Some(2 left)", "Some(order-123 · West · 2 items remaining)"]
   expect(values(runtime("query-gen-01"))).toEqual([sentence])
   expect(values(gen)).toEqual([sentence, sentence])
-  expect(values(runtime("query-fn-01"))).toEqual(status)
-  expect(values(fn)).toEqual([...status, "Some(Warehouse West)"])
-  for (const run of [gen, fn]) run.dispatch("FinishPacking")
+  gen.dispatch("FinishPacking")
   expect(values(gen)).toEqual(["None", "None"])
-  expect(values(fn)).toEqual(["None", "None", "Some(Warehouse West)"])
 })
 
 it("separates atomic labels from results on both running roots", () => {
@@ -511,7 +508,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 25 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 23 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
@@ -580,6 +577,15 @@ it.each([
               code: code.replace(/^\/\/ export const illegal = /mu, "export const illegal = "),
             })
           }
+          if (name === "query-fn-invalid-anchor.ts") {
+            const lines = code.split("\n")
+            const unchecked = code.replace(/@ts-expect-error /gu, "")
+            for (const [index, text] of lines.entries()) {
+              const diagnostic = text.split("@ts-expect-error ")[1]?.replace("< ", "<")
+              if (diagnostic)
+                witnesses.push({ name, line: index + 2, state: "Packing", diagnostic, code: unchecked })
+            }
+          }
           if (name === "publishing-in-place.ts" || name === "escalate-attempt.ts") {
             const lines = code.split("\n")
             const handler = lines.findIndex((line) => line.includes("[on(State."))
@@ -595,8 +601,8 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(10)
-    expect(witnesses).toHaveLength(6)
+    expect(files.size).toBe(12)
+    expect(witnesses).toHaveLength(8)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)
     const { status, diagnostics } = compile()
