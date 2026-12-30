@@ -74,7 +74,8 @@ export class EnvelopeRun {
       this.child = new Run(RenderJobChart, this.parent)
       this.result = this.held ? "Replaced · Stale recipient (fenced)" : "Replaced · New renderer waiting"
     } else if (command === "deliver" && this.held) {
-      this.result = deliver(this.parent, this.child, this.held)
+      const outcome = deliver(this.parent, this.child, this.held)
+      this.result = outcome === "Handled" ? "Handled · Render delivered" : outcome
       this.held = undefined
     } else if (command === "finish" && this.child.state === "Rendering") {
       this.result = finish(this.parent, this.child) + " · Renderer.Done"
@@ -122,7 +123,9 @@ export class FamilyRun {
         detail:
           command === "drop"
             ? 'Committed: false · "epub" stays in the queue'
-            : "Committed: false · No mail queued",
+            : command === "missing"
+              ? 'Committed: false · "docx" not mounted'
+              : 'Committed: false · "pdf" is settled',
         committed: false,
       }
       return this

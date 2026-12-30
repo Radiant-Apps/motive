@@ -9011,6 +9011,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             [],
           )
         }
+        assert.equal(await ui.evaluate(get(one + " [data-command=send]") + ".ariaPressed"), "true")
         await click(one, "local", "No pending mail")
         await click(one, "export", "Handled · Parent only")
         assert.match(await read(ui, one), /No \.send\(\) rule/u)
@@ -9024,18 +9025,35 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await audit(one)
         assert.match(await read(ui, one), /Parent seq 3 · Child seq 1/u)
         await click(one, "export", "Matches live child")
-        await click(one, "deliver", "Rendering")
+        await click(one, "deliver", "Handled · Render delivered")
+        assert.match(await read(ui, one), /Rendering/u)
         await click(one, "finish", "Renderer · Retired")
         await click(family, "pdf", "Rendering")
         await click(family, "settle", "Rendered")
         await click(family, "settled", "SendTargetMustBeRunning")
+        assert.match(await read(ui, family), /Committed: false · "pdf" is settled/u)
         await click(family, "missing", "ChildSendTargetMustExist")
+        assert.match(await read(ui, family), /Committed: false · "docx" not mounted/u)
         await click(family, "drop", '"epub" stays in the queue')
         assert.match(await read(ui, family), /Parent seq 3 → 3 · unchanged/u)
         await audit(family)
         await click(family, "reset", "Choose a destination")
         assert.deepEqual(chrome.exceptions, [])
       }
+    }
+    await ui.viewport(1440, 900, "light")
+    for (const id of ["child-mail-and-send-01", "child-mail-and-send-02", "child-mail-and-send-03"]) {
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      const form = '[data-pg-event="ExportDocument"]'
+      await ui.evaluate(get(form + " input[name=documentId]") + '.value = "guide-42"')
+      await press(ui, form + " button")
+      await ui.wait(get(".pg-time strong") + '?.textContent === "Live at #2"')
+      if (id === "child-mail-and-send-03") {
+        await press(ui, '[data-pg-event="Replace"] button')
+        await ui.wait(get(".pg-time strong") + '?.textContent === "Live at #3"')
+      }
+      assert.deepEqual(chrome.exceptions, [])
     }
     return { samples }
   },

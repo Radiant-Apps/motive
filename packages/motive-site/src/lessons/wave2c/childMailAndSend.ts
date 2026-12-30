@@ -1,8 +1,12 @@
 import { envelopeLab, familyLab } from "../../demos/mail/labs.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { exportMail, newborn, familyMail } from "./mailSources.js"
+import local from "./charts/mail01.js"
+import forward from "./charts/mail02.js"
+import replace from "./charts/mail03.js"
+import { sources } from "./sources.js"
 
-export const childMailAndSend = defineLesson({
+const { lesson } = defineLesson({
   id: "child-charts/child-mail-and-send",
   title: "Child mail and .send()",
   pageLayout: "reference",
@@ -62,7 +66,11 @@ export const childMailAndSend = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try `ExportDocument` in “Parent only” mode. The bare `on(ExportDocument)` advances `ExportJob` to sequence 2. Its child, `RenderJob`, stays in `Waiting` at sequence 1. Switch to “With .send() + Replace” and try again.",
+          text: "Click `ExportDocument` to queue `Render`, then deliver the envelope or replace the renderer first. Switch to “Parent only (no .send)” and try again to see what the bare `on(ExportDocument)` does.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Motive decides each step, and the lab controls when to hold or deliver mail so you can see how the engine keeps stale messages from reaching a replacement.",
         },
         envelopeLab,
         { _tag: "Code", language: "ts", filename: "export-mail.ts", expand: true, code: exportMail },
@@ -136,7 +144,7 @@ export const childMailAndSend = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "The name `Renderer` can stay the same while the child changes. A `ref` identifies one incarnation at a particular slot and family key, if any. The envelope captures that `ref` and the current retry attempt.",
+          text: "The envelope captures the `ref` and `attempt` that together identify one child instance. Replacing `Renderer` gives the slot a new `ref`. A retry keeps the same `ref` and increments `attempt`.",
         },
         {
           _tag: "List",
@@ -145,7 +153,7 @@ export const childMailAndSend = defineLesson({
             {
               lead: "Replace the child after commit.",
               detail:
-                "In the lab, step 2 queues `Render` for the child born in step 1. Step 3 replaces it. Deliver the old envelope and the new `RenderJob` stays in `Waiting` at sequence 1. Send a fresh command to reach it.",
+                "In the first lab, step 2 queues `Render` for the child born in step 1. Step 3 replaces it. Deliver the old envelope and the new `RenderJob` stays in `Waiting` at sequence 1. Send a fresh command to reach it.",
             },
             {
               lead: "Leave a settled child in place.",
@@ -232,3 +240,36 @@ export const childMailAndSend = defineLesson({
     },
   ],
 })
+
+// Keep existing Playground URLs independent of the reference page's section anchors.
+export const childMailAndSend: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      id: "child-mail-and-send-01",
+      title: "Child mail and .send() · Parent commands stay local by default",
+      chart: local,
+      sourceCode: sources.mail01,
+      summary: "Send ExportDocument with a document ID and inspect the parent step in the trace.",
+    },
+    {
+      id: "child-mail-and-send-02",
+      title: "Child mail and .send() · Send a typed command to the child",
+      chart: forward,
+      sourceCode: sources.mail02,
+      summary: "Send ExportDocument and find the Render command in the parent step.",
+    },
+    {
+      id: "child-mail-and-send-03",
+      title: "Child mail and .send() · Fence stale mail after child replacement",
+      chart: replace,
+      sourceCode: sources.mail03,
+      summary: "Send ExportDocument, then Replace. Compare the renderer before and after re-entry.",
+    },
+  ].map((example) => ({
+    ...example,
+    lessonId: lesson.id,
+    filename: "child-mail-and-send.ts",
+    mode: "browser",
+  })),
+}

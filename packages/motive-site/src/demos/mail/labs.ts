@@ -65,7 +65,10 @@ function identity(h: UI, id: string, member?: { ref: string; attempt: number }) 
       h.details.children(
         h.summary(member ? "Rev " + revision + " · Attempt " + member.attempt : "Full ID"),
         h.code(id),
-        member && h.code(member.ref),
+        member &&
+          h.code.children(
+            member.ref.split(/(?<=,)|(?=%2f)/iu).flatMap((part, i) => (i ? [h.wbr, part] : [part])),
+          ),
       ),
     )
 }
@@ -172,15 +175,13 @@ export const familyLab = lab(
             return h.div
               .class("mail-member")
               .children(
-                h.div.class("mail-row").children(h.strong(key), h.span(child.state), h.span(member.status)),
-                h.details.children(
-                  h.summary.children(
-                    h.code(
-                      "ref (" + Schema.decodeSync(Delivery.Ref)(member.ref).slice(5, 8).join(", ") + ")",
-                    ),
+                h.div
+                  .class("mail-row")
+                  .children(
+                    h.strong(key),
+                    child.state === "Waiting" ? h.span(child.state) : h.b(child.state),
+                    h.span(member.status),
                   ),
-                  h.code(member.ref),
-                ),
               )
           }),
         ),

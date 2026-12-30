@@ -141,7 +141,11 @@ it.each(["typescript-ts6", "typescript"])(
   (compiler) => {
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2c-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
-    const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
+    const files = new Map(
+      wave2cLessons.flatMap(({ examples }) =>
+        examples.map((example) => [example.id + ".ts", example.sourceCode] as const),
+      ),
+    )
     // The incremental Ports excerpts compile together in docs-compile.test.ts.
     for (const { lesson } of [
       ...wave2cLessons.filter(({ lesson }) => lesson.id !== "child-charts/ports"),

@@ -43,7 +43,7 @@ it("holds the captured recipient through replacement and delivers only the next 
   expect(run.result).toBe("Fenced · Retired recipient")
   expect(run.parent.frame.seq).toBe(3)
   run.dispatch("export").dispatch("deliver")
-  expect(run.result).toBe("Handled")
+  expect(run.result).toBe("Handled · Render delivered")
   expect(run.child.state).toBe("Rendering")
   expect(run.child.frame.seq).toBe(2)
   run.dispatch("finish")

@@ -63,7 +63,14 @@ export const syllabus = [
   ["multiplicity/member-outcomes-and-aggregate-barriers", "regions", 3],
   ["multiplicity/dynamic-family-views", "views", 2],
 ] as const
-export const standalonePrograms = ["emissions01", "emissions02", "ports03"] as const
+export const standalonePrograms = [
+  "emissions01",
+  "emissions02",
+  "mail01",
+  "mail02",
+  "mail03",
+  "ports03",
+] as const
 type ExerciseKey = Exclude<keyof typeof sources, (typeof standalonePrograms)[number]>
 export const paths: Record<ExerciseKey, string> = {
   inputs01: "begin edit",

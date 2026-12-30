@@ -69,6 +69,7 @@ export const styles = `@layer site-components {
   .mail-lab summary {min-block-size:28px;padding-block:3px;color:var(--ms-accent);font-size:13px}
   .mail-identity {margin-block-start:8px;font-size:13px;color:var(--ms-ink-muted)}
   .mail-identity > code {display:inline-block;margin-inline-start:6px;color:var(--ms-ink)}
+  .mail-identity details {margin-block-start:6px}
   .mail-identity summary {font-weight:600}
   .mail-lab details > code {display:block;margin-block-start:6px}
   .mail-retired summary {color:var(--ms-ink-muted);background:var(--ms-well);padding:4px 7px;border-radius:var(--ms-key)}
@@ -78,11 +79,12 @@ export const styles = `@layer site-components {
   .mail-result[data-fenced=true] {border-width:0;border-inline-start-width:4px;border-radius:0 0 var(--ms-radius) var(--ms-radius)}
   .mail-result[data-fenced=true] > span {color:inherit}
   .mail-envelope > code {display:block;margin-block-start:4px}
-  .mail-envelope b {display:inline-block;font-size:13px;font-weight:620;border-radius:var(--ms-key);padding:4px 8px;margin-block-start:6px;background:var(--ms-ok-soft);color:var(--ms-ok)}
+  .mail-envelope b {display:inline-block;border:1px solid transparent;font-size:13px;font-weight:620;border-radius:var(--ms-key);padding:4px 8px;margin-block-start:6px;background:var(--ms-ok-soft);color:var(--ms-ok)}
   .mail-envelope[data-match=false] b {color:var(--ms-error);background:var(--ms-error-soft)}
   .mail-family {grid-template-columns:1fr 1fr;gap:calc(var(--pad) * 2)}
   .mail-member {margin-block-start:12px;border-block-start:1px solid var(--ms-border);padding-block-start:10px}
   .mail-member .mail-row {display:grid;grid-template-columns:1fr 1.35fr auto;gap:6px}
+  .mail-member b {font-size:14px;font-weight:620;color:var(--ms-accent)}
   .mail-member span:last-child {font-weight:620;color:var(--ms-ink)}
   .mail-probes {display:grid;gap:8px}
   .mail-result {padding:14px var(--pad);font-size:14px}
@@ -119,6 +121,7 @@ export const styles = `@layer site-components {
   @media (prefers-reduced-motion:reduce) { .mail-lab * {transition:none;animation:none} }
   @media (forced-colors:active) {
     .mail-lab :focus-visible {outline-color:Highlight}
+    .mail-lab button:disabled {color:GrayText;border-color:GrayText}
     .mail-modes button[aria-pressed=true] {border:3px double ButtonText;text-decoration:underline}
     .mail-envelope[data-match=dropped] {border:3px double CanvasText}
   }
