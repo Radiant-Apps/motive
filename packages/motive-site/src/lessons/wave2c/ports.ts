@@ -336,17 +336,17 @@ export const LiveGateway = Gateway.toLayer(
           rows: [
             [
               "Missing or extra handler key in `Gateway.of(...)` / `Gateway.toLayer(...)`",
-              "Missing property or excess key constrained to `never` (`TS2345`)",
+              "Missing property or excess key constrained to `never`",
               "`PortRequiresEveryHandler`",
             ],
             [
               "Forgetting to provide `Gateway.toLayer(...)` to `OrderChart.toLayer()` or `OrderChart.register()`",
-              'Unsatisfied `Port.Service<"Gateway">` requirement on the Layer or Effect (`TS2345`)',
+              'Unsatisfied `Port.Service<"Gateway">` requirement on the Layer or Effect',
               "`PortBindingRequired` at driver activation (`InvalidRegistrable` / `ActivationFailed` on `layerMemory`)",
             ],
             [
               "Binding `Gateway.authorize` or `Gateway.audit` directly inside `OrderChart.toLayer({ activities, emits })`",
-              "The handler map for `chart.toLayer` excludes Port members (`TS2379` / excess property)",
+              "The handler map for `chart.toLayer` excludes Port members",
               "`DuplicatePortBinding` at driver activation (`InvalidRegistrable` / `ActivationFailed` on `layerMemory`)",
             ],
             [
