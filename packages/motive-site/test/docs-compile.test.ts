@@ -19,7 +19,6 @@ import ts from "typescript-ts6"
 import type { DraftCall } from "../src/lessons/charts/draft.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
-import { packingOverview } from "./packingOverview.js"
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
@@ -315,10 +314,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
-          if (filename === "packing-overview.ts") {
-            write(filename, packingOverview(code))
-            continue
-          }
           if (
             compiler === "typescript-ts6" &&
             /from "(?:effect[/]ui|@radiantops[/]motive-ui-effect)/u.test(code)
@@ -350,7 +345,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
 
 import { Simulator, type StatechartEngine } from "@radiantops/motive"
 import { Effect } from "effect"
-declare const client: PackingListClient
+declare const client: Motive.Statechart.Client<typeof PackingListChart>
 export const current: Effect.Effect<Option.Option<number>, StatechartEngine.SnapshotError> = client.read(count)
 export const optionalChild = Query.option(Query.substate(PackingList))
 const p = PackingListChart.at(Collecting)

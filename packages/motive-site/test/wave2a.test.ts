@@ -15,7 +15,6 @@ import { checkSource } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
-import { packingOverview } from "./packingOverview.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
@@ -541,12 +540,7 @@ it.each([
           files.set(name, code)
           if (partial) checkSource(name, block.code)
           checkSource(name, code)
-          if (name === "packing-overview.ts") {
-            write(name, packingOverview(code))
-            continue
-          }
           expect(code).toMatch(/^import /u)
-          expect(code).toMatch(/^export /mu)
           write(name, code)
           const witness =
             /^\/\/ StrictReadMustBeProvablyActive<"(\w+)", "perspective">\n\/\/ export const illegal = /mu.exec(
@@ -587,6 +581,7 @@ it.each([
         }
     }
     expect(files.size).toBe(22)
+    for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
     expect(witnesses).toHaveLength(7)

@@ -7788,10 +7788,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.deepEqual(
             await ui.evaluate(
               all(
-                ".qh-lab,.qh-lab button,.qh-lab dd,.ms-code-scroll,.ms-table-scroll,.ms-table-scroll td",
+                ".qh-lab,.qh-lab button,.qh-lab dd,.qh-proof,.qh-station .ms-tabs,.ms-table-scroll,.ms-table-scroll td",
               ) + ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
             ),
             [],
+            name,
+          )
+          assert.ok(
+            await ui.evaluate(`${all("article .ms-code-scroll")}.every(el =>
+              el.scrollWidth <= el.clientWidth + 1 ||
+              (innerWidth < 720 && getComputedStyle(el).overflowX === "auto"))`),
             name,
           )
           assert.deepEqual(
@@ -7817,8 +7823,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             assert(stats.textContrast >= 4.5, JSON.stringify(stats.faint))
             assert(stats.controlContrast >= 3, JSON.stringify(stats.faintControls))
             measurements.push({ name, state, text: stats.textContrast, controls: stats.controlContrast })
-            await ui.capture(name + "-" + state, width, height)
           }
+          await ui.capture(name + "-" + state, width, height)
         }
         assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 2)
         assert.equal(await ui.evaluate(all(".ms-lesson-progress,.ms-eyebrow") + ".length"), 0)
@@ -7826,7 +7832,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all("#when-to-use-each-piece td a") + ".length"), 6)
         const jump = '#query-perspective-selection a[href="#when-to-use-each-piece"]'
         assert.equal(await ui.evaluate(all(jump) + ".length"), 1)
-        if (width === 1440)
+        if (width >= 390)
           assert.ok(
             await ui.evaluate(
               get("#query-perspective-selection figure") + ".getBoundingClientRect().bottom <= innerHeight",
@@ -7834,8 +7840,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
         assert.equal(await result("count"), "Some(2)")
         assert.equal(await result("firstItem"), 'Some(Some("label"))')
+        await ui.capture(name + "-opening", width, height)
         if (mode !== "forced") {
-          await ui.capture(name + "-opening", width, height)
           const full = await ui.evaluate("document.documentElement.scrollHeight")
           await ui.capture(name + "-full", width, full, screenshots, {
             x: 0,
@@ -7850,6 +7856,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("guides", "#when-to-use-each-piece")
         await press(ui, ".ms-source-fold summary")
         await geometry()
+        if (width < 720)
+          assert.ok(
+            await ui.evaluate(
+              all("article .ms-code-line .ms-source") +
+                ".every(el => getComputedStyle(el).whiteSpace === 'pre')",
+            ),
+          )
         await press(ui, ".ms-source-fold summary")
         await capture("default", list)
         await command(list, "ClearItems")
@@ -7859,6 +7872,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 0 items")')
         await anchor("when")
         assert.equal(await read(ui, ".qh-proof .qh-answer"), "None")
+        assert.ok(
+          await ui.evaluate(`(() => {
+            const expression = ${get(".qh-proof > code")}
+            return expression.innerHTML.includes("collectingWithItems") &&
+              getComputedStyle(expression).overflowWrap === "normal"
+          })()`),
+        )
         await capture("empty", list)
         await command(list, "AddItem")
         assert.equal(await result("firstItem"), 'Some(Some("tape"))')
@@ -7889,13 +7909,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         ])
         assert.equal(
           await ui.evaluate("new Set(" + all(".qh-station [role=tab]") + ".map(t=>t.offsetTop)).size"),
-          1,
+          width === 1440 ? 1 : 3,
         )
+        assert.equal(await read(ui, ".qh-panel dl > div:nth-child(2) dt"), "Selection.option return type")
+        await capture("station", station)
         await command(station, "FinishPacking")
         assert.equal(await answer(), "None")
         await command(station, "PrintLabel")
         await press(ui, station + " [data-tab=compound]")
         assert.match(await answer(), /substate: Ready/u)
+        assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none")
         await ui.key("ArrowRight")
         assert.equal(await answer(), "Some(Ready)")
         await ui.key("ArrowRight")
@@ -7913,6 +7936,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })()`),
           )
         await focusedTabVisible()
+        assert.ok(await ui.evaluate("document.activeElement.matches(':focus-visible')"))
+        assert.equal(
+          await ui.evaluate("getComputedStyle(document.activeElement).textDecorationLine"),
+          "underline",
+        )
+        await press(ui, station + " [data-tab=parallel]")
+        assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none")
         await capture("parallel", station)
         await ui.key("End")
         assert.match(await answer(), /^Some\(\{ Picking:/u)

@@ -1,9 +1,8 @@
-import { Guard, Query, type Statechart } from "@radiantops/motive"
+import * as Motive from "@radiantops/motive"
 import { Option } from "effect"
 import { Collecting, PackingList, PackingListChart } from "./packing-list.js"
 
-export type PackingListClient = Statechart.Client<typeof PackingListChart>
-
+const { Guard, Query } = Motive
 const collecting = Query.gen(function* () {
   return yield* Collecting
 })

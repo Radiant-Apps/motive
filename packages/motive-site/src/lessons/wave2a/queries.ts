@@ -64,7 +64,10 @@ export const queries = defineLesson({
           filename: "packing-overview.ts",
           language: "ts",
           expand: true,
-          code: `const itemCount = Query.gen(function* () {
+          code: `import { Query, Selection, type SnapshotOf } from "@radiantops/motive"
+import { Collecting, PackingListChart } from "./packing-list.js"
+
+const itemCount = Query.gen(function* () {
   return (yield* Collecting).items.length
 })
 const p = PackingListChart.at(Collecting)
@@ -73,7 +76,9 @@ const count = p.select(itemCount)
 // Collecting active with 2 items -> Some(2)
 // Collecting active with []      -> Some(0)
 // Ready active (Collecting gone) -> None
-const live = Selection.option(count, snapshot)`,
+export function readCount(snapshot: SnapshotOf<typeof PackingListChart>) {
+  return Selection.option(count, snapshot)
+}`,
         },
         {
           _tag: "Paragraph",
@@ -97,7 +102,7 @@ const live = Selection.option(count, snapshot)`,
         },
         {
           _tag: "Paragraph",
-          text: "Now write the `Query` values once. You can write a multi-state read with `Query.gen`, or transform and combine existing queries with combinators like `Query.map` and `Query.zipWith`:",
+          text: "Now write the `Query` values once. You can write a multi-state read with `Query.gen`, or transform an existing query with `Query.map`:",
         },
         snippet("import", "export const count ="),
         {

@@ -1,7 +1,7 @@
 import { Selection } from "@radiantops/motive"
 import { Option, Result, Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
-import { breakLongIdentifier, type SiteView } from "../components/Html.js"
+import { breakIdentifier, breakLongIdentifier, type SiteView } from "../components/Html.js"
 import { tabList } from "../components/Tabs.js"
 import type { Explorable } from "../contracts.js"
 import { label, readyToShip } from "../lessons/wave2a/charts/packing-queries.js"
@@ -77,7 +77,7 @@ function perspective(h: ListUI, { anchor, run }: ListCursor) {
       .class("qh-proof")
       .attrs({ role: "status", "aria-atomic": "true", "data-valid": String(!!selection) })
       .children(
-        h.code("PackingListChart", h.wbr, ".", breakLongIdentifier(h, call), h.wbr, ".select(summary)"),
+        h.code("PackingListChart", h.wbr, ".", call, h.wbr, ".select(summary)"),
         selection
           ? [
               h.strong("✓ Compiles"),
@@ -263,8 +263,8 @@ const StationPanel = Html.component({
             h.dl
               .attrs({ "aria-live": "polite", "aria-atomic": "true" })
               .children(
-                h.div.children(h.dt("Selection"), h.dd(h.code(breakLongIdentifier(h, expression)))),
-                h.div.children(h.dt("Inferred type"), h.dd(h.code(type))),
+                h.div.children(h.dt("Selection"), h.dd(h.code(breakIdentifier(h, expression)))),
+                h.div.children(h.dt("Selection.option return type"), h.dd(h.code(type))),
                 h.div.children(
                   h.dt(h.code("Selection.option")),
                   h.dd.class("qh-answer").children(h.code(show(reads[shape]))),
