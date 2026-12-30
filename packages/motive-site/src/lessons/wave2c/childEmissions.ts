@@ -225,7 +225,7 @@ const { lesson } = defineLesson({
             {
               lead: "Retry policy.",
               detail:
-                "`spawn(Renderer).retry(RetryRender)` declares retryable work. The policy you bind in `ExportJobChart.toLayer({ retries })` sets the schedule. The cursor holds its value while the child is `Retrying`. When the retry fires, the same `ref` gets a new attempt with `childThrough` reset to 0.",
+                "`spawn(Renderer).retry(RetryRender)` declares retryable work. The policy you bind in `ExportJobChart.toLayer({ retries })` sets the schedule. Attaching `.retry(RetryRender)` requires a `RetryRender` binding when you register the parent. Its policy can decline a retry, in which case the parent receives `Renderer.Error`. The cursor holds its value while the child is `Retrying`. When the retry fires, the same `ref` gets a new attempt with `childThrough` reset to 0.",
             },
             {
               lead: "Replacement.",

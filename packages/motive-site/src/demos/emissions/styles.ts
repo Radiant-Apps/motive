@@ -138,7 +138,11 @@ export const styles = `
     .ce-lab button,.ce-lab .ce-row,.ce-lab [role=switch] { border: 1px solid ButtonText; }
     .ce-lab button:disabled { border-color: GrayText; }
     .ce-lab .ce-badge { border: 1px solid currentColor; }
-    .ce-lab [role=switch]::before { display: none; }
+    .ce-lab [role=switch]::before {
+      forced-color-adjust: none; box-sizing: border-box; border: 1px solid CanvasText;
+      background: radial-gradient(circle at var(--thumb,8px), CanvasText 6px, transparent 7px),Canvas;
+    }
+    .ce-lab [aria-checked=true]::before { --thumb: 22px; }
     .ce-lab [aria-checked=true],.ce-lab [data-current=true] { outline: 2px solid ButtonText; outline-offset: -4px; }
     .ce-lab :focus-visible { outline-color: CanvasText; }
   }
