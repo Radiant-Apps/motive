@@ -42,6 +42,25 @@ it("places each lab at its teaching section and preserves all six fragment targe
   }
 })
 
+it("opens with a published code and replays the selected scenario on a policy change", () => {
+  const step = bench()
+  expect(step("first")).toMatchObject({
+    scenario: "first",
+    readOutcome: "Expired",
+    beforePublication: true,
+    acquired: 0,
+    handler: 0,
+    live: { deadline: 100 },
+  })
+  expect(step("read")).toMatchObject({ readOutcome: "Granted", beforePublication: false })
+  expect(step("retain").readers).toBe(1)
+  expect(step("consume")).toMatchObject({ scenario: "first", consume: true, readers: 0 })
+  step("read")
+  expect(step("finish").generations[0]?.winner).toBe("Consume")
+  step("detached")
+  expect(step("retain")).toMatchObject({ scenario: "detached", consume: false, now: 60, open: false })
+})
+
 it("refuses an unpublished code and keeps its first deadline across publication, exit, re-entry and interruption", () => {
   const step = bench()
   expect(step("read")).toMatchObject({
@@ -68,8 +87,7 @@ it("refuses an unpublished code and keeps its first deadline across publication,
 
 it.each(["expire", "ack", "finish"])("keeps a single winner when %s happens first", (first) => {
   const step = bench()
-  step("policy")
-  step("publish")
+  step("consume")
   step("tick")
   step("tick")
   expect(step("read")).toMatchObject({ readers: 1, acquired: 1, handler: 1, readOutcome: "Granted" })

@@ -50,11 +50,9 @@ export const styles = `
   .ex-lab button:disabled { background: var(--ms-well); border-style: dashed; color: var(--ms-ink-muted); }
   .ex-lab button:enabled:hover { border-color: var(--ms-accent); text-decoration: underline; text-underline-offset: 3px; }
   .ex-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 2; }
-  .ex-lab button:is([aria-pressed=true],[data-command=read]):enabled, .ex-packet[data-held=true] button {
+  .ex-lab button:is([aria-pressed=true],[data-active=true]):enabled, .ex-packet[data-held=true] button {
     background: var(--ms-accent); border-color: var(--ms-accent); color: var(--ms-on-accent);
   }
-  .ex-lab [data-command=policy]::before { content: "○ " / ""; }
-  .ex-lab [data-command=policy][aria-pressed=true]::before { content: "✓ " / ""; }
   .ex-head,.ex-row,.ex-actions,.ex-result,.ex-history,.ex-packet {
     display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   }
@@ -63,13 +61,13 @@ export const styles = `
   .ex-head button { border-color: transparent; color: var(--ms-accent); background: transparent; }
   .ex-row,.ex-result,.ex-history { gap: 6px 16px; }
   .ex-actions button { flex: 1 1 auto; }
-  .ex-time,.ex-controls,.ex-presets,.ex-loading,.ex-lab [role=alert],.ex-wire { padding: 14px var(--pad); }
-  .ex-time,.ex-stores { background: var(--ms-well); }
+  .ex-display,.ex-controls,.ex-presets,.ex-loading,.ex-lab [role=alert],.ex-wire { padding: 14px var(--pad); }
+  .ex-display,.ex-stores { background: var(--ms-well); }
   .ex-clock { font-size: 21px; }
   .ex-alarm { margin-inline-start: auto; border: 1px solid currentColor; border-radius: 30px; padding: 2px 10px; color: var(--ms-accent); }
   .ex-alarm[data-detached=true] { border-style: dashed; color: var(--ms-warn); }
   .ex-axis {
-    position: relative; margin: 31px 3px 6px; height: 22px; border-block: 1px solid var(--ms-ink-muted);
+    position: relative; margin: calc(1lh + 15px) 3px 6px; height: 22px; border-block: 1px solid var(--ms-ink-muted);
   }
   .ex-axis > span { position: absolute; }
   .ex-tick { inset-block: 0; border-inline-start: 1px solid var(--ms-ink-muted); }
@@ -78,8 +76,10 @@ export const styles = `
   .ex-reader { bottom: 2px; min-width: 4px; border-bottom: 5px double var(--ms-ok); }
   .ex-now { inset-block: -4px; border-inline-start: 3px solid var(--ms-ink); }
   .ex-now::before { position: absolute; content: ""; top: -2px; left: -6px; border: 5px solid transparent; border-block-start-color: var(--ms-ink); }
-  .ex-pin { top: -25px; transform: translateX(-100%); padding-inline-end: 5px; white-space: nowrap;
-    height: 48px; border-inline-end: 2px dashed; color: var(--ms-warn); font-weight: 650; }
+  .ex-pin {
+    bottom: -3px; padding: 0 5px 34px 0; transform: translateX(-100%); white-space: nowrap;
+    border-inline-end: 2px dashed; color: var(--ms-warn); font-weight: 650;
+  }
   .ex-scale { position: relative; display: flex; justify-content: space-between; color: var(--ms-ink-muted); font-size: 13px; }
   .ex-scale span:not(:first-child,:last-child) { position: absolute; transform: translateX(-50%); }
   .ex-scale span:nth-child(2) { left: 20%; }
@@ -90,7 +90,7 @@ export const styles = `
   .ex-history strong { color: var(--ms-ok); }
   .ex-result {
     --tone: var(--ms-ink-muted);
-    border-inline-start: 4px solid var(--tone); padding: 8px 12px; margin-block: 12px;
+    border-inline-start: 4px solid var(--tone); padding: 8px 12px; margin-top: 10px;
     background: color-mix(in oklab, var(--tone) 8%, var(--ms-surface));
   }
   .ex-result strong { color: var(--tone); }
@@ -105,17 +105,24 @@ export const styles = `
   }
   .ex-lab .ex-secondary button { min-block-size: 34px; }
   .ex-lab .ex-secondary button:enabled { color: var(--ms-ink-muted); }
-  .ex-controls > .ex-row { margin-top: 12px; }
-  .ex-controls > [role=status]:not(.ex-result):not(:empty) { margin-top: 10px; color: var(--ms-ok); font-weight: 600; }
-  .ex-presets,.ex-packet { border-block-start: 1px solid var(--ms-border); }
-  .ex-presets { display: flex; align-items: center; gap: 10px 24px; flex-wrap: wrap; }
-  .ex-presets .ex-actions { flex: 1 1 420px; }
+  .ex-notice:not(:empty) { margin-top: 10px; color: var(--ms-ink-muted); }
+  .ex-controls { display: grid; gap: 10px; }
+  .ex-controls .ex-secondary:empty { display: none; }
+  .ex-policy { display: flex; justify-self: start; max-width: 100%; }
+  .ex-policy button { font-size: 13px; }
+  .ex-policy button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+  .ex-policy button:last-child { border-start-start-radius: 0; border-end-start-radius: 0; margin-left: -1px; }
+  .ex-lab .ex-policy button[aria-pressed=true]:enabled {
+    background: var(--ms-ink); border-color: var(--ms-ink); color: var(--ms-surface);
+  }
+  .ex-presets { padding-top: 0; }
+  .ex-packet { border-block-start: 1px solid var(--ms-border); }
   .ex-wire { padding-top: 0; }
   .ex-wire > .ex-actions { margin-bottom: 12px; }
   .ex-packet button { min-inline-size: 184px; }
   .ex-packet { padding-block: 10px; }
   .ex-packet[data-held=true] strong { color: var(--ms-warn); }
-  .ex-id, .ex-controls .ex-row span { color: var(--ms-ink-muted); font-size: 13px; }
+  .ex-id { color: var(--ms-ink-muted); font-size: 13px; }
   .ex-stores { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); margin-top: 10px; border-radius: var(--ms-inner); }
   .ex-stores > div { padding: 12px; display: grid; gap: 6px; align-content: start; }
   .ex-stores > div:nth-child(2) { border-inline-start: 1px solid var(--ms-border); }
@@ -140,6 +147,8 @@ export const styles = `
     .ex-packet button { width: 100%; }
     .ex-packet { gap: 6px; padding-block: 8px; }
     .ex-id code { display: block; }
+    .ex-policy { justify-self: stretch; }
+    .ex-policy button { flex: 1 1 auto; }
     .ex-result { gap: 3px; }
     .ex-result span { width: 100%; font-size: 13px; }
   }
@@ -160,7 +169,7 @@ export const styles = `
       color: color-mix(in srgb, CanvasText 62%, Canvas);
       border-color: currentColor; background: Canvas;
     }
-    .ex-lab button:is([aria-pressed=true],[data-command=read]):enabled, .ex-packet[data-held=true] button {
+    .ex-lab button:is([aria-pressed=true],[data-active=true]):enabled, .ex-packet[data-held=true] button {
       background: CanvasText; color: Canvas; border-color: CanvasText;
     }
     .ex-lab button[aria-pressed=true], .ex-packet[data-held=true] button { text-decoration: underline; }

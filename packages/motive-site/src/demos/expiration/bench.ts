@@ -20,6 +20,7 @@ interface Generation {
 }
 
 export const retentionScenarios = [
+  ["first", "First publication", ["read", "publish"]],
   ["soft", "Soft expiry", ["publish", "tick", "tick", "read", "expire"]],
   ["detached", "Republish and exit", ["publish", "tick", "publish", "plus20", "close"]],
   ["race", "Ack vs. old alarm", ["publish", "tick", "ack", "publish"]],
@@ -50,6 +51,7 @@ function simulation(consume: boolean) {
   let version = 0
   let notice = ""
   let readOutcome = ""
+  let beforePublication = false
   let acquired = 0
   let handler = 0
   let reader: { start: number; value: string } | undefined
@@ -123,6 +125,7 @@ function simulation(consume: boolean) {
   }
 
   function read() {
+    beforePublication = version === 0
     acquired = 0
     handler = 0
     release = undefined
@@ -226,6 +229,8 @@ function simulation(consume: boolean) {
       live: retained(),
       state: run.snapshot._tag === "Running" ? run.snapshot.configuration.at(-1) : run.snapshot._tag,
       readOutcome,
+      beforePublication,
+      version,
       acquired,
       handler,
       reader,
@@ -249,10 +254,16 @@ export function bench() {
   let step = simulation(consume)
   let scenario = ""
   return (action: string) => {
+    if (action === "retain" || action === "consume") {
+      const next = action === "consume"
+      if (consume !== next) {
+        consume = next
+        action = scenario || "first"
+      }
+    }
     const preset = scenarios.find(([id]) => id === action)
-    if (action === "policy") consume = !consume
-    if (preset || action === "policy") step = simulation(consume)
     if (preset) {
+      step = simulation(consume)
       scenario = action
       for (const command of preset[2]) step(command)
     }

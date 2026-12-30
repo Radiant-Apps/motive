@@ -58,7 +58,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Try reading `"code-1"` before and after you publish it.',
+          text: 'The first read came back `Expired`. Now that `"code-1"` is published, try again.',
         },
         expirationLab,
         {
@@ -74,7 +74,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'On that first read, there isn’t. `Venue` enters `Reading`, but `Check.Error` gets a modeled `ResourceUnavailable` with `reason: "Expired"`. You can match it with `Resource.Unavailable(AccessCode)`. Neither the provider’s `acquire` hook nor the Activity handler runs.',
+          text: 'Before publication, there isn’t. `Venue` enters `Reading`, but `Check.Error` gets a modeled `ResourceUnavailable` with `reason: "Expired"`. You can match it with `Resource.Unavailable(AccessCode)`. Neither the provider’s `acquire` hook nor the Activity handler runs.',
         },
         { _tag: "Subheading", text: "Why the deadline stays at 100 ms" },
         {
@@ -113,7 +113,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "What does `Resource.eraseOnAcknowledged(AdmissionReceipt)` prove? Only that the evidence has the shape `{ gate: string }`. Your host authenticates the command and your rules decide who may acknowledge a code. Without the policy, the rule fails `EraseOnAcknowledgedRequired`. The underlying settlement check is `AcknowledgementPolicyRequired`. The rule must also sit on the provider’s state or a descendant. Even a parallel sibling that is always present fails `ActionRequiresAncestorMount`.",
+          text: "What does `Resource.eraseOnAcknowledged(AdmissionReceipt)` prove? Only that the evidence has the shape `{ gate: string }`. Your host authenticates the command and your rules decide who may acknowledge a code. Without the policy, the rule fails `EraseOnAcknowledgedRequired`. The rule must also sit on the provider’s state or a descendant. Even a parallel sibling that is always present fails `ActionRequiresAncestorMount`.",
         },
         {
           _tag: "Paragraph",
@@ -130,7 +130,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "After expiry, `Open` can handle a late scan without emitting another settlement. Publishing again opens a fresh generation. In **Ack vs. old alarm**, the kernel compares the old alarm’s generation with the live entry and returns `Stale` even at the replacement deadline. The new code stays live.",
+          text: "After expiry, `Open` can handle a late scan without emitting another settlement. Publishing again opens a fresh generation. In **Ack vs. old alarm**, the kernel compares the old alarm’s generation with the live entry and returns `Stale` even at the replacement deadline. The old alarm leaves the replacement entry unchanged.",
         },
         {
           _tag: "Paragraph",
@@ -249,7 +249,8 @@ import { SqlClient } from "effect/sql"
 // codes    (provider TEXT, key TEXT, text TEXT, last BIGINT, PRIMARY KEY (provider, key))
 // receipts (provider TEXT, key TEXT, receipt TEXT, last BIGINT, PRIMARY KEY (provider, key))
 // staged   (grant_id TEXT, path TEXT, text TEXT, PRIMARY KEY (grant_id, path))
-type Call = Pick<Resource.Settlement<Resource.Base>, "_tag" | "provider" | "order" | "grant" | "path"> & {
+type Settlement = Resource.Settlement<Resource.Base>
+type Call = Pick<Settlement, "_tag" | "provider" | "order" | "grant" | "path"> & {
   readonly key: string
   readonly evidence?: unknown
 }
@@ -273,7 +274,8 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
         if (_tag === "Acknowledge")
           yield* sql\`INSERT INTO receipts (provider, key, receipt, last)
             VALUES (\${provider}, \${key}, \${JSON.stringify(evidence) ?? null}, \${order})
-            ON CONFLICT (provider, key) DO UPDATE SET receipt = excluded.receipt, last = excluded.last
+            ON CONFLICT (provider, key) DO UPDATE
+            SET receipt = excluded.receipt, last = excluded.last
             WHERE receipts.last < excluded.last\`
       }),
     )

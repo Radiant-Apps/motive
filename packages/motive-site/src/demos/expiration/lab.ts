@@ -57,7 +57,7 @@ function timeline(h: UI, s: View) {
       .class("ex-history")
       .attr("role", "status")
       .children(
-        generations.length === 0 && "No live code yet.",
+        h.code("code-1 (v" + s.version + ")"),
         generations.map(({ winner, end }, i) =>
           h.span("gen-" + (i + 1) + " · ", h.b(winner ?? "Pending"), end !== undefined && " at " + ms(end)),
         ),
@@ -128,50 +128,55 @@ function wire(h: UI, s: View) {
 }
 
 function retention(h: UI, s: View) {
-  const interrupted = s.state === "Interrupted"
+  const running = s.state !== "Interrupted"
+  const readLabel = s.beforePublication ? "Before publication" : "Last read"
   return h.div.class("ex-body").children(
-    timeline(h, s),
-    h.div.class("ex-controls").children(
-      h.div.class("ex-actions").children(
-        button(h, "read", "Try reading code-1", { disabled: !!s.reader }),
-        button(h, "publish", s.generations.length ? "Republish code-1" : "Publish code-1", {
-          disabled: !s.open || !!s.reader,
-        }),
-        button(h, "finish", "Finish reader", { disabled: !s.reader }),
-        button(h, "ack", "Acknowledge (gate A)", { disabled: !s.open }),
+    h.div
+      .class("ex-actions ex-presets")
+      .attrs({ role: "group", "aria-label": "Retention scenario" })
+      .children(
+        retentionScenarios.map(([id, label]) => button(h, id, label, { pressed: id === s.scenario })),
       ),
+    h.div.class("ex-display").children(
+      timeline(h, s),
       h.div
         .class("ex-result")
         .attr("data-outcome", s.readOutcome)
         .attr("role", "status")
         .children(
-          h.strong(s.readOutcome ? "Last read · " + s.readOutcome : "No read yet"),
+          s.readOutcome && h.strong(readLabel + " · " + s.readOutcome),
           h.span(s.readers + " active · acquire " + s.acquired + " · handler " + s.handler),
           s.release && h.b("Grant released · " + s.release),
+        ),
+      h.div.class("ex-notice").attr("role", "status").children(s.notice),
+    ),
+    h.div.class("ex-controls").children(
+      h.div
+        .class("ex-policy")
+        .attrs({ role: "group", "aria-label": "Retention policy" })
+        .children(
+          button(h, "retain", "Retain", { pressed: !s.consume }),
+          button(h, "consume", "Consume on success", { pressed: s.consume }),
+        ),
+      h.div
+        .class("ex-actions")
+        .children(
+          s.reader
+            ? button(h, "finish", "Finish reader", { active: true })
+            : button(h, "read", "Try reading code-1", { active: s.open }),
+          s.open && !s.reader && button(h, "publish", "Republish code-1"),
+          s.open && button(h, "ack", "Acknowledge (gate A)"),
+          s.live && s.generations.length > 1 && button(h, "stale", "Inject old alarm"),
         ),
       h.div
         .class("ex-actions ex-secondary")
         .children(
-          button(h, "tick", "Advance +40 ms"),
-          button(h, "expire", "Jump to deadline", { disabled: !s.live }),
-          button(h, "close", s.open ? "Exit Open" : "Re-enter Open", { disabled: interrupted }),
-          button(h, "interrupt", "Interrupt Venue", { disabled: interrupted }),
-          button(h, "stale", "Inject old alarm", { disabled: !s.live || s.generations.length < 2 }),
-        ),
-      h.div.attr("role", "status").children(s.notice),
-      h.div
-        .class("ex-row")
-        .children(
-          button(h, "policy", "Consume on success", { pressed: s.consume }),
-          h.span("Changing policy starts a fresh run."),
+          (running || s.live) && button(h, "tick", "Advance +40 ms"),
+          s.live && button(h, "expire", "Jump to deadline"),
+          running && button(h, "close", s.open ? "Exit Open" : "Re-enter Open"),
+          running && button(h, "interrupt", "Interrupt Venue"),
         ),
     ),
-    h.div
-      .class("ex-presets")
-      .children(
-        h.strong("Scenarios"),
-        h.div.class("ex-actions").children(retentionScenarios.map(([id, label]) => button(h, id, label))),
-      ),
   )
 }
 
@@ -190,7 +195,7 @@ export const expirationLab = commandPanel(
   "retention-timeline",
   "Retention timeline",
   "An unpublished key fails admission as Expired. Republishing a live key keeps its first deadline.",
-  instrument(retention, "Start"),
+  instrument(retention, "first"),
   { prefix: "ex", loading: "Starting Venue…", styles },
 )
 
