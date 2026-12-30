@@ -391,6 +391,20 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
             continue
           }
+          // Compile each excerpt in the full manuscript module that contains it.
+          if (
+            !filename &&
+            lesson.id === "resource-boundaries/durable-keys-and-resource-input" &&
+            lesson.proseSections.some(({ blocks }) =>
+              blocks.some(
+                (module) =>
+                  module._tag === "Code" &&
+                  module.filename &&
+                  module.code.replaceAll(/^[ \t]+/gmu, "").includes(code.replaceAll(/^[ \t]+/gmu, "")),
+              ),
+            )
+          )
+            continue
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&
@@ -518,6 +532,10 @@ export declare const connect: ConnectSandbox`,
       "ticket-app.ts",
       "standalone-node.ts",
       "migration-sources.ts",
+      "manuscript-input.ts",
+      "review-brief.ts",
+      "compare-revisions.ts",
+      "review-failure.ts",
       "entry-minimal.ts",
       "entry-ticket.ts",
       "entry-timing.ts",

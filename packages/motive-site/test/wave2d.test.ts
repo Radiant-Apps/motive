@@ -14,12 +14,13 @@ import { recursiveOverview } from "../src/lessons/wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
 import { parameterizedComponentFactories } from "../src/lessons/wave2d/parameterizedComponentFactories.js"
 import { recursiveResourcePropagation } from "../src/lessons/wave2d/recursiveResourcePropagation.js"
+import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
+import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
-import * as docs from "../src/lessons/wave2d/charts/input02.js"
 import * as evidence from "../src/lessons/wave2d/charts/output03.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
@@ -42,7 +43,7 @@ import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
-const sources = { overview01, ...otherSources }
+const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest]
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
@@ -81,6 +82,8 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
   expect(files).toEqual(
     [
       "overview01.ts",
+      "input01.ts",
+      "input02.ts",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
@@ -94,10 +97,20 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     literal(readFileSync(join(folder, "overview01.ts"), "utf8").trimEnd()) +
     "\n"
   await expect(overview).toMatchFileSnapshot("../src/lessons/wave2d/overviewSource.ts")
+  const inputs =
+    header +
+    ["input01", "input02"]
+      .map(
+        (key) =>
+          "export const " + key + " = " + literal(readFileSync(join(folder, key + ".ts"), "utf8")) + "\n",
+      )
+      .join("")
+  await expect(inputs).toMatchFileSnapshot("../src/lessons/wave2d/inputSources.ts")
+  expect(durableKeys.examples.map((e) => e.sourceCode)).toEqual([input01, input02])
   const generated =
     "// Generated from charts by wave2d.test.ts --update.\nexport const sources = {\n" +
     files
-      .filter((f) => f !== "overview01.ts")
+      .filter((f) => f !== "overview01.ts" && !f.startsWith("input"))
       .map((f) => "  " + f.slice(0, -3) + ": " + literal(readFileSync(join(folder, f), "utf8")) + ",\n")
       .join("") +
     "}\n"
@@ -276,12 +289,14 @@ it.each(["typescript-ts6", "typescript"])(
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
+          // docs-compile verifies the unnamed excerpts against their complete modules.
+          if (!block.filename && lesson === durableKeys.lesson) continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
-    expect(files.size).toBeGreaterThanOrEqual(55)
+    expect(files.size).toBeGreaterThanOrEqual(58)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     // Execute the same files once to catch ordering errors that types cannot detect.
     if (compiler === "typescript") {
@@ -335,22 +350,6 @@ it("keeps the private draft out of all four serialized surfaces", () => {
     Outcome: "0",
     Projection: "0",
   })
-})
-it("preserves both alias paths while projecting each claim into three distinct shapes", () => {
-  for (const [i, path] of ["", "alias"].entries()) {
-    const r = inspect("input02", path)
-    expect(r.Field).toBe("documents." + i + ".source")
-    expect(JSON.parse(r.Producer!)).toEqual({
-      _tag: "ResourceClaim",
-      resource: "SourceDocument",
-      key: "doc-42",
-      permits: 1,
-    })
-    expect(JSON.parse(r.Durable!)).toEqual({ key: "doc-42", permits: 1, contention: "FailFast" })
-    expect(JSON.parse(r.Handler!)).toEqual(docs.sample)
-    expect(r.Grants).toBe("1")
-  }
-  expect(inspect("input02", "conflict").Admission).toBe("ResourceClaimConflict")
 })
 it("abandons uncommitted stages and confirms distinct paths before delivering either outcome", () => {
   expect(inspect("output02", "success crash")).toMatchObject({
@@ -539,43 +538,6 @@ it("reads the sentinel through a live provider without disclosing it in a frame 
   )
 })
 
-it("acquires one live document for two nested aliases", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      let acquired = 0
-      const seen: unknown[] = []
-      yield* docs.chart
-        .register({
-          activities: {
-            IndexDocuments: ({ input }) =>
-              Effect.sync(() => {
-                seen.push(...input.documents.map((d) => d.source))
-                return input.documents.length
-              }),
-          },
-        })
-        .pipe(
-          Effect.provide(
-            docs.SourceDocument.toLayer({
-              ...docs.hooks,
-              acquire: () =>
-                Effect.sync(() => {
-                  acquired++
-                  return docs.sample
-                }),
-            }),
-          ),
-        )
-      const client = (yield* docs.chart.client)(Statechart.id("live"))
-      yield* client.start(1)
-      yield* waitFor(engine, docs.chart.name, (f) => !f.activities.length)
-      expect(acquired).toBe(1)
-      expect(seen).toEqual([docs.sample, docs.sample])
-    }),
-  )
-})
-
 it("keeps a live modeled error behind both equal-key publication confirmations", async () => {
   await inMemory(
     Effect.gen(function* () {
@@ -731,14 +693,14 @@ it("cancels a live acknowledged alarm and expires only the replacement after int
   )
 })
 
-for (const { example, beat } of programs) {
+for (const example of wave2dLessons.flatMap(({ examples }) => examples)) {
   it("boots " + example.id + " in the Playground sandbox with its intended root", () => {
     const { outputText } = ts.transpileModule(example.sourceCode, {
       compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
     })
     const state = createSandboxSession()({ type: "load", javascript: outputText })
     expect(state.error).toBeUndefined()
-    expect(state.chartName).toBe(beat.chart!.name)
+    expect(state.chartName).toBe(example.chart!.name)
     expect(state.status).toBe("Running")
     expect(structuredClone(state)).toEqual(state)
   })

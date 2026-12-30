@@ -3,6 +3,7 @@ import { depthAndRecursionQueries } from "./depthAndRecursionQueries.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
+import { durableKeys } from "./durableKeys.js"
 import { inputs } from "./inputs.js"
 import { outputs } from "./outputs.js"
 import { authority } from "./authority.js"
@@ -129,93 +130,7 @@ export const wave2dLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "resource-boundaries/durable-keys-and-resource-input",
-    title: "Durable Keys and Resource.Input",
-    deck: "One Resource.Input schema projects to three distinct types: a producer claim, a durable checkpoint record, and an acquired handler value.",
-    summary:
-      "Inspect all three schema projections for doc-42 and see how matching keys coalesce while conflicting permit requests fail.",
-    keywords: ["SourceDocument", "coalescing", "aliases", "field paths", "projections"],
-    symbols: [
-      "Resource.ProducerSchemaOf",
-      "Resource.DurableSchemaOf",
-      "Resource.HandlerSchemaOf",
-      "Resource.recursive",
-    ],
-    diagnostics: ["ResourceClaimConflict", "ResourceMarkerWrongDirection"],
-    proseSections: [
-      {
-        id: "input-boundary",
-        heading: "Three projections of a single Resource.Input field",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Stage", "Projection helper", "Runtime shape"],
-            rows: [
-              [
-                "Rule producer",
-                "`Resource.ProducerSchemaOf`",
-                '`{ _tag: "ResourceClaim", resource, key, permits, serviceClass? }`',
-              ],
-              [
-                "Durable checkpoint",
-                "`Resource.DurableSchemaOf`",
-                "`{ key, permits, contention, serviceClass? }`",
-              ],
-              ["Activity handler", "`Resource.HandlerSchemaOf`", "Decoded `resource` value"],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "Nest `Input` inside structs, arrays, tuples, records, or unions, and wrap recursive schemas in `Resource.recursive` so marker paths stay discoverable. Placing an `Output` marker in an Activity input fails with `ResourceMarkerWrongDirection`. Compatible claims for the same key coalesce into one grant while keeping separate field paths.",
-          },
-          {
-            _tag: "Code",
-            filename: "projections.ts",
-            language: "ts",
-            caption: "One `Document.Input` field projects to producer, checkpoint, and handler types.",
-            code: `import { Activity, Resource } from "@radiantops/motive"
-import { Schema } from "effect"
-
-const Document = Resource.make("Document", {
-  key: Schema.NonEmptyString,
-  resource: Schema.Struct({ body: Schema.String }),
-})
-const Read = Activity.make("Read", {
-  input: Schema.Struct({ source: Document.Input }),
-  success: Schema.Int,
-})
-export type Request = Activity.ActivityProducerInputOf<typeof Read>
-export type Saved = Activity.ActivityDurableInputOf<typeof Read>
-export type Local = Activity.ActivityInputOf<typeof Read>`,
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "input01",
-        title: "Inspect producer, checkpoint, and handler shapes",
-        body: "The rule producer emits a `ResourceClaim`, admission persists the key/permits/contention record, and acquiring `doc-42` delivers the decoded `title` and `body` object to the handler.",
-        focus: ["Resource.ProducerSchemaOf", "Resource.DurableSchemaOf", "Resource.HandlerSchemaOf"],
-        prompt: "Acquire `doc-42`.",
-        expected: '`Handler` receives `{ document: { title: "Launch notes", body: ... } }`.',
-        check: shows({
-          Handler:
-            '{"document":{"title":"Launch notes","body":"Keep the draft outside the saved chart frame."}}',
-        }),
-      },
-      {
-        program: "input02",
-        title: "Coalescing matching keys and rejecting permit conflicts",
-        body: "Inspect both `documents` entries sharing one grant, then request two permits on the second alias for the same key to trigger `ResourceClaimConflict` without disturbing the prior valid grant.",
-        focus: ["documents: Schema.Array", "SourceDocument.acquire"],
-        prompt: "Select `documents.1.source` and request two permits.",
-        expected: "`Admission` reports `ResourceClaimConflict` while `Grants` stays `1`.",
-        check: shows({ Field: "documents.1.source", Admission: "ResourceClaimConflict", Grants: "1" }),
-      },
-    ],
-  }),
+  durableKeys,
   page({
     id: "resource-boundaries/durable-publication-with-resource-output",
     title: "Durable Publication with Resource.Output",
