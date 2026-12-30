@@ -10,9 +10,9 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
-import { Statechart, issues } from "@radiantops/motive"
+import { Simulator, Statechart, issues } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Effect, Exit, Option, Scope } from "effect"
+import { Effect, Exit, Option, Result, Scope } from "effect"
 import { HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { SiteRoute } from "../src/contracts.js"
@@ -35,6 +35,8 @@ import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
 import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
 import { ReceiverChart } from "../src/demos/eventsSelection/receiver.js"
+import * as editor from "../src/lessons/wave2f/charts/editor.js"
+import * as pair from "../src/lessons/wave2f/charts/pair.js"
 import { DeployGate } from "../src/lessons/wave2f/charts/deployGate.js"
 import {
   createGateLab,
@@ -120,6 +122,8 @@ it("publishes all nineteen pages in curriculum order with their reserved story I
     new Set(
       Object.values(sources).filter(
         (source) =>
+          source !== sources.draftSession &&
+          source !== sources.releaseDesk &&
           source !== sources.switch &&
           source !== sources.deployGate &&
           source !== sources.deadline &&
@@ -133,11 +137,13 @@ for (const { lesson, examples } of wave2fLessons) {
   it(lesson.id + " has live, clean, resettable programs and parseable previews", () => {
     const standalone = examples.filter((example) => !example.beatId)
     expect(standalone.map((example) => example.id)).toEqual(
-      lesson.id === "recipes/overview"
-        ? ["recipes-01"]
-        : lesson.id === "understand/completion-and-terminal-lifecycle"
-          ? ["01", "02", "03", "04"].map((n) => "completion-and-terminal-lifecycle-" + n)
-          : [],
+      lesson.id === "understand/state-topology-and-history"
+        ? ["state-topology-and-history-01", "state-topology-and-history-02"]
+        : lesson.id === "recipes/overview"
+          ? ["recipes-01"]
+          : lesson.id === "understand/completion-and-terminal-lifecycle"
+            ? ["01", "02", "03", "04"].map((n) => "completion-and-terminal-lifecycle-" + n)
+            : [],
     )
     expect(lesson.beats.length + standalone.length).toBe(examples.length)
     for (const [i, beat] of lesson.beats.entries()) {
@@ -393,27 +399,37 @@ it("checks admission before lifecycle and distinguishes terminal sends from refu
     view: ended,
   })
 })
-it("restores the right depths and fresh Editor lifetimes", () => {
+it("keeps both bookmarked history programs runnable independently of the labs", () => {
+  const catalog = createSiteCatalog()
+  const original = catalog.getPlaygroundExample("state-topology-and-history-01")!
+  expect(original.chart).toBe(editor.EditorChart)
+  expect(original.sourceCode).toBe(sources.editor)
+  const start = Effect.runSync(Simulator.make(editor.EditorChart, { timers: editor.timers }))
+  const editing = Result.getOrThrow(start.send(editor.Events.cases.Edit.make({})))
+  const written = Result.getOrThrow(editing.send(editor.Events.cases.Write.make({ text: "rain" })))
+  const paused = Result.getOrThrow(written.send(editor.Events.cases.Pause.make({})))
   for (const [id, path] of [
     ["Ordinary", "Workspace.Browsing"],
     ["Shallow", "Workspace.Editing.Title"],
     ["Deep", "Workspace.Editing.Body"],
   ] as const) {
-    const run = runtime("state-topology-and-history-01")
-    const first = valueOf(run.dispatch("Edit"), "Current timer")
-    run.dispatch("Write")
-    run.dispatch("Pause")
-    const restored = run.dispatch(id)
-    expect(restored.activePaths).toContain(path)
-    expect(valueOf(restored, "Current timer")).not.toBe(first)
-    expect(valueOf(restored, "Current timer") === "—").toBe(id === "Ordinary")
+    const { snapshot } = Result.getOrThrow(paused.send(editor.Events.cases[id].make({})))
+    expect(snapshot.configuration).toContain(path)
+    expect(snapshot.timers[0]?.ref).not.toBe(editing.snapshot.timers[0]!.ref)
+    expect(snapshot.timers.length).toBe(id === "Ordinary" ? 0 : 1)
+    expect(Option.getOrUndefined(snapshot.at(editor.Body))?.text).toBe(id === "Deep" ? "rain" : undefined)
   }
-  for (const id of ["Deep", "Shallow"]) {
-    const run = runtime("state-topology-and-history-02")
-    const initial = run.snapshot()
-    const moved = run.dispatch("Forward")
-    run.dispatch("Pause")
-    expect(run.dispatch(id).activePaths).toEqual((id === "Deep" ? moved : initial).activePaths)
+  const parallel = catalog.getPlaygroundExample("state-topology-and-history-02")!
+  expect(parallel.chart).toBe(pair.DeskChart)
+  expect(parallel.sourceCode).toBe(sources.pair)
+  const initial = Effect.runSync(Simulator.make(pair.DeskChart))
+  const moved = Result.getOrThrow(initial.send(pair.Events.cases.Forward.make({})))
+  const hidden = Result.getOrThrow(moved.send(pair.Events.cases.Pause.make({})))
+  for (const id of ["Deep", "Shallow"] as const) {
+    const restored = Result.getOrThrow(hidden.send(pair.Events.cases[id].make({})))
+    expect(restored.snapshot.configuration).toEqual(
+      (id === "Deep" ? moved : initial).snapshot.configuration,
+    )
   }
 })
 it("keeps the original job runtime compatible with the bookmarked source", () => {

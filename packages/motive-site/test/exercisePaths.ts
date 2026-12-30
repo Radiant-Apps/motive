@@ -144,10 +144,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
   macrostep: [["Drain"], ["Drain"]],
   "macrosteps-and-atomic-publication": [["Rush"], ["ConfirmOrder"]],
   "events-selection-and-refusal": [],
-  "state-topology-and-history": [
-    ["Edit", "Write", "Pause", "Deep"],
-    ["Forward", "Pause", "Shallow"],
-  ],
+  "state-topology-and-history": [],
   "completion-and-terminal-lifecycle": [],
   "determinism-canonical-ir-and-identity": [],
   "testing-simulation-and-conformance": [],

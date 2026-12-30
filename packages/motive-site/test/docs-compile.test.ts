@@ -105,6 +105,49 @@ it.each([
   await expect(import(file)).rejects.toMatchObject({ _tag: law, detail: "Working" })
 })
 
+const topologyPrograms = catalog
+  .getLesson("understand/state-topology-and-history")!
+  .proseSections.flatMap((section) => section.blocks)
+  .filter((block) => block._tag === "Code")
+const deskSource = topologyPrograms.find((block) => block.filename === "release-desk.ts")!.code
+const draftSource = topologyPrograms.find((block) => block.filename === "draft-session.ts")!.code
+function withInitial(target: string) {
+  return deskSource.replace("initial: () => LegalReview,", "initial: () => " + target + ",")
+}
+
+it.each([
+  ["direct child", withInitial("Reviewing"), "InitialMustBeDeepDescendant"],
+  ["history", withInitial("DeepDesk"), "InitialMustBeDeepDescendant"],
+  ["same region", withInitial("[LegalQueue, LegalReview]"), "TargetsMustBeOrthogonal"],
+  [
+    "parallel owner",
+    deskSource.replace(
+      "ShallowDesk, DeepDesk])",
+      "ShallowDesk, DeepDesk], { initial: () => LegalReview })",
+    ),
+    "OnlyCompoundTakesInitial",
+  ],
+  [
+    "shallow descent",
+    draftSource
+      .replace("this, () => Editing)", "this, () => Overview)")
+      .replace('("Outline")', '("Outline", { label: Schema.String })'),
+    "ShallowHistoryRequiresDefault",
+  ],
+  [
+    "fallback producer",
+    draftSource.replace("this, () => Editing)", "this, () => Body)"),
+    "HistoryFallbackNeedsProducer",
+  ],
+] as const)("rejects invalid topology at assembly for %s", async (_, source, law) => {
+  const dir = mkdtempSync(join(tmpdir(), "invalid-topology-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  const file = join(dir, "invalid.ts")
+  writeFileSync(file, source)
+  await expect(import(file)).rejects.toMatchObject({ _tag: law })
+})
+
 const workspace = fileURLToPath(new URL("../../../", import.meta.url))
 const charts = fileURLToPath(new URL("../src/scenarios/charts/", import.meta.url))
 const chart = (name: string) => readFileSync(join(charts, name), "utf8")
@@ -878,6 +921,18 @@ export class Working extends State.Atomic<Working>()("Working", { round: Schema.
     const collision = files.get("waiting-collision.ts")!
     const signal = files.get("signal-aspects.ts")!
     const atomicFailures: Array<[string, string, string, RegExp]> = [
+      [
+        "direct-initial.ts",
+        withInitial("Reviewing"),
+        "Statechart.make(LegalFirst",
+        /InvalidStateTopology/u,
+      ],
+      [
+        "history-initial.ts",
+        withInitial("DeepDesk"),
+        "Statechart.make(LegalFirst",
+        /InvalidStateTopology/u,
+      ],
       [
         "exiting-patch.ts",
         files
