@@ -5,16 +5,7 @@ const resume = [...edits, "Pause", "Resume"]
 export const inventory = [
   ["I002", "state-modeling/chart-and-instance", "State Machines & Instances", 0, []],
   ["I003", "state-modeling/atomic-states", "Atomic States", 0, []],
-  [
-    "I004",
-    "state-modeling/compound-states",
-    "Compound States",
-    3,
-    [
-      ["Connect", "DropNetwork", "inside"],
-      ["Connect", "DropNetwork", "HangUp"],
-    ],
-  ],
+  ["I004", "state-modeling/compound-states", "Compound States", 0, []],
   [
     "I005",
     "state-modeling/parallel-states",

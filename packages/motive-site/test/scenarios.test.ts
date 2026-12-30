@@ -126,6 +126,14 @@ it("publishes verified lesson companions and the complete deployment reference",
     }
   }
 
+  const compound = catalog.getLesson("state-modeling/compound-states")!
+  expect(compound.pageLayout).toBe("reference")
+  expect(compound.proseSections.map((s) => [s.id, s.headingAlias]).slice(0, 4)).toEqual([
+    ["inside-vs-beside", "beat-3"],
+    ["test-the-boundary", "beat-1"],
+    ["nested-ownership", "beat-2"],
+    ["entry-follows-an-initial-path", undefined],
+  ])
   const deployment = catalog.getLesson("deployment/overview")!
   const deploymentText = deployment.proseSections
     .flatMap((section) =>

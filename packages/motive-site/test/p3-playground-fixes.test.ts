@@ -39,6 +39,34 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("opens the three original call programs independently of the placement bench", () => {
+    for (const id of ["compound-states-01", "compound-states-02", "compound-states-03"]) {
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item.beatId).toBeUndefined()
+      expect(item).toMatchObject({
+        lessonId: "state-modeling/compound-states",
+        filename: "compound-states.ts",
+        mode: "browser",
+      })
+      expect(
+        catalog.getLesson(item.lessonId!)!.proseSections.find((section) => section.id === item.lessonAnchor)
+          ?.headingAlias,
+      ).toBe("beat-" + id.at(-1))
+      const { send } = session(item.sourceCode)
+      const connected = send("Connect")
+      expect(connected.activePaths).toEqual(
+        id === "compound-states-01" ? ["", "Live"] : ["", "Connected", "Connected.Live"],
+      )
+      const outside = id === "compound-states-03"
+      const before = send(outside ? "DropNetwork" : "Mute")
+      expect(send("HangUp")).toMatchObject(
+        outside
+          ? { activePaths: ["", "Reconnecting"], seq: before.seq }
+          : { activePaths: ["", "Idle"], seq: before.seq + 1 },
+      )
+    }
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

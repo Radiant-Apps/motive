@@ -395,7 +395,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           // Compile each excerpt in the full manuscript module that contains it.
           if (
             !filename &&
-            lesson.id === "resource-boundaries/durable-keys-and-resource-input" &&
+            (lesson.id === "resource-boundaries/durable-keys-and-resource-input" ||
+              lesson.id === "state-modeling/compound-states") &&
             lesson.proseSections.some(({ blocks }) =>
               blocks.some(
                 (module) =>
@@ -486,6 +487,11 @@ if (p.isPresent(snapshot)) {
       "export-mail.ts",
       "entry-newborn-send.ts",
       "family-mail.ts",
+      "call-inside.ts",
+      "call-flat.ts",
+      "call-producers.ts",
+      "call-queries.ts",
+      "deep-entry.ts",
       "render-emissions.ts",
       "separate-channels.ts",
       "family-emissions.ts",

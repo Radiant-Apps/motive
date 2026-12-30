@@ -3610,7 +3610,6 @@ async function checkHome(ui: UI, chrome: Chrome) {
 async function checkWaveLessons(ui: UI, chrome: Chrome) {
   const results = []
   for (const [id, beat, actions] of [
-    ["state-modeling/compound-states", 3, ["Connect", "DropNetwork", "inside"]],
     ["state-modeling/parallel-states", 3, ["OpenDoor", "Pay", "Reset"]],
     [
       "completion-and-history/deep-history",
@@ -9249,6 +9248,137 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     )
     assert.equal(await ui.evaluate('document.activeElement.matches(":focus-visible")'), true)
     assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+    return { samples }
+  },
+  async compoundStates({ ui, chrome }) {
+    const bench = '[data-explorable="placement-bench"]'
+    const explorer = '[data-explorable="entry-path"]'
+    const samples: Array<{
+      name: string
+      labHeight: number
+      text: number
+      controls: number
+      target: number[]
+      overflow: number
+    }> = []
+    const select = async (lab: string, command: string) => {
+      await press(ui, lab + ' [data-command="' + command + '"]')
+      await ui.frames()
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"] as const) {
+        const forced = theme === "forced"
+        await ui.viewport(width, height, forced ? "light" : theme)
+        if (forced)
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/state-modeling/compound-states")
+        await ui.wait(get(bench + " .cs-leaf") + '?.textContent==="Reconnecting"')
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), forced)
+        for (const id of [
+          "beat-1",
+          "beat-2",
+          "beat-3",
+          "entry-follows-an-initial-path",
+          "test-the-boundary",
+        ])
+          assert.equal(await ui.evaluate(all("#" + id) + ".length"), 1)
+        const capture = async (lab: string, state: string) => {
+          const name = "compound-" + width + "x" + height + "-" + theme + "-" + state
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          if (await ui.capture(name, width, height, captureDir)) saved.push(name + ".png")
+          const stats = await ui.evaluate(
+            "(" + measure.toString() + ")(" + contrastRatio.toString() + ', ".ms-lesson-article")',
+          )
+          const bounds = await ui.rect(lab)
+          samples.push({
+            name,
+            labHeight: bounds.height,
+            text: stats.textContrast,
+            controls: stats.controlContrast,
+            target: stats.minTarget,
+            overflow: stats.overflow,
+          })
+          assert(
+            stats.textContrast >= 4.5 &&
+              stats.controlContrast >= 3 &&
+              stats.minTarget.every((n: number) => n >= 24) &&
+              stats.overflow === 0,
+            JSON.stringify(stats),
+          )
+        }
+        assert.equal(await read(ui, bench + " .cs-owner span"), "Active")
+        assert.match(await read(ui, bench + " .cs-boundary"), /48 kbps.*Armed · 30s/u)
+        assert.match(await read(ui, bench + " .cs-readings"), /Some\(.*substate: Reconnecting/u)
+        await capture(bench, "inside")
+        await select(bench, "beside")
+        assert.equal(await read(ui, bench + " .cs-owner span"), "Exited")
+        assert.match(await read(ui, bench + " .cs-boundary"), /Cancelled · None/u)
+        await select(bench, "HangUp")
+        assert.equal(await read(ui, bench + " [data-result]"), "Refused")
+        assert.deepEqual(await ui.evaluate(all(bench + " .cs-walk strong") + ".map(x=>x.textContent)"), [
+          "Reconnecting",
+          "Call",
+        ])
+        await capture(bench, "beside-refused")
+        await select(bench, "inside")
+        assert.equal(await read(ui, bench + " .cs-leaf"), "Idle")
+        assert.match(await read(ui, bench + " .cs-walk"), /on\(HangUp, Idle\)/u)
+        await select(bench, "Jump")
+        await select(bench, "Advance")
+        assert.match(await read(ui, bench + " .cs-walk"), /restart\(Keepalive\)/u)
+        await select(explorer, "Muted")
+        assert.match(await read(ui, explorer + " .cs-after"), /Connected\.Muted/u)
+        await capture(explorer, "deep")
+        await select(explorer, "Connected")
+        assert.equal(await read(ui, explorer + " .cs-error strong"), "InitialMustBeDeepDescendant (Call)")
+        await capture(explorer, "direct-child")
+        await select(explorer, "Reorder")
+        assert.match(await read(ui, explorer + " .cs-after"), /Connected\.Live/u)
+        await select(explorer, "LastCall")
+        assert.equal(await read(ui, explorer + " .cs-error strong"), "InitialMustBeDeepDescendant (Call)")
+        await capture(explorer, "history")
+        await select(explorer, "None")
+        await select(explorer, "muted")
+        assert.match(await read(ui, explorer + " .cs-after"), /Connected\.Muted/u)
+        await select(explorer, "idle")
+        assert.equal(await read(ui, explorer + " .cs-after"), '["", "Idle"]')
+        await ui.evaluate(get(bench + " [data-command=Reset]") + ".focus()")
+        await ui.key("Enter")
+        await ui.wait(get(bench + " .cs-leaf") + '?.textContent==="Idle"')
+        assert(
+          await ui.evaluate(
+            'document.activeElement.matches(":focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+        )
+        await select(bench, "Connect")
+        await select(bench, "Mute")
+        assert.equal(await read(ui, bench + " .cs-leaf"), "Muted")
+        await select(bench, "Unmute")
+        assert.equal(await read(ui, bench + " .cs-leaf"), "Live")
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=true)")
+        await ui.frames()
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ms-lesson-article :is(.ms-code-scroll,.ms-table-scroll,.cs-lab,.cs-source)") +
+              ".filter(n=>n.scrollWidth>n.clientWidth).map(n=>n.className)",
+          ),
+          [],
+        )
+      }
+    }
     return { samples }
   },
   async atomicStates({ ui, chrome }) {

@@ -21,7 +21,7 @@ import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
-import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
+import { dispatch, enter, inspect, staged } from "../src/demos/compoundStates/model.js"
 import { program, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import * as report from "../src/lessons/wave2a/charts/reportTerminal.js"
 import * as keep from "../src/lessons/wave2a/charts/reportAlternate.js"
@@ -77,7 +77,12 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from(
-        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        {
+          length:
+            id === "state-modeling/compound-states" || id === "data-and-queries/data-and-facets"
+              ? 3
+              : count,
+        },
         (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
       ),
     ),
@@ -128,6 +133,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     expect(solutions.length === 0).toBe(
       id === "state-modeling/chart-and-instance" ||
         id === "state-modeling/atomic-states" ||
+        id === "state-modeling/compound-states" ||
         id === "data-and-queries/data-and-facets" ||
         id === "data-and-queries/queries" ||
         id === "data-and-queries/query-gen" ||
@@ -175,25 +181,68 @@ it("follows the deep initial target and preserves bitrate only below Connected",
     "Connected",
     "Connected.Muted",
   ])
-  const run = runtime("compound-states-03")
-  run.dispatch("Connect")
-  expect(run.dispatch("Mute").activePaths).toContain("Connected.Muted")
-  const dropped = run.dispatch("DropNetwork")
-  expect(dropped.activePaths).toEqual(["", "Reconnecting"])
-  expect(valueOf(dropped, "Inside · Connected.bitrate")).toBe("48 kbps")
-  expect(valueOf(dropped, "Beside · Connected.bitrate")).toBe("None")
-  const other = run.dispatch("inside")
-  expect(other.seq).toBe(dropped.seq)
-  expect(destinationOf(other.trace.at(-1))).toBe(reconnectingInside)
-  expect(other.activePaths).toEqual(["", "Connected", "Connected.Reconnecting"])
-  const idle = run.dispatch("HangUp")
-  expect(idle.trace.at(-1)?.outcome).toBe("Handled")
-  expect(idle.activePaths).toEqual(["", "Idle"])
-  expect(valueOf(idle, "Inside · Connected.bitrate")).toBe("None")
-  const outside = run.dispatch("outside")
-  expect(outside.trace.at(-1)?.outcome).toBe("Refused")
-  expect(outside.seq).toBe(dropped.seq)
+  const connected = dispatch(dispatch(staged, "Reset"), "Connect")
+  const muted = dispatch(connected, "Mute")
+  const dropped = dispatch(muted, "DropNetwork")
+  expect(inspect(muted, "inside").active).toEqual(["Muted", "Connected", "Call"])
+  expect(dropped.inside.snapshot.timers[0]?.ref).toBe(connected.inside.snapshot.timers[0]?.ref)
+  expect(inspect(dropped, "inside")).toMatchObject({
+    configuration: ["", "Connected", "Connected.Reconnecting"],
+    bitrate: 48,
+    remaining: 30,
+    query: { state: { bitrate: 48 }, substate: { _tag: "Reconnecting" } },
+  })
+  expect(inspect(dropped, "beside")).toMatchObject({
+    configuration: ["", "Reconnecting"],
+    bitrate: undefined,
+    query: undefined,
+    cancelled: true,
+    remaining: undefined,
+  })
+  const mute = dispatch(dropped, "Mute")
+  for (const placement of ["inside", "beside"] as const)
+    expect(inspect(mute, placement).outcome).toBe("Refused")
+  const tick = dispatch(mute, "Advance")
+  expect(inspect(tick, "inside")).toMatchObject({ owner: "Connected", restarted: true, remaining: 30 })
+  expect(inspect(tick, "beside").trigger).toBeUndefined()
+  const ended = dispatch(tick, "HangUp")
+  expect(inspect(ended, "inside")).toMatchObject({
+    walk: ["Reconnecting", "Connected"],
+    owner: "Connected",
+    target: "Idle",
+    outcome: "Handled",
+    configuration: ["", "Idle"],
+    bitrate: undefined,
+  })
+  expect(inspect(ended, "beside")).toMatchObject({
+    walk: ["Reconnecting", "Call"],
+    outcome: "Refused",
+    configuration: ["", "Reconnecting"],
+  })
+  expect(ended.beside.snapshot.seq).toBe(dropped.beside.snapshot.seq)
+  const restored = dispatch(ended, "RestoreNetwork")
+  expect(inspect(restored, "inside").outcome).toBe("Refused")
+  expect(inspect(restored, "beside").remaining).toBe(30)
 })
+
+for (const outer of [true, false])
+  for (const inner of [true, false]) {
+    const order = (outer ? "Connected" : "Idle") + " first, " + (inner ? "Muted" : "Live") + " first"
+    it.each(["Connected", "LastCall"] as const)("rejects initial %s with " + order, (target) => {
+      const result = enter(outer, inner, target)
+      expect(result.error).toBeInstanceOf(Violation)
+      expect(result.error?.message).toBe("InitialMustBeDeepDescendant (Call)")
+    })
+    it.each(["None", "Muted"] as const)("follows initial %s with " + order, (target) => {
+      const result = enter(outer, inner, target)
+      const leaf = target === "Muted" || inner ? "Muted" : "Live"
+      const connected = outer || target === "Muted"
+      expect(result.entries).toEqual(connected ? ["Call", "Connected", leaf] : ["Call", "Idle"])
+      expect(result.configuration).toEqual(
+        connected ? ["", "Connected", "Connected." + leaf] : ["", "Idle"],
+      )
+    })
+  }
 
 for (const door of ["Closed", "Open"])
   for (const payment of ["Unpaid", "Paid"]) {
@@ -521,6 +570,14 @@ it.each([
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename: name } = block
+          if (
+            !name &&
+            lesson.id === "state-modeling/compound-states" &&
+            lesson.proseSections.some((s) =>
+              s.blocks.some((m) => m._tag === "Code" && m.filename && m.code.includes(block.code)),
+            )
+          )
+            continue
           const partial = lesson.id === "data-and-queries/queries" && name === "packing-queries.ts"
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || (files.has(name) && !partial))
             throw new Error("Invalid or duplicate prose filename " + name)
@@ -568,7 +625,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(29)
+    expect(files.size).toBe(32)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
