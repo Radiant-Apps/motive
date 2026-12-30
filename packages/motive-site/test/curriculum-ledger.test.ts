@@ -138,7 +138,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["versioning-and-migrations/overview", 1, "versioning-and-migrations-overview"],
   ["versioning-and-migrations/migrations", 0],
   ["understand/concepts", 0],
-  ["understand/introduction", 6],
+  ["understand/introduction", 0],
   ["understand/honest-comparison", 0],
   ["understand/macrostep", 2],
   ["understand/macrosteps-and-atomic-publication", 3],
@@ -214,7 +214,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(233)
+  expect(programIds).toHaveLength(227)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {

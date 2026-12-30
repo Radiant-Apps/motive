@@ -176,6 +176,34 @@ const timers = { Deadline: 1000 }
 export const start = Simulator.make(SearchChart, { timers })
 export const fork = (run: Simulator.Simulator<typeof SearchChart>) =>
   Simulator.fromSnapshot(SearchChart, run.snapshot, { timers, startAt: run.now })`,
+  deployGate: `import { Rules, State, Statechart, StatechartEngine } from "@radiantops/motive"
+import { Effect, Layer, Schema } from "effect"
+
+export const GateMode = Schema.Literals(["open", "canary", "frozen"])
+export const SetMode = Schema.TaggedStruct("SetMode", {
+  mode: GateMode,
+  reason: Schema.String,
+})
+
+const rules = Rules.of<typeof DeployGate>()
+
+export class DeployGate extends State.Atomic<DeployGate>()("DeployGate", {
+  mode: GateMode.pipe(Schema.withConstructorDefault(Effect.succeed("open" as const))),
+  reason: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Ready"))),
+}) {
+  static rules = rules(this, ({ on }) => [
+    on(SetMode).update(DeployGate, ({ event }) => ({
+      mode: event.mode,
+      reason: event.reason,
+    })),
+  ])
+}
+
+export const DeployGateChart = Statechart.make(DeployGate, {
+  accepts: [SetMode],
+})
+
+export const live = DeployGateChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))`,
   drain: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 export const Drain = Schema.TaggedStruct("Drain", {})
@@ -594,95 +622,6 @@ export const binding = (record: (attempt: number) => void) =>
     },
     retries: { RetryOnce: () => ({ times: 1 }) },
   })`,
-  shed01: `import { State, Statechart } from "@radiantops/motive"
-
-export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed") {}
-
-// The panel assembles this single declaration for inspection.
-export const ShedChart = Statechart.make(Bikeshed)`,
-  shed02: `import { State, Statechart } from "@radiantops/motive"
-
-export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed") {}
-
-// An empty list means callers cannot send commands yet.
-export const ShedChart = Statechart.make(Bikeshed, { accepts: [] })`,
-  shed03: `import { State, Statechart, StatechartEngine } from "@radiantops/motive"
-import { Effect, Layer } from "effect"
-
-export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed") {}
-
-export const ShedChart = Statechart.make(Bikeshed)
-export const live = ShedChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
-export const start = Effect.gen(function* () {
-  const client = yield* ShedChart.client
-  const east = client(Statechart.id("east"))
-  const west = client(Statechart.id("west"))
-  const first = yield* east.start()
-  yield* west.start()
-  return { east, west, first }
-})`,
-  shed04: `import { Simulator, type Snapshot, State, Statechart } from "@radiantops/motive"
-import { Effect, Option, Schema } from "effect"
-
-export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
-  color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
-}) {}
-
-export const ShedChart = Statechart.make(Bikeshed)
-export const pair = Effect.gen(function* () {
-  const east = yield* Simulator.make(ShedChart, { name: "east" })
-  const west = yield* Simulator.make(ShedChart, { name: "west" })
-  const saved = east.snapshot
-  return { east, west, saved }
-})
-export const color = (snapshot: Snapshot.Frame) => {
-  return Option.getOrThrow(snapshot.at(Bikeshed)).color
-}`,
-  shed05: `import { Simulator, type Snapshot, Rules, State, Statechart } from "@radiantops/motive"
-import { Effect, Option, Schema } from "effect"
-export const PaintColor = Schema.Literals(["cobalt", "amber", "sage"])
-export const Paint = Schema.TaggedStruct("Paint", { color: PaintColor })
-const rules = Rules.of<typeof Bikeshed>()
-export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
-  color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
-}) {
-  static rules = rules(this, ({ on }) => [on(Paint)])
-}
-
-export const ShedChart = Statechart.make(Bikeshed, { accepts: [Paint] })
-export const pair = Effect.gen(function* () {
-  const east = yield* Simulator.make(ShedChart, { name: "east" })
-  const west = yield* Simulator.make(ShedChart, { name: "west" })
-  const saved = east.snapshot
-  return { east, west, saved }
-})
-export const color = (snapshot: Snapshot.Frame) => Option.getOrThrow(snapshot.at(Bikeshed)).color`,
-  shed06: `import { Simulator, type Snapshot, Rules, State, Statechart } from "@radiantops/motive"
-import { Effect, Option, Schema, Result } from "effect"
-export const PaintColor = Schema.Literals(["cobalt", "amber", "sage"])
-export const Paint = Schema.TaggedStruct("Paint", { color: PaintColor })
-const rules = Rules.of<typeof Bikeshed>()
-export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
-  color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
-}) {
-  static rules = rules(this, ({ on }) => [
-    on(Paint).update(Bikeshed, ({ event }) => ({ color: event.color })),
-  ])
-}
-
-export const ShedChart = Statechart.make(Bikeshed, { accepts: [Paint] })
-export const pair = Effect.gen(function* () {
-  const east = yield* Simulator.make(ShedChart, { name: "east" })
-  const west = yield* Simulator.make(ShedChart, { name: "west" })
-  const saved = east.snapshot
-  return { east, west, saved }
-})
-export const color = (snapshot: Snapshot.Frame) => Option.getOrThrow(snapshot.at(Bikeshed)).color
-export const repaint = Effect.gen(function* () {
-  const { east, west, saved } = yield* pair
-  const next = Result.getOrThrow(east.send(Paint.make({ color: "cobalt" })))
-  return [color(saved), color(next.snapshot), color(west.snapshot)]
-})`,
   switch: `import { StatechartEngine, Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
 import { Effect, Layer, Option, Schema } from "effect"
 

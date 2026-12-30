@@ -26,6 +26,7 @@ import {
   wave2ePaths,
   wave2fPaths,
 } from "./exercisePaths.js"
+import * as gates from "../src/demos/deployGate/runtime.js"
 import { DoorChart, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { lessonId } from "../src/lessons/curriculum.js"
@@ -889,6 +890,57 @@ async function mount(item: LessonDefinition, browserCatalog = catalog) {
   const seq = () => get(".ms-lesson-seq").dataset.seq
   return { host, get, click, key, selected, panel, outcome, seq, close }
 }
+
+it("hydrates the Introduction, reports real receipts and closes the active engine on unmount", async () => {
+  const item = lesson("understand/introduction")
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const dispose = vi.spyOn(gates, "disposeGateLab")
+  const { host, get, click, close } = await mount(item)
+  expect(host.querySelector("article :is(.ms-eyebrow,.ms-lesson,.ms-exercises)")).toBeNull()
+  expect(get("article").textContent).not.toMatch(/\u2014|Bikeshed|\*\*/u)
+  const links = Array.from(host.querySelectorAll('article .ms-prose a[href^="/docs/"]'), (a) =>
+    a.getAttribute("href"),
+  )
+  expect(links).toHaveLength(5)
+  const paths = catalog.lessons.map(({ sectionId, slug }) => lessonHref(sectionId, slug))
+  for (const href of host.querySelectorAll('article a[href^="/docs/"]'))
+    expect(paths).toContain(href.getAttribute("href"))
+  expect(host.querySelectorAll("article details.ms-source-fold:not([open])")).toHaveLength(2)
+  const panel = '[data-explorable="deployGate"]'
+  const status = () => get(panel + ' [role="status"]').textContent
+  const pin = '[data-command="billing:pin"]'
+  expect(get(pin).hasAttribute("disabled")).toBe(true)
+  expect(get(panel).textContent?.match(/snapshot\.at\(DeployGate\) → Some/gu)).toHaveLength(3)
+  expect(get('[data-gate="billing"] .dg-ack').textContent).toBe("StartAck: Started")
+  const start = '[data-command="billing:start"]'
+  click(start)
+  await expect.poll(status).toContain("AlreadyStarted")
+  expect(status()).toContain('"seq": 1')
+  expect(get(".dg-check").textContent).toBe("saved === billingNow → true")
+  click('[data-command="billing:frozen"]')
+  await expect.poll(status).toContain("Saved #1 (open) · Billing #2 (frozen) · Search #1 (open)")
+  expect(status()).toContain('billing.send.SetMode({ mode: "frozen", reason: "Incident #412" })')
+  expect(status()).toContain('"_tag": "Handled"')
+  expect(get(".dg-check").textContent).toBe("saved === billingNow → false")
+  expect(get(pin).hasAttribute("disabled")).toBe(false)
+  click(start)
+  await expect.poll(status).toContain("AlreadyStarted")
+  expect(status()).toContain('"seq": 2')
+  expect(get('[data-gate="billing"] .dg-read').textContent).toContain("Incident #412")
+  click('[data-command="search:canary"]')
+  await expect.poll(status).toContain("Saved #1 (open) · Billing #2 (frozen) · Search #2 (canary)")
+  click(pin)
+  await expect.poll(status).toContain("Saved #2 (frozen)")
+  expect(get(pin).hasAttribute("disabled")).toBe(true)
+  click('[data-command="billing:open"]')
+  await expect.poll(status).toContain("Saved #2 (frozen) · Billing #3 (open) · Search #2 (canary)")
+  click('[data-command="reset"]')
+  await expect.poll(status).toContain("Saved #1 (open) · Billing #1 (open) · Search #1 (open)")
+  dispose.mockClear()
+  await close()
+  expect(dispose).toHaveBeenCalledTimes(1)
+  expect(dispose.mock.calls[0]![0].scope.state._tag).toBe("Closed")
+})
 
 it("closes an acquired draft once on reset or lesson unmount, never on beat navigation", async () => {
   const { click, selected, get, close } = await mount(resources)
