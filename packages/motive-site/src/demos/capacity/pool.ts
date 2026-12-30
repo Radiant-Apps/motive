@@ -9,7 +9,6 @@ import {
   States,
 } from "@radiantops/motive"
 import { Effect, Layer, Option, Queue, Schema } from "effect"
-import { inspectInput } from "./boundary.js"
 import { resizeTo } from "./disciplines.js"
 
 const request = { key: Schema.String, permits: Schema.Int }
@@ -86,6 +85,23 @@ const chart = Statechart.make(RenderStudio, {
 })
 const ledger = chart.resource(RenderPool).ledger
 
+function claim({ key, permits }: ResourceLedger.Projection["requests"][number]) {
+  return { key: String(key), permits }
+}
+
+function explain(result: string, key: string, permits: number, book: ResourceLedger.Projection) {
+  const { capacity, exclusive } = book.group
+  if (result === "ExceedsCapacity") return "ExceedsCapacity: " + permits + "p > cap " + capacity
+  if (result === "Granted") return "Granted: " + key + " was free, permits released"
+  if (result !== "Busy") return result
+  if (capacity === 0) return "Busy: pool paused at 0"
+  const head = book.requests.find((r) => r.status === "Waiting")
+  if (head) return "Busy: blocked behind " + String(head.key) + " waiter"
+  if (exclusive && book.requests.some((r) => r.key === key)) return "Busy: " + key + " held exclusively"
+  const used = book.requests.reduce((sum, row) => sum + row.permits, 0)
+  return "Busy: " + permits + "p requested, " + (capacity - used) + "p free"
+}
+
 export const openPool = Effect.gen(function* () {
   let runs = 0
   let released = 0
@@ -116,59 +132,30 @@ export const openPool = Effect.gen(function* () {
   yield* client.start(2)
   const read = Effect.map(client.read(ledger), Option.getOrThrow)
   let book: ResourceLedger.Projection = yield* read
-  let withdrawn = false
-  let tooLarge = false
-  let exclusive = false
-  let blocked = false
-  let input = yield* inspectInput("matching")
-  let probe = ""
   return Effect.fnUntraced(function* (action: string) {
     const before = book.requests.find((r) => r.status === "Waiting")
     const capacity = resizeTo(action)
+    let outcome = ""
+    let probe = ""
     if (capacity !== undefined) yield* client.send.Resize({ capacity })
-    if (action === "matching" || action === "conflict" || action === "distinct")
-      input = yield* inspectInput(action)
-    if (action === "queue" && !before) {
-      yield* client.send.Queue()
-      withdrawn = false
-      blocked = false
-    }
+    if (action === "queue" && !before) yield* client.send.Queue()
     if (action === "cancel" && before) yield* client.send.Cancel()
     if (action === "large" || action === "same" || action === "other") {
       const key = action === "same" ? "gpu-a" : "gpu-b"
       const permits = action === "large" ? 3 : 1
-      probe = key + " · " + permits + "p"
+      probe = permits + "p on " + key
       const starts = runs
       yield* client.send.Try({ key, permits })
       if (before) yield* client.awaitPresent(chart.at(Parked))
       else yield* client.awaitPresent(chart.at(Idle))
       if (starts !== runs) yield* Queue.take(cleanup)
+      const { result } = Option.getOrThrow((yield* client.snapshot).at(RenderStudio))
+      outcome = explain(result, key, permits, book)
     }
     book = yield* read
-    const snapshot = yield* client.snapshot
-    const { result } = Option.getOrThrow(snapshot.at(RenderStudio))
-    const waiting = book.requests.filter((r) => r.status === "Waiting")
-    const held = book.requests.reduce((sum, r) => sum + (r.status === "Granted" ? r.permits : 0), 0)
-    if (action === "cancel" && before)
-      withdrawn =
-        !book.requests.some((row) => row.grant.id === before.grant.id) && Option.isNone(snapshot.at(Queued))
-    if (action === "large" && book.group.capacity === 2 && result === "ExceedsCapacity") tooLarge = true
-    if (action === "same" && !before && book.group.capacity === 4 && result === "Busy") exclusive = true
-    if (action === "other" && before && waiting.length && book.group.capacity === 4 && result === "Busy")
-      blocked = true
-    const complete =
-      tooLarge && exclusive && blocked && withdrawn && !waiting.length && runs === 0 && released === 0
-    return {
-      book,
-      waiting: waiting.map((row) => String(row.key)),
-      held,
-      result,
-      probe,
-      runs,
-      released,
-      withdrawn,
-      complete,
-      input,
-    }
+    const waiter = book.requests.find((r) => r.status === "Waiting")
+    const holder = book.requests.find((r) => r.status === "Granted")!
+    if (action === "cancel" && before && !waiter) outcome = "Waiter withdrawn: no releaseGrant"
+    return { book, waiter: waiter && claim(waiter), holder: claim(holder), outcome, probe, runs, released }
   })
 })

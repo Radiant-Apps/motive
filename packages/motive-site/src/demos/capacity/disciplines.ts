@@ -41,6 +41,7 @@ export interface Book {
   readonly requests: readonly (ResourceLedger.Projection["requests"][number] & {
     readonly key: string
     readonly serviceClass: string
+    readonly arrival: number
   })[]
   readonly held: number
   readonly history: readonly string[]
@@ -68,13 +69,19 @@ const studio = Effect.fnUntraced(function* (discipline: (typeof policies)[number
   })
   const ledger = chart.resource(RenderPool).ledger
   let run = yield* Simulator.make(chart, { input: 2 })
+  // The ledger's order can change on grant. Keep the original order for the arrival badges.
+  const initial = Option.getOrThrow(Selection.option(ledger, run.snapshot))
+  const arrivals = new Map(initial.requests.map(({ key, order }) => [key, order]))
   const history = new Set<string>()
   return (action: string): Book => {
     if (action === "transcode" || action === "preview")
       run = Result.getOrThrow(run.resolve(action === "transcode" ? Transcode : Preview, undefined))
     const capacity = resizeTo(action)
     if (capacity !== undefined) run = Result.getOrThrow(run.send(Resize.make({ capacity })))
-    const { group, requests } = Option.getOrThrow(Selection.option(ledger, run.snapshot))
+    const { group, requests: live } = Option.getOrThrow(Selection.option(ledger, run.snapshot))
+    const requests = live
+      .map((row) => ({ ...row, arrival: arrivals.get(row.key)! }))
+      .sort((a, b) => Number(a.status === "Waiting") - Number(b.status === "Waiting") || a.order - b.order)
     let held = 0
     for (const request of requests) {
       if (request.status === "Granted") {
@@ -99,22 +106,16 @@ export function resizeTo(action: string) {
 
 export const openComparison = Effect.gen(function* () {
   const studios = yield* Effect.forEach(policies, studio)
-  let paused = false
   return (action: string) => {
     const books = studios.map((step) => step(action))
     const capacity = books[0]!.group.capacity
-    if (capacity === 0 && books.every((b) => b.history.length === 1 && b.held === 2)) paused = true
     const granted = (key: string) =>
       books.every(({ requests }) => requests.some((row) => row.key === key && row.status === "Granted"))
-    const complete =
-      paused &&
-      books.every(
-        ({ history }, i) => history.length === 4 && history.indexOf("export-4k") === [1, -1, 2, 3][i],
-      )
+    const weighted = books[3]!.requests
     return {
       books,
       capacity,
-      complete,
+      tieWon: weighted.some((row) => row.key === "export-4k" && row.status === "Granted"),
       transcode: granted("transcode-01"),
       preview: granted("preview-cut"),
     }

@@ -8,7 +8,7 @@ export const contention = defineLesson({
   examplePrefix: "contention-and-weighted-capacity",
   beats: [],
   exercises: [],
-  deck: "When multiple Activities, child state machines, or separate root state machines share a scarce pool like GPU workers, database connections, or vendor rate-limit slots, you usually need three controls: a cap on total work in flight, mutual exclusion on a single key, and a predictable rule for what happens when the pool is full.",
+  deck: "When multiple Activities, child state machines, or separate root state machines share a scarce pool like GPU workers, database connections, or vendor rate-limit slots, you usually need three controls: a weighted permit budget on work in flight, mutual exclusion on a single key, and a predictable rule for what happens when the pool is full.",
   opening: [
     "In Motive, all three live on the provider mount (`provide(RenderPool, ...)`) and the Activity's input schema (`RenderPool.Input` vs `RenderPool.Input.pipe(Resource.wait)`). Every admission decision commits inside the state machine step before any `acquire` hook runs, so contention rules stay durable across restarts and identical across local, descendant, and cross-root callers.",
   ],
@@ -125,7 +125,7 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
             [
               '`"Busy"`',
               "A `FailFast` claim cannot be granted right now because free permits are short, the pool is paused at `0`, `exclusive: true` blocks the key, or an earlier waiter sits at the head of the queue",
-              "Yes, if the claim had used `Resource.wait` instead of failing fast.",
+              "Yes when capacity is above `0` (if the pool is paused at `0`, `Resource.wait` queues cleanly until capacity rises again).",
             ],
           ],
         },
@@ -155,7 +155,7 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
         },
         {
           _tag: "Paragraph",
-          text: 'By contrast, shrinking capacity from `4` down to a non-zero number like `1` keeps existing holders running, leaves 1-permit waiters queued, and immediately wakes any 2-permit waiter with `ExceedsCapacity`. Exiting the state that mounts `provide(...)` closes the provider altogether: active holders still finish, while all waiters and new claims fail with `reason: "Closed"`.',
+          text: 'By contrast, shrinking capacity from `4` down to a non-zero number like `1` keeps existing holders running, leaves 1-permit waiters queued, and immediately wakes any 2-permit waiter with `ExceedsCapacity`. Exiting the state that mounts `provide(...)` closes the provider: local Activities owned by that exiting state are cancelled (releasing their grants with `Cancelled` rather than delivering a waiter error), while independently owned foreign holders keep running to completion and foreign waiters or fresh claims fail with `reason: "Closed"`.',
         },
       ],
     },
@@ -165,7 +165,7 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "By default, every `Resource.Input` field is `FailFast`. If the provider cannot grant the claim on that step, the Activity does not enter a queue and its `acquire` hook never runs. Instead, the Activity routes a modeled `ResourceUnavailable` failure directly to `Activity.Error`, where your rules can handle it or attach `.retry(...)`.",
+          text: "By default, every `Resource.Input` field is `FailFast`. If the provider cannot grant the claim on that step, the Activity does not enter a queue and its `acquire` hook never runs. Instead, Motive produces a modeled `ResourceUnavailable` failure: any `.retry(...)` policy attached to `invoke(...)` runs first, and once retries are absent or exhausted, the final failure routes to `Activity.Error`.",
         },
         {
           _tag: "Paragraph",
@@ -238,7 +238,7 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
         },
         {
           _tag: "Paragraph",
-          text: "When a waiting claim cannot be granted right away, Motive records it in the provider's ledger with `status: \"Waiting\"` and parks the Activity in `Waiting`. No `acquire` hook runs while it waits, and the queue position survives process restarts. Once permits free up (or capacity increases), the ledger flips the winning entry to `Granted` and wakes the Activity. (If the outgoing holder's local `release` or `releaseGrant` cleanup is still finishing, the runtime holds the newly granted handler from starting until that cleanup settles.)",
+          text: "When a waiting claim cannot be granted right away, Motive records it in the provider's ledger with `status: \"Waiting\"` and parks the Activity in `Waiting`. No `acquire` hook runs while it waits, and the queue position survives process restarts. Once permits free up (or capacity increases), the ledger flips the winning entry to `Granted` and wakes the Activity. (If an outgoing holder's local `release` or `releaseGrant` cleanup is still finishing, the runtime only delays a replacement handler that needs that capacity or shares the same exclusive key; a different-key claim with free capacity can start right away.)",
         },
         {
           _tag: "Subheading",
@@ -268,6 +268,24 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
               detail:
                 "**`ResourceClaimConflict`:** If the same `(provider, key)` appears in two fields of one Activity input, Motive coalesces them into a single grant (keeping both field paths) as long as `permits`, `contention` (`FailFast` vs `Wait`), and `serviceClass` all match. Note that coalescing two identical `Resource.wait` fields for the same `(provider, key)` counts as one waiting claim and is valid. If any of those three attributes differ on the same `(provider, key)`, admission fails with `ResourceClaimConflict`.",
             },
+          ],
+        },
+        {
+          _tag: "Table",
+          headers: ["Two fields on one Activity input", "Admission result"],
+          rows: [
+            [
+              "`primary: gpu-a (1p, Wait)` + `audit: gpu-a (1p, Wait)`",
+              "Coalesced into one 1-permit grant with both field paths.",
+            ],
+            [
+              "`primary: gpu-a (1p, Wait)` + `audit: gpu-a (2p, FailFast)`",
+              "Rejected with `ResourceClaimConflict` (same key, mismatched permits or contention).",
+            ],
+            [
+              "`primary: gpu-a (1p, Wait)` + `audit: gpu-b (1p, Wait)`",
+              "Rejected with `MultipleWaitingResourceClaims` (at most one distinct waiting key per input).",
+            ],
           ],
         },
         {
@@ -340,7 +358,7 @@ export const discipline = Resource.Discipline.weightedFair({
             [
               "`Resource.Discipline.weightedFair({ weights })`",
               "Earliest exact virtual `finish`, then arrival `order`.",
-              "Every active class makes progress proportional to its positive integer weight (`ResourceWeightsMustCoverClasses`). Weights apply to permits, not wall-clock hold time.",
+              "Under sustained demand in every active class, each class makes progress proportional to its positive integer weight (`ResourceWeightsMustCoverClasses`). Weights apply to permits, not wall-clock hold time.",
             ],
           ],
         },
@@ -413,7 +431,7 @@ export const discipline = Resource.Discipline.weightedFair({
           items: [
             {
               detail:
-                "**Surviving finishes never shift.** Releasing `transcode-01` or cancelling a waiter leaves every remaining entry's `finish` unchanged. When `preview-cut` (`8/3`) and `scrub-grade` (`10/3`) have run, `export-4k` (`4`, `order 2`) ties `playback-qc` (`4`, `order 5`) and wins on arrival order, preventing starvation while still giving `interactive` a 3:1 permit share.",
+                "**Surviving finishes never shift.** Releasing `transcode-01` or cancelling a waiter leaves every remaining entry's `finish` unchanged. When `preview-cut` (`8/3`) and `scrub-grade` (`10/3`) have run, `export-4k` (`4`, `order 2`) ties `playback-qc` (`4`, `order 5`) and wins on arrival order (granting 6 interactive and 4 background permits across this 5-job burst, while converging toward a 3:1 interactive-to-background permit share under sustained demand in both classes).",
             },
             {
               detail:
@@ -431,21 +449,11 @@ export const discipline = Resource.Discipline.weightedFair({
         },
         {
           _tag: "Paragraph",
-          text: "That prevents a stream of 1-permit jobs from starving a waiting 4-permit job forever. If small jobs should never wait behind large ones, or independent keys should not stall behind one hot exclusive key, you have two explicit options:",
+          text: "Within a single priority tier (such as `fifo`, a saturated `boundedPriority` fence, or same-class peers), head-of-line blocking keeps a stream of 1-permit jobs from jumping ahead of a waiting 4-permit job. It does not prevent cross-class starvation under `strictPriority` (where higher-priority arrivals keep winning head selection), and `FailFast` claims cannot bypass a blocked head either (they return `Busy` even when spare permits remain).",
         },
         {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              detail:
-                'Split traffic onto separate provider instances (for example, `RenderPool.as("FastPool")` and `RenderPool.as("BatchPool")`).',
-            },
-            {
-              detail:
-                "Leave the smaller jobs `FailFast` (omit `Resource.wait`) and retry `Busy` refusals with `.retry(...)`.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: 'If small jobs should never wait behind large ones, or independent keys should not stall behind one hot exclusive key, split traffic onto separate provider instances (for example, `RenderPool.as("FastPool")` and `RenderPool.as("BatchPool")`).',
         },
         comparison,
       ],
@@ -486,7 +494,7 @@ export const observePool = Effect.gen(function* () {
         },
         {
           _tag: "Paragraph",
-          text: "Both return `Option.none()` when the providing state is inactive and `Option.some(projection)` while the provider is mounted. Because `client.observe(...)` subscribes directly to the provider's ledger channel, it emits whenever a descendant or cross-root claimant joins, waits, is granted, or withdraws, even if the providing state's own fields did not change.",
+          text: "Both return `Option.none()` when the providing state is inactive and `Option.some(projection)` while the provider is mounted. Because `client.observe(...)` subscribes directly to the provider's ledger channel, it tracks descendant and cross-root claims even when the providing state's own fields do not change (delivering current ledger projections, so a slow observer can skip intermediate updates under burst load).",
         },
         {
           _tag: "Paragraph",

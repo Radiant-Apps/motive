@@ -1,16 +1,16 @@
 import { Effect } from "effect"
 import { button, commandPanel, type UI } from "./CommandPanel.js"
-import { cases } from "./capacity/boundary.js"
 import { openComparison, type Book } from "./capacity/disciplines.js"
 import { openPool } from "./capacity/pool.js"
 import { styles } from "./capacity/styles.js"
 import { breakIdentifier } from "../components/Html.js"
 
-function resize(h: UI, capacity: number) {
+function resize(h: UI, capacity: number, labeled = false) {
   return h.div
     .class("cp-actions")
-    .attrs({ role: "group", "aria-label": "Resize pool" })
+    .attrs({ role: "group", "aria-label": "Capacity" })
     .children(
+      labeled && h.strong("Capacity"),
       button(h, "pause", "Pause at 0", { disabled: capacity === 0 }),
       button(h, "shrink", "Resize to 2", { disabled: capacity === 2 }),
       button(h, "grow", "Grow to 4", { disabled: capacity === 4 }),
@@ -44,7 +44,7 @@ function ledger(h: UI, { group, requests, held, history }: Book) {
               h.div
                 .class("cp-job")
                 .children(
-                  h.span.attr("aria-label", "Order " + row.order).children("#" + row.order),
+                  h.span.attr("aria-label", "Arrival " + row.arrival).children("#" + row.arrival),
                   h.code(row.key),
                   h.span(row.permits + "p"),
                 ),
@@ -52,7 +52,12 @@ function ledger(h: UI, { group, requests, held, history }: Book) {
               h.div
                 .class("cp-counts")
                 .children(
-                  h.span(fence ? row.overtakes + "/" + limit + " fence" : "Overtakes " + row.overtakes),
+                  limit !== undefined &&
+                    h.span
+                      .class(row.overtakes ? "cp-overtaken" : "")
+                      .children(
+                        fence ? row.overtakes + "/" + limit + " fence" : "Overtakes " + row.overtakes,
+                      ),
                   finish && h.span("Finish ", h.b(finish)),
                 ),
             )
@@ -72,7 +77,7 @@ export const comparison = commandPanel(
     openComparison,
     (step) => (action) =>
       Effect.sync(() => {
-        const { books, capacity, complete, transcode, preview } = step(action)
+        const { books, capacity, tieWon, transcode, preview } = step(action)
         return (h: UI) =>
           h.div.class("cp-body").children(
             h.div.class("cp-prompt").children(comparisonPrompt),
@@ -88,12 +93,12 @@ export const comparison = commandPanel(
                   ),
               ),
             h.div
-              .class("cp-summary")
+              .class("cp-notice")
               .attr("role", "status")
               .children(
-                h.strong("Capacity " + capacity),
-                h.span("Permits held · " + books.map((b) => b.held).join(" / ")),
-                complete && h.strong.class("cp-done").children("Complete · export-4k wins the tie"),
+                capacity === 0
+                  ? "Capacity 0: active grants preserved"
+                  : tieWon && "export-4k wins the Finish 4 tie on arrival order",
               ),
             h.div.class("cp-books").children(books.map((book) => ledger(h, book))),
           )
@@ -102,37 +107,35 @@ export const comparison = commandPanel(
   { prefix: "cp", loading: "Starting four RenderStudio instances…", styles },
 )
 
-function readout(h: UI, name: string, value: string | number) {
-  return h.div.children(h.dt(name), h.dd(breakIdentifier(h, String(value), true)))
-}
 export const pool = commandPanel(
   "render-studio",
   "Contention in RenderStudio",
-  "A three-permit probe exceeds capacity. At four permits, gpu-a stays exclusive and a waiter on gpu-a blocks gpu-b. Cancelling the waiter releases no grant. Matching claims share one grant, while mismatched options and two waiting keys fail admission.",
+  "A three-permit probe exceeds capacity. At four permits, gpu-a stays exclusive and a waiter on gpu-a blocks gpu-b. Cancelling the waiter releases no grant.",
   Effect.map(
     openPool,
     (step) => (action) =>
-      Effect.map(step(action), (state) => (h: UI) => {
-        const { book, waiting, held, result, probe, runs, released, withdrawn, complete, input } = state
+      Effect.map(step(action), ({ book, holder, waiter, probe, outcome }) => (h: UI) => {
+        const { capacity } = book.group
         return h.div.class("cp-body").children(
           h.div
             .class("cp-prompt")
-            .children(
-              'Probe 3 permits at capacity 2, grow to 4, probe "gpu-a" (Busy from exclusive: true), queue a Wait on "gpu-a", confirm "gpu-b" is head-of-line blocked, then cancel out of Queued.',
-            ),
-          h.div.class("cp-toolbar").children(
-            resize(h, book.group.capacity),
+            .children("Grow the pool and try gpu-b before and after queuing a waiter on gpu-a."),
+          h.div.class("cp-controls").children(
+            resize(h, capacity, true),
             h.div
               .class("cp-actions")
+              .attrs({ role: "group", "aria-label": "Waiter" })
               .children(
-                button(h, "queue", "Queue 1p Wait on gpu-a", { disabled: !!waiting.length }),
-                button(h, "cancel", "Leave Queued (Cancel)", { disabled: !waiting.length }),
+                h.strong("Waiter"),
+                button(h, "queue", "Queue 1p on gpu-a", { disabled: !!waiter }),
+                button(h, "cancel", "Withdraw waiter", { disabled: !waiter }),
               ),
             h.div
               .class("cp-actions")
-              .attrs({ role: "group", "aria-label": "FailFast" })
+              .attrs({ role: "group", "aria-label": "FailFast probes" })
               .children(
-                button(h, "large", "Probe 3p on gpu-b"),
+                h.strong("FailFast probes"),
+                button(h, "large", "Try 3p on gpu-b"),
                 button(h, "same", "Try 1p on gpu-a"),
                 button(h, "other", "Try 1p on gpu-b"),
               ),
@@ -141,63 +144,33 @@ export const pool = commandPanel(
             .class("cp-results")
             .attr("role", "status")
             .children(
-              h.div
-                .class("cp-summary")
-                .children(
-                  h.strong("Held " + held + " of " + book.group.capacity),
-                  h.span("HoldNode · gpu-a"),
-                  h.code("exclusive: " + book.group.exclusive),
-                  complete && h.strong.class("cp-done").children("Complete · waiter withdrawn"),
-                ),
-              h.dl
-                .class("cp-facts")
-                .children(
-                  readout(h, "Last FailFast result", result),
-                  readout(h, "Last probe", probe || "None"),
-                  readout(h, "FailFast handler runs", runs),
-                  readout(
-                    h,
-                    "Ledger waiting",
-                    waiting.length ? waiting.length + " (" + waiting.join(", ") + ")" : 0,
-                  ),
-                  readout(h, "Withdrawn cleanly", withdrawn ? "Yes" : "No"),
-                  readout(h, "Grants released (releaseGrant)", released),
-                ),
-            ),
-          h.div.class("cp-input").children(
-            h.h4("Multi-claim input boundary"),
-            h.div
-              .class("cp-actions")
-              .attrs({ role: "group", "aria-label": "Activity input" })
-              .children(
-                Object.entries(cases).map(([id, label]) =>
-                  button(h, id, label, { pressed: input.shape === id }),
-                ),
-              ),
-            h.div
-              .class("cp-verdict")
-              .attr("role", "status")
-              .children(
-                h.div(input.fields.map((field) => h.code(field))),
-                h.div(
-                  h.strong(
-                    input.diagnostic ? "Rejected" : "Admitted",
-                    " · ",
-                    input.grants === 1 ? "1 grant" : input.grants + " grants",
-                  ),
-                  h.code(
-                    breakIdentifier(
-                      h,
-                      input.diagnostic ??
-                        input.paths.length +
-                          " paths · " +
-                          input.paths.map((path) => JSON.stringify(path)).join(", "),
-                      true,
+              h.div.class("cp-pool").children(
+                h.div.class("cp-budget").children(
+                  h.strong(capacity ? holder.permits + " of " + capacity + " held" : "Paused at 0"),
+                  h.div
+                    .class("cp-meter")
+                    .attr("aria-hidden", "true")
+                    .children(
+                      Array.from({ length: Math.max(capacity, holder.permits) }, (_, i) =>
+                        h.span.attrs({ "data-held": i < holder.permits ? "true" : undefined }).children(),
+                      ),
                     ),
-                  ),
                 ),
+                h.div
+                  .class("cp-grant")
+                  .children(
+                    h.strong("Granted"),
+                    h.code(holder.key + " · " + holder.permits + "p exclusive"),
+                  ),
+                h.div
+                  .class("cp-queue")
+                  .children(
+                    h.strong("FIFO head"),
+                    waiter ? h.code(waiter.key + " · " + waiter.permits + "p waiting") : "Queue empty",
+                  ),
               ),
-          ),
+              outcome && h.div.class("cp-outcome").children(probe && h.code(probe), h.strong(outcome)),
+            ),
         )
       }),
   ),

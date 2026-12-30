@@ -33,7 +33,7 @@ it("preserves exact finishes through a pause and grants four different sequences
       step("grow")
       const freed = step("transcode")
       expect(freed.preview).toBe(true)
-      expect(freed.complete).toBe(false)
+      expect(freed.tieWon).toBe(false)
       const done = step("preview")
       expect(done.books.map((b) => b.history)).toEqual([
         ["transcode-01", "export-4k", "preview-cut", "scrub-grade"],
@@ -41,7 +41,13 @@ it("preserves exact finishes through a pause and grants four different sequences
         ["transcode-01", "preview-cut", "export-4k", "scrub-grade"],
         ["transcode-01", "preview-cut", "scrub-grade", "export-4k"],
       ])
-      expect(done.complete).toBe(true)
+      expect(done.tieWon).toBe(true)
+      for (const book of done.books) {
+        expect(book.requests.map((r) => r.status)).toEqual(["Granted", "Granted", "Waiting"])
+        for (const row of book.requests)
+          expect(row.arrival).toBe(weighted.find((r) => r.key === row.key)!.order)
+      }
+      expect(done.books[3]!.requests.map((r) => r.arrival)).toEqual([4, 2, 5])
     }),
   ))
 
@@ -50,25 +56,32 @@ it("routes actual refusals while keeping the waiter alive across the second prob
     Effect.scoped(
       Effect.gen(function* () {
         const step = yield* openPool
-        expect(yield* step("large")).toMatchObject({ result: "ExceedsCapacity", runs: 0 })
+        expect(yield* step("large")).toMatchObject({ outcome: "ExceedsCapacity: 3p > cap 2", runs: 0 })
         expect(yield* step("grow")).toMatchObject({
-          held: 2,
+          holder: { key: "gpu-a", permits: 2 },
           book: { group: { capacity: 4, exclusive: true } },
         })
-        expect(yield* step("same")).toMatchObject({ result: "Busy", runs: 0 })
+        expect(yield* step("same")).toMatchObject({ outcome: "Busy: gpu-a held exclusively", runs: 0 })
         const queued = yield* step("queue")
-        expect(queued.waiting).toEqual(["gpu-a"])
+        expect(queued.waiter).toMatchObject({ key: "gpu-a", permits: 1 })
         const blocked = yield* step("other")
-        expect(blocked).toMatchObject({ result: "Busy", runs: 0, released: 0, complete: false })
+        expect(blocked).toMatchObject({
+          outcome: "Busy: blocked behind gpu-a waiter",
+          runs: 0,
+          released: 0,
+        })
         expect(blocked.book.requests).toEqual(queued.book.requests)
         expect(yield* step("cancel")).toMatchObject({
-          withdrawn: true,
-          waiting: [],
+          outcome: "Waiter withdrawn: no releaseGrant",
+          waiter: undefined,
           released: 0,
           runs: 0,
-          complete: true,
         })
-        expect(yield* step("other")).toMatchObject({ result: "Granted", runs: 1, released: 1 })
+        expect(yield* step("other")).toMatchObject({
+          outcome: "Granted: gpu-b was free, permits released",
+          runs: 1,
+          released: 1,
+        })
       }),
     ),
   ))
@@ -78,37 +91,16 @@ it("queues at zero, returns Busy on pause and withdraws without a release", () =
     Effect.scoped(
       Effect.gen(function* () {
         const step = yield* openPool
-        expect(yield* step("other")).toMatchObject({ result: "Busy", runs: 0 })
-        expect(yield* step("pause")).toMatchObject({ held: 2, book: { group: { capacity: 0 } } })
-        expect(yield* step("large")).toMatchObject({ result: "Busy" })
+        expect(yield* step("other")).toMatchObject({ outcome: "Busy: 1p requested, 0p free", runs: 0 })
+        expect(yield* step("pause")).toMatchObject({
+          holder: { permits: 2 },
+          book: { group: { capacity: 0 } },
+        })
+        expect(yield* step("large")).toMatchObject({ outcome: "Busy: pool paused at 0" })
         const queued = yield* step("queue")
-        expect(queued.waiting).toHaveLength(1)
-        expect((yield* step("shrink")).waiting).toEqual(queued.waiting)
-        expect(yield* step("cancel")).toMatchObject({
-          withdrawn: true,
-          released: 0,
-          runs: 0,
-          complete: false,
-        })
-      }),
-    ),
-  ))
-
-it("coalesces equal claims and distinguishes both invalid inputs without changing the pool", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const step = yield* openPool
-        const { book, input } = yield* step("matching")
-        expect(input).toMatchObject({ grants: 1, paths: [["audit"], ["primary"]] })
-        expect(yield* step("conflict")).toMatchObject({
-          book,
-          input: { diagnostic: "ResourceClaimConflict", grants: 0 },
-        })
-        expect(yield* step("distinct")).toMatchObject({
-          book,
-          input: { diagnostic: "MultipleWaitingResourceClaims", grants: 0 },
-        })
+        expect(queued.waiter?.key).toBe("gpu-a")
+        expect((yield* step("shrink")).waiter).toEqual(queued.waiter)
+        expect(yield* step("cancel")).toMatchObject({ waiter: undefined, released: 0, runs: 0 })
       }),
     ),
   ))
@@ -127,6 +119,12 @@ it("keeps all four standalone examples visible and attaches both labs to the ori
       blocks.filter((b) => b._tag === "Explorable").map((b) => b.title),
     ),
   ).toEqual([[], ["Contention in RenderStudio"], ["Four scheduling disciplines"], []])
+  const boundary = lesson.proseSections[1]!.blocks.find((b) => b._tag === "Table")!
+  expect(boundary.rows.map((row) => row[1])).toEqual([
+    expect.stringContaining("one 1-permit grant"),
+    expect.stringContaining("ResourceClaimConflict"),
+    expect.stringContaining("MultipleWaitingResourceClaims"),
+  ])
   const snippets = lesson.proseSections.flatMap(({ blocks }) => blocks.filter((b) => b._tag === "Code"))
   expect(snippets).toHaveLength(4)
   for (const block of snippets) {

@@ -9294,8 +9294,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           assert.deepEqual(
             await ui.evaluate(
-              all(".ms-table-scroll,.ms-code-scroll,.cp-lab,.cp-book,.cp-row,.cp-lab button,.cp-verdict") +
-                ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
+              all(
+                ".ms-table-scroll,.ms-code-scroll,.cp-lab,.cp-book,.cp-row,.cp-lab button,.cp-pool,.cp-outcome",
+              ) + ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
             ),
             [],
             name,
@@ -9343,38 +9344,47 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.frames()
         }
         await ui.capture(name + "-article", width, height)
+        await capture("#fail-fast-and-waiting .ms-table-scroll", "boundary")
         await capture(pool, "initial")
-        await command(pool, "large", "ExceedsCapacity")
+        await command(pool, "large", "ExceedsCapacity: 3p > cap 2")
         await capture(pool, "oversized")
-        await command(pool, "grow", "Held 2 of 4")
-        await command(pool, "same", "Busy")
-        await command(pool, "queue", "1 (gpu-a)")
-        await command(pool, "other", "gpu-b · 1p")
-        assert.match(await read(ui, pool), /Busy.*handler runs0.*1 \(gpu-a\)/su)
+        await command(pool, "grow", "2 of 4 held")
+        await command(pool, "same", "Busy: gpu-a held exclusively")
+        await capture(pool, "exclusive")
+        await command(pool, "queue", "gpu-a · 1p waiting")
+        await command(pool, "other", "Busy: blocked behind gpu-a waiter")
+        assert.match(await read(ui, pool), /gpu-a · 1p waiting/u)
         await capture(pool, "blocked")
-        await command(pool, "cancel", "Complete")
+        await command(pool, "cancel", "Waiter withdrawn: no releaseGrant")
         await capture(pool, "withdrawn")
-        await command(pool, "other", "Granted")
-        await command(pool, "conflict", "ResourceClaimConflict")
-        await capture(pool, "conflict")
-        await command(pool, "distinct", "MultipleWaitingResourceClaims")
-        await capture(pool, "distinct")
-        await command(pool, "matching", "2 paths")
-        await command(pool, "reset", "Pending")
-        await command(pool, "pause", "Held 2 of 0")
-        await command(pool, "queue", "1 (gpu-a)")
-        await command(pool, "other", "Busy")
+        await command(pool, "other", "Granted: gpu-b was free")
+        await capture(pool, "granted")
+        await command(pool, "reset", "2 of 2 held")
+        await command(pool, "pause", "Paused at 0")
+        await command(pool, "queue", "gpu-a · 1p waiting")
+        await command(pool, "other", "Busy: pool paused at 0")
         await capture(pool, "paused")
+        for (const policy of ["fifo", "strictPriority", "boundedPriority", "weightedFair"]) {
+          const text = await read(ui, books + ' [data-policy="' + policy + '"]')
+          assert.equal(text.includes("Overtakes"), policy === "boundedPriority")
+          assert.equal(text.includes("Finish"), policy === "weightedFair")
+        }
         await capture(books, "queue")
-        await command(books, "pause", "2 of 0 held")
+        await command(books, "pause", "Capacity 0: active grants preserved")
         assert.equal(await ui.evaluate(all('.cp-row[data-state="Waiting"]') + ".length"), 16)
         await capture(books, "preserved")
         await command(books, "grow", "1/1 fence")
         await capture(books, "fence")
-        await command(books, "transcode", "10/3")
+        await command(books, "transcode", "Overtakes 1")
         assert.equal(await ui.evaluate(all(".cp-row[data-fence]") + ".length"), 0)
         await capture(books, "overtake")
-        await command(books, "preview", "Complete")
+        await command(books, "preview", "export-4k wins the Finish 4 tie on arrival order")
+        assert.deepEqual(
+          await ui.evaluate(
+            all(books + ' [data-policy="weightedFair"] .cp-job') + ".map(el=>el.textContent)",
+          ),
+          ["#4scrub-grade2p", "#2export-4k2p", "#5playback-qc2p"],
+        )
         const history = (policy: string) =>
           ui.evaluate(
             all(books + ' [data-policy="' + policy + '"] .cp-history li') + ".map(el=>el.textContent)",
@@ -9392,7 +9402,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           "playback-qc",
         ])
         await capture(books, "tie")
-        await command(books, "reset", "Capacity 2")
+        await command(books, "reset", "2 of 2 held")
         assert.equal(await ui.evaluate(all(".cp-row") + ".length"), 20)
       }
     }
