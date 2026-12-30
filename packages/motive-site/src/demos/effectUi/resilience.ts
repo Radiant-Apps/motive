@@ -168,12 +168,38 @@ const connect = Effect.gen(function* () {
       }
     })
 })
+
+type StreamState = Effect.Success<ReturnType<Effect.Success<typeof connect>>>
+export function streamActions(s: StreamState) {
+  const down = s.elapsed !== undefined
+  const online = s.allowed && !down
+  return {
+    assign: online && !s.paused,
+    pause: online && !s.paused,
+    resume: online && s.paused,
+    audit: online,
+    drop: online,
+    "15": down,
+    "30": down,
+    restore: down,
+    revoke: online,
+    offline: down && !s.paused && !s.assignedOffline,
+  }
+}
+
 export const openStream = Effect.gen(function* () {
   const services = yield* Layer.build(
     Engine.layerMemory.pipe(Layer.provideMerge(layer), Layer.provideMerge(clock)),
   )
   const dispatch = yield* connect.pipe(Effect.provide(services))
-  return (action: string) => dispatch(action).pipe(Effect.provide(services))
+  const run = (action: string) => dispatch(action).pipe(Effect.provide(services))
+  let state = yield* run("start")
+  return Effect.fnUntraced(function* (action: string) {
+    // Only live subscriptions can consume the two failures offered by a drop.
+    const enabled: Record<string, boolean> = streamActions(state)
+    if (enabled[action]) state = yield* run(action)
+    return state
+  })
 })
 
 function page(
