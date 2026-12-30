@@ -579,19 +579,44 @@ it("keeps the payment experiments and their Playground source together without a
   )
 })
 
-it("forks the surviving approval checkpoint on each side of the commit", () => {
-  expect(persistence.boundaryCards?.[0]?.columns).toHaveLength(3)
-  const run = runtime(persistence, 1)
-  const before = run.dispatch("before")
-  const after = run.dispatch("after")
-  expect(read(before, "Proposed head")).toBe(read(after, "Recovered head"))
-  expect(before.activePaths).toContain("Pending")
-  expect(after.activePaths).toContain("Approved")
-  expect(after.seq).toBe(before.seq + 1)
-  expect(read(before, "Outbox")).toBe("Empty")
-  expect(read(after, "Outbox")).toBe("ReceiptRequested")
-  expect(Number(read(after, "Surviving diary rows"))).toBe(Number(read(before, "Surviving diary rows")) + 1)
-  expect(after.trace.at(-1)?.trigger).toBe("Approve")
+it("keeps the approval anchors, live panels and standalone programs on the recovery reference", async () => {
+  expect(persistence).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { host, click, close } = await mount(persistence)
+  expect(host.querySelector(".ms-lesson-stage,.ms-lesson-intro .ms-eyebrow")).toBeNull()
+  for (const id of [
+    "order-42",
+    "sql-transaction",
+    "diagnostics",
+    "beat-1",
+    "beat-2",
+    "keeping-the-head",
+    "receiver-fences",
+    "one-chart-three-runtimes",
+    "browser-sharedworker-and-idb",
+    "server-views-and-causal-reads",
+    "effect-ui-binding",
+  ]) {
+    expect(host.querySelectorAll("#" + id)).toHaveLength(1)
+  }
+  for (const id of ["approval-01", "approval-02", "recovery-readiness-01"]) {
+    expect(host.querySelector('article a[href="/playground?example=' + id + '"]')).not.toBeNull()
+    expect(catalog.getPlaygroundExample(id)?.lessonId).toBe(persistence.id)
+  }
+  const lab = element(host, '[data-explorable="crash-boundary"]')
+  const changed = () => Array.from(lab.querySelectorAll("[data-changed] dd"), (cell) => cell.textContent)
+  click('[data-command="before"]')
+  await expect.poll(() => lab.textContent).toContain("Rolled back")
+  click('[data-command="edited"]')
+  await expect.poll(changed).toContain("2 · 2")
+  expect(changed()).toEqual(expect.arrayContaining(["Sam Patel", "Waiting", "ReceiptRequested"]))
+  expect(element(lab, '[data-command="boot"]').textContent).toBe("Finish scan")
+  click('[data-command="boot"]')
+  await expect.poll(changed).toEqual(["Resolved", "Scheduled"])
+  click('[data-command="after"]')
+  await expect.poll(() => lab.textContent).toContain("Committed · reply lost")
+  click('[data-command="edited"]')
+  await expect.poll(() => lab.textContent).toContain("Conflict")
+  await close()
 })
 
 it("prepares an Account v2 restoration with a retained timer and no entry replay", () => {
@@ -685,7 +710,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
       ],
     ],
     [checkout, [["reenter"], ["501"]]],
-    [persistence, [["before"], ["after"]]],
     [
       lesson("run-and-observe/model-checking"),
       [["Check"], ["Replay", "Check"], ["Check"], ["Check", "Refund.Error"], ["Glance", "Check"]],
@@ -1549,7 +1573,7 @@ it("loads only the requested lesson for section, lesson and example links", asyn
     await browser.loader(SiteRoute.DocsLesson({ params: { section: item.sectionId, slug: item.slug } }))?.()
     expect(browser.catalog.getLesson(item.id)).toBe(item)
   }
-  for (const example of ["recovery-readiness-01", "migration-commit-01"]) {
+  for (const example of ["approval-01", "approval-02", "recovery-readiness-01", "migration-commit-01"]) {
     await browser.loader(SiteRoute.Playground({ search: { example } }))?.()
     expect(browser.catalog.getPlaygroundExample(example)).toEqual(catalog.getPlaygroundExample(example))
   }

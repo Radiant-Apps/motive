@@ -157,6 +157,11 @@ it("publishes one explorable, its indexed outcome and a road map of 17 canonical
       "operations/overview",
     ].map((path) => "/docs/" + path),
   )
+  const recovery = outline.find((item) => item.id === "run-and-observe/persistence-and-recovery")!
+  expect(recovery.examples).toHaveLength(0)
+  expect(recovery.sections.map(([id]) => id)).toEqual(
+    expect.arrayContaining(["beat-1", "beat-2", "receiver-fences"]),
+  )
   const block = blocks.find((b) => b._tag === "Explorable")!
   const record = buildSearchIndex(catalog).records.find(
     (r) => r.href === "/docs/" + id + "#from-value-to-live",

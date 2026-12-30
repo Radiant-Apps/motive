@@ -19,6 +19,7 @@ import { facetDiagnostics } from "./facetDiagnostics.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
+import { persistence } from "../src/lessons/persistence.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
 import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
@@ -568,6 +569,13 @@ it.each([
           }
         }
     }
+    // Exercise the same strict selection and typestate rules in the recovery example.
+    const order = persistence.lesson.proseSections
+      .flatMap((section) => section.blocks)
+      .find((b) => b._tag === "Code" && b.filename === "order.ts")
+    if (order?._tag !== "Code") throw new Error("Missing order chart")
+    checkSource("order.ts", order.code)
+    write("order.ts", order.code)
     expect(files.size).toBe(29)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])

@@ -23,6 +23,7 @@ import { curriculum } from "../src/lessons/curriculum.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
 import { browserSource, clusterSource, storageSource } from "../src/demos/chooseAnEngine/snippets.js"
+import { persistence } from "../src/lessons/persistence.js"
 import { chooseAnEngine } from "../src/lessons/chooseAnEngine.js"
 import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/all.js"
 import { sources } from "../src/lessons/wave2e/sources.js"
@@ -71,9 +72,10 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
     "migration-commit-01",
   ])
   expect(wave2eExtraExamples[0]).toMatchObject({
-    lessonId: "run-and-observe/persistence-and-recovery",
+    lessonId: persistence.lesson.id,
     filename: "recovery-readiness-01.ts",
   })
+  expect(persistence.examples.map((e) => e.id)).toEqual(["approval-01", "approval-02"])
   expect(wave2eExtraExamples[0]).not.toHaveProperty("beatId")
   expect(wave2eExtraExamples[1]).toMatchObject({
     lessonId: "versioning-and-migrations/migrations",

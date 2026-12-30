@@ -1420,6 +1420,7 @@ async function visual(
   else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
   else if (capturePrefix === "docs-guards") await checkGuardLabs(ui)
   else if (capturePrefix === "docs-resources") await ui.rect('[data-explorable="DraftGrants"]')
+  else if (capturePrefix === "docs-persistence") await ui.rect("[data-explorable=crash-boundary]")
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
@@ -1429,7 +1430,7 @@ async function visual(
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
     })
   }
-  if (width === 390 && ["docs-getting-started", "docs-persistence"].includes(capturePrefix ?? "")) {
+  if (width === 390 && capturePrefix === "docs-getting-started") {
     await ui.soon(async () => {
       const leaf = await ui.evaluate(
         all('.ms-lesson-drawing svg [data-state][data-active="true"]') +
@@ -2851,7 +2852,7 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/events-and-transitions/guards", ["guards", 0]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 0]],
-  ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
+  ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 0]],
   ["/docs/data-and-queries/query-option", ["queries", 0]],
   ["/docs/deployment/overview", ["deployment", 0]],
 ])
@@ -3682,9 +3683,8 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
 
 async function persistenceFold(ui: UI) {
   await ui.viewport(390, 844, "dark")
-  await checkDiagramFit(ui, ".ms-lesson-drawing")
   return ui.soon(async () => {
-    const bottom = (await ui.rect('.ms-lesson-drawing [data-state="state:"]')).bottom
+    const bottom = (await ui.rect("#order-42 h2")).bottom
     const limit = process.platform === "darwin" ? 810 : 840
     assert(bottom <= limit, "Order below mobile reading budget at " + bottom)
     return bottom
@@ -4397,13 +4397,20 @@ async function checkSearch(ui: UI, chrome: Chrome) {
     assert.match(loaded[0], /\/queries-/)
     return loaded
   })
-  // The reference has no beat cursor. Exercise search/history on the
-  // two-step Persistence lesson, including same-page replacement.
-  const beatTarget = "/docs/run-and-observe/persistence-and-recovery#beat-2"
+  // Published crash anchors are now article sections. Keep search and
+  // same-page beat replacement coverage on a lesson with a live cursor.
+  const recovery = "/docs/run-and-observe/persistence-and-recovery#beat-2"
+  await ui.key("k", 4)
+  await ui.wait('document.activeElement?.matches(".ms-palette[open] [role=combobox]")')
+  await ui.send("Input.insertText", { text: "Crash after commit, before delivery" })
+  await ui.click('.ms-palette [role=option][data-href="' + recovery + '"]')
+  await ui.wait('location.pathname + location.hash === "' + recovery + '"')
+  await ui.rect("#beat-2 [data-explorable=crash-boundary]")
+  const beatTarget = "/docs/run-and-observe/model-checking#beat-2"
   async function searchBeat() {
     await ui.key("k", 4)
     await ui.wait('document.activeElement?.matches(".ms-palette[open] [role=combobox]")')
-    await ui.send("Input.insertText", { text: "Crash after commit, before delivery" })
+    await ui.send("Input.insertText", { text: "Keep the witness" })
     const hit = '.ms-palette [role=option][data-href="' + beatTarget + '"]'
     await ui.wait(get(hit) + '?.getAttribute("aria-selected") === "true"')
     await ui.key("Enter")
@@ -4452,10 +4459,10 @@ async function checkSearch(ui: UI, chrome: Chrome) {
   await ui.click(".ms-lesson-sidebar .ms-on-page summary")
   await ui.click('.ms-lesson-sidebar .ms-outline a[href="#beat-1"]')
   assert.equal((await entry("outline", "beat-1")).index, second.index + 1)
-  await ui.click('.ms-lesson-sidebar .ms-outline a[href="#keeping-the-head"]')
-  await ui.wait('location.hash === "#keeping-the-head"')
+  await ui.click('.ms-lesson-sidebar .ms-outline a[href="#the-three-answers"]')
+  await ui.wait('location.hash === "#the-three-answers"')
   await ui.soon(async () => {
-    const prose = await ui.rect("#keeping-the-head")
+    const prose = await ui.rect("#the-three-answers")
     assert(prose.top >= (await ui.rect(".ms-header")).bottom && prose.top < 900)
     assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), "beat-1")
   })
@@ -4636,9 +4643,9 @@ async function checkWorkbenchFocus(ui: UI, chrome: Chrome) {
 async function checkLessonHistory(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "dark")
   const entries: { move: string; url: string; beat: string; selected: string; link: string }[] = []
-  for (const [path, prefix, step, action, event] of [
-    ["/docs/start/getting-started", "call", 6, "Connect", "Connect"],
-    ["/docs/run-and-observe/persistence-and-recovery", "approval", 2, "after", "Approve"],
+  for (const [path, prefix, step, action, event, outcome] of [
+    ["/docs/start/getting-started", "call", 6, "Connect", "Connect", "Handled"],
+    ["/docs/run-and-observe/model-checking", "model-checking", 2, "Charge.Done", "resolve Charge", "Step"],
   ] as const) {
     async function check(move: string, index: number) {
       const hash = index === 1 ? "" : "#beat-" + index
@@ -4689,7 +4696,7 @@ async function checkLessonHistory(ui: UI, chrome: Chrome) {
     await ui.click(".ms-lesson-tabs button:last-child")
     await ui.soon(async () => {
       assert.equal(await read(ui, ".ms-lesson-trace li:last-child code"), event)
-      assert.equal(await read(ui, ".ms-lesson-trace li:last-child [data-outcome]"), "Handled")
+      assert.equal(await read(ui, ".ms-lesson-trace li:last-child [data-outcome]"), outcome)
     })
     await ui.evaluate("history.back()")
     await check("back again", 1)
@@ -4868,6 +4875,13 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       await ui.rect('[data-explorable="gateway-boundary"]')
       continue
     }
+    if (name === "persistence") {
+      await ui.rect('#beat-2 [data-explorable="crash-boundary"]')
+      persistenceBottom = await persistenceFold(ui)
+      await ui.viewport(1440, 900, "dark")
+      await cover(ui, name)
+      continue
+    }
     if (name === "queries") {
       const lab = '[data-explorable="absence-lab"]'
       assert((await ui.rect(lab)).bottom <= 900)
@@ -4934,24 +4948,26 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       assert.equal(visible, await ui.evaluate(all(".ms-lesson-preview .ms-code-line") + ".length"), path)
     })
 
-    if (name === "persistence") {
-      for (const theme of themes) {
-        await ui.viewport(1440, 900, theme)
-        const inactive = await activeAudit(ui, '.ms-lesson-beats section[data-selected="false"]')
-        inactiveContrast[theme] = inactive.textContrast
-      }
-      persistenceBottom = await persistenceFold(ui)
-      await ui.viewport(1440, 900, "dark")
-    }
     await cover(ui, name)
-    if (name === "persistence") {
-      await ui.evaluate(get("[data-next]") + ".focus()")
-      await ui.key("ArrowRight")
-      await ui.wait('document.activeElement.matches("[data-select-beat=beat-2]")')
-      await ui.evaluate(get("[data-prev]") + ".focus()")
-      await ui.key("ArrowLeft")
-      await ui.wait('document.activeElement.matches("[data-select-beat=beat-1]")')
-    }
+  }
+  // Use a stepped lesson for inactive contrast and both keyboard directions.
+  await chrome.navigate("/docs/state-modeling/compound-states")
+  await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-1"')
+  for (const theme of themes) {
+    await ui.viewport(1440, 900, theme)
+    const inactive = await activeAudit(ui, '.ms-lesson-beats section[data-selected="false"]')
+    inactiveContrast[theme] = inactive.textContrast
+  }
+  await ui.viewport(1440, 900, "dark")
+  for (const [control, key, end] of [
+    ["next", "ArrowRight", 3],
+    ["prev", "ArrowLeft", 1],
+  ] as const) {
+    await ui.evaluate(get("[data-" + control + "]") + ".focus()")
+    await ui.key(key)
+    await ui.wait(get(".ms-lesson") + '.dataset.beat === "beat-2"')
+    await ui.key(key)
+    await ui.wait('document.activeElement.matches("[data-select-beat=beat-' + end + ']")')
   }
   await chrome.navigate("/docs/start/getting-started")
   await ui.soon(async () => {
@@ -4964,8 +4980,8 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
   })
   const beats = await checkCall(ui)
   const editor = await checkEditor(ui, chrome)
-  const history = await checkLessonHistory(ui, chrome)
   const resources = await checkRead(ui, chrome)
+  const history = await checkLessonHistory(ui, chrome)
   const search = await checkSearch(ui, chrome)
   return {
     history,
@@ -8025,6 +8041,176 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async persistence({ ui, chrome }) {
+    const path = "/docs/run-and-observe/persistence-and-recovery"
+    const samples = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 844],
+    ] as const)
+      for (const theme of ["dark", "light", "forced"]) {
+        const name = "recovery-" + width + "-" + theme
+        await ui.viewport(width, height, theme === "light" ? "light" : "dark")
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        await ui.rect(".pr-lab")
+        assert.equal(await ui.evaluate(all(".pr-lab") + ".length"), 2)
+        assert.equal(await ui.evaluate(all("article .ms-source-fold:not([open])") + ".length"), 6)
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow, .ms-lesson-stage") + ".length"), 0)
+        for (const id of [
+          "order-42",
+          "sql-transaction",
+          "diagnostics",
+          "beat-1",
+          "beat-2",
+          "keeping-the-head",
+          "receiver-fences",
+          "one-chart-three-runtimes",
+          "browser-sharedworker-and-idb",
+          "server-views-and-causal-reads",
+          "effect-ui-binding",
+        ])
+          await ui.rect("#" + id)
+        const fullHeight = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, fullHeight, captureDir, {
+          x: 0,
+          y: 0,
+          width,
+          height: fullHeight,
+          scale: 1,
+        })
+        const article = await activeAudit(ui, ".ms-lesson-article")
+        const steps = async (id: string, sequence: [string, string][]) => {
+          const panel = '[data-explorable="' + id + '"]'
+          const box = await ui.rect(panel)
+          await ui.evaluate(get(panel + " button") + ".focus()")
+          await ui.key("Tab")
+          assert(
+            await ui.evaluate(
+              'document.activeElement.matches(":focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+            ),
+          )
+          const proof = []
+          for (const [i, [action, expected]] of sequence.entries()) {
+            if (action) await ui.click(panel + ' [data-command="' + action + '"]')
+            await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(expected) + ")")
+            if (["Recent", "None", "lose"].includes(action))
+              await ui.wait(
+                get(panel + ' [data-command="' + action + '"]') + '.getAttribute("aria-pressed")==="true"',
+              )
+            const audit = await activeAudit(ui, panel)
+            const current = await ui.rect(panel)
+            assert.equal(current.height, box.height, name + " " + id + " " + action)
+            if (id === "receiver-fence")
+              assert.equal(
+                await ui.evaluate(get(panel + ' [data-command="repeat"]') + " !== null"),
+                await ui.evaluate(
+                  get(panel + ' [data-command="lose"]') + '.getAttribute("aria-pressed")==="true"',
+                ),
+              )
+            if (["boot", "deliver"].includes(action))
+              assert((await read(ui, panel + " [role=status] strong")).includes(expected))
+            const y = await ui.evaluate(
+              "Math.floor(scrollY+" + get(panel) + ".getBoundingClientRect().top)-6",
+            )
+            const h = Math.ceil(box.height) + 14
+            const x = Math.floor(box.left) - 6
+            const w = Math.ceil(box.width) + 14
+            await ui.capture([name, id, i, action || "start"].join("-"), w, h, captureDir, {
+              x,
+              y,
+              width: w,
+              height: h,
+              scale: 1,
+            })
+            proof.push({
+              action,
+              expected,
+              contrast: audit.textContrast,
+              controls: audit.controlContrast,
+              height: box.height,
+            })
+          }
+          return proof
+        }
+        const boundary = await steps("crash-boundary", [
+          ["", "Pending (#1)"],
+          ["before", "Rolled back"],
+          ["exact", "Handled (#2)"],
+          ["before", "Rolled back"],
+          ["edited", "Sam Patel approved"],
+          ["before", "Rolled back"],
+          ["boot", "Successor ready"],
+          ["edited", "Conflict"],
+          ["after", "Committed · reply lost"],
+          ["Recent", "1 row"],
+          ["None", "0 rows"],
+          ["exact", "Receipt replayed"],
+          ["edited", "Conflict"],
+          ["expire", "ReceiptExpired"],
+          ["boot", "Successor ready"],
+          ["deliver", "Duty settled"],
+          ["reset", "Pending (#1)"],
+        ])
+        const race = await steps("receiver-fence", [
+          ["", "Pending emit"],
+          ["claim", "A paused"],
+          ["takeover", "Duty settled"],
+          ["resume", "StaleProviderEpoch"],
+          ["fence", "Unchecked write"],
+          ["reset", "Pending emit"],
+          ["lose", "Pending emit"],
+          ["claim", "A paused"],
+          ["takeover", "Ack lost"],
+          ["repeat", "B retried"],
+          ["resume", "StaleProviderEpoch"],
+        ])
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el => el.open = true)")
+        await ui.frames()
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article :is(pre,.ms-table-scroll)") +
+              ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent.slice(0,40))",
+          ),
+          [],
+        )
+        samples.push({ name, article, boundary, race })
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    await ui.viewport(1440, 900, "dark")
+    // Load the published deep link from a different document so Chrome
+    // navigates instead of only updating the current page's fragment.
+    await chrome.navigate("/docs")
+    await chrome.navigate(path + "#beat-2")
+    await ui.wait(get("#beat-2") + ".getBoundingClientRect().top < 300")
+    await ui.click(".ms-lesson-sidebar .ms-on-page summary")
+    for (const id of ["beat-1", "keeping-the-head", "receiver-fences"]) {
+      await ui.click('.ms-lesson-sidebar .ms-outline a[href="#' + id + '"]')
+      await ui.wait('location.hash === "#' + id + '"')
+      await ui.soon(async () => {
+        const section = await ui.rect("#" + id)
+        assert(section.top >= (await ui.rect(".ms-header")).bottom && section.top < 900)
+      })
+    }
+    for (const id of ["approval-01", "approval-02", "recovery-readiness-01"]) {
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id, id !== "recovery-readiness-01")
+    }
+    return { samples }
+  },
   async parameterization({ ui, chrome }) {
     const path = "/docs/components/parameterization-safety-and-identity"
     const deployment = '[data-explorable="deployment"]'
