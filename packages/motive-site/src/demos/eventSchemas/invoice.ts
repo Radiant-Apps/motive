@@ -5,7 +5,6 @@ export const SubmitForReview = Schema.TaggedStruct("SubmitForReview", {
   submittedBy: Schema.Trim.check(Schema.isNonEmpty()),
 })
 
-// Optional second type parameter for branding: { readonly brand: unique symbol }
 export class AuthorizePayout
   extends Schema.TaggedClass<AuthorizePayout, { readonly brand: unique symbol }>()("AuthorizePayout", {
     requestId: Schema.NonEmptyString,

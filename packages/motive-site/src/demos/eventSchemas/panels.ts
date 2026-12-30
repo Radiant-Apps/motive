@@ -1,4 +1,4 @@
-import { DateTime, Effect, Result, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
 import { Command, Component, type View } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
@@ -82,6 +82,40 @@ function pair(h: UI, name: string, value: string) {
   return h.div.children(h.dt(name), h.dd(value))
 }
 
+function outcome(h: UI, result: string) {
+  const tone =
+    result === "Handled" || result === "Step"
+      ? "ok"
+      : result === "Refused" || result === "Unhandled"
+        ? "warn"
+        : "error"
+  return h.strong.class("ev-outcome").attr("data-tone", tone).children(result)
+}
+
+function decision(h: UI, last: Admission) {
+  const { error, before, after, decoded } = last
+  if (error?._tag === "Conflict")
+    return h.span("This requestId already has a receipt for a different payout. No rule ran.")
+  if (error?._tag === "KeyTooLong")
+    return h.span("The encoded requestId exceeds the " + error.limit + "-byte key limit. No rule ran.")
+  if (last.replay) return h.span("The engine returned the original receipt. No rule ran again.")
+  if (last.outcome === "Refused" && decoded)
+    return [
+      h.span("No rule handles " + decoded._tag + " while in " + before.state + "."),
+      h.code("Draft → InReview → Scheduled"),
+    ]
+  if (before.state === after.state) return
+  return h.div
+    .class("ev-changes")
+    .children(
+      h.code(before.state + " → " + after.state),
+      after.review && h.code("submittedBy: " + after.review.submittedBy),
+      after.scheduled && h.code("flaggedLarge: " + after.scheduled.flaggedLarge),
+      before.auditCount !== after.auditCount &&
+        h.code("Invoice.auditCount: " + before.auditCount + " → " + after.auditCount),
+    )
+}
+
 function transforms(h: UI, { decoded, raw }: Admission) {
   if (!decoded || !raw || typeof raw !== "object") return
   const fields = (key: string, value: string) =>
@@ -127,7 +161,7 @@ export const admissionLab = panel(
         last = undefined
       },
       draw(h) {
-        const { state, seq, auditCount, review, scheduled, accepts } = last?.after ?? invoice.read()
+        const { state, seq, auditCount, accepts } = last?.after ?? invoice.read()
         const valid = Result.isSuccess(parse(text))
         const error = last?.error
         const stage = (
@@ -142,7 +176,6 @@ export const admissionLab = panel(
             .children(
               h.div.class("ev-line").children(h.strong(n + ". " + title), h.span(status)),
               ...details,
-              error && status === "Fail" && h.code.class("ev-error").children(error._tag),
             )
         }
         return h.div.children(
@@ -175,57 +208,41 @@ export const admissionLab = panel(
               h.strong(state),
               h.code("seq " + (last ? last.before.seq + " → " : "") + seq),
               h.code("Invoice.auditCount " + auditCount),
-              last && h.strong(last.outcome),
+              last && outcome(h, last.outcome),
             ),
-          h.div
-            .class("ev-stages")
-            .children(
-              stage(1, "Wire envelope", h.span("JSON object with a string _tag")),
-              stage(
-                2,
-                "Public alphabet",
-                h.code("accepts: " + accepts.join(", ")),
-                error?._tag === "EventTagMustBelongToChartAlphabet" &&
-                  error.address === "RecordAudit" &&
-                  h.span("RecordAudit is a private listener, not in accepts."),
-              ),
-              stage(
-                3,
-                "Schema decode & transforms",
-                last?.decoded && transforms(h, last),
-                error?._tag === "MalformedEvent" &&
-                  error.address !== undefined && [
-                    h.code("address: " + error.address + (error.field ? " · field: " + error.field : "")),
-                    h.span("The error omits the rejected value."),
-                  ],
-              ),
-              stage(
-                4,
-                "Rule selection & commit",
-                last?.replay && h.span("The engine returned the original receipt."),
-                h.dl
-                  .class("ev-fields")
-                  .children(
-                    pair(
-                      h,
-                      "Active state",
-                      last && last.before.state !== state ? last.before.state + " → " + state : state,
-                    ),
-                    review && pair(h, "submittedBy", review.submittedBy),
-                    scheduled && [
-                      pair(h, "memo", scheduled.memo),
-                      pair(h, "amountCents", String(scheduled.amountCents)),
-                      pair(h, "releaseAt", DateTime.formatIso(scheduled.releaseAt)),
-                      pair(h, "flaggedLarge", String(scheduled.flaggedLarge)),
-                    ],
-                    pair(
-                      h,
-                      "Invoice.auditCount",
-                      last ? last.before.auditCount + " → " + auditCount : String(auditCount),
-                    ),
-                  ),
+          h.div.class("ev-stages").children(
+            stage(
+              1,
+              "Wire envelope",
+              h.span(
+                last?.stages[0] === "Fail"
+                  ? "Send a JSON object with a string _tag."
+                  : "JSON object with a string _tag",
               ),
             ),
+            stage(
+              2,
+              "Public alphabet",
+              h.div.class("ev-tags").children(
+                h.code("accepts"),
+                accepts.map((tag) => h.code(tag)),
+              ),
+              error?._tag === "EventTagMustBelongToChartAlphabet" &&
+                error.address === "RecordAudit" &&
+                h.span("RecordAudit is private."),
+            ),
+            stage(
+              3,
+              "Schema decode & transforms",
+              last?.decoded && transforms(h, last),
+              error?._tag === "MalformedEvent" &&
+                error.address !== undefined && [
+                  h.code("address: " + error.address + (error.field ? " · field: " + error.field : "")),
+                  h.span("The error omits the rejected value."),
+                ],
+            ),
+            stage(4, "Receipt check, rule selection & commit", last && decision(h, last)),
+          ),
         )
       },
     }
@@ -234,22 +251,16 @@ export const admissionLab = panel(
 
 function invocation(last: Routing) {
   const { mode, raw, prepared } = last
+  if (mode === "wire") return JSON.stringify(raw).replace(",", ",\n ")
   const reviewer = JSON.stringify(raw.reviewer.trim())
   const make = "Approve.make({ reviewer: " + reviewer + " })"
-  if (mode === "simulator")
-    return prepared
-      ? "sim.send(Namespace.prepare(\n  " +
-          (prepared.startsWith("Finance/") ? "Finance" : "Legal") +
-          ".Approve,\n  " +
-          make +
-          ",\n))"
-      : "sim.send(" + make + ")"
-  return (
-    JSON.stringify(raw) +
-    (raw._tag === "Approve"
-      ? ""
-      : "\nclient.send." + raw._tag.replaceAll("/", ".") + "({ reviewer: " + reviewer + " })")
-  )
+  return prepared
+    ? "sim.send(Namespace.prepare(\n  " +
+        (prepared.startsWith("Finance/") ? "Finance" : "Legal") +
+        ".Approve,\n  " +
+        make +
+        ",\n))"
+    : "sim.send(" + make + ")"
 }
 
 export const routingLab = panel(
@@ -280,10 +291,13 @@ export const routingLab = panel(
             .attrs({ role: "group", "aria-label": "Send with" })
             .children(
               button(h, "wire", "Engine wire JSON", mode === "wire"),
-              button(h, "simulator", "Simulator", mode === "simulator"),
+              button(h, "simulator", "Simulator.send", mode === "simulator"),
             ),
           h.div.class("ev-actions").children(routes.map(({ id, label }) => button(h, id, label))),
-          h.dl.class("ev-fields ev-accepts").children(pair(h, "Declared accepts", accepts.join(", "))),
+          h.div.class("ev-tags ev-accepts").children(
+            h.strong("Declared accepts"),
+            accepts.map((tag) => h.code(tag)),
+          ),
           h.div
             .class("ev-route")
             .attr("role", "status")
@@ -293,7 +307,7 @@ export const routingLab = panel(
                 .children(
                   h.strong(mode === "wire" ? "Last wire _tag" : "Prepared address"),
                   h.code((mode === "wire" ? last?.raw._tag : last?.prepared) ?? "None"),
-                  last && h.strong(last.outcome),
+                  last && outcome(h, last.outcome),
                 ),
               last && h.code.class("ev-call").children(invocation(last)),
               h.div

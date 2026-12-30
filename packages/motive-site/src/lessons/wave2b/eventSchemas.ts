@@ -1,14 +1,12 @@
 import { admissionLab, routingLab } from "../../demos/eventSchemas/panels.js"
 import { defineLesson } from "../authoring.js"
 
-const deck =
-  "Define commands and internal events with Effect Schema, trace how Motive validates wire payloads before rule selection, keep internal events unforgeable, and route shared event classes with namespaces."
+const deck = "An event schema tells a state machine which `_tag` to match and how to decode its fields."
 
 const eventTypes = `export const SubmitForReview = Schema.TaggedStruct("SubmitForReview", {
   submittedBy: Schema.Trim.check(Schema.isNonEmpty()),
 })
 
-// Optional second type parameter for branding: { readonly brand: unique symbol }
 export class AuthorizePayout
   extends Schema.TaggedClass<AuthorizePayout>()("AuthorizePayout", {
     requestId: Schema.NonEmptyString,
@@ -192,11 +190,7 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "In Motive, an event is an Effect `Schema` whose decoded `Type` has a single string literal `_tag`. That same schema does three jobs: it generates the typed `client.send` signature, it decodes and transforms untrusted JSON at the engine boundary, and it types the `event` value your guards, updates, and entry producers read.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Because decoding happens at admission, before any state rule or guard runs, your transition logic never has to check for blank strings, raw ISO timestamps, or malformed payloads.",
+          text: "Use `Schema.TaggedStruct` for data and `Schema.TaggedClass` for methods like `isLarge()`.",
         },
       ],
     },
@@ -204,14 +198,6 @@ export const eventSchemas = defineLesson({
       id: "defining-events",
       heading: "Defining events: TaggedStruct vs TaggedClass",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Start with `Schema.TaggedStruct` for plain data events. Calling `.make(...)` fills in `_tag` for you, while raw JSON coming over the wire must include `_tag` explicitly.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Reach for `Schema.TaggedClass` when the decoded event needs behavior or identity: helper methods you want to call inside guards and updates, `instanceof` checks, or `PrimaryKey.PrimaryKey` for idempotent command delivery.",
-        },
         {
           _tag: "Code",
           filename: "events.ts",
@@ -221,7 +207,11 @@ export const eventSchemas = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Three modeling rules trip people up when they first move from plain TypeScript unions to Motive:",
+          text: "Each event has one string literal `_tag`. The constructor fills it in when you call `.make(...)`. Raw JSON must include it. The same schema types `client.send` and the decoded `event` your rules receive.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Admission applies the checks and transforms you declare. Here `Schema.Trim` trims `memo` before `Schema.isNonEmpty()` checks it. A whitespace-only `requestId` passes `Schema.NonEmptyString` because it still has characters. Only `releaseAt` uses `Schema.DateTimeUtcFromString` to decode a timestamp into a `DateTime.Utc`.",
         },
         {
           _tag: "List",
@@ -239,8 +229,13 @@ export const eventSchemas = defineLesson({
             },
             {
               detail:
-                "Both `on(...)` and `accepts` accept a single event schema, arrays (including nested arrays), a `Namespace`, a `Schema.Union`, or a `Schema.TaggedUnion` (with `Schema.Never` ignored). Do not wrap an event union in a transform that erases `.members`: Motive needs the individual member schemas to pick a decoder at the boundary, and rejects erased unions with `EventVocabularyUnionMustRetainMembers`.",
+                "`accepts` flattens nested arrays, namespaces, `Schema.Union` and `Schema.TaggedUnion`, skipping `Schema.Never`. Keep the member schemas available. A transform that hides them can cause `EventVocabularyUnionMustRetainMembers`.",
               lead: "Keep union membership intact.",
+            },
+            {
+              detail:
+                "Pass one trigger to `on(...)` or a flat tuple of at least two, such as `on([Approve, Reject])`. Passing a plain `Schema.Union` directly selects the `.except(...)` builder. It handles the members left after you exclude those covered by sibling rules.",
+              lead: "Group listeners with a flat tuple.",
             },
           ],
         },
@@ -252,7 +247,7 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When a raw JSON payload hits `engine.send(chart.name, instanceId, raw)` (or enters over RPC/HTTP), Motive runs an admission check before looking at which states are active:",
+          text: "When you await `engine.send(chart.name, instanceId, raw)` on a running instance, the engine checks the raw message before it looks for an active rule.",
         },
         {
           _tag: "List",
@@ -265,7 +260,7 @@ export const eventSchemas = defineLesson({
             },
             {
               detail:
-                "Motive looks up `raw._tag` in the state machine's `accepts` table. If the tag is unknown, uses a reserved prefix, omits a required namespace prefix, or belongs to a private internal event, admission fails with `EventTagMustBelongToChartAlphabet` before the payload decoder ever runs.",
+                "Motive looks up `raw._tag` in the state machine's `accepts` table. If the tag is unknown, uses a reserved prefix, omits a required namespace prefix, or belongs to a private internal event, admission fails with `EventTagMustBelongToChartAlphabet` before decoding.",
               lead: "Public alphabet check.",
             },
             {
@@ -273,13 +268,18 @@ export const eventSchemas = defineLesson({
                 "Motive strips any namespace prefix from `_tag` and decodes the payload with the event's schema (using the registration's services). Transforms like `Schema.Trim` and `Schema.DateTimeUtcFromString`, along with checks like `Schema.isGreaterThan(0)` and `Schema.isNonEmpty()`, all run here.",
               lead: "Schema decode, transforms, and refinements.",
               points: [
-                'If decoding fails, Motive returns `MalformedEvent` with `address` and, when the schema declares a concrete path, `field` (for example `"amountCents"` or `"lines.0.quantity"`). Motive intentionally omits the rejected input value, the raw schema message, and dynamic record keys so caller secrets do not leak into error logs. If a caller passes a `messageId` that disagrees with the event\'s `PrimaryKey`, `field` is `PrimaryKey.symbol`.',
-                'Crucially, **decoding runs even when the active state has no listener for that command.** Sending `{ _tag: "AuthorizePayout", amountCents: -50, ... }` while `Invoice` is still in `Draft` fails with `MalformedEvent`, not `Refused`.',
+                'If decoding fails, Motive returns `MalformedEvent` with `address` and, when the schema declares a concrete path, `field` (for example `"amountCents"` or `"lines.0.quantity"`). Motive intentionally omits the rejected input value, the raw schema message, and dynamic record keys so caller secrets do not leak into error logs.',
+                '**Decoding runs even when the active state has no listener for that command.** Sending `{ _tag: "AuthorizePayout", amountCents: -50, ... }` while `Invoice` is still in `Draft` fails with `MalformedEvent` before rule selection.',
               ],
             },
             {
               detail:
-                "Only after admission succeeds (along with any keyed-receipt and lifecycle checks) does the kernel evaluate active states and guards. By then, `event` is already the decoded `Type`: `event.memo` is trimmed, `event.releaseAt` is a `DateTime.Utc`, and `event.isLarge()` works directly in guards and updates.",
+                "For a keyed command, a supplied `messageId` must match the decoded `PrimaryKey`. Raw `engine.send` reports a mismatch as `MalformedEvent` with `field` set to `PrimaryKey.symbol`. An oversized key fails with `KeyTooLong`. While a receipt is available, changing the payload under the same address and key gives `Conflict`.",
+              lead: "Key and receipt checks.",
+            },
+            {
+              detail:
+                "For a fresh command, the engine evaluates the active rules and guards. They receive the decoded event, so a payout rule can call `event.isLarge()` and read the trimmed `event.memo`.",
               lead: "Rule selection on decoded values.",
             },
             {
@@ -288,6 +288,10 @@ export const eventSchemas = defineLesson({
               lead: "Valid command with no enabled rule (`Refused`).",
             },
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "RPC and HTTP authorize the send first, then check the address against the exposed View’s send vocabulary. After decoding, they report a mismatched `messageId` as `ProviderIdentityHeaderViolation`.",
         },
         {
           _tag: "Table",
@@ -301,7 +305,7 @@ export const eventSchemas = defineLesson({
             ],
             [
               "`MalformedEvent`",
-              "Envelope or Schema decode",
+              "Envelope, decode or identity check",
               "No",
               "Payload is not a valid object with a string `_tag`, failed schema decoding/refinements, or mismatched `PrimaryKey` / `messageId`. Runs even if no rule is active.",
             ],
@@ -312,10 +316,16 @@ export const eventSchemas = defineLesson({
               "Valid, admitted command, but no active rule matched or all guards declined.",
             ],
             [
-              "`Handled`",
+              "`Handled` (fresh send)",
               "Commit",
               "Yes (`+1`)",
-              "At least one rule fired with the decoded event value and committed a step.",
+              "At least one rule ran and the engine committed a step.",
+            ],
+            [
+              "`Handled` (replay)",
+              "Receipt lookup",
+              "No",
+              "Repeating the same keyed command returns its original receipt while available. No rule runs again.",
             ],
           ],
         },
@@ -323,7 +333,7 @@ export const eventSchemas = defineLesson({
           _tag: "Callout",
           tone: "note",
           title: "`client.send` vs raw `engine.send` vs `Simulator.send`",
-          text: "`client.send` takes the TypeScript constructor props (without `_tag`), encodes them on the caller side (mapping schema errors to `MalformedEvent`), attaches any namespace prefix, and forwards the encoded JSON to the engine. Raw `engine.send` expects already-encoded wire JSON with a string `_tag`; passing an already-decoded class instance whose wire shape differs (such as a `DateTime.Utc` instead of an ISO string) fails with `MalformedEvent`. `Simulator.send` works in memory on already-constructed event values (or `Namespace.prepare(address, value)`), so invalid inputs fail when you construct the event value rather than at wire decode.",
+          text: "`client.send` takes the TypeScript constructor props (without `_tag`), encodes them on the caller side (mapping schema errors to `MalformedEvent`), attaches any namespace prefix, and forwards the encoded JSON to the engine. Raw `engine.send` expects already-encoded wire JSON with a string `_tag`. Passing an already-decoded class instance whose wire shape differs (such as a `DateTime.Utc` instead of an ISO string) fails with `MalformedEvent`. `Simulator.send` works in memory on already-constructed event values (or `Namespace.prepare(address, value)`), so invalid inputs fail when you construct the event value rather than at wire decode.",
         },
         admissionLab,
       ],
@@ -345,7 +355,7 @@ export const eventSchemas = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Notice what happens to `RecordAudit`:",
+          text: "The payout rule raises `RecordAudit` privately.",
         },
         {
           _tag: "List",
@@ -361,13 +371,13 @@ export const eventSchemas = defineLesson({
             },
             {
               detail:
-                "If you omit `accepts` completely (`Statechart.make(Invoice)`), the state machine accepts **no** external commands at all; every listener is private.",
+                "If you omit `accepts` completely (`Statechart.make(Invoice)`), the state machine accepts **no** external commands at all. Every listener is private.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Assembly checks keep the boundary tight:",
+          text: "Motive checks these declarations at assembly.",
         },
         {
           _tag: "List",
@@ -383,7 +393,7 @@ export const eventSchemas = defineLesson({
             },
             {
               detail:
-                "If you want an explicit guardrail that forbids a private event from ever being added to `accepts` later, `@radiantops/motive/experimental` exports `internal(E)`: listening to `on(internal(RecordAudit))` makes assembly fail with `InternalEventCannotBeAccepted` if anyone later puts that address in `accepts`. (That same experimental subpath exports `event(E)` and `Statechart.infer(Root)`, though explicit `accepts` remains the default.)",
+                "Import `internal` from `@radiantops/motive/experimental` to mark a listener private. With `on(internal(RecordAudit))`, adding that address to `accepts` fails assembly with `InternalEventCannotBeAccepted`. For opt-in command inference, import `event` and `infer` from the same module and call `infer(Root)`.",
             },
           ],
         },
@@ -395,17 +405,20 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Ordinary event `_tag` literals must be non-empty strings with no `/` (`SingleLiteralTagRequired`). Motive also reserves **13 prefixes** for runtime, completion, and family lifecycle channels. Neither an unqualified event `_tag` nor the **first segment** of a namespace path can start with any of them, or assembly / `Namespace.make` fails with `ReservedEventPrefix`:",
+          text: "Ordinary event `_tag` literals must be non-empty strings with no `/` (`SingleLiteralTagRequired`). Motive also reserves **13 prefixes** for runtime, completion, and family lifecycle channels. Neither an unqualified event `_tag` nor the **first segment** of a namespace path can start with any of them, or assembly / `Namespace.make` fails with `ReservedEventPrefix`.",
         },
         {
           _tag: "Table",
           headers: ["Prefix", "Reserved for"],
           rows: [
             ["`motive.`", "Core Motive runtime and internal system signals"],
-            ["`done.`", "State and Activity completion outcomes"],
-            ["`error.`", "Typed state and Activity failure outcomes"],
+            ["`done.`", "State, Activity, Timer and child completion"],
+            ["`error.`", "Typed state, Activity and child failures"],
             ["`defect.`", "Unhandled defect scopes and escalations"],
-            ["`retrying.`", "Activity retry lifecycle notifications"],
+            [
+              "`retrying.`",
+              "Reserved for retries. `Retrying` is a member status, with no listener notification.",
+            ],
             ["`memberadded.`", "Dynamic family member creation"],
             ["`memberremoved.`", "Dynamic family member removal"],
             ["`memberdone.`", "Individual family member completion"],
@@ -413,7 +426,10 @@ export const eventSchemas = defineLesson({
             ["`memberdefect.`", "Individual family member defect"],
             ["`empty.`", "Dynamic family transitioning to zero mounted members"],
             ["`settled.`", "Dynamic family reaching all mounted members settled"],
-            ["`emit.`", "Activity emission channels"],
+            [
+              "`emit.`",
+              "Child emissions received through subscriptions such as `on(Child.emits.Progress)`. Activity `.emit()` produces an outward intent.",
+            ],
           ],
         },
         {

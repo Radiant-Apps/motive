@@ -13,7 +13,7 @@ function invoice() {
   onTestFinished(session.close)
   return session
 }
-const [submit, early, bad, spoof, unknown, payout] = presets
+const [submit, payout, missing, unknown, bad, spoof] = presets
 const json = JSON.stringify
 
 it("publishes the live invoice and namespace declarations as independent modules", () => {
@@ -41,19 +41,22 @@ it("publishes the live invoice and namespace declarations as independent modules
       new URL("../src/demos/eventSchemas/" + file + ".ts", import.meta.url),
       "utf8",
     )
-    // The lab opts into the optional type-only brand described in events.ts.
+    // The lab opts into the optional type-only brand.
     const unbranded = source.replace(", { readonly brand: unique symbol }>", ">")
     expect(code.find((b) => b.filename === name)?.code).toBe(unbranded.trimEnd())
   }
 })
 
-it.each(["{", "null", "42", "[]", "{}", '{"_tag":3}'])("rejects %s at the envelope", (text) => {
-  const result = invoice().send(text)
-  expect(result.outcome).toBe("MalformedEvent")
-  expect(result.stages).toEqual(["Fail", "Skipped", "Skipped", "Skipped"])
-  expect(result.after).toEqual(result.before)
-  expect(result.decoded).toBeUndefined()
-})
+it.each([json(missing.raw), "{", "null", "42", "[]", "{}", '{"_tag":3}'])(
+  "rejects %s at the envelope",
+  (text) => {
+    const result = invoice().send(text)
+    expect(result.outcome).toBe("MalformedEvent")
+    expect(result.stages).toEqual(["Fail", "Skipped", "Skipped", "Skipped"])
+    expect(result.after).toEqual(result.before)
+    expect(result.decoded).toBeUndefined()
+  },
+)
 
 it.each([spoof.raw, unknown.raw, { _tag: "done.Invoice" }, { _tag: "RecordAudit", reason: 42 }])(
   "blocks $_tag before schema decoding",
@@ -98,7 +101,7 @@ it("refuses early, commits the same command with its private raise, and replays 
     auditCount: 0,
     accepts: ["AuthorizePayout", "SubmitForReview"],
   })
-  const first = run.send(json(early.raw))
+  const first = run.send(json(payout.raw))
   expect(first.stages).toEqual(["Pass", "Pass", "Pass", "Refused"])
   expect(first.after).toEqual(first.before)
   expect(first.decoded).toBeInstanceOf(AuthorizePayout)
@@ -130,6 +133,28 @@ it("refuses early, commits the same command with its private raise, and replays 
   const replay = run.send(json(payout.raw))
   expect(replay.replay).toBe(true)
   expect(replay.after).toEqual(result.after)
+})
+
+it("applies only the declared string checks", () => {
+  const result = invoice().send(json({ ...payout.raw, requestId: "   " }))
+  expect(result.outcome).toBe("Refused")
+  expect(result.decoded).toMatchObject({ requestId: "   ", memo: "Q4 cloud hosting" })
+})
+
+it("stops at the key or receipt check after successful decoding", () => {
+  const run = invoice()
+  run.send(json(submit.raw))
+  run.send(json(payout.raw))
+  for (const [expected, change] of [
+    ["Conflict", { amountCents: 100 }],
+    ["KeyTooLong", { requestId: "x".repeat(1100) }],
+  ] as const) {
+    const result = run.send(json({ ...payout.raw, ...change }))
+    expect(result.outcome).toBe(expected)
+    expect(result.stages).toEqual(["Pass", "Pass", "Pass", "Fail"])
+    expect(result.decoded).toMatchObject(change)
+    expect(result.after).toEqual(result.before)
+  }
 })
 
 it("commits edited values independently of the presets", () => {

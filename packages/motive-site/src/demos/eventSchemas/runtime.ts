@@ -17,15 +17,15 @@ export const presets = [
     label: "Submit for review",
     raw: { _tag: "SubmitForReview", submittedBy: "  maya@acme.co  " },
   },
-  { id: "early", label: "Early payout", raw: payout },
+  { id: "payout", label: "Authorize payout", raw: payout },
+  { id: "missing", label: "Missing _tag", raw: { submittedBy: "maya@acme.co" } },
+  { id: "unknown", label: "Unknown tag", raw: { _tag: "ForcePay" } },
   {
     id: "bad",
     label: "Bad payout",
     raw: { ...payout, amountCents: -50, memo: "   ", releaseAt: "next-tuesday" },
   },
   { id: "private", label: "Spoof RecordAudit", raw: { _tag: "RecordAudit", reason: "manual-override" } },
-  { id: "unknown", label: "Unknown tag", raw: { _tag: "ForcePay" } },
-  { id: "payout", label: "High-value payout", raw: payout },
 ] as const
 
 export function parse(text: string) {
@@ -91,7 +91,10 @@ export function openInvoice() {
       n > stop ? "Skipped" : n < stop ? "Pass" : error ? "Fail" : replay ? "Receipt" : outcome,
     )
     // Only inspect values that made it through the engine's own decoder.
-    const decoded = ack && Effect.runSync(decode(raw))
+    const decoded =
+      ack || error?._tag === "Conflict" || error?._tag === "KeyTooLong"
+        ? Effect.runSync(decode(raw))
+        : undefined
     return { before, after: read(), outcome, stages, decoded, raw, error, replay }
   }
   return { read, send, close }

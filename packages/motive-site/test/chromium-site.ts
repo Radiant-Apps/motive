@@ -6889,6 +6889,7 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
       await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
       await ui.frames()
       await ui.capture(["event-schemas", width + "x" + height, theme, "page"].join("-"), width, height)
+      if (width === 1440) assert((await ui.rect("#defining-events figure")).bottom <= height)
       async function capture(lab: string, state: string) {
         audits.push(await activeAudit(ui, lab))
         assert.deepEqual(
@@ -6910,7 +6911,14 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
           height: extent,
           scale: 1,
         })
-        await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        const header = (await ui.rect(".ms-header")).height
+        const space = height - header
+        if (width === 1440) assert(box.height <= space, name + " height " + box.height)
+        const top =
+          box.height > space && state !== "editor"
+            ? box.bottom - height + 12
+            : box.top - header - Math.max(12, (space - box.height) / 2)
+        await ui.evaluate("window.scrollTo({top:" + top + ",behavior:'instant'})")
         await ui.frames()
         await ui.capture(name + "-viewport", width, height)
       }
@@ -6937,25 +6945,42 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
           ),
         )
       }
-      await tabTo(control(admission, "payout"), admission + " textarea")
+      await tabTo(control(admission, "private"), admission + " textarea")
       await capture(admission, "editor")
       await ui.evaluate(get(admission + " textarea") + ".select()")
       await ui.send("Input.insertText", { text: "{" })
       await ui.wait(get(admission + " textarea") + '.getAttribute("aria-invalid")==="true"')
       await send("edit", ["Fail", "Skipped", "Skipped", "Skipped"])
+      await send("missing", ["Fail", "Skipped", "Skipped", "Skipped"])
+      await capture(admission, "stage1-missing-tag")
       await send("private", ["Pass", "Fail", "Skipped", "Skipped"])
       assert.match(await read(ui, admission), /EventTagMustBelongToChartAlphabet/u)
       await send("bad", ["Pass", "Pass", "Fail", "Skipped"])
       assert.match(await read(ui, admission), /field: amountCents/u)
+      assert.equal((await read(ui, admission)).match(/MalformedEvent/gu)?.length, 1)
       await capture(admission, "malformed")
-      await send("early", ["Pass", "Pass", "Pass", "Refused"])
+      await send("payout", ["Pass", "Pass", "Pass", "Refused"])
       assert.match(await read(ui, admission), /DateTime.Utc.*2026-05-01/u)
+      assert.match(await read(ui, admission), /No rule handles AuthorizePayout while in Draft/u)
       await capture(admission, "refused")
       await send("submit", ["Pass", "Pass", "Pass", "Handled"])
       assert.match(await read(ui, admission), /maya@acme.co/u)
       await send("payout", ["Pass", "Pass", "Pass", "Handled"])
       assert.match(await read(ui, admission + " .ev-summary"), /Scheduled.*seq 2 → 3.*auditCount 1/su)
+      assert.match(
+        await read(ui, admission + ' [data-stage="4"]'),
+        /flaggedLarge: true.*auditCount: 0 → 1/su,
+      )
       await capture(admission, "scheduled")
+      await send("edit", ["Pass", "Pass", "Pass", "Receipt"])
+      assert.match(await read(ui, admission), /original receipt/u)
+      await ui.evaluate(get(admission + " textarea") + ".select()")
+      await ui.send("Input.insertText", {
+        text: await ui.evaluate(get(admission + " textarea") + '.value.replace("125000","125001")'),
+      })
+      await send("edit", ["Pass", "Pass", "Pass", "Fail"])
+      assert.match(await read(ui, admission), /Conflict.*different payout/su)
+      await capture(admission, "conflict")
       await press(ui, control(admission, "reset"))
       assert.match(await read(ui, admission + " .ev-summary"), /Draft.*seq 1.*auditCount 0/su)
       await tabTo(control(routing, "reset"), control(routing, "wire"))
