@@ -2,14 +2,21 @@ import { DateTime, Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { Bench, probe, probes, type Reading } from "./model.js"
+import { Bench, nextPreset, presets, probe, probes, type Reading } from "./model.js"
 import { styles } from "./styles.js"
 
 type UI = SiteView<string>
 const ms = (n: number) => n + " ms"
 const output = ({ call }: Reading) =>
-  typeof call.output === "number" ? "+" + ms(call.output) : DateTime.formatIso(call.output)
+  typeof call.output === "number" ? "+" + ms(call.output) : DateTime.formatIso(call.output).slice(11)
 const eventTag = Schema.Struct({ _tag: Schema.String })
+
+const labels = new Map([
+  ["ChangeDelay", "Change delay"],
+  ["ChangeCutoff", "Change cutoff"],
+  ["ChangeAndRestart", "Change + restart"],
+  ["RestartDeadline", "Restart timer"],
+])
 
 function trace(bench: Bench) {
   return bench.run.trace.map(({ op, step, event, reason, outcome, to }) => {
@@ -18,7 +25,7 @@ function trace(bench: Bench) {
       op === "make"
         ? "Start"
         : Schema.is(eventTag)(event)
-          ? event._tag
+          ? (labels.get(event._tag) ?? event._tag)
           : step
             ? bench.site.tag + ".Done"
             : "Advance"
@@ -67,12 +74,10 @@ function ledger(h: UI, { before, after }: NonNullable<Bench["comparison"]>) {
   return h.div.class("ti-ledger").children(
     h.div.children(h.strong("Restart"), h.strong("Before"), h.strong("After")),
     h.dl(
-      line("Current state", (r) => ms(r.current)),
       line("Captured input", (r) => ms(r.captured)),
       line("Binding output", output),
       line("Deadline", (r) => ms(r.deadline)),
       line("Timer ref", (r) => "gen " + r.generation),
-      line("Step", (r) => "seq " + r.seq),
     ),
   )
 }
@@ -102,7 +107,7 @@ const Capture = Html.component({
     const { mode, site, spent, comparison, now, run } = bench
     const row = bench.read() ?? spent!
     const absolute = mode === "absolute"
-    const drift = row.current !== row.captured
+    const drift = !spent && row.current !== row.captured
     const remaining = row.deadline - now
     const history = trace(bench)
     const button = (command: string, label: string, disabled = !!spent, selected?: boolean) =>
@@ -111,23 +116,14 @@ const Capture = Html.component({
         .attrs({
           type: "button",
           "data-command": command,
+          "data-primary": command === (spent ? "reset" : "restart") ? "true" : undefined,
           "aria-pressed": selected === undefined ? undefined : selected ? "true" : "false",
         })
         .disabled(disabled)
         .on("click", command)
         .children(label)
     const metric = (name: string, value: string, detail: string, changed = false) =>
-      h.div
-        .attr("data-drift", String(changed))
-        .children(
-          h.dt(name),
-          h.dd(
-            name === "Binding output" && absolute
-              ? [h.span(value.slice(0, 10)), h.span(value.slice(10))]
-              : value,
-          ),
-          h.small(detail),
-        )
+      h.div.attr("data-drift", String(changed)).children(h.dt(name), h.dd(value), h.small(detail))
     return h.div
       .class("ti-lab")
       .attrs({ "data-explorable": "timer-inputs", role: "group", "aria-label": title })
@@ -149,87 +145,68 @@ const Capture = Html.component({
               ),
             button("reset", "Reset", false),
           ),
-        h.div.class("ti-evidence").children(
-          spent && h.strong.class("ti-outcome").children(site.tag + ".Done → Expired · Last armed values"),
-          h.dl
-            .class("ti-strip")
-            .attr("data-clock", mode)
-            .children(
-              metric(
-                "Current state",
-                ms(row.current),
-                drift ? "Differs from armed input" : absolute ? "Waiting.cutoffAt" : "Waiting.milliseconds",
-                drift,
-              ),
-              metric("Captured timer input", ms(row.captured), "Captured at seq " + row.call.seq),
-              metric("Binding output", output(row), row.calls + (row.calls === 1 ? " call" : " calls")),
-              metric(
-                "Committed deadline",
-                ms(row.deadline),
-                spent ? "Spent" : remaining <= 0 ? "Due now" : ms(remaining) + " left",
-              ),
-            ),
-          ruler(h, bench, row),
-          h.div
-            .class("ti-equation")
-            .children(
-              h.code(site.tag + " · gen " + row.generation),
-              h.span("Armed at " + ms(row.call.receivedAt)),
-              h.code(
-                absolute
-                  ? "UTC cutoff · " + ms(row.deadline)
-                  : row.call.receivedAt + " + " + row.captured + " = " + ms(row.deadline),
-              ),
-            ),
+        h.div.class("ti-presets").children(
+          h.strong(absolute ? "UTC from epoch" : "Change delay"),
+          presets.map((n) => button("preset:" + n, ms(n), !!spent, row.current === n)),
+          button("both", "Change + restart · " + ms(nextPreset(row.current))),
         ),
-        h.div.class("ti-controls").children(
-          h.div.class("ti-presets").children(
-            h.strong(absolute ? "UTC from epoch" : "Change delay"),
-            (absolute
-              ? now > 400
-                ? [400, 1200, 2400, 3600]
-                : [1200, 2400, 3600]
-              : [600, 1200, 2400, 3600]
-            ).map((n) => button("preset:" + n, (absolute ? "+" : "") + ms(n), !!spent, row.current === n)),
+        h.div
+          .class("ti-evidence")
+          .children(
+            spent &&
+              h.strong.class("ti-outcome").children(site.tag + ".Done → Expired · Last armed values"),
+            h.dl
+              .class("ti-strip")
+              .children(
+                metric(
+                  spent ? "Last waiting state" : "Current state",
+                  ms(row.current),
+                  drift
+                    ? "Differs from armed input"
+                    : absolute
+                      ? "Waiting.cutoffAt"
+                      : "Waiting.milliseconds",
+                  drift,
+                ),
+                metric("Captured timer input", ms(row.captured), "Captured at seq " + row.call.seq),
+                metric(
+                  "Binding output",
+                  output(row),
+                  typeof row.call.output === "number"
+                    ? row.calls + (row.calls === 1 ? " call" : " calls")
+                    : DateTime.formatIso(row.call.output).slice(0, 10) + " UTC",
+                ),
+                metric(
+                  "Committed deadline",
+                  ms(row.deadline),
+                  spent ? "Spent" : remaining <= 0 ? "Due now" : ms(remaining) + " left",
+                ),
+              ),
+            ruler(h, bench, row),
+            h.div
+              .class("ti-equation")
+              .children(
+                h.code(site.tag + " · gen " + row.generation),
+                h.span("Armed at " + ms(row.call.receivedAt)),
+                h.code(
+                  absolute
+                    ? "UTC cutoff · " + ms(row.deadline)
+                    : row.call.receivedAt + " + " + row.captured + " = " + ms(row.deadline),
+                ),
+              ),
           ),
-          h.div.class("ti-editor").children(
-            h.label(
-              absolute ? "Cutoff (ms)" : "Delay (ms)",
-              h.input
-                .attrs({
-                  type: "number",
-                  min: "1",
-                  max: "86400000",
-                  step: "1",
-                  "aria-invalid": bench.valid ? "false" : "true",
-                })
-                .disabled(!!spent)
-                .value(bench.draft)
-                .on("input", ({ value }) => "draft:" + value),
-            ),
+        h.div
+          .class("ti-actions")
+          .children(
+            button("advance", "Advance +400 ms"),
+            button("deadline", remaining <= 0 && !spent ? "Advance 0 ms" : "Advance to deadline"),
+            button("restart", "Restart timer"),
             button(
-              "change",
-              absolute ? "Apply ChangeCutoff" : "Apply ChangeDelay",
-              !!spent || !bench.valid,
+              "fire",
+              comparison ? "Fire retired gen " + comparison.before.generation : "Fire retired ref",
+              !!spent || !comparison,
             ),
-            button("both", "Change + restart", !!spent || !bench.valid),
           ),
-          !bench.valid &&
-            !spent &&
-            h.span.attr("role", "alert").children("Enter a whole number from 1 to 86400000 ms."),
-          h.div
-            .class("ti-actions")
-            .children(
-              button("advance", "Advance +400 ms"),
-              button("deadline", remaining <= 0 && !spent ? "Advance 0 ms" : "Advance to deadline"),
-              button("restart", "Restart timer"),
-              button(
-                "fire",
-                comparison ? "Fire retired gen " + comparison.before.generation : "Fire retired ref",
-                !!spent || !comparison,
-              ),
-            ),
-        ),
         h.div
           .class("ti-trace")
           .children(
@@ -254,11 +231,13 @@ export const captureLab: Explorable = {
   _tag: "Explorable",
   title,
   outcome:
-    "ChangeDelay updates Waiting while the armed input stays fixed. RestartDeadline captures the new input and retires the previous ref.",
+    "Changing the delay leaves the armed input in place. Restarting captures the new input and retires the previous reference.",
   render: (h, key) => Capture(h, { key, props: {} }),
 }
 
-const cases = ["bare", "partial", "invalid", "utc", "duration", "negative"] as const
+const defaults = ["bare", "partial"] as const
+const defects = ["invalid", "utc", "duration", "negative"] as const
+const cases = [...defaults, ...defects] as const
 const diagnosticTitle = "Try a timer input or binding"
 const Contract = Html.component({
   name: "TimerInputContract",
@@ -271,19 +250,34 @@ const Contract = Html.component({
   update: (_, id) => id,
   view(h, id) {
     const { source, result } = probe(id)
-    return h.div
-      .class("ti-lab")
-      .attrs({ "data-explorable": "timer-contract", role: "group", "aria-label": diagnosticTitle })
-      .children(
-        h.div.class("ti-cases").children(
-          cases.map((k) =>
+    const armed = id === "bare" || id === "partial"
+    const row = (label: string, options: readonly (typeof id)[]) =>
+      h.div
+        .class("ti-cases")
+        .attrs({ role: "group", "aria-label": label })
+        .children(
+          h.strong(label),
+          options.map((k) =>
             h.button
               .attrs({ type: "button", "data-command": k, "aria-pressed": id === k ? "true" : "false" })
               .on("click", k)
               .children(probes[k]),
           ),
-        ),
-        h.div.class("ti-probe").attr("role", "status").children(h.code(source), h.code(result)),
+        )
+    return h.div
+      .class("ti-lab")
+      .attrs({ "data-explorable": "timer-contract", role: "group", "aria-label": diagnosticTitle })
+      .children(
+        row("Defaulted input", defaults),
+        row("Runtime defects", defects),
+        h.div
+          .class("ti-probe")
+          .attrs({ role: "status", "data-defect": String(!armed) })
+          .children(
+            h.strong(armed ? "Armed" : id === "invalid" ? "Rolled back" : "Arming failed"),
+            h.code(source),
+            h.code(result),
+          ),
       )
   },
 })

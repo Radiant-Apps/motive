@@ -77,12 +77,14 @@ interface Call {
   readonly seq: number
 }
 
+export const presets = [600, 1200, 2400, 3600]
+export const nextPreset = (current: number) => presets.find((n) => n > current) ?? presets[0]!
+
 export class Bench {
   readonly mode: Mode
   readonly site: typeof IdleDeadline | typeof Cutoff
   readonly calls = new Map<string, Call>()
   run: Run
-  draft = "1200"
   comparison?: { before: Reading; after: Reading }
   spent?: Reading
 
@@ -100,11 +102,6 @@ export class Bench {
 
   get now() {
     return DateTime.toEpochMillis(this.run.now)
-  }
-
-  get valid() {
-    const n = Number(this.draft)
-    return Number.isInteger(n) && n > 0 && n <= 86400000
   }
 
   read() {
@@ -134,32 +131,28 @@ export class Bench {
   dispatch(command: string) {
     const before = this.read()
     if (!before) return
-    if (command.startsWith("draft:")) {
-      this.draft = command.slice(6)
+    const retired = this.comparison?.before
+    delete this.comparison
+    if (command.startsWith("preset:")) {
+      const milliseconds = Number(command.slice(7))
+      if (!presets.includes(milliseconds)) return
+      this.run = Result.getOrThrow(
+        this.run.send(
+          this.mode === "relative"
+            ? ChangeDelay.make({ milliseconds })
+            : ChangeCutoff.make({ cutoffAt: DateTime.makeUnsafe(milliseconds) }),
+        ),
+      )
       return
     }
-    if (command.startsWith("preset:")) {
-      this.draft = command.slice(7)
-      command = "change"
-    }
-    const milliseconds = Number(this.draft)
     switch (command) {
-      case "change":
-        if (!this.valid) return
-        this.run = Result.getOrThrow(
-          this.run.send(
-            this.mode === "relative"
-              ? ChangeDelay.make({ milliseconds })
-              : ChangeCutoff.make({ cutoffAt: DateTime.makeUnsafe(milliseconds) }),
-          ),
-        )
-        break
       case "both":
       case "restart":
-        if (command === "both" && !this.valid) return
         this.run = Result.getOrThrow(
           this.run.send(
-            command === "both" ? ChangeAndRestart.make({ milliseconds }) : RestartDeadline.make({}),
+            command === "both"
+              ? ChangeAndRestart.make({ milliseconds: nextPreset(before.current) })
+              : RestartDeadline.make({}),
           ),
         )
         this.comparison = { before, after: this.read()! }
@@ -172,8 +165,7 @@ export class Bench {
         if (!this.run.snapshot.timers.length) this.spent = before
         break
       case "fire":
-        if (this.comparison)
-          this.run = Result.getOrThrow(this.run.fireTimer(this.site, { ref: this.comparison.before.ref }))
+        if (retired) this.run = Result.getOrThrow(this.run.fireTimer(this.site, { ref: retired.ref }))
         break
     }
   }

@@ -43,8 +43,8 @@ export const styles = `
   .ti-lab .ms-sr-only { white-space: nowrap; }
   .ti-lab * { min-inline-size: 0; overflow-wrap: anywhere; }
   .ti-lab :is(dl,dt,dd) { margin: 0; }
-  .ti-lab :where(code,dd,input,.ti-ticks) { font: 500 13px/1.45 var(--ms-mono); white-space: pre-wrap; font-variant-ligatures: none; }
-  .ti-lab :is(button,input) {
+  .ti-lab :where(code,dd,.ti-ticks) { font: 500 13px/1.45 var(--ms-mono); white-space: pre-wrap; font-variant-ligatures: none; }
+  .ti-lab button {
     min-block-size: 38px; padding: 7px 12px; color: var(--ms-ink); background: var(--ms-surface);
     border: 1px solid var(--ms-ink-muted); border-radius: var(--ms-inner); scroll-margin-block: calc(var(--ms-header) + 16px);
   }
@@ -53,9 +53,9 @@ export const styles = `
   .ti-lab button:disabled { color: var(--ms-ink-muted); border-style: dashed; background: var(--ms-well); opacity: 1; }
   .ti-lab :focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
   .ti-lab button[aria-pressed=true]:enabled { color: var(--ms-canvas); background: var(--ms-ink); border-color: var(--ms-ink); }
-  .ti-lab button[data-command=restart]:enabled { color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent); }
-  .ti-lab button:is([aria-pressed=true],[data-command=restart]):enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .ti-head,.ti-modes,.ti-clock,.ti-key,.ti-equation,.ti-actions,.ti-editor,.ti-presets,.ti-trace > div {
+  .ti-lab button[data-primary=true]:enabled { color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent); }
+  .ti-lab button:is([aria-pressed=true],[data-primary=true]):enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .ti-head,.ti-modes,.ti-clock,.ti-key,.ti-equation,.ti-actions,.ti-presets,.ti-trace > div {
     display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   }
   .ti-head { padding: 12px var(--pad); gap: 12px; }
@@ -71,8 +71,6 @@ export const styles = `
   .ti-strip small,.ti-ticks,.ti-equation,.ti-trace span { font-size: 13px; color: var(--ms-ink-muted); }
   .ti-strip [data-drift=true] { background: var(--ms-warn-soft); outline: 2px dashed var(--ms-warn); outline-offset: -3px; }
   .ti-strip [data-drift=true] :is(small,dd) { color: var(--ms-warn); }
-  .ti-lab [data-clock=absolute] > div:nth-child(3) dd { font-size: 13px; }
-  .ti-strip dd span { display: inline-block; max-inline-size: 100%; }
   .ti-outcome { display: block; padding: 10px var(--pad); border-block-end: 1px solid var(--ms-hairline); }
   .ti-ruler { padding: 22px var(--pad) 10px; }
   .ti-axis { position: relative; margin-inline: 7px; border-block-start: 2px solid var(--ms-ink-muted); }
@@ -89,24 +87,27 @@ export const styles = `
   .ti-key span::before { content: ""; display: inline-block; vertical-align: middle; margin-inline: 2px 8px; }
   .ti-equation { border-block-start: 1px solid var(--ms-hairline); padding: 9px var(--pad); justify-content: space-between; }
   .ti-equation code { color: var(--ms-ink); }
-  .ti-controls { padding: 14px var(--pad); display: grid; gap: 12px; }
-  .ti-presets button { border-radius: 2em; min-block-size: 34px; font-size: 13px; }
+  .ti-presets { padding: 0 var(--pad) 14px; }
+  .ti-presets button[aria-pressed] { border-radius: 2em; min-block-size: 34px; font-size: 13px; }
   .ti-presets strong { margin-inline-end: 6px; }
-  .ti-editor label { display: flex; align-items: center; gap: 10px; }
-  .ti-editor input { background: var(--ms-well); inline-size: 9em; font-size: 15px; padding: 5px 8px; }
-  .ti-actions { border-block-start: 1px solid var(--ms-hairline); padding-block-start: 12px; }
+  .ti-presets button:last-child { margin-inline-start: auto; }
+  .ti-actions { padding: 14px var(--pad); }
   .ti-actions button:last-child { margin-inline-start: auto; }
   .ti-trace,.ti-ledger,.ti-probe { padding: 12px var(--pad); border-block-start: 1px solid var(--ms-hairline); }
   .ti-trace > div { justify-content: space-between; }
   .ti-trace summary { cursor: pointer; min-block-size: 30px; padding-block: 6px; }
-  .ti-trace ol { margin: 0; font: 13px/1.5 var(--ms-mono); }
+  .ti-lab .ti-trace ol { margin: 0; padding-inline: 2ch 1ch; font: 13px/1.5 var(--ms-mono); }
   .ti-trace li + li { margin-block-start: 3px; }
   .ti-ledger > div,.ti-ledger dl > div { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding-block: 6px; border-block-end: 1px solid var(--ms-hairline); }
   .ti-ledger dl > div:last-child { border: 0; }
   .ti-ledger [data-changed=true] dd:last-child { font-weight: 680; }
-  .ti-cases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: var(--pad); }
-  .ti-probe { display: grid; gap: 10px; background: var(--ms-well); border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
-  .ti-probe code:last-child { color: var(--ms-accent); }
+  .ti-cases { display: grid; grid-template-columns: 9em repeat(4, 1fr); gap: 8px; padding: var(--pad); align-items: center; }
+  .ti-cases + .ti-cases { border-block-start: 1px solid var(--ms-hairline); }
+  .ti-cases button { align-self: stretch; }
+  .ti-probe { --result: var(--ms-accent); display: grid; gap: 10px; background: var(--ms-well); border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
+  .ti-probe[data-defect=true] { --result: var(--ms-error); }
+  .ti-probe strong { justify-self: start; border: 1px solid currentColor; border-radius: var(--ms-inner); padding: 2px 8px; }
+  .ti-probe strong,.ti-probe code:last-child { color: var(--result); }
   @container timer-inputs (width < 740px) {
     .ti-strip { grid-template-columns: 1fr 1fr; }
     .ti-strip > div { padding-block: 9px; }
@@ -114,35 +115,40 @@ export const styles = `
     .ti-strip > div:nth-child(n+3) { border-block-start: 1px solid var(--ms-hairline); }
     .ti-head { gap: 8px; }
     .ti-modes { flex-basis: 100%; }
-    .ti-modes button,.ti-editor button,.ti-presets button { flex: 1; }
+    .ti-modes button,.ti-presets button[aria-pressed] { flex: 1; }
     .ti-clock { margin-inline-start: 0; margin-inline-end: auto; }
-    .ti-presets strong,.ti-editor label { flex-basis: 100%; }
-    .ti-editor input { flex: 1; }
+    .ti-presets strong,.ti-presets button:last-child { flex-basis: 100%; }
+    .ti-cases strong { grid-column: 1 / -1; }
     .ti-actions,.ti-cases { display: grid; grid-template-columns: 1fr 1fr; }
     .ti-actions button:last-child { margin-inline-start: 0; }
     .ti-lab button { padding-inline: 5px; font-size: 13px; }
-    .ti-lab .ti-presets button { padding-inline: 3px; font-size: 12px; }
+    .ti-lab .ti-presets button[aria-pressed] { padding-inline: 3px; font-size: 12px; }
     .ti-equation { gap: 4px 8px; }
     .ti-equation code,.ti-trace,.ti-ledger,.ti-ledger dd,.ti-modes button { font-size: 12px; }
-    .ti-ledger > div,.ti-ledger dl > div { gap: 5px; }
+  }
+  @container timer-inputs (width < 420px) {
+    .ti-ledger > div,.ti-ledger dl > div { grid-template-columns: 1fr 1fr; gap: 4px 14px; }
+    .ti-ledger strong:first-child,.ti-ledger dt { grid-column: 1 / -1; }
+    .ti-ledger dt { color: var(--ms-ink-muted); }
+    .ti-lab .ti-strip dd { font-size: 15px; }
   }
   @container timer-inputs (width < 330px) {
     .ti-presets { gap: 4px; }
-    .ti-lab .ti-presets button { padding-inline: 1px; font-variant-numeric: tabular-nums; }
+    .ti-lab .ti-presets button[aria-pressed] { padding-inline: 1px; font-variant-numeric: tabular-nums; }
     .ti-strip :is(dt,small),.ti-key,.ti-clock code { font-size: 12px; }
     .ti-strip > div { padding-inline: 8px; }
     .ti-key { gap: 4px 12px; }
-    .ti-editor button { font-size: 12px; }
     .ti-ticks { font-size: 11px; }
   }
   @media (forced-colors: active) {
     .ms-lesson-article { --ms-accent: CanvasText; --ms-warn: CanvasText; --ms-hairline: CanvasText; --ms-ink: CanvasText; --ms-ink-muted: CanvasText; }
-    .ti-lab :is(button,input),.ti-lab button[data-command=restart]:enabled,.ti-lab button:disabled {
+    .ti-lab button,.ti-lab button[data-primary=true]:enabled,.ti-lab button:disabled {
       forced-color-adjust: none; background: ButtonFace; color: ButtonText; border-color: ButtonText;
     }
     .ti-lab button[aria-pressed=true]:enabled { forced-color-adjust: none; color: Canvas; background: CanvasText; border-color: CanvasText; }
-    .ti-lab button[data-command=restart]:enabled { border: 3px double ButtonText; }
+    .ti-lab button[data-primary=true]:enabled { border: 3px double ButtonText; }
     .ti-lab button:disabled { border-style: dashed; }
+    .ti-probe[data-defect=true] strong { border: 3px double CanvasText; }
     .ti-lab :focus-visible { outline-color: Highlight; }
     .ti-axis .ti-pin,.ti-key span:nth-child(2)::before { forced-color-adjust: none; background: CanvasText; }
     .ti-ledger [data-changed=true] dd:last-child { border-inline-start: 3px solid CanvasText; padding-inline-start: 4px; }

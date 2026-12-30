@@ -16,7 +16,7 @@ const { lesson } = defineLesson({
   title: "Timer inputs",
   pageLayout: "reference",
   examplePrefix: "timer-inputs",
-  deck: "Pass typed state data into `arm()` with `Timer.relative` or `Timer.absolute`, see why later state edits leave an armed deadline untouched, and use `.restart()` to re-capture current state in place.",
+  deck: "Use `arm()` to capture a delay or UTC cutoff from state. Restart the timer to pick up a later edit.",
   summary:
     "Pass a dynamic delay into arm(), update Waiting.milliseconds while armed, and see why .restart() is needed to re-capture it.",
   keywords: [
@@ -50,7 +50,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "The session starts in `Waiting` with a `1200 ms` delay. Change it to `2400 ms` and watch **Current state** pull away from **Captured timer input**. Try advancing to the deadline, then reset and try **Restart timer** first.",
+          text: "Choose **2400 ms**. Compare the current delay with the captured input, then advance to the deadline. Reset and try the same edit with **Restart timer**.",
         },
         captureLab,
         {
@@ -59,15 +59,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "**Patching the state field that `arm()` read does not change the timer that is already running.**",
-        },
-        {
-          _tag: "Paragraph",
-          text: "When `Waiting` enters, Motive runs the `arm` producer once, validates the input against the timer's schema, freezes that input onto the timer row, calls the timer binding, and commits the resulting epoch deadline into the snapshot. Later, if `ChangeDelay` calls `.update(Waiting, ...)`, `Waiting.milliseconds` changes right away, but the armed timer row keeps both its original captured input and its original committed deadline.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Look at the rule table behind that lab.",
+          text: "When the state machine enters `Waiting`, Motive runs the input producer and validates the result against the timer schema. It stores the captured input and the deadline computed from the binding in the snapshot. The update below changes only the delay on `Waiting`.",
         },
         delaySource,
         {
@@ -76,38 +68,41 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "When `RestartDeadline` fires `.restart(IdleDeadline)`, Motive does the whole arming sequence again in place without leaving `Waiting`.",
+          text: "On `RestartDeadline`, Motive restarts the timer without leaving `Waiting`.",
         },
         {
           _tag: "List",
           items: [
             {
-              detail:
-                "It re-evaluates the `arm` producer against the current state and current step `meta`.",
+              detail: "It runs the producer again with the current state and step metadata.",
             },
             {
               detail:
-                "It validates the new input against `IdleDeadline`'s schema and mints a fresh occurrence `ref` (retiring the old generation so any late wake for the previous deadline lands as `Stale · Superseded` without incrementing `seq`).",
+                "It validates the input and assigns a fresh timer reference. A late delivery for the retired reference returns **Stale · Superseded** without advancing the sequence number.",
             },
             {
               detail:
-                "Before commit, the engine calls the `IdleDeadline` binding with the newly captured input and stamps the new committed deadline from the current step's `meta.receivedAt`.",
+                "It calls the binding with the new input and adds the relative delay to the time of this step, `meta.receivedAt`.",
             },
           ],
           ordered: true,
         },
         {
           _tag: "Paragraph",
-          text: "Because actions in a rule chain run in written order, you do not need two separate events when a state edit should take effect immediately. Chain `.update(...)` and `.restart(...)` on the same edge.",
+          text: "**Change + restart** applies the indicated preset and restarts the timer in one step. Chain the two actions in the order you want them to run.",
         },
         chainSource,
         {
           _tag: "Paragraph",
-          text: "`.update(Waiting, ...)` writes the new `milliseconds` first, and `.restart(IdleDeadline)` reads that freshly patched state in the same atomic commit. `Waiting` stays active, `entry()` and `exit()` do not run, and sibling work on `Waiting` is untouched.",
+          text: "The update writes the new delay before the restart reads it. `Waiting` stays active, so its entry and exit actions do not run and sibling work continues.",
         },
         {
           _tag: "Paragraph",
-          text: "Notice also that the `arm` producer does not take `event`. It receives `{ state, meta }` (or you can pass a `Query.gen(...)` / `Query.fn(...)` directly when the input reads an ancestor or mandatory parallel peer). There is no `event` because the exact same producer has to run on initial birth, on transitions from any incoming event, on history restoration, and on `.restart()` later. Storing the delay or cutoff on `Waiting` (or an enclosing ancestor) keeps that input available at every one of those moments.",
+          text: "The producer receives `{ state, meta }`. It has no event argument because it can run on initial entry, history restoration or restart. Store the delay on the owning state or read it from an ancestor with a query.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "A strict query can read a parallel peer only if that peer has already entered. Motive arms each state before entering the next one. Reading a later peer during initial arming can fail with `StrictReadRequiresActiveState`.",
         },
       ],
       headingAlias: "beat-2",
@@ -118,15 +113,11 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Sometimes every visit to `Waiting` uses the same fixed timeout, and an inputless timer is all you need. More often, the deadline depends on the instance, which might supply an idle session timeout from the user's tier, a retry delay computed from the last attempt, or an exact UTC cutoff stored on the state.",
+          text: "An inputless timer takes no data from the state. With `arm(IdleDeadline)`, the binding receives `undefined` as its input. It can still vary the delay by instance using `meta.instanceId`.",
         },
         {
           _tag: "Paragraph",
-          text: "In Motive, you pass that data by giving the timer an Effect `Schema` for its `input`, then handing `arm()` a producer that reads active state.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'If you declare `Timer.relative("IdleDeadline")` with no `input` option, the state machine never passes per-instance data to the timer. You write bare `arm(IdleDeadline)`, and the binding you register in `toLayer` (or `Simulator.make`) supplies a fixed duration for every instance.',
+          text: "This binding chooses a fixed delay of 1600 ms for every session.",
         },
         fixedSource,
         {
@@ -135,16 +126,16 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "That works fine when the duration belongs solely to host configuration. The moment the duration or deadline depends on the state machine's own data, add `{ input }` to `Timer.relative` or `Timer.absolute`.",
+          text: "When the delay or cutoff comes from state, give the timer an input schema and pass a producer to `arm()`. For example, a session can store an idle timeout in milliseconds or a UTC cutoff.",
         },
         typedSource,
         {
           _tag: "Paragraph",
-          text: "The binding keeps runtime wiring separate from state machine logic. In `toLayer`, a timer binding receives `{ input, address, subject, meta, provenance }` where `input` is already decoded to the schema's `Type`. It can return a value directly or an infallible `Effect.Effect<..., never, R>` that reads Effect services (for example a tenant configuration service or a floor/cap policy) without leaking those services into the state machine declaration. Any services the binding reads, plus any codec services on the `input` schema, show up automatically on the Layer returned by `toLayer`.",
+          text: "In `toLayer`, each binding receives `{ input, address, subject, meta, provenance }`. The input has already been decoded. The binding can return a value directly or an infallible Effect that reads services such as tenant configuration. The resulting Layer requires those services and any codec services the input schema needs.",
         },
         {
           _tag: "Paragraph",
-          text: "The difference between the two timer constructors is how the engine turns that binding's return value into a committed epoch deadline.",
+          text: "The timer constructor determines how Motive converts the result into an epoch deadline.",
         },
         {
           _tag: "Table",
@@ -156,22 +147,22 @@ const { lesson } = defineLesson({
           ],
           rows: [
             [
-              "`Timer.relative(name, { input? })`",
-              '`Duration.Input` (millis, `Duration.seconds(...)`, `"2 seconds"`) or infallible `Effect`',
-              "`meta.receivedAt + Duration.toMillis(when)` (must be finite and `>= meta.receivedAt`)",
-              "`DateTime.Utc` throws `RelativeTimerRequiresDuration`. Negative or non-finite durations throw `InvalidTimerDeadline`.",
+              "`Timer.relative`",
+              '`Duration.Input` (such as `1600` or `"2 seconds"`) or an infallible Effect.',
+              "`meta.receivedAt + Duration.toMillis(when)`.",
+              "`DateTime.Utc` throws `RelativeTimerRequiresDuration`. A non-finite deadline or one earlier than `meta.receivedAt` throws `InvalidTimerDeadline`.",
             ],
             [
-              "`Timer.absolute(name, { input? })`",
-              "`DateTime.Utc` or infallible `Effect`",
-              "`DateTime.toEpochMillis(when)` directly (a past UTC instant is accepted and becomes immediately due)",
-              "`Duration.Input` throws `AbsoluteTimerRequiresUTC`",
+              "`Timer.absolute`",
+              "`DateTime.Utc` or an infallible Effect.",
+              "`DateTime.toEpochMillis(when)`. A past instant is immediately due.",
+              "`Duration.Input` throws `AbsoluteTimerRequiresUTC`.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "In `Simulator.make(SessionChart, { timers: { ... } })`, bindings are synchronous. Pass either a constant (`1600` or a `DateTime.Utc`) or a pure callback that receives `{ input, address, subject, meta }`. In `toLayer`, bindings are always functions (returning a value or an infallible `Effect`).",
+          text: "In `Simulator.make`, bindings are synchronous. Supply a constant or a pure callback that receives `{ input, address, subject, meta }`. In `toLayer`, always supply a function.",
         },
       ],
       headingAlias: "beat-1",
@@ -182,95 +173,98 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Putting the lifecycle together, a singular timer's `arm` producer and binding run only at specific points.",
+          text: "For a singular timer, Motive captures input and runs the binding at three points.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "On state entry, right after `entry()` actions.",
+              lead: "On entry.",
               detail:
-                "Within a microstep, Motive installs the state's data, spawns children and opens `.each` families, runs `entry()` actions, and then arms singular timers. If an `entry().update(...)` computes or normalizes a field on `Waiting`, `arm(IdleDeadline, ...)` sees the post-`entry()` value. (If `entry()` itself calls `.cancel(IdleDeadline)` or `.restart(IdleDeadline)`, Motive honors that action instead of arming a second time.)",
+                "The producer sees any changes made by entry actions. If an entry action cancels or restarts the timer, Motive skips the automatic arm.",
             },
             {
-              lead: "On `.restart(Timer)`.",
+              lead: "On restart.",
               detail:
-                "Motive re-runs the `arm` producer against current state (including any earlier `.update(...)` in the same chain), calls the binding, and commits a new `ref` and deadline. This works while the timer is still running, after `.cancel(Timer)`, and even inside `on(Timer.Done).restart(Timer)` after it has fired.",
+                "The producer sees earlier updates in the same step. You can restart a running or canceled timer, or restart it in its own completion handler.",
             },
             {
-              lead: "On `.reenter()`.",
-              detail:
-                "Exiting `Waiting` cancels the old timer. Entering `Waiting` again arms a fresh one with newly captured input.",
+              lead: "On reentry.",
+              detail: "Exiting cancels the old timer. Entering again captures fresh input.",
             },
           ],
           ordered: false,
         },
         {
           _tag: "Paragraph",
-          text: "Just as important is when the producer and binding do **not** run.",
+          text: "Two operations keep the original input and deadline.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "Never on `.update(...)` alone.",
-              detail:
-                "Patching `Waiting` or an ancestor leaves the armed timer's captured input and committed deadline alone.",
+              lead: "A state update alone.",
+              detail: "Changing the owner or an ancestor leaves the armed timer untouched.",
             },
             {
-              lead: "Never on durable crash recovery.",
+              lead: "Durable crash recovery.",
               detail:
-                "Once a step commits, the snapshot holds both the captured input and the resolved epoch deadline. Recovering a crashed runner (or calling `run.crash()` in the simulator) resumes waiting for that original committed deadline without re-running the binding from the recovery clock. `Simulator.fromSnapshot(...)` starts a fresh virtual simulation from `startAt` and re-evaluates timer bindings against the saved inputs.",
-            },
-            {
-              lead: "One nuance with `.each` timer families.",
-              detail:
-                "`.restart(Timer)` on a singular timer re-evaluates the `arm` producer against current state. On an open `.each` timer family, `.restart(Family, selector)` keeps that member's **originally captured input** and only mints a fresh `ref` and re-calls the binding from the current clock. If a keyed family member needs a different input, remove its key and re-add it (or include the deadline version in the key itself).",
+                "The runner resumes from the committed snapshot without calling the binding again. The simulator models this with `run.crash()`.",
             },
           ],
           ordered: false,
         },
         {
           _tag: "Paragraph",
-          text: "If a timer input producer throws or returns a value that fails the input schema (for instance, `0` when the schema checks `Schema.isGreaterThan(0)`), the whole macrostep rolls back. Earlier `.update(...)` patches in that step are discarded, the prior snapshot and `seq` stand, and the previous timer keeps running. In `Simulator`, `send(...)` returns `Result.fail(...)`. In `StatechartEngine`, an awaited send fails with `StepDefect`.",
+          text: "`Simulator.fromSnapshot()` starts a new simulation. It runs the bindings again with the saved inputs and the new starting clock.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Restarting a member of an `.each` timer family keeps its **original input**. Motive gives the member a new reference and calls the binding again. To change the input, remove the key and add it back.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "If the producer throws or its result fails validation, the whole step rolls back. Earlier updates are discarded, the sequence number stays put and the previous timer keeps running. A simulator send returns a failed result. An awaited engine send fails with `StepDefect`.",
         },
       ],
     },
     {
       id: "defaults-and-diagnostics",
-      heading: "Defaulted fields, inputless timers, and diagnostics",
+      heading: "Defaulted and inputless timer inputs",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "How `arm()` handles the second argument depends on the shape of the timer's `input` schema.",
+          text: "Can you omit the producer from `arm()`? Check the timer declaration.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "No `input` option on the timer.",
-              detail:
-                "Omit the producer (`arm(IdleDeadline)`). Passing any producer, even `() => ({})` or `() => undefined`, fails both TypeScript and state machine assembly with `InputlessMountCannotTakeProducer`.",
+              lead: "No input schema.",
+              detail: "Omit the producer. Even a function that returns an empty object is rejected.",
             },
             {
-              lead: "`Schema.Struct` with required fields.",
-              detail:
-                "Pass a producer returning every required field. Omitting the producer fails TypeScript with `MountNeedsInput`. Excess keys or wrong field types fail TypeScript with `ExactConstructorInputRequired`.",
+              lead: "A struct with required fields.",
+              detail: "Supply every required field. You can leave out optional and defaulted fields.",
             },
             {
-              lead: "`Schema.Struct` where every field has a constructor default or is optional.",
+              lead: "A struct with no required fields.",
               detail:
-                "You can omit defaulted fields inside a producer (`arm(IdleDeadline, () => ({}))` or overriding only the fields you care about), and on a `Schema.Struct` where **all** fields are defaulted or optional, bare `arm(IdleDeadline)` also compiles and runs cleanly. Motive passes `{}` into the struct's constructor so every `Schema.withConstructorDefault(...)` fills in at arming time.",
+                "You can omit the producer entirely. Motive constructs the input from an empty object and fills in defaults when it arms the timer.",
             },
             {
-              lead: "Non-struct scalar schema with a constructor default.",
+              lead: "A scalar with a constructor default.",
               detail:
-                "If you declare `input: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(1200)))` directly without wrapping it in a `Schema.Struct`, TypeScript checks whether `{}` fits the constructor input. Since `{}` is not `number | undefined`, bare `arm(T)` fails with `MountNeedsInput`. Either wrap the field in `Schema.Struct(...)` or pass an explicit producer such as `arm(T, () => undefined)`.",
+                "A default on `Schema.Int` still requires a number as constructor input. Pass `arm(T, () => 1200)` or wrap the number in a struct with a defaulted field.",
             },
           ],
           ordered: false,
         },
         defaultsSource,
+        {
+          _tag: "Paragraph",
+          text: "Compare **Bare arm** with **Partial override**. Both capture 1200 ms, but the override changes the label. Then try a **Delay of 0 ms** to see the previous deadline survive a rejected restart, or test a binding that returns the wrong kind of value.",
+        },
         contractLab,
         {
           _tag: "Subheading",
@@ -283,12 +277,12 @@ const { lesson } = defineLesson({
             [
               "`MountNeedsInput`",
               "TypeScript reports this when `arm(T)` omits its producer on a timer whose input schema has required fields (or a non-struct defaulted scalar).",
-              "Pass a producer `arm(T, ({ state }) => ...)` or `Query.gen(...)`, or give every field in a `Schema.Struct` a default.",
+              "Pass a producer that supplies the required input, or make every struct field optional or defaulted.",
             ],
             [
               "`InputlessMountCannotTakeProducer`",
               "TypeScript and assembly reject `arm(T, producer)` for a timer declared without `{ input }`.",
-              "Remove the producer argument, or declare `{ input: ... }` on `Timer.relative` / `Timer.absolute`.",
+              "Remove the producer or declare an input schema on the timer.",
             ],
             [
               "`ExactConstructorInputRequired`",
@@ -298,22 +292,22 @@ const { lesson } = defineLesson({
             [
               "`MissingTimerBinding`",
               "TypeScript requires a handler for a mounted timer's definition tag. Registration checks for it too. In `Simulator.make`, a missing binding raises `SimulatorDefect` at arming.",
-              "Add the timer's definition tag under `timers: { [tag]: ... }`.",
+              "Add a binding under the timer's definition tag in `timers`.",
             ],
             [
               "`RelativeTimerRequiresDuration`",
               "When resolving the deadline, a `Timer.relative` binding returned a `DateTime.Utc` instead of a `Duration.Input`.",
-              "Return a `Duration.Input` (such as `Duration.millis(...)` or a number), or declare the timer with `Timer.absolute`.",
+              "Return a duration such as `1200`, or use `Timer.absolute`.",
             ],
             [
               "`AbsoluteTimerRequiresUTC`",
               "When resolving the deadline, a `Timer.absolute` binding returned a `Duration.Input` instead of a `DateTime.Utc`.",
-              "Return a `DateTime.Utc` (for example `DateTime.makeUnsafe(...)`), or declare the timer with `Timer.relative`.",
+              "Return a UTC instant such as `DateTime.makeUnsafe(1200)`, or use `Timer.relative`.",
             ],
             [
               "`InvalidTimerDeadline`",
-              "When resolving the deadline, a `Timer.relative` binding returned a negative or non-finite duration.",
-              "Clamp or validate relative durations so `Duration.toMillis(when)` is finite and `>= 0`.",
+              "The computed relative deadline is non-finite or earlier than `meta.receivedAt`.",
+              "Validate the delay before conversion. Effect converts numeric `NaN` to zero, so it can yield an immediately due timer.",
             ],
           ],
         },
