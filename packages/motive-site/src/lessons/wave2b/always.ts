@@ -45,11 +45,11 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-1",
-          text: "Sometimes a state finishes its setup the moment it enters and has no external event to wait for. Instead of making callers send a synthetic follow-up command, give that state an `always` rule.",
+          text: "When a state finishes its setup on entry with no external event to wait for, give it an `always` rule instead of making callers send a synthetic follow-up.",
         },
         {
           _tag: "Paragraph",
-          text: "In the checkout state machine below, sending `Begin` enters `Preparing`. From there, `always` rules carry the instance through `Validating` and into `Ready` inside the same [macrostep](/docs/understand/macrostep), so subscribers never see the transient steps in between.",
+          text: "In the checkout state machine below, sending `Begin` enters `Preparing`, and `always` rules move through `Validating` into `Ready` inside the same [macrostep](/docs/understand/macrostep) without exposing transient stops.",
         },
         checkoutLab,
         {
