@@ -77,7 +77,15 @@ function literal(value: string) {
 it("derives the entire source catalog verbatim from the compiled chart modules", async () => {
   const folder = join(root, "charts")
   const files = readdirSync(folder).sort()
-  expect(files).toEqual(["overview01.ts", ...programs.map((p) => p.key + ".ts")].sort())
+  expect(files).toEqual(
+    [
+      "overview01.ts",
+      "provider01.ts",
+      "provider02.ts",
+      "provider03.ts",
+      ...programs.map((p) => p.key + ".ts"),
+    ].sort(),
+  )
   const header = "// Generated from charts by wave2d.test.ts --update.\n"
   const overview =
     header +
@@ -127,6 +135,9 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "durable-publication-with-resource-output-01",
     "durable-publication-with-resource-output-02",
     "durable-publication-with-resource-output-03",
+    "providers-and-requirement-closure-01",
+    "providers-and-requirement-closure-02",
+    "providers-and-requirement-closure-03",
     "delegating-resource-authority-with-attenuation-01",
     "delegating-resource-authority-with-attenuation-02",
     "delegating-resource-authority-with-attenuation-03",
@@ -231,7 +242,9 @@ it.each(["typescript-ts6", "typescript"])(
   (compiler) => {
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2d-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
-    const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
+    const files = new Map(
+      wave2dLessons.flatMap(({ examples }) => examples.map((e) => [e.id + ".ts", e.sourceCode] as const)),
+    )
     for (const { lesson } of [
       ...wave2dLessons,
       recursiveOverview,
@@ -246,7 +259,7 @@ it.each(["typescript-ts6", "typescript"])(
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
-    expect(files.size).toBeGreaterThanOrEqual(52)
+    expect(files.size).toBeGreaterThanOrEqual(56)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     // Execute the same files once to catch ordering errors that types cannot detect.
     if (compiler === "typescript") {

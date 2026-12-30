@@ -87,10 +87,28 @@ for (const pool of pools)
       })
     }
 
-it("publishes the four anchors and lint-clean examples around two embedded labs", () => {
+it("preserves the original fragments and standalone Playground programs", () => {
   const { lesson, examples } = providersAndRequirementClosure
+  expect(
+    lesson.proseSections.flatMap(({ blocks }) =>
+      blocks.flatMap((block) => (block._tag === "Subheading" && block.id ? [block.id] : [])),
+    ),
+  ).toEqual(["beat-1", "beat-2", "beat-3"])
+  expect(examples.map((example) => example.id)).toEqual([
+    "providers-and-requirement-closure-01",
+    "providers-and-requirement-closure-02",
+    "providers-and-requirement-closure-03",
+  ])
+  for (const example of examples) {
+    expect(example.beatId).toBeUndefined()
+    expect(example.lessonId).toBe(lesson.id)
+    expect(example.chart).toBeDefined()
+  }
+})
+
+it("publishes the four anchors and lint-clean examples around two embedded labs", () => {
+  const { lesson } = providersAndRequirementClosure
   expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
-  expect(examples).toEqual([])
   expect(lesson.proseSections.map((s) => s.id)).toEqual([
     "provider-boundary",
     "open-requirements-and-root-start",

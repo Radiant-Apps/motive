@@ -1,5 +1,9 @@
 import { claimLab, placementLab } from "../../demos/providerClosure/Explorables.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { preview } from "./charts/provider01.js"
+import { chart as host } from "./charts/provider02.js"
+import { chart as application } from "./charts/provider03.js"
+import { sources } from "./sources.js"
 
 const prompt = `const ModelPool = Resource.make("ModelPool", {
   key: Schema.String,
@@ -32,7 +36,7 @@ class PromptWorker extends State.Atomic<PromptWorker>()("PromptWorker") {
 
 export const PromptWorkerChart = Statechart.make(PromptWorker)`
 
-export const providersAndRequirementClosure = defineLesson({
+const { lesson } = defineLesson({
   id: "resource-boundaries/providers-and-requirement-closure",
   title: "Providers and Requirement Closure",
   examplePrefix: "providers-and-requirement-closure",
@@ -183,6 +187,7 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
       id: "open-requirements-and-root-start",
       heading: "What happens when you assemble, register, or start an open state machine",
       blocks: [
+        { _tag: "Subheading", id: "beat-1", text: "Unclosed requirements fail at startup" },
         {
           _tag: "Paragraph",
           text: "Leaving a requirement `Unresolved` is completely normal for a reusable child state machine. Suppose `PromptWorker` invokes `CompletePrompt` with `ModelPool.Input` and mounts no provider of its own:",
@@ -252,6 +257,7 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
             },
           ],
         },
+        { _tag: "Subheading", id: "beat-2", text: "Disambiguate multiple providers with .bind()" },
         {
           _tag: "Paragraph",
           text: "When a parent spawns `PromptWorkerChart`, it **must** bind `PromptWorkerChart.WorkerCompletion` with `.bind(...)`. Omitting it fails TypeScript and assembly with `ChildResourceSlotMustBeBound`. You have two options at the `spawn` site:",
@@ -382,6 +388,7 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
   },
 })`,
         },
+        { _tag: "Subheading", id: "beat-3", text: "Authorize by actual claimant across roots" },
         {
           _tag: "List",
           ordered: false,
@@ -433,3 +440,24 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
     },
   ],
 })
+
+// Keep existing Playground links independent of the embedded labs.
+export const providersAndRequirementClosure: PublishedLesson = {
+  lesson,
+  examples: (
+    [
+      ["01", "Unclosed requirements fail at startup", preview, sources.provider01],
+      ["02", "Disambiguate multiple providers with .bind()", host, sources.provider02],
+      ["03", "Authorize by actual claimant across roots", application, sources.provider03],
+    ] as const
+  ).map(([number, title, chart, sourceCode]) => ({
+    id: "providers-and-requirement-closure-" + number,
+    lessonId: lesson.id,
+    title: lesson.title + " · " + title,
+    summary: lesson.summary,
+    filename: "providers-and-requirement-closure.ts",
+    mode: "browser",
+    chart,
+    sourceCode,
+  })),
+}

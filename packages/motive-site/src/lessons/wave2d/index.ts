@@ -26,7 +26,7 @@ const labs = {
   ...expiry,
 }
 type Step = {
-  readonly program: keyof typeof sources
+  readonly program: keyof typeof labs
   readonly title: string
   readonly body: string
   readonly focus: readonly string[]
