@@ -409,7 +409,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&
-            lesson.id === "run-and-observe/engines" &&
+            (lesson.id === "run-and-observe/engines" || lesson.id === "completion-and-history/done") &&
             catalog.playgroundExamples.some((e) => e.lessonId === lesson.id && e.sourceCode.includes(code))
           )
             continue

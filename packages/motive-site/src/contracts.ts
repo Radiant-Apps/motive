@@ -55,6 +55,8 @@ export interface TelemetryEntry {
 
 export interface Explorable {
   readonly _tag: "Explorable"
+  /** Fragment targets on controls rendered inside this panel. */
+  readonly anchors?: readonly string[]
   readonly title: string
   readonly outcome: string
   readonly render: <Msg>(view: SiteView<Msg>, key: string) => View.Content<Msg>

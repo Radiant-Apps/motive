@@ -126,6 +126,19 @@ it("publishes verified lesson companions and the complete deployment reference",
     }
   }
 
+  const done = catalog.getLesson("completion-and-history/done")!
+  expect(done).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  expect(done.proseSections.map((section) => section.id)).toEqual([
+    "who-finished",
+    "consume-completion",
+    "completion-checks",
+  ])
+  expect(
+    done.proseSections.map(
+      (section) => section.blocks.filter((block) => block._tag === "Explorable").length,
+    ),
+  ).toEqual([1, 1, 0])
+
   const deployment = catalog.getLesson("deployment/overview")!
   const deploymentText = deployment.proseSections
     .flatMap((section) =>

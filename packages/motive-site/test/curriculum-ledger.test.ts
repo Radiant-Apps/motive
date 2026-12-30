@@ -54,7 +54,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["data-and-queries/query-option", 0],
   ["data-and-queries/query-fn", 0],
   ["data-and-queries/composing-queries", 0],
-  ["completion-and-history/done", 3],
+  ["completion-and-history/done", 0],
   ["completion-and-history/error", 3],
   ["completion-and-history/shallow-history", 2],
   ["completion-and-history/deep-history", 2],
@@ -210,7 +210,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "data-and-queries/data-and-facets" ||
+          id === "time/timers-and-arm" ||
+          id === "completion-and-history/done"
+            ? 3
+            : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),

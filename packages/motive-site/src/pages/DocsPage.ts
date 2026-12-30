@@ -58,6 +58,7 @@ function blockView<Msg>(
     if (
       lessonId === "child-charts/child-mail-and-send" ||
       lessonId === "child-charts/child-emissions" ||
+      lessonId === "completion-and-history/done" ||
       lessonId === "recursive-systems/statechart-contract" ||
       lessonId === "time/timers-and-arm" ||
       lessonId === "operations/overview" ||

@@ -25,7 +25,8 @@ import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/ca
 import { program, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import * as report from "../src/lessons/wave2a/charts/reportTerminal.js"
 import * as keep from "../src/lessons/wave2a/charts/reportAlternate.js"
-import * as archive from "../src/lessons/wave2a/charts/reportNested.js"
+import { missingHandler, openReports } from "../src/demos/done/runtime.js"
+import { sources } from "../src/lessons/wave2a/sources.js"
 import * as job from "../src/lessons/wave2a/charts/jobTerminal.js"
 import * as recover from "../src/lessons/wave2a/charts/jobNested.js"
 import * as escalate from "../src/lessons/wave2a/charts/jobAlternate.js"
@@ -77,7 +78,10 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from(
-        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        {
+          length:
+            id === "data-and-queries/data-and-facets" || id === "completion-and-history/done" ? 3 : count,
+        },
         (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
       ),
     ),
@@ -132,7 +136,8 @@ for (const [experiment, id, title, count, solutions] of inventory) {
         id === "data-and-queries/queries" ||
         id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
-        id === "data-and-queries/composing-queries",
+        id === "data-and-queries/composing-queries" ||
+        id === "completion-and-history/done",
     )
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
@@ -240,11 +245,51 @@ it("moves each region independently without changing the immediate region values
   expect(run.dispatch("Refund").activePaths).toEqual(initial.activePaths)
 })
 
-it("separates atomic labels from results on both running roots", () => {
-  const completed = runtime("done-01").dispatch("Finish")
-  expect(completed.activePaths).toEqual(["", "Completed"])
-  expect(valueOf(completed, "Status")).toBe("Running")
-  expect(valueOf(completed, "Report.value")).toBe("None")
+it("compares both Report boundaries on a second send without advancing either sequence", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dispatch = yield* openReports(["atomic", "terminal"])
+        const initial = yield* dispatch(false)
+        expect(initial.map((s) => s.seq)).toEqual([1, 1])
+        const first = yield* dispatch(true)
+        for (const report of first)
+          expect(report).toMatchObject({
+            seq: 2,
+            configuration: ["", "Completed"],
+            entry: { outcome: "Step" },
+            last: { outcome: "Handled" },
+          })
+        const [atomic, terminal] = yield* dispatch(true)
+        expect(atomic).toMatchObject({
+          seq: 2,
+          status: "Running",
+          value: undefined,
+          leaf: undefined,
+          entry: { outcome: "Unhandled", step: { outcome: "Refused", committed: false, microsteps: 0 } },
+          last: { outcome: "Refused" },
+        })
+        expect(terminal).toMatchObject({
+          seq: 2,
+          status: "Done",
+          value: "Q4 summary",
+          leaf: "Q4 summary",
+          entry: { outcome: "AlreadyTerminal", step: { committed: false, microsteps: 0 } },
+          last: {
+            failure: {
+              _tag: "InstanceEnded",
+              chartName: "Report",
+              instanceId: "report-q4",
+              status: "done",
+            },
+          },
+        })
+      }),
+    ),
+  )
+})
+
+it("keeps an atomic failure label running", () => {
   const failed = runtime("error-01").dispatch("FailJob")
   expect(failed.activePaths).toEqual(["", "Failed"])
   expect(valueOf(failed, "Status")).toBe("Running")
@@ -273,20 +318,56 @@ it("keeps both terminal values and declines a second Finish in the simulator and
   expect(rejected._tag).toBe("InstanceEnded")
 })
 
-it("consumes Publishing completion with and without a target on the same Finish", () => {
+it("keeps the nested microsteps inside a single commit in all three dispositions", async () => {
   expect(issues(keep.ReportChart)).toEqual([])
-  const run = runtime("done-03")
-  const archived = run.dispatch("Finish")
-  expect(archived.activePaths).toEqual(["", "Archived"])
-  expect(valueOf(archived, "Archived.summary")).toBe("Q4 summary")
-  expect(valueOf(archived, "Status")).toBe("Running")
-  const kept = run.dispatch("keep")
-  expect(kept.activePaths).toEqual(["", "Publishing", "Publishing.Completed"])
-  expect(valueOf(kept, "Status")).toBe("Running")
-  expect(valueOf(kept, "Completed.value")).toBe("Q4 summary")
-  expect(kept.seq).toBe(archived.seq)
-  expect(destinationOf(kept.trace.at(-1))).toBe(keep.ReportChart)
-  expect(destinationOf(run.dispatch("archive").trace.at(-1))).toBe(archive.ReportChart)
+  expect(missingHandler()).toEqual({
+    _tag: "StateCompletionNeedsHandler",
+    path: "Publishing",
+    detail: "Publishing.Done",
+  })
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dispatch = yield* openReports(["archive", "keep", "cascade"])
+        const first = yield* dispatch(true)
+        const second = yield* dispatch(true)
+        for (const [i, s] of first.entries()) {
+          expect(s).toMatchObject({ initial: 1, seq: 2, leaf: "Q4 summary", last: { outcome: "Handled" } })
+          expect(s.steps![0]).toEqual({
+            trigger: "Finish",
+            exits: ["Publishing.Drafting"],
+            entries: [{ name: "Publishing.Completed", retained: i === 1 }],
+          })
+          expect(s.steps![1]).toMatchObject({
+            trigger: "Publishing.Done",
+            exits: i === 1 ? [] : ["Publishing.Completed", "Publishing"],
+            entries: i === 1 ? [] : [{ name: "Archived", retained: true }],
+          })
+          expect(second[i]).toMatchObject({
+            seq: 2,
+            steps: s.steps,
+            last: { outcome: i === 2 ? "InstanceEnded" : "Refused" },
+          })
+        }
+        expect(first[0]).toMatchObject({
+          configuration: ["", "Archived"],
+          status: "Running",
+          value: undefined,
+        })
+        expect(first[1]).toMatchObject({
+          configuration: ["", "Publishing", "Publishing.Completed"],
+          status: "Running",
+          value: undefined,
+        })
+        expect(first[2]).toMatchObject({
+          configuration: ["", "Archived"],
+          status: "Done",
+          value: "Q4 summary",
+        })
+        expect(first[2]!.steps![2]).toMatchObject({ trigger: "terminal", exits: ["Archived", "Report"] })
+      }),
+    ),
+  )
 })
 
 it("reports uncovered nested success and failure even when their owner has no other rules", () => {
@@ -521,6 +602,11 @@ it.each([
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename: name } = block
+          if (lesson.id === "completion-and-history/done") {
+            if (!examples.some(({ sourceCode }) => sourceCode.includes(block.code)))
+              throw new Error("Done excerpt missing from the compiled Report programs")
+            continue
+          }
           const partial = lesson.id === "data-and-queries/queries" && name === "packing-queries.ts"
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || (files.has(name) && !partial))
             throw new Error("Invalid or duplicate prose filename " + name)
@@ -553,7 +639,7 @@ it.each([
                 witnesses.push({ name, line: index + 2, state: "Packing", diagnostic, code: unchecked })
             }
           }
-          if (name === "publishing-in-place.ts" || name === "escalate-attempt.ts") {
+          if (name === "escalate-attempt.ts") {
             const lines = code.split("\n")
             const handler = lines.findIndex((line) => line.includes("[on(State."))
             if (handler < 0) throw new Error("Missing completion handler in " + name)
@@ -561,14 +647,29 @@ it.each([
             witnesses.push({
               name,
               line: lines.findIndex((line) => line.includes("Statechart.make(")) + 1,
-              state: name === "publishing-in-place.ts" ? "Publishing.Done" : "Attempt.Error",
+              state: "Attempt.Error",
               diagnostic: "StateCompletionNeedsHandler",
               code: lines.join("\n"),
             })
           }
         }
     }
-    expect(files.size).toBe(29)
+    expect(files.size).toBe(28)
+    for (const [name, code] of Object.entries({
+      reportAlternate: sources.reportAlternate,
+      reportCascade: sources.reportCascade,
+      reportOmitted: sources.reportOmitted,
+    })) {
+      write(name + ".ts", code)
+    }
+    const omitted = sources.reportOmitted.replace("@ts-expect-error ", "")
+    witnesses.push({
+      name: "reportOmitted.ts",
+      line: omitted.split("\n").findIndex((line) => line.includes("Statechart.make(")) + 1,
+      state: "Publishing.Done",
+      diagnostic: "StateCompletionNeedsHandler",
+      code: omitted,
+    })
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())

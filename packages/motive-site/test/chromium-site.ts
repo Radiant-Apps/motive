@@ -8794,6 +8794,138 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, links }
   },
+  async doneLab({ ui, chrome }) {
+    const path = "/docs/completion-and-history/done"
+    const boundary = "#who-finished [data-explorable=done-boundary]"
+    const nested = "#consume-completion [data-explorable=done-nested]"
+    const samples: Array<
+      ReturnType<typeof measure> & { file: string; theme: string; state: string; evidence: string }
+    > = []
+    const click = async (lab: string, command: string, expected: string) => {
+      await press(ui, lab + " [data-command=" + command + "]")
+      await ui.wait(
+        get(lab + ' [aria-busy="false"] [role=status]') +
+          "?.textContent.includes(" +
+          JSON.stringify(expected) +
+          ")",
+      )
+      await ui.frames()
+    }
+    const code = (lab: string) =>
+      ui.evaluate(all(lab + " [data-highlight] .ms-source") + ".map(el=>el.textContent).join(' ')")
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        const name = "done-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.wait(get(nested + " #beat-3") + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(
+          await ui.evaluate(
+            all("article .ms-eyebrow, article .ms-exercises, article .ms-lesson-beats") + ".length",
+          ),
+          0,
+        )
+        assert.equal(await ui.evaluate(get("article") + ".textContent.includes('\\u2014')"), false)
+        assert.equal(await read(ui, boundary + " .dn-send code"), "seq: 1")
+        const capture = async (lab: string, state: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.evaluate(
+            'window.scrollBy({top:-document.querySelector("header").getBoundingClientRect().height-12,behavior:"instant"})',
+          )
+          await ui.frames()
+          const stats = await activeAudit(ui, "article")
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".dn-lab, .dn-lab *, article .ms-code-scroll") +
+                ".filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
+            ),
+            [],
+          )
+          const file = name + "-" + state
+          await ui.capture(file, width, height)
+          samples.push({ file, theme, state, ...stats, evidence: await read(ui, lab + " [role=status]") })
+        }
+        await click(boundary, "finish", "Handled")
+        await click(boundary, "finish", "Refused")
+        assert.match(await read(ui, boundary + " .dn-verdict"), /Refused.*Unhandled.*Refused/u)
+        assert.match(await code(boundary), /State.Atomic<Completed>/u)
+        await click(boundary, "terminal", "AlreadyTerminal")
+        await click(boundary, "finish", "AlreadyTerminal")
+        assert.match(await code(boundary), /Q4 summary.*State.Done<Completed>/u)
+        assert.match(
+          await read(ui, boundary + " .dn-verdict"),
+          /committed: false.*microsteps: 0.*InstanceEnded.*report-q4.*status: "done"/u,
+        )
+        assert.equal(await read(ui, boundary + " .dn-send code"), "seq: 2")
+        assert.equal(await read(ui, boundary + " [data-command=finish]:enabled"), "Send Finish again")
+        await capture(boundary, "terminal")
+        await click(nested, "finish", "Inside commit #2")
+        assert.match(
+          await read(ui, nested + " .dn-trace"),
+          /seq: 1 → 2.*Finish.*Publishing.CompletedTransient.*Publishing.Done.*Archived/u,
+        )
+        assert.match(await code(nested), /summary: event.value/u)
+        await capture(nested, "archive")
+        // Keep the sticky header at the top of the full-page capture.
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await click(nested, "keep", "Retained")
+        assert.match(await code(nested), /on\(State.done\(this\)\)\]/u)
+        await click(nested, "finish", "Refused")
+        await click(nested, "cascade", "InstanceEnded")
+        assert.match(await read(ui, nested + " .dn-trace"), /Transient.*Publishing.Done.*terminal/u)
+        assert.match(await code(nested), /State.Done<Archived>/u)
+        await activeAudit(ui, nested)
+        await click(nested, "omit", "StateCompletionNeedsHandler")
+        assert.match(
+          await read(ui, nested + " .dn-issue"),
+          /path: "Publishing".*detail: "Publishing.Done"/u,
+        )
+        assert.equal(await ui.evaluate(get(nested + " [data-command=finish]") + " === null"), true)
+        await capture(nested, "omit")
+        await click(nested, "reset", "Drafting")
+        assert.equal(await read(ui, nested + " .dn-send code"), "seq: 1")
+      }
+    }
+    await ui.viewport(1440, 900, "light")
+    for (const id of ["done-01", "done-02", "done-03"]) {
+      const anchor = "beat-" + id.at(-1)
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      await ui.wait(get('a[href="' + path + "#" + anchor + '"]') + " !== null")
+      await chrome.navigate(path + "#" + anchor)
+      await ui.wait(get("#" + anchor) + "?.ariaPressed === 'true'")
+      await ui.frames()
+      assert.equal(await ui.evaluate("location.hash"), "#" + anchor)
+      const rect = await ui.rect("#" + anchor)
+      assert(rect.top >= 0 && rect.top + rect.height <= 900, JSON.stringify(rect))
+      assert(await ui.evaluate(get('.dn-source a[href="/playground?example=' + id + '"]') + " !== null"))
+    }
+    return { samples }
+  },
   async actionsUpdate({ ui, chrome }) {
     const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
     const rings: ReturnType<typeof focusProof>[] = []

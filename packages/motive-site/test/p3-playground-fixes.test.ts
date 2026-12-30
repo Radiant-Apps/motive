@@ -4,6 +4,7 @@ import { Html, HtmlServer } from "effect/ui/html"
 import { Window } from "happy-dom"
 import ts from "typescript-ts6"
 import { describe, expect, it } from "vitest"
+import { sources as reports } from "../src/lessons/wave2a/sources.js"
 import { SiteRoute } from "../src/contracts.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
@@ -39,6 +40,26 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each([
+    ["done-01", reports.reportAtomic, "Completed", "Running"],
+    ["done-02", reports.reportTerminal, "Completed", "Done"],
+    ["done-03", reports.reportNested, "Archived", "Running"],
+  ] as const)(
+    "keeps %s independently runnable after the reference page replaces the steps",
+    (id, sourceCode, leaf, status) => {
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item).toMatchObject({
+        lessonId: "completion-and-history/done",
+        lessonAnchor: "beat-" + id.at(-1),
+        filename: "done.ts",
+        mode: "browser",
+        sourceCode,
+      })
+      expect(item.beatId).toBeUndefined()
+      expect(session(source(id)).send("Finish")).toMatchObject({ activePaths: ["", leaf], status, seq: 2 })
+    },
+  )
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

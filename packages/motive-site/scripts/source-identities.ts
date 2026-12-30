@@ -216,8 +216,17 @@ export function sourceFiles(catalog: SiteCatalog) {
         rows.push('  "' + name + '": "' + encodeSource(source, keys) + '",')
       }
       for (const example of catalog.playgroundExamples) {
-        if (example.lessonId !== lesson.id || !example.lessonAnchor) continue
-        if (!lesson.proseSections.some((section) => section.id === example.lessonAnchor))
+        const anchor = example.lessonAnchor
+        if (example.lessonId !== lesson.id || !anchor) continue
+        if (
+          !lesson.proseSections.some(
+            (section) =>
+              section.id === anchor ||
+              section.blocks.some(
+                (block) => block._tag === "Explorable" && block.anchors?.includes(anchor),
+              ),
+          )
+        )
           throw new Error("Missing lesson anchor for " + example.id)
         rows.push('  "' + example.id + '": "' + encodeSource(example.sourceCode, keys) + '",')
       }
