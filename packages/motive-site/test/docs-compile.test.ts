@@ -1,3 +1,4 @@
+import { reassignmentSource } from "./reenterSnippet.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { application } from "@radiantops/motive-lint/config"
@@ -379,6 +380,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
+          // The three reassignment excerpts are compiled in their Ticket context below.
+          if (!filename && lesson.id === "events-and-transitions/reenter") continue
           // The Guards excerpts are checked in their enclosing module above.
           if (!filename && lesson.id === "events-and-transitions/guards") continue
           if (block.excerpt) {
@@ -672,8 +675,16 @@ export const modal = Sandbox.modal({
       .getLesson("events-and-transitions/reenter")!
       .proseSections.find((section) => section.id === "restart-scope")!
     expect(
-      reentry.blocks.some((block) => block._tag === "Paragraph" && block.text.includes(pairRule)),
+      reentry.blocks.some(
+        (block) => block._tag === "List" && block.items.some((item) => item.detail.includes(pairRule)),
+      ),
     ).toBe(true)
+    const excerpts = reentry.blocks.filter((block) => block._tag === "Code")
+    expect(excerpts).toHaveLength(3)
+    expect(files.get("workspace-reenter.ts")).toContain("on(ResetWorkspace, Workspace).reenter()")
+    for (const [index, block] of excerpts.slice(1).entries()) {
+      write("reassignment-" + index + ".ts", reassignmentSource(block.code))
+    }
     // Unlike the main exhibit, this Workspace requires fresh input on re-entry.
     write(
       "editor-required.ts",
@@ -828,6 +839,14 @@ export class Working extends State.Atomic<Working>()("Working", { round: Schema.
     const collision = files.get("waiting-collision.ts")!
     const signal = files.get("signal-aspects.ts")!
     const atomicFailures: Array<[string, string, string, RegExp]> = [
+      [
+        "invalid-assignment.ts",
+        reassignmentSource(
+          excerpts[0]!.code.replace("    on(Assign, Assigned", "    /* self */ on(Assign, Assigned"),
+        ),
+        "/* self */",
+        /TransitionPropsTargetMustBeEntered/u,
+      ],
       [
         "exiting-patch.ts",
         files

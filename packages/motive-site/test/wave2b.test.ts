@@ -1,3 +1,4 @@
+import { reassignmentSource } from "./reenterSnippet.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -6,6 +7,7 @@ import { Statechart, issues } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
+import { workspace } from "../src/demos/reenter/model.js"
 import { proofs } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
@@ -43,6 +45,7 @@ const references = [
   "on",
   "match",
   "internal-descendant-transitions",
+  "reenter",
   "entry",
   "update",
   "activity-done",
@@ -50,7 +53,7 @@ const references = [
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["reenter", "update", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -166,6 +169,12 @@ it.each(["typescript-ts6", "typescript"])(
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)
       for (const [index, block] of blocks.entries()) {
+        // The rejected self-target has a separate diagnostic assertion in docs-compile.
+        if (lesson.slug === "reenter" && block._tag === "Code" && !block.filename) {
+          if (!block.code.includes("class Assigned"))
+            writeFileSync(join(dir, "reassign-" + index + ".ts"), reassignmentSource(block.code))
+          continue
+        }
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(
             join(
@@ -282,15 +291,14 @@ it("traces transient entries, commits stable heads and isolates a failed cycle",
 })
 
 it("retains a parent across child navigation and replaces it only on explicit reentry", () => {
-  const profile = play("reenter-01", "SaveDraft", "SelectProfile")
-  expect(valueOf(profile, "Exited")).toBe("Workspace.Overview")
-  expect(valueOf(profile, "Workspace.draft")).toBe('"Q3 plan"')
-  expect(valueOf(profile, "Workspace entries")).toBe("1")
-  expect(valueOf(profile, "DraftTimer ref now")).toBe(valueOf(profile, "DraftTimer ref at start"))
-  const restarted = play("reenter-02", "SaveDraft", "SelectProfile")
-  expect(valueOf(restarted, "Exited")).toBe("Workspace.Overview → Workspace")
-  expect(valueOf(restarted, "Entered")).toBe("Workspace → Workspace.Profile")
-  expect(valueOf(restarted, "DraftTimer ref now")).not.toBe(valueOf(restarted, "DraftTimer ref at start"))
+  for (const on of [false, true]) {
+    const { saved, current } = workspace(on).send(false)
+    expect(current.exited).toBe(on ? "Workspace.Overview → Workspace" : "Workspace.Overview")
+    expect(current.entered).toBe(on ? "Workspace → Workspace.Profile" : "Workspace.Profile")
+    expect(current.value).toBe(on ? "" : "Q3 plan")
+    expect(current.entries).toBe(on ? 2 : 1)
+    expect(current.timer.ref === saved.timer.ref).toBe(!on)
+  }
 })
 
 it("saves the local note on either departure", () => {

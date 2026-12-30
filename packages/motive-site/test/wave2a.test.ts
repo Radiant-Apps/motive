@@ -125,15 +125,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     }
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
-    expect(solutions.length === 0).toBe(
-      id === "state-modeling/chart-and-instance" ||
-        id === "state-modeling/atomic-states" ||
-        id === "data-and-queries/data-and-facets" ||
-        id === "data-and-queries/queries" ||
-        id === "data-and-queries/query-gen" ||
-        id === "data-and-queries/query-fn" ||
-        id === "data-and-queries/composing-queries",
-    )
+    expect(solutions.length === 0).toBe(count === 0)
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!

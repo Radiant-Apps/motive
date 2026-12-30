@@ -32,6 +32,8 @@ import { InboxChart, Select } from "../src/lessons/wave2f/charts/cohort.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { lessonId } from "../src/lessons/curriculum.js"
+import { evidence } from "../src/lessons/runtime.js"
+import { start as startEditor, SelectProfile, EditorChart } from "../src/lessons/wave2b/charts/reenter02.js"
 import { extraExamples } from "../src/lessons/registry.js"
 import { account, prepare, Ledger } from "../src/lessons/charts/account.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
@@ -444,16 +446,16 @@ it("lights the initial arrow only on descent into Connected", () => {
 })
 
 it("keeps both sides of a same-configuration reentry and transient microstep visits", () => {
-  const page = lesson("events-and-transitions/reenter")
-  const run = runtime(page, 2)
-  const first = run.dispatch("SelectProfile")
-  const again = run.dispatch("SelectProfile")
+  const event = SelectProfile.make({})
+  const profile = Result.getOrThrow(Effect.runSync(startEditor).send(event))
+  const first = evidence(profile, [], [])
+  const again = evidence(Result.getOrThrow(profile.send(event)), [], [])
   expect(again.activePaths).toEqual(first.activePaths)
   expect(again.trace.at(-1)).toMatchObject({
     enteredPaths: ["Workspace", "Workspace.Profile"],
     exitedPaths: ["Workspace.Profile", "Workspace"],
   })
-  const signals = diagramFor(beat(page, 2))(again)
+  const signals = diagramFor({ chart: EditorChart })(again)
   expect(signals.entered).toEqual(["state:Workspace", "state:Workspace.Profile"])
   expect(signals.exited).toEqual(signals.entered)
   expect(signals.executed).not.toContain("start:Workspace")

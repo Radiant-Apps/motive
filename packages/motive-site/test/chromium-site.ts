@@ -10123,6 +10123,130 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async reenter({ ui, chrome }) {
+    const samples = []
+    const route = "/docs/events-and-transitions/reenter"
+    const hero = "[data-explorable=reenter-workspace]"
+    const ticket = "#restart-scope [data-explorable=reenter-assignment]"
+    const press = (selector: string, command: string) =>
+      ui.click(selector + ' [data-command="' + command + '"]')
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const variant of [...themes, "forced"]) {
+        const theme = variant === "forced" ? "light" : variant
+        const name = "reenter-" + width + "x" + height + "-" + variant
+        await ui.viewport(width, height, theme)
+        if (variant === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-color-scheme", value: theme },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs")
+        await chrome.navigate(route + "#beat-1")
+        await ui.wait(get(ticket) + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(
+          await ui.evaluate("matchMedia('(forced-colors: active)').matches"),
+          variant === "forced",
+        )
+        assert.equal(await ui.evaluate("document.documentElement.dataset.motiveTheme"), theme)
+        assert.equal(await ui.evaluate(get("#beat-1") + ".getAttribute('aria-pressed')"), "true")
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        await ui.capture(name + "-page", width, height)
+        const shot = async (panel: string, state: string, proof: RegExp) => {
+          const header = (await ui.rect(".ms-header")).height
+          const box = await ui.rect(panel)
+          await ui.evaluate(
+            "window.scrollBy({behavior:'instant',top:" +
+              (box.top - header - Math.max(10, (height - header - box.height) / 2)) +
+              "})",
+          )
+          const stats = await activeAudit(ui, panel)
+          const evidence = await read(ui, panel)
+          assert.match(evidence, proof)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(panel + " *") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
+            ),
+            [],
+            name,
+          )
+          const file = name + "-" + state
+          samples.push({ file, ...stats, evidence })
+          await ui.capture(file, width, height)
+        }
+        const row = (label: string) => read(ui, hero + ' [data-field="' + label + '"] td:last-child')
+        await shot(hero, "off", /Original · gen 1/u)
+        if (variant === "forced") {
+          const send = get(hero + " [data-command=send]")
+          assert.equal(await ui.evaluate("getComputedStyle(" + send + ").forcedColorAdjust"), "none")
+        }
+        assert.equal(await row("Workspace.draft"), '"Q3 plan"')
+        await ui.click("#beat-2")
+        await shot(hero, "on", /Replaced · gen 3/u)
+        assert.equal(await row("Workspace.draft"), '""')
+        assert.match(await row("DraftTimer"), /Due 07:00 5m left/u)
+        assert.match(await row("AutosaveSync"), /Restarted · gen 3/u)
+        await press(hero, "fire")
+        await shot(hero, "stale", /Stale \(Superseded\), seq 3 unchanged/u)
+        await press(hero, "send")
+        await shot(hero, "again", /Workspace.Profile → Workspace/u)
+        assert.equal(await row("Workspace exits / entries"), "2 / 3")
+        await press(hero, "self")
+        await shot(hero, "self", /on\(ResetWorkspace, Workspace\).reenter\(\)/u)
+        assert.equal(await row("Active"), "Editor → Workspace → Overview")
+        await ui.click("#beat-1")
+        await shot(hero, "self-kept", /Kept Workspace/u)
+        assert.equal(await row("Workspace.draft"), '"Q3 plan"')
+        await press(hero, "reset")
+        assert.equal(await row("Active"), "Editor → Workspace → Overview")
+        assert.equal(await ui.evaluate(get(hero + " [data-command=reset]") + ".disabled"), true)
+        await shot(ticket, "rejected", /TransitionPropsTargetMustBeEntered/u)
+        await press(ticket, "update")
+        await shot(ticket, "update", /Due 30:00 18m leftOriginal · gen 2/u)
+        assert.match(await read(ui, ticket), /"Mina"/u)
+        await press(ticket, "reenter")
+        await shot(ticket, "fresh", /Due 42:00 30m leftReplaced · gen 3/u)
+        await press(ticket, "fire")
+        await shot(ticket, "reminder", /Stale \(Superseded\), seq 3 unchanged/u)
+        await press(ticket, "Devon")
+        assert.match(await read(ui, ticket), /"Devon"/u)
+        await ui.click("#reenter-lifecycle details summary")
+        await ui.wait(get("#reenter-lifecycle details") + ".open")
+        samples.push({ file: name + "-article", ...(await activeAudit(ui, "article")) })
+        await ui.evaluate(
+          get("#reenter-lifecycle details") + '.scrollIntoView({block:"start",behavior:"instant"})',
+        )
+        await ui.evaluate("window.scrollBy({top:-72,behavior:'instant'})")
+        await ui.frames()
+        await ui.capture(name + "-source", width, height)
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article .ms-code-scroll,article .ms-table-scroll") +
+              ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
+          ),
+          [],
+          name,
+        )
+        await chrome.navigate("/docs")
+        await chrome.navigate(route + "#beat-2")
+        await ui.wait(get(hero) + "?.checkVisibility()")
+        await ui.frames()
+        assert.equal(await ui.evaluate(get("#beat-2") + ".getAttribute('aria-pressed')"), "true")
+        assert.equal(await row("Workspace.draft"), '""')
+      }
+    }
+    return { samples, exceptions: chrome.exceptions }
+  },
   async descendants({ ui, chrome }) {
     const samples = []
     const compare = '[data-explorable="editor-comparison"]'

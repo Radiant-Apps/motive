@@ -84,6 +84,7 @@ function blockView<Msg>(
       lessonId === "events-and-transitions/on" ||
       lessonId === "actions/entry" ||
       lessonId === "events-and-transitions/internal-descendant-transitions" ||
+      lessonId === "events-and-transitions/reenter" ||
       lessonId === "data-and-queries/query-gen"
     )
       return renderInline(h, text, "camelCase")

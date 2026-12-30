@@ -39,6 +39,18 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each(["reenter-01", "reenter-02"])("runs %s independently of the saved workspace lab", (id) => {
+    const item = catalog.getPlaygroundExample(id)!
+    expect(item.beatId).toBeUndefined()
+    expect(item.lessonId).toBe("events-and-transitions/reenter")
+    expect(item.summary).toContain("Send SaveDraft and then SelectProfile")
+    const { initial, send } = session(item.sourceCode)
+    send("SaveDraft", { draft: "Q3 plan" })
+    const profile = send("SelectProfile")
+    expect(profile.activePaths).toEqual(["", "Workspace", "Workspace.Profile"])
+    expect(profile.runningTimers[0]!.ref === initial.runningTimers[0]!.ref).toBe(id === "reenter-01")
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

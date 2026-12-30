@@ -417,8 +417,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
       eventName(first) +
       " and compare the facets in the Workbench inspector."
     )
-  if (item.id.startsWith("reenter-"))
-    return "Send SaveDraft and then SelectProfile. Check the draft on Workspace and inspect the exits in Diff."
   if (first)
     return "Send " + eventName(first) + " and use Diff to see what changed in " + item.chart.name + "."
   return "Inspect the initial state and its work in the Workbench inspector. Edit the chart and run it again to compare snapshots."

@@ -39,7 +39,6 @@ export const inventory = [
 export const proofs: Record<string, readonly string[]> = {
   "targetless-on": ["StartStream", "Heartbeat", "Heartbeat"],
   always: ["Begin"],
-  reenter: ["SaveDraft", "SelectProfile"],
   exit: ["EnterGallery", "WriteNote", "StepOutside"],
   raise: ["Submit"],
   emit: ["bound", "redeliver"],
