@@ -8,7 +8,9 @@ import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
 import { proofs } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
-import { destinationOf, valueOf } from "../src/lessons/runtime.js"
+import { checkout, type Variant } from "../src/demos/raise/model.js"
+import { program } from "../src/demos/raise/programs.js"
+import { valueOf } from "../src/lessons/runtime.js"
 import { wave2bLessons } from "../src/lessons/wave2b/index.js"
 import { sources } from "../src/lessons/wave2b/sources.js"
 
@@ -45,17 +47,30 @@ const references = [
   "internal-descendant-transitions",
   "entry",
   "update",
+  "raise",
   "activity-done",
   "activity-error",
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["raise", "update", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
+const raises: Variant[] = [
+  { mode: "public" },
+  { mode: "single" },
+  { mode: "emit" },
+  ...(["Submitted", "Validating", "loop"] as const).map((listener) => ({
+    mode: "priority" as const,
+    listener,
+  })),
+  ...(["active", "departed", "guarded"] as const).flatMap((listener) =>
+    [false, true].map((reverse) => ({ mode: "fifo" as const, listener, reverse })),
+  ),
+]
 function runtime(id: string) {
   const beat = beats.find((item) => item.playgroundExampleId === id)
   if (!beat?.createRuntime) throw new Error("Missing runtime for " + id)
@@ -162,6 +177,8 @@ it.each(["typescript-ts6", "typescript"])(
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     writeFileSync(join(dir, "payment.ts"), payment)
     writeFileSync(join(dir, "probe.ts"), entrySource("probe"))
+    for (const [i, variant] of raises.entries())
+      writeFileSync(join(dir, "raise-variant-" + i + ".ts"), program(variant))
     for (const example of examples) writeFileSync(join(dir, example.id + ".ts"), example.sourceCode)
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)
@@ -220,7 +237,6 @@ it("proves each exercise through its controls and forgets the result on reset", 
   // Single-action exercises need a different, valid attempt to prove failure.
   const alternatives: Record<string, string> = {
     always: "cycle",
-    raise: "reverse",
   }
   for (const { lesson } of wave2bLessons) {
     expect(lesson.exercises.length > 0).toBe(
@@ -310,24 +326,75 @@ it("saves the local note on either departure", () => {
   }
 })
 
-it("drains raised events in order against the new configuration", () => {
-  expect(valueOf(play("raise-01", "Submit"), "Checkout.recordedIds")).toBe("[]")
-  const publicRun = play("raise-01", "Submit", "RecordSubmission")
-  expect(valueOf(publicRun, "Checkout.recordedIds")).toBe('["order-123"]')
-  expect(publicRun.seq).toBe(3)
-  const raised = play("raise-02", "Submit")
-  expect(valueOf(raised, "Checkout.recordedIds")).toBe('["order-123"]')
-  expect(valueOf(raised, "Public commands")).toBe("Submit")
-  expect(valueOf(raised, "Last send · microsteps")).toBe("2")
-  expect(raised.seq).toBe(2)
-  const queue = runtime("raise-03")
-  expect(valueOf(queue.dispatch("reverse"), "Checkout.recordedIds")).toBe('["audit:order-123","order-123"]')
-  const discarded = queue.dispatch("inactive")
-  expect(discarded.activePaths).toContain("Submitted")
-  expect(issues(destinationOf(discarded.trace.at(-1))!)).toEqual([])
-  expect(valueOf(discarded, "Checkout.recordedIds")).toBe("[]")
-  expect(valueOf(discarded, "Last send · microsteps")).toBe("1")
-  expect(valueOf(queue.dispatch("original"), "Last send · microsteps")).toBe("3")
+it("separates a second public commit from private delivery and outbound intent", () => {
+  const external = checkout({ mode: "public" })
+  const sent = external.submit()
+  expect(sent.snapshot).toEqual({ seq: 2, active: ["Checkout", "Submitted"], ids: [] })
+  expect(external.record(sent.run).snapshot).toMatchObject({ seq: 3, ids: ["order-123"] })
+  const internal = checkout({ mode: "single" })
+  expect(internal.accepts).toEqual(["Submit"])
+  const raised = internal.submit()
+  expect(raised.snapshot).toMatchObject({ seq: 2, ids: ["order-123"] })
+  expect(raised.decision?.step).toMatchObject({ microsteps: 2, plan: [] })
+  expect(internal.record(raised.run)).toMatchObject({
+    error: { _tag: "EventTagMustBelongToChartAlphabet" },
+    snapshot: raised.snapshot,
+  })
+  const emitted = checkout({ mode: "emit" }).submit()
+  expect(emitted.snapshot).toEqual(sent.snapshot)
+  expect(emitted.decision).toMatchObject({
+    slots: [],
+    step: {
+      microsteps: 1,
+      plan: [
+        {
+          _tag: "Emit",
+          address: "RecordSubmission",
+          event: { orderId: "order-123" },
+          origin: { phase: "transition", statePath: "Editing" },
+        },
+      ],
+    },
+  })
+})
+
+it.each([false, true])("projects actual writes and skips in FIFO order (reverse = %s)", (reverse) => {
+  const ids = ["order-123", "audit:order-123"]
+  if (reverse) ids.reverse()
+  for (const listener of ["active", "departed", "guarded"] as const) {
+    const result = checkout({ mode: "fifo", listener, reverse }).submit()
+    const expected = listener === "active" ? ids : listener === "departed" ? [] : ["order-123"]
+    expect(result.snapshot).toEqual({ seq: 2, active: ["Checkout", "Submitted"], ids: expected })
+    const d = result.decision!
+    expect(d.step).toMatchObject({ microsteps: expected.length + 1, outcome: "Handled", plan: [] })
+    expect(d.slots.map((s) => s.id)).toEqual(ids)
+    expect(d.slots.filter((s) => s.matched).map((s) => s.id)).toEqual(expected)
+    expect(d.rows.slice(1).map((r) => r.write)).toEqual(
+      expected.map((id, i) => ({ id, before: expected.slice(0, i), after: expected.slice(0, i + 1) })),
+    )
+    expect(d.rows.map((r) => r.popped)).toEqual([0, ...expected.map((id) => ids.indexOf(id) + 1)])
+  }
+})
+
+it("settles always before delivery and preserves the prior commit on a raise cycle", () => {
+  const run = (listener: "Submitted" | "Validating" | "loop") =>
+    checkout({ mode: "priority", listener }).submit()
+  const settled = run("Submitted")
+  expect(settled.decision?.rows.map((r) => [r.trigger, r.active.at(-1)])).toEqual([
+    ["e:Submit", "Validating"],
+    ["", "Submitted"],
+    ["e:RecordSubmission", "Submitted"],
+  ])
+  expect(settled.snapshot.ids).toEqual(["order-123"])
+  const skipped = run("Validating")
+  expect(skipped.snapshot.ids).toEqual([])
+  expect(skipped.decision?.step.microsteps).toBe(2)
+  const failed = run("loop")
+  expect(failed.error).toMatchObject({
+    _tag: "MicrostepLimitExceeded",
+    context: { limit: 256, trigger: "e:RecordSubmission" },
+  })
+  expect(failed.snapshot).toEqual({ seq: 1, active: ["Checkout", "Editing"], ids: [] })
 })
 
 it("separates approval, planned intent, live delivery and receipt deduplication", () => {

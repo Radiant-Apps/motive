@@ -97,6 +97,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
+        (doc.id === "actions/raise" && section.id === "checkout") ||
         (doc.id === "actions/update" && section.id === "incident") ||
         (doc.id === "time/timers-and-arm" && section.id === "checkout") ||
         (doc.id === "data-and-queries/data-and-facets" && section.id === "state-scoped-data") ||

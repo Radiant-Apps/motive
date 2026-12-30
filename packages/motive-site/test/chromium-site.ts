@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled, .rq-lab button"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -8035,6 +8036,192 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async raise({ ui, chrome, manifest }) {
+    const path = "/docs/actions/raise"
+    const alias = "/docs/events-and-transitions/raise"
+    for (const url of [path, alias]) assert(manifest.routes.includes(url))
+    const queue = "[data-explorable=raise-queue-workbench]"
+    const priority = "[data-explorable=raise-always-drain]"
+    const tracks = "[data-explorable=raise-vs-emit]"
+    const measurements: {
+      name: string
+      text: number
+      controls: number
+      target: number[]
+      overflow: number
+    }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of [...themes, "forced"]) {
+        const prefix = "raise-" + width + "x" + height + "-" + mode + "-"
+        const theme = mode === "forced" ? "light" : mode
+        await ui.viewport(width, height, theme)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: theme },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs")
+        await chrome.navigate(path)
+        await ui.wait(get("#beat-3") + '.ariaPressed === "true"')
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), theme)
+        assert.equal(
+          await ui.evaluate(
+            all("article .ms-eyebrow,article .ms-exercises,article .ms-lesson-beats") + ".length",
+          ),
+          0,
+        )
+        assert.equal(await ui.evaluate(get("article") + ".textContent.includes('\\u2014')"), false)
+        for (const id of ["beat-1", "beat-2", "beat-3", "internal-delivery"])
+          assert.equal(await ui.evaluate(all("#" + id) + ".length"), 1)
+        const audit = async (name: string, selector: string) => {
+          const stats = await activeAudit(ui, selector)
+          measurements.push({
+            name: prefix + name,
+            text: stats.textContrast,
+            controls: stats.controlContrast,
+            target: stats.minTarget,
+            overflow: stats.overflow,
+          })
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".rq-lab,.rq-lab *,article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(e=>e.checkVisibility() && e.clientWidth && e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.textContent.slice(0,45)])",
+            ),
+            [],
+          )
+          if (mode === "forced")
+            assert.deepEqual(
+              await ui.evaluate(
+                all("article code,article [data-token],.rq-slot span,.rq-observer strong,.rq-lab small") +
+                  ".filter(e=>getComputedStyle(e).textDecorationLine.includes('underline')).map(e=>e.textContent)",
+              ),
+              [],
+            )
+        }
+        const capture = async (name: string, panel: string) => {
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          await audit(name, panel)
+          const { y, extent } = await ui.evaluate(
+            "(()=>{const r=" +
+              get(panel) +
+              ".getBoundingClientRect();return {y:Math.floor(r.top+scrollY)-8,extent:Math.ceil(r.height)+18}})()",
+          )
+          await ui.capture(prefix + name, width, extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        }
+        const act = async (panel: string, command: string, proof: string) => {
+          await press(ui, panel + ' [data-command="' + command + '"]')
+          await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(proof) + ")")
+          await ui.frames()
+        }
+        await audit("opening", "article")
+        await ui.capture(prefix + "opening", width, height)
+        await ui.capture(prefix + "full", undefined, undefined, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: await ui.evaluate("document.documentElement.scrollHeight"),
+          scale: 1,
+        })
+        await act(queue, "submit", "3 microsteps")
+        await capture("committed", queue)
+        const reset = get(queue + " [data-command=reset]")
+        await ui.evaluate(reset + ".scrollIntoView({block:'center',behavior:'instant'})")
+        await ui.evaluate(reset + ".focus()")
+        await ui.key("Tab")
+        await ui.frames()
+        assert.equal(await ui.evaluate("document.activeElement.dataset.command"), "step-1")
+        await ui.key("Enter")
+        await ui.wait(get(queue) + '.textContent.includes("Inside m1")')
+        const ring = await ui.evaluate("(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")")
+        assert(ring.visible && ring.contrast >= 3, JSON.stringify(ring))
+        for (const [index, count] of [
+          [1, 2],
+          [2, 1],
+          [3, 0],
+        ] as const) {
+          await act(queue, "step-" + index, "Inside m" + index)
+          assert.equal(await ui.evaluate(all(queue + " [data-state=waiting]") + ".length"), count)
+          assert.equal(await read(ui, queue + " .rq-ids"), 'recordedIds = ["order-123", "audit:order-123"]')
+          await capture("m" + index, queue)
+        }
+        await act(queue, "audit", 'recordedIds = ["audit:order-123", "order-123"]')
+        assert.match(await read(ui, queue + " .rq-line[data-change]"), /"audit:"/u)
+        await capture("reversed", queue)
+        await act(queue, "guarded", "guard false")
+        assert.equal(await read(ui, queue + " .rq-ids"), 'recordedIds = ["order-123"]')
+        assert.match(await read(ui, queue + " .rq-source"), /\.when\(/u)
+        await capture("guarded", queue)
+        await act(queue, "departed", "Editing inactive")
+        assert.equal(await ui.evaluate(all(queue + " [data-state=skipped]") + ".length"), 2)
+        assert.equal(await read(ui, queue + " .rq-ids"), "recordedIds = []")
+        assert.equal(await read(ui, queue + " .rq-source strong"), "Editing")
+        assert.equal(await ui.evaluate(all(queue + " .rq-source strong") + ".length"), 1)
+        await capture("departed", queue)
+        await act(queue, "beat-1", "RecordSubmission")
+        await act(queue, "submit", "Caller disconnected here")
+        await capture("disconnected", queue)
+        await act(queue, "record", "seq 3")
+        await capture("second-send", queue)
+        await act(queue, "beat-2", "Try external")
+        await act(queue, "submit", "2 microsteps")
+        await act(queue, "probe", "EventTagMustBelongToChartAlphabet")
+        await capture("rejected", queue)
+        await act(priority, "submit", "3 microsteps")
+        await act(priority, "step-2", "Queue waits")
+        await capture("always", priority)
+        await act(priority, "Validating", "Validating inactive")
+        await capture("missed", priority)
+        await act(priority, "loop", "MicrostepLimitExceeded")
+        assert.equal(await read(ui, priority + " .rq-observer code"), "seq 1 · Checkout → Editing")
+        await capture("rollback", priority)
+        await act(tracks, "submit", "Ran · microstep 2")
+        await capture("local", tracks)
+        await act(tracks, "emit", "Not triggered")
+        assert.match(await read(ui, tracks + " .rq-inside"), /"statePath": "Editing"/u)
+        assert.match(await read(ui, tracks + " .rq-source"), /\.emit\(/u)
+        await capture("outbound", tracks)
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(e=>e.open=true)")
+        await audit("expanded", "article")
+        for (const section of [
+          "#fifo-queue",
+          "#private-events",
+          "#unmatched-raises",
+          "#always-before-raise",
+          "#rule-surfaces",
+          "#internal-delivery",
+          "#diagnostics",
+        ]) {
+          await ui.evaluate(get(section) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.frames()
+          await ui.capture(prefix + section.slice(1), width, height)
+        }
+        for (const i of [1, 2, 3]) {
+          await chrome.navigate("/docs")
+          await chrome.navigate((i === 1 ? alias : path) + "#beat-" + i)
+          await ui.wait(get("#beat-" + i) + '.ariaPressed === "true"')
+          const rect = await ui.rect("#beat-" + i)
+          assert(rect.top >= 0 && rect.bottom <= height, JSON.stringify(rect))
+        }
+      }
+    }
+    return { measurements }
+  },
   async settlement({ ui, chrome, manifest }) {
     const path = "/docs/capacity-and-settlement/resource-settlement-and-retention"
     await ui.viewport(1440, 900, "light")

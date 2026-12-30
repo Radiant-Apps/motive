@@ -54,6 +54,8 @@ export interface TelemetryEntry {
 }
 
 export interface Explorable {
+  /** Fragment targets rendered by the instrument, including standalone program return links. */
+  readonly anchors?: readonly string[]
   readonly _tag: "Explorable"
   readonly title: string
   readonly outcome: string

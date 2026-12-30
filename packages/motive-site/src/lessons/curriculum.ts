@@ -10,10 +10,11 @@ function section<const Id extends string>(
   return { group, id, title, pages, landing: pages[0]!.id }
 }
 
-// Keep the standalone PackingList and timer programs in their original curriculum position in both pickers.
+// Keep the standalone PackingList, checkout and timer programs in their original curriculum position in both pickers.
 export const inLessonOrder = (example: { readonly lessonId?: string; readonly beatId?: string }) =>
   !!example.beatId ||
   example.lessonId === "data-and-queries/data-and-facets" ||
+  example.lessonId === "actions/raise" ||
   example.lessonId === "time/timers-and-arm"
 
 export const curriculum = [
@@ -181,6 +182,7 @@ export const curriculum = [
 
 // Stable publication IDs also serve as aliases for renamed lesson slugs.
 export function lessonId({ section, slug }: { readonly section: string; readonly slug: string }) {
+  if (section === "events-and-transitions" && slug === "raise") return "actions/raise"
   return (
     curriculum.find((s) => s.id === section)?.pages.find((p) => p.slug === slug)?.id ?? section + "/" + slug
   )

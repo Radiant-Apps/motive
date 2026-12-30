@@ -632,6 +632,7 @@ describe("repeat site build", () => {
         getStaticRoutes(catalog)
           .filter((path) => path !== "/404")
           .map((path) => {
+            if (path === "/docs/events-and-transitions/raise") return "/docs/actions/raise"
             if (path === "/docs/understand/concepts") return "/docs/understand/core-concepts"
             const parsed = SiteRoute.parse(path)
             if (Option.isSome(parsed) && parsed.value._tag === "DocsSection") {

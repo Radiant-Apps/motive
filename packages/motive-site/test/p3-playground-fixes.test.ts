@@ -39,6 +39,20 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("runs the three standalone checkout examples and links each back to its queue mode", () => {
+    for (const i of [1, 2, 3]) {
+      const item = catalog.getPlaygroundExample("raise-0" + i)!
+      expect(item.beatId).toBeUndefined()
+      expect(item).toMatchObject({ lessonId: "actions/raise", lessonAnchor: "beat-" + i })
+      const { send } = session(item.sourceCode)
+      const submitted = send("Submit", { orderId: "order-123" })
+      expect(submitted.activePaths).toEqual(["", "Submitted"])
+    }
+    const { send } = session(source("raise-01"))
+    const submitted = send("Submit", { orderId: "order-123" })
+    expect(send("RecordSubmission", { orderId: "order-123" }).seq).toBe(submitted.seq + 1)
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

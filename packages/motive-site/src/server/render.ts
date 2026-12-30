@@ -22,6 +22,7 @@ export function getStaticRoutes(catalog: SiteCatalog): readonly string[] {
       const original = "/docs/" + id
       return original === canonical ? [canonical] : [canonical, original]
     }),
+    "/docs/events-and-transitions/raise",
     SiteRoute.Playground.href(),
     SiteRoute.Workbench.href(),
     "/404",

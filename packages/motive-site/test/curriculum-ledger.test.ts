@@ -69,7 +69,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["actions/entry", 0],
   ["actions/exit", 2],
   ["actions/update", 0],
-  ["actions/raise", 3],
+  ["actions/raise", 0],
   ["side-effects/emit", 2],
   ["side-effects/activities-and-invoke", 0],
   ["side-effects/activity-done", 0],
@@ -210,7 +210,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "data-and-queries/data-and-facets" ||
+          id === "time/timers-and-arm" ||
+          id === "actions/raise"
+            ? 3
+            : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),
