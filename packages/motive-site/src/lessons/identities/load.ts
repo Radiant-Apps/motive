@@ -15,6 +15,5 @@ export const load = {
   "recursive-systems": () => import("./recursive-systems.js"),
   components: () => import("./components.js"),
   "run-and-observe": () => import("./run-and-observe.js"),
-  observability: () => import("./observability.js"),
   understand: () => import("./understand.js"),
 }

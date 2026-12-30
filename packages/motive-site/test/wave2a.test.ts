@@ -11,7 +11,7 @@ import {
   Violation,
   issues,
 } from "@radiantops/motive"
-import { checkSource } from "./checkLessonSource.js"
+import { checkSource, checkProgram } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
@@ -102,9 +102,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
       expect(example.chart).toBe(beat.chart)
       const { sourceCode } = fullSource(beat, example)
       expect(sourceCode).toBe(example.sourceCode)
-      expect(sourceCode).toMatch(/^import /u)
-      expect(sourceCode).toContain(beat.sourceCode)
-      checkSource(example.filename, sourceCode)
+      checkProgram(example.filename, sourceCode, beat.sourceCode)
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)

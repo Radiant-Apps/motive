@@ -1,13 +1,9 @@
 import { explorables } from "../../demos/ObservabilityHubExplorables.js"
 import { defineLesson } from "../authoring.js"
 import { explorer } from "./explorer.js"
-import { valueOf } from "../runtime.js"
-import { CaptureChart } from "./charts/capture.js"
-import { causes } from "./causes.js"
-import { page, paragraph, shows, snippet } from "./page.js"
-import { sources } from "./sources.js"
+import { provenance } from "./provenance.js"
+import { paragraph, snippet } from "./page.js"
 
-const section = "observability"
 export const inspection = [
   defineLesson({
     id: "observability/overview",
@@ -347,98 +343,4 @@ export const traceOrder = Effect.gen(function* () {
   }),
 ]
 
-export const tracing = [
-  page({
-    section,
-    slug: "provenance-causation-and-tracing",
-    title: "Provenance, Causation & Tracing",
-    chart: CaptureChart,
-    deck: "Link every timer firing and follow-up step back to its originating commit via ExternalAdmission and CommittedIntent, even when wall clocks drift or tracing drops.",
-    summary:
-      "Offset log clocks on a Reserve admission, follow the Hold timer back to action 0 of step 2, and separate process-local correlation from durable provenance.",
-    keywords: ["correlation", "timer", "OpenTelemetry", "redaction", "WeakMap"],
-    symbols: [
-      "Engine.Provenance",
-      "Provenance.CurrentCorrelation",
-      "Provenance.withCorrelation",
-      "Provenance.annotateCorrelation",
-      "Provenance.correlationOf",
-      "Engine.Evidence",
-    ],
-    diagnostics: [],
-    steps: [
-      {
-        title: "ExternalAdmission survives clock skew",
-        source: sources.capture,
-        createRuntime: causes("admission"),
-        body: 'Shift the log clock by 15 seconds and inspect the `Reserve` admission. Durable provenance records `["Capture","42",2]` directly instead of relying on log timestamps.',
-        focus: ["ExternalAdmission", "client.send.Reserve", "rows[1]"],
-        prompt: "Offset the log clock and inspect the durable admission coordinate.",
-        expected: '`Log clock` is `09:00:15` and `Coordinate` remains `["Capture","42",2]`.',
-        check: (s) =>
-          valueOf(s, "Log clock") === "09:00:15" && valueOf(s, "Coordinate") === '["Capture","42",2]',
-      },
-      {
-        title: "Trace Hold.Done back to its arming action",
-        source: sources.capture,
-        createRuntime: causes("intent"),
-        body: "Advance the virtual clock so `Hold` fires at `#3`. Its `CommittedIntent` points back to `Capture/42 #2 · actionIndex 0`, the exact `Start` action that armed the timer.",
-        focus: ["owner, seq, actionIndex", "arm(Hold)", "rows[2]"],
-        prompt: "Trace the timer firing back to the committing action in step 2.",
-        expected: "`Cause` is `CommittedIntent` at `Capture/42 #2 · actionIndex 0`.",
-        check: shows({ Cause: "CommittedIntent", Coordinate: "Capture/42 #2 · actionIndex 0" }),
-      },
-      {
-        title: "Drop ambient correlation and check evidence redaction",
-        source: sources.capture,
-        createRuntime: causes("context"),
-        body: "Drop the process-local correlation envelope and sampled OpenTelemetry span, then inspect `Engine.Evidence`: durable `ExternalAdmission` remains intact while the synthetic token is excluded.",
-        focus: [
-          "Provenance.annotateCorrelation",
-          "Provenance.withCorrelation",
-          "Provenance.correlationOf(firing)",
-          "evidence(Cause.die",
-        ],
-        prompt: "Drop ambient correlation and span sampling, and check token exclusion.",
-        expected:
-          "`Correlation` is `None`, `Span sample` is `Dropped`, `Token` is `Excluded`, and `Cause` stays `ExternalAdmission`.",
-        check: shows({
-          Correlation: "None",
-          "Span sample": "Dropped",
-          Token: "Excluded",
-          Cause: "ExternalAdmission",
-        }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "cause",
-        heading: "Durable causation vs. process-local correlation",
-        blocks: [
-          paragraph(
-            "`ExternalAdmission` carries an opaque `admissionId`, and `CommittedIntent` records `(owner, seq, actionIndex)` across parent and child instances so causal links do not depend on wall-clock ordering.",
-          ),
-          paragraph(
-            "`Provenance.withCorrelation` sets a process-local ambient JSON envelope and `annotateCorrelation` shallow-merges keys inside that scope (newer keys overwrite earlier ones, replacing nested objects like `route` in full). `CurrentCorrelation` freezes its copy so mutating the caller's object cannot corrupt it.",
-          ),
-          paragraph(
-            "`Provenance.correlationOf` looks up the exact provenance object in a `WeakMap` and is never serialized into durable storage. Put any metadata required after recovery in an explicit schema field.",
-          ),
-        ],
-      },
-      {
-        id: "telemetry",
-        heading: "OpenTelemetry spans and Engine.Evidence redaction",
-        blocks: [
-          paragraph(
-            "Every engine emits a `Statechart.activity` span for each run of an Activity. Only the memory engine adds `Statechart.execute` for each step. On Cluster, look for Effect Cluster's own `Statechart/<chart>/Apply` instead. Keep telemetry attributes on a small allowlist and exclude payloads, tokens, and sensitive correlation fields.",
-          ),
-          paragraph(
-            "`Engine.Evidence` keeps ordered `Fail`, `Die`, and `Interrupt` reason tags and indices while stripping raw exception messages and stack traces. Never place secrets into chart events or state fields.",
-          ),
-        ],
-      },
-    ],
-  }),
-  explorer,
-]
+export const tracing = [provenance, explorer]

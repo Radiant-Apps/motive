@@ -141,6 +141,11 @@ it("adopts the preview, runs both scenarios and drops only correlation after ser
       "versioning-and-migrations/migrations",
     ].map((path) => "/docs/" + path),
   )
+  const tracing = catalog.getLesson("observability/provenance-causation-and-tracing")!
+  expect(tracing).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  expect(
+    tracing.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Explorable"),
+  ).toHaveLength(2)
   const panel = host.querySelector<HTMLElement>('[data-explorable="evidence-chain"]')!
   const text = () => panel.textContent
   const keys = () => Array.from(panel.querySelectorAll(".ob-key"), (el) => el.getAttribute("title"))

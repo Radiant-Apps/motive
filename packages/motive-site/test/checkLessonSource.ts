@@ -7,3 +7,9 @@ export function checkSource(name: string, source: string) {
   )
   expect(analyzeChartStyleSource(name, source)).toEqual([])
 }
+
+export function checkProgram(name: string, source: string, excerpt: string) {
+  expect(source).toMatch(/^import /u)
+  expect(source).toContain(excerpt)
+  checkSource(name, source)
+}

@@ -8035,6 +8035,168 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async provenance({ ui, chrome }) {
+    const path = "/docs/observability/provenance-causation-and-tracing"
+    const chain = '[data-explorable="capture-trace"]'
+    const bench = '[data-explorable="capture-bench"]'
+    const measurements: { label: string; text: number; controls: number }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const mode of ["light", "dark", "forced"]) {
+        const name = "capture-" + width + "x" + height + "-" + mode
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.wait(all(".pt-lab[data-phase=Live]") + ".length===2")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        for (const anchor of ["cause", "beat-1", "beat-2", "reconstruct", "telemetry", "beat-3"])
+          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        assert.equal(await ui.evaluate(all(".ms-lesson-stage,.ms-exercises,.ms-eyebrow") + ".length"), 0)
+        const dimensions = () => ui.evaluate(all(".pt-lab") + ".map(el=>el.getBoundingClientRect().height)")
+        const initial = await dimensions()
+        await ui.evaluate(`(() => {
+          const changes = []
+          const labs = Array.from(document.querySelectorAll(".pt-lab"))
+          const sizes = new Map(labs.map(el => [el, el.getBoundingClientRect()]))
+          const observer = new ResizeObserver(entries => {
+            for (const { target } of entries) {
+              const { width, height } = target.getBoundingClientRect()
+              // CDP temporarily resizes the page during captureBeyondViewport.
+              const before = sizes.get(target)
+              if (width === before.width && height !== before.height) changes.push([target.dataset.explorable, height])
+            }
+          })
+          labs.forEach(el => observer.observe(el))
+          window.traceSizes = changes
+        })()`)
+        const capture = async (panel: string, state: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.frames()
+          const label = name + "-" + state
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            label,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-table-scroll,.ms-code-scroll,.pt-lab,.pt-lab *") +
+                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            label,
+          )
+          assert.deepEqual(await dimensions(), initial, label)
+          if (mode !== "forced") {
+            const stats = await activeAudit(ui, panel)
+            measurements.push({ label, text: stats.textContrast, controls: stats.controlContrast })
+          }
+          const clip = await ui.evaluate(
+            "(()=>{const r=" +
+              get(panel) +
+              ".getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y+scrollY),width:Math.ceil(r.width)+12,height:Math.ceil(r.height)+1,scale:1}})()",
+          )
+          await ui.capture(label, undefined, undefined, screenshots, clip)
+        }
+        const act = async (panel: string, command: string, proof: string) => {
+          await press(ui, panel + ' [data-command="' + command + '"]')
+          await ui.wait(get(panel) + "?.textContent.includes(" + JSON.stringify(proof) + ")")
+        }
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        if (mode !== "forced") await activeAudit(ui, ".ms-prose")
+        assert.match(await read(ui, chain), /C7/u)
+        assert.match(await read(ui, chain), /#3 · actionIndex 1/u)
+        await capture(chain, "hold")
+        await ui.evaluate(get(chain + ' [data-command="Run"]') + ".focus()")
+        await ui.key("Tab")
+        assert.equal(
+          await ui.evaluate(
+            'document.activeElement.matches(".pt-lab button:focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+          true,
+        )
+        for (const [step, proof] of [
+          ["1", "Option.none()"],
+          ["2", '["Capture","42",2]'],
+          ["3", "Capture/42 #2 · actionIndex 0"],
+          ["4", "Capture/42 #3 · actionIndex 1"],
+        ] as const) {
+          await act(chain, step, proof)
+          assert.equal(
+            await ui.evaluate(all(chain + " [data-linked=true]") + ".length"),
+            Math.max(1, Number(step) - 1),
+          )
+          await capture(chain, "step-" + step)
+        }
+        const times = () =>
+          ui.evaluate(
+            all(chain + " .pt-steps code") + ".map(el=>Date.parse('2026-01-01T'+el.textContent+'Z'))",
+          )
+        const before: number[] = await times()
+        await act(chain, "Offset", "C7")
+        assert.deepEqual(
+          (await times()).map((t: number, i: number) => (t - before[i]! + 86400000) % 86400000),
+          [0, 0, 15000, 15000],
+        )
+        await capture(chain, "skew")
+        await act(chain, "Restart", "JSON copy")
+        assert.doesNotMatch(await read(ui, chain), /C7/u)
+        assert.match(
+          await read(ui, chain),
+          /#4 → #3 · actionIndex 1 → #2 · actionIndex 0 → ExternalAdmission/u,
+        )
+        await capture(chain, "restart")
+        await act(chain, "Reset", "Ready to run")
+        await capture(chain, "reset")
+        await act(chain, "Run", "C7")
+        assert.match(await read(ui, bench), /Bearer tok-live-secret/u)
+        const retained = await read(ui, bench + " .pt-foot")
+        await capture(bench, "raw")
+        await act(bench, "Drop", "Dropped by sampler")
+        assert.doesNotMatch(await read(ui, bench), /motive.chart.name/u)
+        assert.equal(await read(ui, bench + " .pt-foot"), retained)
+        await capture(bench, "dropped")
+        await act(bench, "Safe", "UPSTREAM_502")
+        assert.doesNotMatch(await read(ui, bench), /tok-live-secret/u)
+        await capture(bench, "safe-dropped")
+        await act(bench, "Drop", "motive.activity.tag")
+        assert.match(await read(ui, bench), /No token or correlation/u)
+        await capture(bench, "safe")
+        await act(bench, "Raw", "Bearer tok-live-secret")
+        await act(bench, "Collect", "No token or correlation")
+        await ui.wait(get(bench) + ".dataset.phase==='Live'")
+        await ui.frames()
+        assert.deepEqual(await ui.evaluate("window.traceSizes"), [], name)
+      }
+    }
+    await ui.viewport(1440, 900, "dark")
+    for (const suffix of ["01", "02", "03"]) {
+      const id = "provenance-causation-and-tracing-" + suffix
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      assert.match(await read(ui, ".pg-topology"), /Authorizing/u)
+    }
+    return { path, measurements }
+  },
   async namedOccurrences({ ui, chrome }) {
     const dual = '[data-explorable="dualOccurrenceLab"]'
     const ready = () =>
