@@ -1136,15 +1136,29 @@ it("hydrates one watcher lab and compares both layers of presence on the same sn
   const strict = ".fv-lens:first-child .fv-value"
   const optional = ".fv-lens:last-child .fv-value"
   expect(get(optional).textContent).toContain("Some(Some({")
+  expect(get('#settled-count a[href="/docs/multiplicity/dynamic-families"]').textContent).toBe(
+    "Dynamic Families with .each",
+  )
+  expect(get(".fv-detail").textContent?.match(/Ref\/v1/gu)).toHaveLength(2)
+  const unmounted = () => {
+    expect(get(".fv-roster").textContent?.match(/Family unmounted/gu)).toHaveLength(2)
+    expect(get(".fv-roster").textContent).not.toMatch(/Key absent|No entry/u)
+  }
   await act("finish-guide", strict, 'Some(Exit.succeed("guide.md"))')
   await act("replace", ".fv-totals", "Settled now0Settled in the trace1")
   expect(get(".fv-key").textContent).toContain("New ref")
   await act("pause", optional, "Some(None)")
   expect(get(strict).textContent).toBe("None")
+  unmounted()
+  expect(get(".fv-controls button").textContent).toBe("Resume empty")
   await act("resume", optional, "Some(Some({}))")
+  expect(get(".fv-roster").textContent).toContain("No entry for guide")
   expect(get(strict).textContent).toBe("Some({})")
   await act("interrupt", strict, "StrictEachReadRequiresMountedSite")
   expect(get(optional).textContent).toBe("Some(None)")
+  unmounted()
+  expect(get(".fv-controls button").textContent).toBe("Pause")
+  expect(get(".fv-controls button").hasAttribute("disabled")).toBe(true)
   await act("reset", strict, "guide")
   expect(get(".fv-totals").textContent).toBe("Settled now0Settled in the trace0")
 })

@@ -35,22 +35,16 @@ function shortRef(ref: string) {
   return "[" + ref.split(",").slice(-3).join(",")
 }
 
-function record(members: Members, full = false) {
+function record(members: Members) {
   const rows = Object.entries(members).map(
-    ([key, member]) =>
-      key +
-      ": { ref: " +
-      (full ? JSON.stringify(member.ref) : shortRef(member.ref)) +
-      ", exit: " +
-      outcome(member) +
-      " }",
+    ([key, member]) => key + ": { ref: " + shortRef(member.ref) + ", exit: " + outcome(member) + " }",
   )
   return rows.length ? "{\n  " + rows.join(",\n  ") + "\n}" : "{}"
 }
 
 function nested(value: Projection["optional"]) {
   if (Option.isNone(value)) return "None"
-  return Option.isNone(value.value) ? "Some(None)" : "Some(Some(" + record(value.value.value, true) + "))"
+  return Option.isNone(value.value) ? "Some(None)" : "Some(Some(" + record(value.value.value) + "))"
 }
 
 function lenses(h: UI, { strict, optional, watching, members }: Projection) {
@@ -107,7 +101,6 @@ function lenses(h: UI, { strict, optional, watching, members }: Projection) {
 function roster(h: UI, view: Projection): View.Content<string>[] {
   const { members, before, snapshot } = view
   const running = snapshot._tag === "Running"
-  const size = Object.keys(members ?? {}).length
   return [
     h.div.class("fv-pair", "fv-roster").children(
       keys.map((key) => {
@@ -123,13 +116,17 @@ function roster(h: UI, view: Projection): View.Content<string>[] {
               .class("fv-key")
               .children(
                 h.strong(key),
-                h.span(member ? "Mounted" : "Key absent"),
+                h.span(member ? "Mounted" : members ? "Key absent" : "Unmounted"),
                 member &&
                   h.code
                     .attr("data-new", String(!!changed))
                     .children(changed ? "New ref " : "ref ", shortRef(member.ref)),
               ),
-            h.code.class("fv-exit").children(member ? "exit: " + outcome(member) : "No entry for " + key),
+            h.code
+              .class("fv-exit")
+              .children(
+                member ? "exit: " + outcome(member) : members ? "No entry for " + key : "Family unmounted",
+              ),
             h.div
               .class("fv-buttons")
               .children(
@@ -146,9 +143,7 @@ function roster(h: UI, view: Projection): View.Content<string>[] {
     h.div
       .class("fv-controls")
       .children(
-        button(h, "clear", "Close all", size > 0),
-        button(h, "open", "Open both", !!members && size < 2),
-        members ? button(h, "pause", "Pause") : button(h, "resume", "Resume empty", running),
+        view.paused ? button(h, "resume", "Resume empty", running) : button(h, "pause", "Pause", running),
         button(h, "interrupt", "Interrupt", running),
         button(h, "reset", "Reset"),
       ),
@@ -188,7 +183,7 @@ const Panel = Html.component({
           .children(
             button(h, "populated", "Populated", true, undefined, !!members && size > 0),
             button(h, "empty", "Active empty", true, undefined, !!members && !size),
-            button(h, "paused", "Paused", true, undefined, !members && !interrupted),
+            button(h, "paused", "Paused", true, undefined, view.paused && !interrupted),
             button(h, "interrupted", "Interrupted", true, undefined, interrupted),
           ),
         h.div
@@ -208,23 +203,6 @@ const Panel = Html.component({
             ),
           ),
         lenses(h, view),
-        h.details
-          .class("fv-detail")
-          .children(
-            h.summary("Compare anchors and inspect full refs"),
-            h.code("Selection.option(watcherView, snap)"),
-            h.code(
-              view.strict instanceof Violation
-                ? view.strict.message
-                : Option.isNone(view.strict)
-                  ? "None"
-                  : "Some(" + record(view.strict.value, true) + ")",
-            ),
-            h.code("Selection.option(workspaceView, snap)"),
-            h.code(nested(view.optional)),
-            h.code.children("at(Watching).select(", h.wbr, "Query.optionEach(Watchers))"),
-            h.code(nested(watching)),
-          ),
         roster(h, view),
         h.div
           .class("fv-totals")
@@ -234,6 +212,28 @@ const Panel = Html.component({
             h.div.children("Settled in the trace", h.strong(String(counted))),
             drift && h.span("The trace still counts watchers that have been replaced or removed."),
           ),
+        h.details.class("fv-detail").children(
+          h.summary("Compare anchors and inspect full refs"),
+          h.code("Selection.option(watcherView, snap)"),
+          h.code(
+            view.strict instanceof Violation
+              ? view.strict.message
+              : Option.isNone(view.strict)
+                ? "None"
+                : "Some(" + record(view.strict.value) + ")",
+          ),
+          h.code("Selection.option(workspaceView, snap)"),
+          h.code(nested(view.optional)),
+          h.code.children("at(Watching).select(", h.wbr, "Query.optionEach(Watchers))"),
+          h.code(nested(watching)),
+          members &&
+            Object.entries(members).map(([key, member]) =>
+              h.div
+                .class("fv-ref")
+                .key(key)
+                .children(h.strong(key + ".ref"), h.code(member.ref)),
+            ),
+        ),
       )
   },
 })

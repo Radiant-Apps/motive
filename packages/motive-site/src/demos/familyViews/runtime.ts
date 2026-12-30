@@ -2,6 +2,7 @@ import { Query, Selection, Simulator, Violation } from "@radiantops/motive"
 import { Cause, Effect, Option, Result } from "effect"
 import {
   Pause,
+  Paused,
   Replace,
   Resume,
   SetDocuments,
@@ -40,6 +41,7 @@ function strictRead(snapshot: Run["snapshot"]) {
 }
 
 export function project({ snapshot, trace }: Run) {
+  const paused = Option.isSome(snapshot.at(Paused))
   const strict = strictRead(snapshot)
   const optional = Selection.option(workspaceView, snapshot)
   const watching = Selection.option(safeWatching, snapshot)
@@ -53,7 +55,7 @@ export function project({ snapshot, trace }: Run) {
   const previous = trace.at(-2)?.step?.snapshot
   const before =
     previous && Option.getOrUndefined(Option.flatten(Selection.option(workspaceView, previous)))
-  return { snapshot, strict, optional, watching, members, before, settled, current, counted }
+  return { snapshot, paused, strict, optional, watching, members, before, settled, current, counted }
 }
 
 export function step(run: Run, command: string): Run {
@@ -62,7 +64,7 @@ export function step(run: Run, command: string): Run {
     case "populated":
       return start()
     case "empty":
-      return step(start(), "clear")
+      return Result.getOrThrow(start().send(SetDocuments.make({ keys: [] })))
     case "paused":
       return step(start(), "pause")
     case "interrupted":
@@ -74,8 +76,6 @@ export function step(run: Run, command: string): Run {
   if (!active) return command === "resume" ? Result.getOrThrow(run.send(Resume.make({}))) : run
   const set = (keys: readonly string[]) => Result.getOrThrow(run.send(SetDocuments.make({ keys })))
   if (command === "pause") return Result.getOrThrow(run.send(Pause.make({})))
-  if (command === "clear") return set([])
-  if (command === "open") return set(keys)
   for (const key of keys) {
     if (!active.keys.includes(key)) {
       if (command === "add-" + key) return set([...active.keys, key])

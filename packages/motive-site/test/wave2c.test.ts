@@ -364,7 +364,7 @@ it("shows recorded outcomes, missing keys, replacement drift and both levels of 
   expect(project(failed).members?.spec?.exit).toEqual(Option.some(Exit.fail("offline")))
   const removed = step(failed, "remove")
   expect(project(removed).members).not.toHaveProperty("guide")
-  const empty = step(removed, "clear")
+  const empty = step(removed, "remove-spec")
   expect(project(empty).strict).toEqual(Option.some({}))
   const paused = step(replacement, "pause")
   expect(project(paused).strict).toEqual(Option.none())
@@ -373,7 +373,7 @@ it("shows recorded outcomes, missing keys, replacement drift and both levels of 
   const resumed = project(step(paused, "resume"))
   expect(resumed.optional).toEqual(Option.some(Option.some({})))
   expect(resumed).toMatchObject({ counted: 1, current: 0 })
-  expect(project(step(empty, "open")).members).toHaveProperty("guide")
+  expect(project(step(empty, "add-guide")).members).toHaveProperty("guide")
 })
 
 it("retains the interrupted owner without inventing an empty mount", () => {

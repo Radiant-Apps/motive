@@ -58,7 +58,7 @@ const { lesson } = defineLesson({
         familyViewsLab,
         {
           _tag: "Paragraph",
-          text: "Both watchers are running again, but the trace still counts the first one. You could keep track of every restart and removal yourself. Motive already has the current roster in the snapshot.",
+          text: "After you finish and replace `guide`, both watchers are running again. The trace still counts the first `guide`, but the snapshot shows only the current roster.",
         },
         {
           _tag: "Paragraph",
@@ -81,19 +81,19 @@ export type WatcherView<A, E> = Readonly<
           _tag: "List",
           ordered: false,
           items: [
-            { lead: "Key absent", detail: "Remove `guide` and the entry disappears altogether." },
+            { lead: "Key absent.", detail: "Remove `guide` and the entry disappears altogether." },
             {
-              lead: "`exit: None`",
+              lead: "`exit: None`.",
               detail:
                 "The watcher has no outcome yet. An activity can be running, waiting on a Resource or retrying.",
             },
             {
-              lead: "`exit: Some(exit)`",
+              lead: "`exit: Some(exit)`.",
               detail:
                 'Finish records `Exit.succeed("guide.md")`. Fail records `Exit.fail("offline")`. An exit can also carry a defect or interruption.',
             },
             {
-              lead: "New `ref`",
+              lead: "New `ref`.",
               detail:
                 "Replace restarts `guide` under the same key. The new watcher starts with `exit: None`. The lab shortens each `ref` to its last three coordinates. Expand the comparison to see the full strings.",
             },
@@ -101,7 +101,7 @@ export type WatcherView<A, E> = Readonly<
         },
         {
           _tag: "Paragraph",
-          text: "One wrinkle if you use `Resource.Output`. An activity records its exit when it enters `Publishing`. At that point `.cancel` fails with `MemberAlreadySettled`, even though publication can still be in flight. Check the work status if your UI needs confirmation.",
+          text: "An activity with `Resource.Output` records its exit when it enters `Publishing`. At that point `.cancel` fails with `MemberAlreadySettled`, even though publication can still be in flight. Check the work status if your UI needs confirmation.",
         },
         {
           _tag: "Paragraph",
@@ -122,7 +122,9 @@ export type WatcherView<A, E> = Readonly<
           filename: "watcher-selections.ts",
           language: "ts",
           code: `import { Guard, Query } from "@radiantops/motive"
-import { Watchers, Watching, Workspace, WorkspaceChart } from "./views02.js"
+import {
+  Watchers, Watching, Workspace, WorkspaceChart,
+} from "./views02.js"
 
 export const watcherView = WorkspaceChart.at(Watching).select(
   Query.each(Watchers),
@@ -141,17 +143,74 @@ export const workspaceView = WorkspaceChart.at(Workspace).select(
         },
         {
           _tag: "Paragraph",
-          text: "If your sidebar stays up while the workspace is paused, use the optional read. `Query.option(Watchers)`, `Query.optionEach(Watchers)` and `Query.option(Query.each(Watchers))` all ask the same question.",
+          text: "If the sidebar stays visible while paused, use `Query.option(Watchers)`. You can also write `Query.optionEach(Watchers)`.",
         },
         {
           _tag: "Paragraph",
-          text: "Wrap the family read before you compose it with `Query.all` or `Query.map`. A composed query has no single subject to be absent (`InvalidQuerySubject`). Even an optional read has to belong to this state machine (`ReadMustBelongToChart`) and identify one placement (`AmbiguousFamilyRead`).",
+          text: "Wrap the family read before you compose it with `Query.all` or `Query.map`. Even an optional read must identify one family in this state machine.",
         },
         {
           _tag: "Code",
           filename: "views02.ts",
           language: "ts",
-          code: sources.views02,
+          // Keep the Playground source intact. The lesson shows just the two selections above.
+          code: `import {
+  Activity, Query, Rules, State, Statechart, States,
+} from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const SetDocuments = Schema.TaggedStruct("SetDocuments", {
+  keys: Schema.Array(Schema.String),
+})
+export const Pause = Schema.TaggedStruct("Pause", {})
+export const Resume = Schema.TaggedStruct("Resume", {})
+export const Replace = Schema.TaggedStruct("Replace", {
+  key: Schema.String,
+})
+
+export const WatchDocument = Activity.make("WatchDocument", {
+  success: Schema.String,
+  error: Schema.String,
+})
+export const Watchers = WatchDocument.each("Watchers")
+
+const rules = Rules.of<typeof Workspace>()
+export class Workspace extends State.Compound<Workspace>()(
+  "Workspace",
+) {
+  static states = States.make(() => [Watching, Paused])
+}
+export class Watching extends State.Atomic<Watching>()("Watching", {
+  keys: Schema.Array(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(["guide", "spec"])),
+  ),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Watchers, ({ state }) => state.keys),
+    on(SetDocuments).update(Watching, ({ event }) => ({
+      keys: event.keys,
+    })),
+    on(Watchers.MemberError),
+    on(Replace).restart(Watchers, ({ event }) => event.key),
+    on(Pause, Paused),
+  ])
+}
+export class Paused extends State.Atomic<Paused>()("Paused") {
+  static rules = rules(this, ({ on }) => [
+    on(Resume, Watching, () => ({ keys: [] })),
+  ])
+}
+
+export const WorkspaceChart = Statechart.make(Workspace, {
+  accepts: [SetDocuments, Pause, Resume, Replace],
+})
+
+export const watcherView = WorkspaceChart.at(Watching).select(
+  Query.each(Watchers),
+)
+export const workspaceView = WorkspaceChart.at(Workspace).select(
+  Query.option(Watchers),
+)`,
           expand: false,
           foldLabel: "Full workspace and selections",
         },
@@ -163,32 +222,32 @@ export const workspaceView = WorkspaceChart.at(Workspace).select(
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Try Pause, then Resume empty. Neither snapshot lists a watcher. The difference is whether the state machine is watching for any.",
+          text: "In [the lab](#beat-1), try Pause, then Resume empty. Neither snapshot lists a watcher. Only the second has a mounted family.",
         },
         {
           _tag: "Paragraph",
-          text: "Here’s the part that trips people up. `Selection.option` adds an outer `Option` for the anchor. With `workspaceView`, the inner `Option` tells you whether the family is mounted. You see the same layers with `client.read` and `client.observe`.",
+          text: "`Selection.option` adds an outer `Option` for the anchor. With `workspaceView`, the inner `Option` tells you whether the family is mounted. You see the same layers with `client.read` and `client.observe`.",
         },
         {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "`Some(Some({ guide, spec }))`",
+              lead: "`Some(Some({ guide, spec }))`.",
               detail: "Both watchers have entries. Each has its own optional exit.",
             },
             {
-              lead: "`Some(Some({}))`",
+              lead: "`Some(Some({}))`.",
               detail:
                 "The workspace is watching an empty list. The strict selection at `Watching` gives `Some({})`.",
             },
             {
-              lead: "`Some(None)`",
+              lead: "`Some(None)`.",
               detail:
                 "The workspace is present, but the family is unmounted. While paused, the strict selection gives `None` because Motive skips the query.",
             },
             {
-              lead: "`None`",
+              lead: "`None`.",
               detail:
                 "Even `Workspace` is absent. You can see this if you interrupt an instance before birth.",
             },
@@ -206,7 +265,7 @@ export const workspaceView = WorkspaceChart.at(Workspace).select(
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Choose Interrupted in the lab. Look at `data` and `work` side by side. Motive ran the exit actions and tore down the watchers, but it kept `Workspace` and `Watching` in the snapshot so you can see where the state machine stopped.",
+          text: "Choose Interrupted in [the lab](#beat-1). Compare `data` and `work` in the header. Motive ran the exit actions and tore down the watchers, but it kept `Workspace` and `Watching` in the snapshot so you can see where the state machine stopped.",
         },
         {
           _tag: "Paragraph",
@@ -218,13 +277,17 @@ export const workspaceView = WorkspaceChart.at(Workspace).select(
           language: "ts",
           code: `import { Query, Selection, Simulator } from "@radiantops/motive"
 import { Effect, Result } from "effect"
-import { Watchers, Watching, WorkspaceChart, workspaceView } from "./views02.js"
+import {
+  Watchers, Watching, WorkspaceChart, workspaceView,
+} from "./views02.js"
 
 const running = Effect.runSync(Simulator.make(WorkspaceChart))
 const stopped = Result.getOrThrow(running.interrupt()).snapshot
 
 export const workspace = Selection.option(workspaceView, stopped)
-const safe = WorkspaceChart.at(Watching).select(Query.optionEach(Watchers))
+const safe = WorkspaceChart.at(Watching).select(
+  Query.optionEach(Watchers),
+)
 export const watching = Selection.option(safe, stopped)`,
         },
         {
@@ -271,7 +334,7 @@ export const settledCount = WorkspaceChart.at(Workspace).select(
         },
         {
           _tag: "Paragraph",
-          text: "For how the roster changes, see [Dynamic Families with `.each`](/docs/multiplicity/dynamic-families) and [Keys and Incarnation Identity](/docs/multiplicity/keys-and-incarnation-identity). For the same pattern with state data, see [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) and [Optional Reads](/docs/data-and-queries/optional-reads).",
+          text: "For how the roster changes, see [Dynamic Families with .each](/docs/multiplicity/dynamic-families) and [Keys and Incarnation Identity](/docs/multiplicity/keys-and-incarnation-identity). For the same pattern with state data, see [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) and [Optional Reads](/docs/data-and-queries/optional-reads).",
         },
       ],
     },
