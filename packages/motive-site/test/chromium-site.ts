@@ -1829,11 +1829,13 @@ async function checkWorkbenchLink(ui: UI, path: string) {
                 ["Lost Reply", "/workbench?scenario=send", null],
                 ["Workbench", "/workbench?scenario=send", null],
               ]
-            : expected.map((id) => [
-                "Open Workbench →",
-                id ? "/workbench?scenario=" + id : "/workbench",
-                id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
-              ]),
+            : lesson === "recipes/overview"
+              ? [["Live Workbench", "/workbench?scenario=ticket", null]]
+              : expected.map((id) => [
+                  "Open Workbench →",
+                  id ? "/workbench?scenario=" + id : "/workbench",
+                  id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
+                ]),
       path,
     )
   })
