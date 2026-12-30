@@ -9,7 +9,7 @@ export const effectUi = defineLesson({
   pageLayout: "hub",
   deck: "Connect Motive state machines to `effect/ui` without duplicating state: borrow shared clients with `ChartUI.view`, scope private instances with `ChartUI.mounted`, handle disconnects and SSR hydration cleanly with `fromView`, and test both snapshots and live scopes.",
   summary:
-    "Connect a ticket to Effect UI, share subscriptions, confirm writes and test what happens on disconnect, hydration and unmount.",
+    "Connect a ticket to Effect UI, share subscriptions, confirm writes, and test what happens on disconnect, hydration, and unmount.",
   keywords: [
     "Effect UI",
     "hydration",
@@ -43,15 +43,11 @@ export const effectUi = defineLesson({
   proseSections: [
     {
       id: "one-owner",
-      heading: "One state machine, zero duplicate UI state",
+      heading: "Connect a ticket to Effect UI",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'The short mental model is this: `@radiantops/motive-ui-effect` does not put a second state machine inside your UI component. Both `ChartUI.view` and `ChartUI.mounted` build an `effect/ui` `Html.component` with `model: Schema.Null` and `restore: false`. Your Motive state machine owns the transitions, guards, and validation. Click Assign and the component queues a `Forward` command (`mode: "queue"`, `group: ["target"]`) that runs the client\'s own `send.Assign` Effect. Two clicks to the same target run in order.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "You pick a source adapter first. Use `fromClient(client)` for a full in-memory, SharedWorker, or child client, or `fromView` for a named server projection. The `send` tree keeps its constructor defaults and Schema encoder requirements in `R`. Pass `onResult` to see the `Exit` for each click, including a local `Refused` receipt or a projected `EventRefused`. Without it, `EventRefused` and `InstanceNotStarted` are ignored, `RequestTooLarge` logs a warning, and unexpected failures die.",
+          text: "`@radiantops/motive-ui-effect` never puts a second state machine inside your UI component. Your Motive state machine owns transitions, guards, and validation. `ChartUI.view` and `ChartUI.mounted` just subscribe to reads or projected Views and forward DOM clicks into your client's `send` tree.",
         },
         {
           _tag: "Code",
@@ -64,7 +60,11 @@ export const effectUi = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "One honest boundary on controlled text inputs: a worker or network hop on every keystroke can lag fast typing. Buffer raw keystrokes in a small local `Html.component` or tab-local composer state machine. Keep the submitted edit ID, delivery attempt, and confirmation status in the shared state machine.",
+          text: "Under the hood, both builders return an `effect/ui` `Html.component` with a `Schema.Null` model and `restore: false`. Clicking a button queues a `Forward` command so concurrent clicks to the same target run in order while preserving constructor defaults and Schema encoder services in `R`. Pass `onResult` to inspect each `Exit` (including `Refused` or `EventRefused`). Without it, `EventRefused` and `InstanceNotStarted` are ignored, `RequestTooLarge` logs a warning, and unexpected failures die.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "For controlled text inputs, a worker or network hop on every keystroke can lag fast typing. Buffer raw keystrokes in a small local `Html.component` or tab-local composer state machine. Keep the submitted edit ID, delivery attempt, and confirmation status in the shared state machine.",
         },
         {
           _tag: "Table",
@@ -74,7 +74,7 @@ export const effectUi = defineLesson({
               "Borrow a local, worker, or child state machine",
               "`fromClient` + `ChartUI.view`",
               "One `changes` stream per client per `AtomRegistry`. Unmount leaves the state machine running.",
-              "Renders `initial` unless supplied with server reads.",
+              "Renders immediately when the client already has a frame. Otherwise it renders `initial`.",
             ],
             [
               "Own a private state machine",
@@ -85,14 +85,8 @@ export const effectUi = defineLesson({
             [
               "Show an authorized server View",
               "`fromView` + `ChartUI.view` with `queries`",
-              "One stream query per session, chart, ID, name, and scope in a shared query cache. `idleTimeToLive: 0`.",
+              "One stream query per session, state machine, ID, name, and scope in a shared query cache. `idleTimeToLive: 0`.",
               "Reads one positioned frame, closes, then resumes from `after.seq`.",
-            ],
-            [
-              "Combine state machines",
-              "`ChartUI.view({ chart: { review, composer } })`",
-              "`send.review.Close()` and `send.composer.Submit()` queue independently. Combine `reads` and `queries`.",
-              "Follows each source's rules.",
             ],
           ],
         },
@@ -118,7 +112,7 @@ export const effectUi = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Each `ChartUI.mounted` gets a fresh private memory engine. `Layer.fresh` and an independent `Layer.makeMemoMap` let you reuse the same registration layer you built outside the component. Pass an open layer like `TriageNoteChart.toLayer()`. Supplying the engine yourself fails the `MountedLayerMustRequireStatechartEngine` check. On unmount the component interrupts the instance only if `birth.outcome === "Started"`.',
+          text: "Each `ChartUI.mounted` gets a fresh private memory engine. `Layer.fresh` and an independent `Layer.makeMemoMap` let you reuse the same registration layer you built outside the component. Pass an open layer like `TriageNoteChart.toLayer()`. Supplying the engine yourself fails the `MountedLayerMustRequireStatechartEngine` check. On unmount the component interrupts the instance only if this mount started it.",
         },
         {
           _tag: "List",
@@ -132,7 +126,7 @@ export const effectUi = defineLesson({
             {
               lead: "Replacing a child.",
               detail:
-                "`source.children(Nodes)` and `source.member(Nodes)` share a lookup cache. If the parent replaces member `N-001`, its new `child.key` resets the card's local disclosure and focus state. A send to the old client fails with `InstanceEnded`.",
+                "When a parent spawns a keyed child family (see `mounted-and-children.ts` below), `source.children(Nodes)` and `source.member(Nodes)` share a lookup cache. Cache each card definition by child source. When the parent replaces member `N-001`, its new `child.key` gives the replacement a fresh component. A send to the old client fails with `InstanceEnded`.",
             },
           ],
         },
@@ -151,11 +145,11 @@ export const effectUi = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`fromView(surface, handle, name, { session, scope, fault })` gives you a stream query, a wrapped `send` tree, and `readAfter`. Two components under one `Query.layer()` share the query and its highest confirmed position when the session object, chart, ID, name, and scope match. Use the same service-free View, error, and fault codecs for both. Conflicting codecs throw a `TypeError`.",
+          text: "`fromView(surface, handle, name, { session, scope, fault })` gives you a stream query, a wrapped `send` tree, and `readAfter`. Two components under one `Query.layer()` share the query and its highest confirmed position when the session object, state machine, ID, name, and scope match. Use the same service-free View, error, and fault codecs for both. Conflicting codecs throw a `TypeError`.",
         },
         {
           _tag: "Paragraph",
-          text: "Render `h.reads` and `h.queries` through `ChartUI.render`. The binding sets `dropPrevious: true` and `restore: false` so a new query or browser Back won't restore an old result. `failure` hides even a retained `previousSuccess`. Both `present(value, waiting)` and `absent(waiting)` get the reconnecting flag because “Unassigned” can be stale too.",
+          text: 'Inside your `view(h, send)` callback, render `h.reads` and `h.queries` through `ChartUI.render`. The binding sets `dropPrevious: true` and `restore: false` so a new query or browser Back will not restore an old result, and `failure` hides any retained `previousSuccess`. On projected View queries (`h.queries`), both `present(value, waiting)` and `absent(waiting)` receive `waiting: true` while reconnecting because an "Unassigned" screen can be stale too.',
         },
         {
           _tag: "Explorable",
@@ -173,12 +167,12 @@ export const effectUi = defineLesson({
           rows: [
             [
               "Transient disconnect after a frame",
-              "WebSocket 1001, 1006, 1009, 1012, 1013, 1014 or open, read, and write errors. HTTP 408, 429, 502, 503, 504, `TransportError` or a cut 200 body. `WorkerReceiveError`, retryable SQL `StorageError`, `GenerationDisconnected`, `RuntimeStopped`, `RequestRoutingUnavailable`, `RequestCapacityExceeded` or an unfinished proxy response.",
+              "Transient transport, worker, storage, or runtime disconnects such as WebSocket drops, HTTP 408/429/502–504, `GenerationDisconnected`, `RuntimeStopped`, or retryable SQL/routing faults.",
               "Shows the last frame with `waiting: true`. Retry delays grow from 500ms by 1.5× up to 5s with jitter, resetting after 10s healthy. After 30s without a confirming frame, `failure` hides the value while retries continue. Refresh won't extend the timer.",
             ],
             [
               "Access refusal or other terminal failure",
-              "`AccessDenied`, any declared View error, HTTP 401, 403, 500, WebSocket 1008, 3003, 4401, 4403, `GenerationProtocolFailure`, corrupt JSON or a defect.",
+              "`AccessDenied`, any declared View error, HTTP 401/403/500, terminal WebSocket auth/policy closes, `GenerationProtocolFailure`, corrupt JSON, or typed RPC client failures.",
               "Immediate `failure` with zero retries. A declared View error wins even if its type would normally be retryable.",
             ],
             [
@@ -187,6 +181,10 @@ export const effectUi = defineLesson({
               "Immediate `failure`. The browser hasn't confirmed the value it decoded from the server HTML.",
             ],
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "A typed RPC failure such as `RpcClientDefect` can reach `failure`. An Effect defect from `Stream.die` crashes the root (`RootCrashed`) without calling `failure`.",
         },
         {
           _tag: "Paragraph",
@@ -221,7 +219,7 @@ export const effectUi = defineLesson({
           _tag: "Explorable",
           ...effectUiExplorables.testing,
           outcome:
-            "A wrong payload fails the snapshot assertion. A command blocked in onResult fails the live scope's pending-work check.",
+            "A wrong payload fails the snapshot assertion. A command blocked in `onResult` fails the live scope's pending-work check.",
         },
         {
           _tag: "Code",

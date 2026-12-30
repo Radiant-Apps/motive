@@ -989,6 +989,21 @@ it("closes an acquired draft once on reset or lesson unmount, never on beat navi
   }
 })
 
+it("keeps both Engines failure choices enabled and moves the pressed state", async () => {
+  const { get, click } = await mount(lesson("run-and-observe/engines"))
+  const group = '.ms-lesson-action-group[aria-label="Failure mode"]'
+  const scope = group + ' button[data-action="Scope close"]'
+  const crash = group + ' button[data-action="Process crash"]'
+  expect(get(scope).hasAttribute("disabled")).toBe(false)
+  expect(get(crash).hasAttribute("disabled")).toBe(false)
+  expect(get(scope).getAttribute("aria-pressed")).toBe("true")
+  expect(get(crash).getAttribute("aria-pressed")).toBe("false")
+  click(crash)
+  await expect.poll(() => get(crash).getAttribute("aria-pressed")).toBe("true")
+  expect(get(crash).hasAttribute("disabled")).toBe(false)
+  expect(get(scope).getAttribute("aria-pressed")).toBe("false")
+})
+
 it("publishes the Effect UI guide with four listings and three scoped instruments", () => {
   const guide = lesson("effect-ui/overview")
   expect(guide.pageLayout).toBe("hub")

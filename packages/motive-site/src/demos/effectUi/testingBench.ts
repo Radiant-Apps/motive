@@ -44,10 +44,13 @@ export function runScene(action: string) {
         expectSend(steps, event).expectNone()
       }),
     )
-    if (Exit.isFailure(assertion)) expectSend(steps, { _tag: "Assign", assignee: "Sam" }).expectNone()
+    const actual = { _tag: "Assign", assignee: "Sam" }
+    if (Exit.isFailure(assertion)) expectSend(steps, actual).expectNone()
     return {
       text: renderedText(steps.root),
-      verdict: Exit.isFailure(assertion) ? reason(assertion.cause) : "Forward " + JSON.stringify(event),
+      verdict: Exit.isFailure(assertion)
+        ? "Expected\n" + JSON.stringify(event, null, 2) + "\nQueued\n" + JSON.stringify(actual, null, 2)
+        : "Forward " + JSON.stringify(event),
       failed: Exit.isFailure(assertion),
     }
   }).pipe(Effect.scoped)
@@ -81,6 +84,7 @@ export function runPlay(block: boolean) {
     })
     let text = ""
     let pending = 0
+    let work = ""
     const exit = yield* Effect.exit(
       Effect.scoped(
         Effect.gen(function* () {
@@ -95,7 +99,9 @@ export function runPlay(block: boolean) {
             yield* ui.expect(Locator.tag("p")).toHaveText("Inactive")
             text += " → " + ui.root.text()
           }
-          pending = ui.root.pending().length
+          const tasks = ui.root.pending()
+          pending = tasks.length
+          if (pending) work = JSON.stringify(tasks, null, 2)
           if (ui.root.model() !== null || (!block && pending)) throw new Error("Unexpected UI state")
         }),
       ),
@@ -106,7 +112,7 @@ export function runPlay(block: boolean) {
       text,
       pending,
       failed: Exit.isFailure(exit),
-      verdict: Exit.isFailure(exit) ? reason(exit.cause) : "Closed · " + replies.join(", "),
+      verdict: Exit.isFailure(exit) ? "Pending UI work\n" + work : "Closed · " + replies.join(", "),
     }
   }).pipe(Effect.provide(StatechartEngine.layerMemory.pipe(Layer.provideMerge(layer))))
 }

@@ -29,8 +29,9 @@ export function ticketPanel(client: Statechart.Client<typeof TicketChart>,
   })
 }`
 
-export const children = `import { Rules, State, Statechart, StatechartEngine } from "@radiantops/motive"
-import { ChartUI, fromClient } from "@radiantops/motive-ui-effect"
+export const children = `import { Rules, State, Statechart, StatechartEngine, type StatechartClient }
+  from "@radiantops/motive"
+import { ChartUI, type ChartSource, fromClient } from "@radiantops/motive-ui-effect"
 import { Effect, Layer } from "effect"
 import { TicketChart, TriageNoteChart, input, selectOwner } from "./triage.js"
 
@@ -58,8 +59,23 @@ class Inbox extends State.Atomic<Inbox>()("Inbox") {
   static rules = rules(this, ({ spawn }) => [spawn(Nodes, () => ({ "N-001": input }))])
 }
 const InboxChart = Statechart.make(Inbox)
+type TicketSource = ChartSource<StatechartClient.ChildClient<typeof Nodes>>
+const makeCard = (child: TicketSource) => ChartUI.view({
+  name: "Card", chart: child, reads: { owner: child.observe(selectOwner) },
+  view: h => h.div(ChartUI.render(h.reads.owner, {
+    initial: () => "Loading", failure: () => "Unavailable",
+    absent: () => "Unassigned", present: owner => owner.who,
+  })),
+})
+
 export const cards = Effect.gen(function* () {
-  const source = fromClient((yield* InboxChart.client)(Statechart.id("inbox")))
+  yield* TicketChart.register()
+  yield* InboxChart.register()
+  const inbox = (yield* InboxChart.client)(Statechart.id("inbox"))
+  yield* inbox.start()
+  yield* inbox.child(Nodes, "N-001")
+  const source = fromClient(inbox)
+  const cache = new WeakMap<TicketSource, ReturnType<typeof makeCard>>()
   return ChartUI.view({
     name: "Tickets", chart: source,
     reads: {
@@ -70,13 +86,11 @@ export const cards = Effect.gen(function* () {
       const all = h.reads.all
       if (all._tag !== "Success") return h.p(all._tag)
       return h.section.children(Array.from(all.value.values(), child => {
-        const Card = ChartUI.view({
-          name: "Card", chart: child, reads: { owner: child.observe(selectOwner) },
-          view: h => h.div(ChartUI.render(h.reads.owner, {
-            initial: () => "Loading", failure: () => "Unavailable",
-            absent: () => "Unassigned", present: owner => owner.who,
-          })),
-        })
+        let Card = cache.get(child)
+        if (!Card) {
+          Card = makeCard(child)
+          cache.set(child, Card)
+        }
         return Card(h, { key: child.key, props: {} })
       }))
     },

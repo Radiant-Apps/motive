@@ -556,7 +556,7 @@ Effect.gen(function* () {
   365000,
 )
 
-it("executes the introduction, comparison and diagnostic listings against installed Effect and Motive", () => {
+it("executes the introduction, comparison, Effect UI, and diagnostic listings against installed Effect and Motive", () => {
   const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-run-"))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   for (const { lesson } of wave2fLessons)
@@ -565,6 +565,12 @@ it("executes the introduction, comparison and diagnostic listings against instal
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(join(dir, block.filename!), block.code)
       }
+  writeFileSync(
+    join(dir, "triage.js"),
+    ts.transpileModule(readFileSync(join(root, "../../demos/effectUi/model.ts"), "utf8"), {
+      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+    }).outputText,
+  )
   // The listings import the compiled definition by its .js filename.
   writeFileSync(
     join(dir, "deploy-gate.js"),
@@ -578,7 +584,16 @@ it("executes the introduction, comparison and diagnostic listings against instal
       "--input-type=module",
       "-e",
       `
- import { Effect, PrimaryKey } from "effect"
+ import { Effect, Layer, PrimaryKey } from "effect"
+ import { StatechartEngine } from "@radiantops/motive"
+ import { layer, play, TestHost } from "@radiantops/motive-ui-effect/testing"
+ import { Note, cards } from "./mounted-and-children.ts"
+ const panels = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+   const note = yield* play(Note, {})
+   const group = yield* play(yield* cards, {})
+   yield* TestHost.settle
+   return [note.root.text(), group.root.text()]
+ })).pipe(Effect.provide(StatechartEngine.layerMemory.pipe(Layer.provideMerge(layer)))))
  import { WorkflowEngine } from "effect/workflow"
  import { program } from "./run-memory.ts"
  import { simulate } from "./simulate-gate.ts"
@@ -609,6 +624,7 @@ it("executes the introduction, comparison and diagnostic listings against instal
  const deploy = Effect.runSync(verifyDeploy)
  const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
  console.log(JSON.stringify({
+   panels,
    gates: await Effect.runPromise(program),
    simulation: Effect.runSync(simulate),
    resumed,
@@ -627,6 +643,7 @@ it("executes the introduction, comparison and diagnostic listings against instal
   expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
+    panels: ["Empty", "Unassigned"],
     gates: {
       first: "Started",
       repeat: "AlreadyStarted",

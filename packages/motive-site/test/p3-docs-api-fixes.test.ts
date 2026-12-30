@@ -168,6 +168,13 @@ it("renders both incident instruments on the server without the old host exercis
 })
 
 it("labels action groups, companion diagrams and reference links in the rendered guides", async () => {
+  const engines = await render("/docs/run-and-observe/engines")
+  const groups = engines.querySelectorAll('.ms-lesson-action-group[role="group"]')
+  const labels = ["Action", "Failure mode"]
+  expect([...groups].map((group) => group.getAttribute("aria-label"))).toEqual(labels)
+  expect([...groups].map((group) => group.querySelector(".ms-lesson-group-label")?.textContent)).toEqual(
+    labels,
+  )
   const effect = await render("/docs/effect-ui/overview")
   expect(effect.querySelectorAll("[data-explorable]")).toHaveLength(3)
   expect(effect.querySelector(".ms-lesson-action-group, article .ms-eyebrow")).toBeNull()

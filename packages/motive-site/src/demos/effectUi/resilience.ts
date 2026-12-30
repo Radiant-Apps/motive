@@ -1,7 +1,7 @@
 import { StatechartEngine as Engine, View } from "@radiantops/motive"
 import { ChartUI, fromView } from "@radiantops/motive-ui-effect"
 import { layer, Locator, play, TestHost } from "@radiantops/motive-ui-effect/testing"
-import { Cause, Clock, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
+import { Cause, Clock, Effect, Layer, Queue, Schema, Stream } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 import * as TestClock from "effect/testing/TestClock"
 import { Query as UiQuery } from "effect/ui"
@@ -31,6 +31,7 @@ const connect = Effect.gen(function* () {
   let allowed = true
   let outage: number | undefined
   let assignedOffline: number | undefined
+  let opensAtRevoke = 0
   let opens = 0
   let frames = 0
   let floor = 0
@@ -111,8 +112,7 @@ const connect = Effect.gen(function* () {
           floor = Math.max(floor, confirmed.position.seq)
           yield* TestHost.settle
           confirmation =
-            Option.getOrThrow(confirmed.value) +
-            " · confirmed seq #" +
+            "Last readAfter: seq #" +
             confirmed.position.seq +
             " (" +
             (frames - before) +
@@ -138,6 +138,7 @@ const connect = Effect.gen(function* () {
           yield* TestClock.adjust("7 seconds")
           break
         case "revoke":
+          opensAtRevoke = opens
           allowed = false
           // Trigger a delivery check on both streams, even for equal values.
           yield* client.send.LogAudit()
@@ -157,6 +158,7 @@ const connect = Effect.gen(function* () {
         assignedOffline,
         status: statusText,
         opens,
+        retriesAfterRevoke: allowed ? undefined : opens - opensAtRevoke,
         frames,
         floor,
         after,
@@ -188,7 +190,7 @@ function page(
       h.button.on("click", send.Assign({ assignee: "Ada" })).children(
         ChartUI.render(h.queries.owner, {
           initial: () => "Loading",
-          failure: () => "Unavailable",
+          failure: unavailable,
           absent: () => "Unassigned",
           present: (value) => value.who,
         }),
@@ -239,7 +241,11 @@ export function hydrate(scenario: string) {
     yield* client.send.Assign({ assignee: "Sam" })
     const engine = yield* Engine.StatechartEngine
     let allowed = true
-    const surface = makeSurface(() => allowed)
+    let checks = 0
+    const surface = makeSurface(() => {
+      checks++
+      return allowed
+    })
     let births = 0
     const note = makeNoteChart(() => {
       births++
@@ -277,7 +283,8 @@ export function hydrate(scenario: string) {
     const before = button.textContent
     const html = button.outerHTML
     const serverBirths = births
-    if (scenario === "advance") yield* client.send.Assign({ assignee: "Ada" })
+    const commit = scenario === "advance" ? yield* client.send.Assign({ assignee: "Ada" }) : undefined
+    checks = 0
     if (scenario === "denied") allowed = false
     let opens = 0
     let after: number | undefined
@@ -310,6 +317,8 @@ export function hydrate(scenario: string) {
     const current = container.querySelector("button")
     return {
       scenario,
+      commit: commit?._tag === "Handled" ? commit.position.seq : undefined,
+      checks,
       html,
       frames,
       closed,

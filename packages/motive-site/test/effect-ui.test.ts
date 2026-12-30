@@ -40,12 +40,18 @@ it("measures real shared and fresh subscriptions, receipts and the private inter
     await click("Resume", "Refused")
     await click("Assign Sam", "T-42: Sam")
     await contains("Handled #2")
-    await click("Fresh AtomRegistry", "Active changes streams2")
-    await click("Shared AtomRegistry", "Active changes streams1")
+    await click("Fresh registry", "Active changes streams2")
+    await click("Shared registry", "Active changes streams1")
     await click("Unmount A", "Mount A")
     await contains("Active changes streams1")
     await click("Unmount B", "Active changes streams0")
-    await contains("Running · seq #2 · Assigned")
+    const resident = host.querySelector(".eui-ownership")
+    expect([...resident!.querySelectorAll("span")].map((span) => span.textContent)).toEqual([
+      "Resident Ticket #42",
+      "Running",
+      "seq #2",
+      "Assigned",
+    ])
     await click("Mount A", "T-42: Sam")
     await click('Add "billing"', "billing · edits 1")
     await click("Unmount C", "Interrupted")
@@ -73,6 +79,8 @@ it("confirms an equal projection, retries, expires and reopens at the floor", as
         const restored = yield* run("restore")
         expect(restored.owner).toContain("Ada")
         expect(restored.after).toBe(3)
+        expect(restored.floor).toBe(4)
+        expect(restored.confirmation).toBe("Last readAfter: seq #3 (0 extra stream frames)")
         yield* run("pause")
         expect((yield* run("drop")).owner).toContain("absent · waiting: true")
         expect((yield* run("30")).paused).toBe(true)
@@ -80,6 +88,7 @@ it("confirms an equal projection, retries, expires and reopens at the floor", as
         const before = yield* run("resume")
         const revoked = yield* run("revoke")
         expect(revoked.opens).toBe(before.opens)
+        expect(revoked.retriesAfterRevoke).toBe(0)
         expect(revoked.owner).toContain("AccessDenied")
         expect(revoked.status).toContain("AccessDenied")
       }),
@@ -98,9 +107,16 @@ it.each(["advance", "fail", "denied"])(
       closed: true,
       serverBirths: 0,
       clientBirths: 1,
-      text: action === "advance" ? "Ada" : "Unavailable",
+      text:
+        action === "advance"
+          ? "Ada"
+          : action === "fail"
+            ? "Unavailable · failure (RuntimeStopped)"
+            : "Unavailable · failure (AccessDenied)",
     })
     expect(result.html).toContain("Sam")
+    expect(result.checks > 0).toBe(action !== "fail")
+    expect(result.commit).toBe(action === "advance" ? 3 : undefined)
   },
 )
 it("shows the actual command mismatch and pending-work failures", async () => {

@@ -14,6 +14,7 @@ export function openPanels(notify: (action: string) => Effect.Effect<void>) {
     let closes = 0
     let receipt = "None yet"
     let local = "Opening"
+    let localSeq: number | undefined
     let readNote: Effect.Effect<void> = Effect.void
     const refresh = notify("refresh")
     const measured = {
@@ -107,7 +108,8 @@ export function openPanels(notify: (action: string) => Effect.Effect<void>) {
         const report: Effect.Effect<void> = Effect.gen(function* () {
           const frame = yield* snapshot
           if (readNote !== report) return
-          local = frame._tag === "Running" ? frame._tag + " · seq #" + frame.seq : frame._tag
+          local = frame._tag
+          localSeq = frame._tag === "Running" ? frame.seq : undefined
           if (frame._tag !== "Running") readNote = Effect.void
           yield* refresh
         })
@@ -158,8 +160,10 @@ export function openPanels(notify: (action: string) => Effect.Effect<void>) {
         closes,
         receipt,
         local,
-        resident:
-          frame._tag + " · seq #" + frame.seq + " · " + frame.configuration.at(-1)?.split(".").at(-1),
+        localSeq,
+        resident: frame._tag,
+        seq: frame.seq,
+        state: frame.configuration.at(-1)?.split(".").at(-1),
       })),
     }
   })
