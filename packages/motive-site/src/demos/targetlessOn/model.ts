@@ -154,7 +154,7 @@ export function startBench() {
 
 export type Local = "none" | "bare" | "guarded"
 
-export function startProbe(local: Local, absorb: boolean, fallback: boolean) {
+export function startProbe(local: Local, absorbing: boolean, fallback: boolean) {
   const rules = Rules.of<typeof Connection>()
   class Connection extends State.Compound<Connection>()("Connection", { parentHandled: counter }) {
     static states = States.make(() => [Connected, Disconnected])
@@ -167,17 +167,21 @@ export function startProbe(local: Local, absorb: boolean, fallback: boolean) {
         ])
       : undefined
   }
-  class Streaming extends State.Atomic<Streaming>()("Streaming") {
+  class Streaming extends State.Atomic<Streaming>()("Streaming", {
+    absorbing: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(absorbing))),
+  }) {
     static rules =
       local === "none"
         ? undefined
-        : rules(this, ({ on }) => [local === "bare" ? on(Heartbeat) : on(Heartbeat).when(() => absorb)])
+        : rules(this, ({ on }) => [
+            local === "bare" ? on(Heartbeat) : on(Heartbeat).when(({ state }) => state.absorbing),
+          ])
   }
   const chart = Statechart.make(Connection, { accepts: [Heartbeat] })
   let run = start(chart)
   return {
     local,
-    absorb,
+    absorbing: Option.getOrThrow(run.snapshot.at(Streaming)).absorbing,
     fallback,
     send() {
       run = send(run, Heartbeat.make({}))

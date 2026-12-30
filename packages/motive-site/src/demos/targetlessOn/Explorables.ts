@@ -180,7 +180,7 @@ export const FourHeartbeatBench = lab(
   (h, { bench, mode, focus, full }) => {
     const lanes = bench.read(mode)
     const selected: Variant = focus === "targetless" ? mode : focus
-    const example = selected === "silent" ? "01" : selected === "bare" ? "02" : undefined
+    const example = selected === "silent" ? "01" : "02"
     return [
       h.div
         .class("hb-controls")
@@ -188,20 +188,14 @@ export const FourHeartbeatBench = lab(
           button(h, "Heartbeat", "Send Heartbeat"),
           button(h, "advance", "Advance +20s"),
           h.strong.class("hb-now").attr("role", "status").children(clock(lanes[0]!.now)),
-          button(
-            h,
-            "StartStream",
-            "Start stream",
-            undefined,
-            !lanes.some((l) => l.path === "Connected.Idle"),
-          ),
+          lanes.some((l) => l.path === "Connected.Idle") && button(h, "StartStream", "Start stream"),
           button(h, "reset", "Reset to 00:20"),
         ),
       h.div
         .class("hb-options")
         .attrs({ role: "group", "aria-label": "Targetless rule on Connected" })
         .children(
-          h.strong("Targetless"),
+          h.strong("Targetless rule"),
           modes.map((m) => button(h, m, labels[m], m === mode)),
         ),
       h.div
@@ -215,12 +209,19 @@ export const FourHeartbeatBench = lab(
           h.div
             .class("hb-controls")
             .children(
-              h.strong(titles[focus] + " · " + (selected === "silent" ? "Disconnected" : "Connected")),
-              button(h, "full", "Full ConnectionChart", full),
-              example &&
-                h.a
-                  .attr("href", "/playground?example=targetless-on-" + example)
-                  .children("Open in Playground"),
+              h.strong(
+                full
+                  ? "Full ConnectionChart"
+                  : titles[focus] + " · " + (selected === "silent" ? "Disconnected" : "Connected"),
+              ),
+              button(h, "full", full ? "Show excerpt" : "Full chart", full),
+              h.a
+                .attr("href", "/playground?example=targetless-on-" + example)
+                .children(
+                  selected === "silent" || selected === "bare"
+                    ? "Open in Playground"
+                    : "Open in Playground (bare rule)",
+                ),
             ),
           h.figure(CodeFrame(h, { ...source(selected, full), showLabels: false })),
         ),
@@ -234,15 +235,15 @@ export const AncestorSwallowProbe = lab(
   "Event dispatch climbs from each active leaf up to the root and stops at the first enabled rule.",
   () => ({ probe: startProbe("none", false, true) }),
   (state, command) => {
-    const { local, absorb, fallback } = state.probe
+    const { local, absorbing, fallback } = state.probe
     if (command === "Heartbeat") state.probe.send()
-    else if (command === "absorb") state.probe = startProbe(local, !absorb, fallback)
-    else if (command === "fallback") state.probe = startProbe(local, absorb, !fallback)
+    else if (command === "absorb") state.probe = startProbe(local, !absorbing, fallback)
+    else if (command === "fallback") state.probe = startProbe(local, absorbing, !fallback)
     else if (command === "none" || command === "bare" || command === "guarded")
-      state.probe = startProbe(command, absorb, fallback)
+      state.probe = startProbe(command, absorbing, fallback)
   },
   (h, { probe }) => {
-    const { local, absorb, fallback } = probe
+    const { local, absorbing, fallback } = probe
     const { owner, outcome, seq, count } = probe.read()
     const won = owner === "Streaming"
     function stop(name: string, result: string) {
@@ -258,14 +259,14 @@ export const AncestorSwallowProbe = lab(
           h.strong("Streaming"),
           button(h, "none", "None", local === "none"),
           button(h, "bare", "Bare on(Heartbeat)", local === "bare"),
-          button(h, "guarded", "on(Heartbeat).when(() => absorb)", local === "guarded"),
-          button(h, "absorb", "absorb: " + absorb, absorb, local !== "guarded"),
+          button(h, "guarded", "on(Heartbeat).when(({ state }) => state.absorbing)", local === "guarded"),
         ),
       h.div
         .class("hb-controls")
         .children(
-          button(h, "Heartbeat", "Send Heartbeat"),
+          button(h, "absorb", "absorbing: " + absorbing, absorbing, local !== "guarded"),
           button(h, "fallback", "Connected fallback: " + (fallback ? "on" : "off"), fallback),
+          button(h, "Heartbeat", "Send Heartbeat"),
           button(h, "reset", "Reset"),
         ),
       h.div
@@ -282,7 +283,7 @@ export const AncestorSwallowProbe = lab(
             .class("hb-total")
             .children(
               h.strong.attr("data-outcome", outcome).children(outcome ?? "Ready"),
-              h.span("seq " + seq),
+              h.span.class("hb-seq").children("seq " + seq),
               h.span("Connected fallback: " + count),
             ),
         ),

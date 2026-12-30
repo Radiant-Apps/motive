@@ -10151,9 +10151,32 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
         await chrome.navigate("/docs/events-and-transitions/targetless-on")
         await ui.wait(get(probe) + " != null")
-        for (const anchor of ["self-target", "beat-1", "beat-2"])
+        for (const anchor of [
+          "self-target",
+          "beat-1",
+          "beat-2",
+          "no-target",
+          "four-rules",
+          "ancestor-lookup",
+          "what-stays-alive",
+        ])
           assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
         await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const prose = async (state: string, after: string, before?: string) => {
+          const top = Math.floor((await ui.rect(after)).bottom) - 2
+          const bottom = before
+            ? Math.ceil((await ui.rect(before)).top) + 2
+            : await ui.evaluate("document.documentElement.scrollHeight")
+          const extent = bottom - top
+          assert(extent > 0)
+          await ui.capture(name + "-" + state, width, extent, screenshots, {
+            x: 0,
+            y: top,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        }
         const shot = async (state: string, selector = bench) => {
           await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
           await ui.frames()
@@ -10166,10 +10189,12 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             [],
             name + " " + state,
           )
+          assert(await ui.evaluate(get(".hb-inspector a") + ".checkVisibility()"))
+          assert.match(await ui.evaluate(get(".hb-inspector a") + ".textContent"), /^Open in Playground/u)
           samples.push({ name, state, ...stats })
           await ui.capture(name + "-" + state, width, height)
           const box = await ui.rect(selector)
-          if (selector === bench && box.bottom > height) {
+          if (box.bottom > height) {
             const extent = Math.ceil(box.height) + 12
             const y = await ui.evaluate(
               "Math.floor(scrollY+" + get(selector) + ".getBoundingClientRect().top)-6",
@@ -10185,6 +10210,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await ui.frames()
         await ui.capture(name + "-page", width, height)
+        assert.equal(await ui.evaluate("scrollY"), 0)
+        await prose("mid-page", bench, probe)
+        await prose("lower-page", probe)
+        assert.equal(await ui.evaluate(get(bench + ' [data-command="StartStream"]') + " === null"), true)
+        if (width === 1440) assert((await ui.rect(".hb [data-highlight]")).bottom <= height - 16, name)
+        assert.equal(
+          (await ui.rect(bench + ' [data-command="restart"]')).height,
+          (await ui.rect(bench + ' [data-command="update"]')).height,
+          name,
+        )
         assert.equal(await ui.evaluate(get(".hb-now") + ".textContent"), "00:20")
         assert.deepEqual(await cells("seq"), Array(4).fill("2"))
         assert.deepEqual(await cells("Deadline"), Array(4).fill("01:00 40 s left"))
@@ -10232,6 +10267,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await click("Heartbeat")
         assert.deepEqual(await cells("heartbeats"), ["None", "1", "0", "0"])
         await click("full")
+        assert.equal(
+          await ui.evaluate(get(".hb-inspector strong") + ".textContent"),
+          "Full ConnectionChart",
+        )
         await shot("source", ".hb-inspector")
         await click("self")
         assert.match(
@@ -10260,6 +10299,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await walk("Connected")
         await click("bare", probe)
         await walk("Streaming")
+        assert.equal(
+          await ui.evaluate(get(probe + ' [data-command="guarded"]') + ".textContent"),
+          "on(Heartbeat).when(({ state }) => state.absorbing)",
+        )
         await click("guarded", probe)
         await walk("Connected")
         await shot("probe", probe)
