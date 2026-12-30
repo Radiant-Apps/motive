@@ -1,8 +1,8 @@
 import { Identity } from "@radiantops/motive/driver"
 import { Cause, Effect, Predicate } from "effect"
-import { breakLongIdentifier } from "../../components/Html.js"
+import { breakIdentifier, breakLongIdentifier } from "../../components/Html.js"
 import { button, commandPanel, type Draw, type UI } from "../CommandPanel.js"
-import { openInvoice, type Reading } from "./invoice-render.js"
+import { openInvoice, type Reading } from "./session.js"
 import { styles } from "./styles.js"
 
 function describe(h: UI, value: unknown) {
@@ -11,7 +11,10 @@ function describe(h: UI, value: unknown) {
 }
 
 function reference(h: UI, ref: string) {
-  return h.details.children(h.summary("ref-" + Identity.digest(ref).slice(0, 7)), h.code(ref))
+  return h.details.children(
+    h.summary("ref-" + Identity.digest(ref).slice(0, 7)),
+    h.code.children(breakIdentifier(h, ref)),
+  )
 }
 
 function inspector(h: UI, s: Reading) {
@@ -23,11 +26,17 @@ function inspector(h: UI, s: Reading) {
         h.strong("Root parked at seq " + park.seq),
         h.code(park.incidentId),
         h.span('StatechartOps.listParked("Invoice") · ' + s.parked.length + " instance"),
-        h.span(
-          s.reply === "InstanceParked"
-            ? "The command was refused. Reset to start a fresh invoice."
-            : "The timeline keeps the last commit. Try Refresh to see what the caller receives.",
-        ),
+        s.reply === "InstanceParked"
+          ? h.span.children(
+              "The command was refused. Choose ",
+              h.strong("Reset"),
+              " to start a fresh invoice.",
+            )
+          : h.span.children(
+              "The timeline keeps the last commit. Try ",
+              h.strong("Refresh"),
+              " to see what the caller receives.",
+            ),
       )
   if (!s.caught) return
   const { defect, incident } = s.caught
@@ -80,14 +89,25 @@ function verdict(s: Reading) {
   return "Render running"
 }
 
+const faults = {
+  input: "Throw in input producer",
+  transition: "Throw in transition producer",
+  die: "Die inside bound Effect",
+  mixed: "Fail + Die",
+  interrupt: "Effect.interrupt",
+}
+
 function render(s: Reading): Draw {
   const parked = s.parked.length > 0
   const rolledBack = s.reply === "StepDefect"
   const disabled = !s.current
+  const fault = (h: UI, id: keyof typeof faults) => button(h, id, faults[id], { disabled })
+  const attempted = Object.entries(faults).find(([id]) => id === s.action)?.[1]
+  const outcome = parked ? "parked" : rolledBack ? "rollback" : s.caught ? "handled" : "normal"
   const note = parked
-    ? "Interrupted on park"
+    ? "InstanceParked"
     : s.current
-      ? s.current === s.original
+      ? s.current === s.priorRef
         ? "Same ref"
         : "Fresh ref"
       : s.caught
@@ -113,22 +133,17 @@ function render(s: Reading): Draw {
             button(h, "ancestor", "Billing → Halted", { pressed: s.supervision === "ancestor" }),
             button(h, "unhandled", "Unhandled root (parks)", { pressed: s.supervision === "unhandled" }),
           ),
-        h.div.class("ad-faults").children(
-          h.div.children(
-            h.strong("Before commit"),
-            button(h, "input", "Throw in input producer", { disabled, active: s.action === "input" }),
-            button(h, "transition", "Throw in transition producer", {
-              disabled,
-              active: s.action === "transition",
-            }),
+        h.div
+          .class("ad-faults")
+          .children(
+            h.div.children(h.strong("Before commit"), fault(h, "input"), fault(h, "transition")),
+            h.div.children(
+              h.strong("After commit"),
+              fault(h, "die"),
+              fault(h, "mixed"),
+              fault(h, "interrupt"),
+            ),
           ),
-          h.div.children(
-            h.strong("After commit"),
-            button(h, "die", "Die inside bound Effect", { disabled, active: s.action === "die" }),
-            button(h, "mixed", "Fail + Die", { disabled, active: s.action === "mixed" }),
-            button(h, "interrupt", "Effect.interrupt", { disabled, active: s.action === "interrupt" }),
-          ),
-        ),
         h.div
           .class("ad-actions")
           .children(
@@ -139,11 +154,12 @@ function render(s: Reading): Draw {
           ),
         h.div
           .class("ad-readout")
-          .attr("role", "status")
+          .attrs({ role: "status", "data-outcome": outcome })
           .children(
+            attempted && h.div.class("ad-attempt").children(attempted),
             h.div
               .class("ad-line")
-              .children(h.strong(verdict(s)), h.span(s.status + (parked ? " (parked)" : ""))),
+              .children(h.strong(verdict(s)), h.span(parked ? "Last commit · " + s.status : s.status)),
             h.code.class("ad-path").children(s.path.join(" → ")),
             h.div
               .class("ad-pair ad-snapshots")
@@ -151,13 +167,13 @@ function render(s: Reading): Draw {
                 h.div.children(
                   h.span("Prior snapshot"),
                   h.strong("seq " + s.prior),
-                  h.span("Original Render ref"),
-                  reference(h, s.original),
+                  h.span("Prior Render ref"),
+                  s.priorRef ? reference(h, s.priorRef) : h.b("No Render ref"),
                 ),
                 h.div.children(
-                  h.span("Current snapshot"),
+                  h.span(parked ? "Last commit" : "Current snapshot"),
                   h.strong("seq " + s.seq),
-                  h.span("Current Render ref"),
+                  h.span(parked ? "Snapshot read" : "Current Render ref"),
                   s.current && reference(h, s.current),
                   h.b(note),
                 ),
@@ -170,7 +186,7 @@ function render(s: Reading): Draw {
                 .class("ad-note")
                 .children(
                   rolledBack
-                    ? "No Render.Defect or incident. Try Refresh."
+                    ? h.span.children("No Render.Defect or incident. Try ", h.strong("Refresh"), ".")
                     : "No Render.Error, Render.Defect or incident.",
                 ),
             inspector(h, s),
@@ -180,7 +196,7 @@ function render(s: Reading): Draw {
 
 export const activityLab = commandPanel(
   "activity-defect",
-  "Where does Render fail?",
+  "Who handles Render.Defect?",
   "Compare the sequence and the mounted Render ref before and after a failure.",
   Effect.map(openInvoice, (dispatch) => (action) => Effect.map(dispatch(action), render)),
   { prefix: "ad", styles, loading: "Starting Invoice…", resettable: false },

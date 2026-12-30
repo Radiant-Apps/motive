@@ -1,5 +1,5 @@
 import { Retry, Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
-import { Effect, Exit, Layer, Option, Queue, Schedule, Schema, Scope } from "effect"
+import { Effect, Layer, Option, type Queue, Schema, type Scope } from "effect"
 import { FontServiceTimeout, Render, renderHandler, type Fault, type Supervision } from "./render-faults.js"
 
 const Refresh = Schema.TaggedStruct("Refresh", {})
@@ -20,7 +20,9 @@ const evidence = Schema.Struct({
 
 const RenderRetry = Retry.make("RenderRetry")
 
-function invoice(supervision: Supervision) {
+export const budget = 2
+
+export function invoice(supervision: Supervision, faults: Queue.Queue<Fault>, scope: Scope.Scope) {
   const rules = Rules.of<typeof Invoice>()
 
   class Invoice extends State.Compound<Invoice>()("Invoice") {
@@ -76,107 +78,41 @@ function invoice(supervision: Supervision) {
   const InvoiceChart = Statechart.make(Invoice, {
     accepts: [Refresh, Restart, Rebill, Recalculate, Cancel],
   })
-  return { InvoiceChart, Rendering, Halted }
-}
 
-const budget = 2
-function start(parent: Scope.Scope, supervision: Supervision) {
-  return Effect.gen(function* () {
-    const scope = yield* Scope.fork(parent)
-    const faults = yield* Queue.bounded<Fault>(1)
-    const { InvoiceChart, Rendering, Halted } = invoice(supervision)
-    let evaluations = 0
-    const live = InvoiceChart.toLayer({
-      activities: { Render: renderHandler(faults) },
-      retries: {
-        RenderRetry: () => {
-          evaluations++
-          return { times: budget }
-        },
+  let evaluations = 0
+  const live = InvoiceChart.toLayer({
+    activities: { Render: renderHandler(faults) },
+    retries: {
+      RenderRetry: () => {
+        evaluations++
+        return { times: budget }
       },
-    }).pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+    },
+  }).pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+  return Effect.gen(function* () {
     const context = yield* Layer.buildWithScope(Layer.fresh(live), scope)
-    const ops = yield* StatechartEngine.StatechartOps.pipe(Effect.provideContext(context))
     const client = (yield* InvoiceChart.client.pipe(Effect.provideContext(context)))(Statechart.id("pdf"))
+    const ops = yield* StatechartEngine.StatechartOps.pipe(Effect.provideContext(context))
     yield* client.start()
-    const birth = yield* client.snapshot
-    const original = birth.activities[0]!.ref
-    let head = birth
-    const read = client.snapshot.pipe(Effect.catchTag("InstanceParked", (error) => Effect.succeed(error)))
-    const dispatch = Effect.fnUntraced(function* (action: string) {
-      const before = head
-      let reply: string | undefined
-      if (action === "die" || action === "mixed" || action === "interrupt") {
-        yield* Queue.offer(faults, action)
-        // A parked root publishes no change. Wait for either a commit or a fenced read.
-        yield* read.pipe(
-          Effect.repeat({
-            until: (s) => s._tag === "InstanceParked" || s.seq !== before.seq,
-            schedule: Schedule.spaced("1 millis"),
-          }),
-        )
-      } else {
-        const send = client.send
-        const command =
-          action === "input"
-            ? send.Rebill({ divisor: 0 })
-            : action === "transition"
-              ? send.Recalculate({ divisor: 0 })
-              : action === "refresh"
-                ? send.Refresh()
-                : action === "restart"
-                  ? send.Restart()
-                  : action === "cancel"
-                    ? send.Cancel()
-                    : undefined
-        if (command) {
-          const response = yield* command.pipe(
-            Effect.catchTag(["StepDefect", "InstanceParked"], (error) => Effect.succeed(error)),
-          )
-          reply = response._tag
-        }
-      }
-      const snapshot = yield* read
-      const parked = yield* ops.listParked(InvoiceChart.name)
-      if (snapshot._tag === "InstanceParked") {
-        const last = (yield* client.timeline({ fromSeq: before.seq })).entries.at(-1)
-        if (last?.seq !== before.seq || parked[0]?.incidentId !== snapshot.incidentId)
-          return yield* Effect.die(new Error("Parked incident and timeline disagree"))
-      } else head = snapshot
+    const snapshot = Effect.map(client.snapshot, (head) => {
       const rendering = Option.getOrUndefined(head.at(Rendering))
       const halted = Option.getOrUndefined(head.at(Halted))
       return {
-        supervision,
-        action,
-        reply,
-        original,
-        evaluations,
-        budget,
-        prior: before.seq,
         seq: head.seq,
-        status: head._tag,
+        _tag: head._tag,
         path: [InvoiceChart.name, ...head.configuration.at(-1)!.split(".")],
-        current: parked.length ? undefined : head.activities[0]?.ref,
-        active: !!rendering && !parked.length,
-        parked,
+        ref: head.activities[0]?.ref,
+        active: !!rendering,
         caught: halted ?? rendering?.caught,
         listener: halted ? "Billing" : rendering?.caught ? "Rendering" : undefined,
       }
     })
-    return { scope, supervision, dispatch }
+    return {
+      send: client.send,
+      snapshot,
+      timeline: (fromSeq: number) => client.timeline({ fromSeq }),
+      parked: ops.listParked(InvoiceChart.name),
+      evaluations: () => evaluations,
+    }
   })
 }
-
-export const openInvoice = Effect.gen(function* () {
-  const parent = yield* Effect.scope
-  let session = yield* start(parent, "local")
-  const dispatch = Effect.fnUntraced(function* (action: string) {
-    if (action === "local" || action === "ancestor" || action === "unhandled" || action === "new") {
-      yield* Scope.close(session.scope, Exit.void)
-      session = yield* start(parent, action === "new" ? session.supervision : action)
-    }
-    return yield* session.dispatch(action)
-  })
-  return (action: string) => dispatch(action).pipe(Effect.timeout("5 seconds"))
-})
-export type Reading = Effect.Success<ReturnType<Effect.Success<typeof openInvoice>>>

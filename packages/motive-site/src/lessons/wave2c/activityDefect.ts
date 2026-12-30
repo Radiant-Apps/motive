@@ -63,7 +63,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Here, `Invoice` contains `Billing`, which contains `Rendering`. When you click **Throw in input producer**, `Rebill` asks to re-enter `Rendering` with a divisor of zero. Computing the input for `invoke(Render, makeInput)` throws. The sequence number doesn’t move and the original `Render` keeps running. Try `Refresh` and you’ll see the same ref.",
+          text: "Here, `Invoice` contains `Billing`, which contains `Rendering`. When you click **Throw in input producer**, `Rebill` asks to re-enter `Rendering` with a divisor of zero. Computing the input for `invoke(Render, makeInput)` throws. The sequence number doesn’t move and the original `Render` keeps running. Try **Refresh** and you’ll see the same ref.",
         },
         {
           _tag: "Paragraph",
@@ -97,15 +97,15 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Choose **In place on Rendering** and break `Render` again. The targetless `on(Render.Defect)` rule saves the incident without leaving `Rendering`. The step commits, `seq` increments and the state machine stays `Running`.",
+          text: "In the [invoice lab](#failure-site), choose **In place on Rendering**, then **Die inside bound Effect**. The targetless `on(Render.Defect)` rule saves the incident without leaving `Rendering`. The step commits, `seq` increments and the state machine stays `Running`.",
         },
         {
           _tag: "Paragraph",
-          text: "Here’s the part that surprises people the first time they watch a live snapshot. **Motive clears a single Activity slot as soon as its outcome settles.** Even though `Rendering` is still active, `snapshot.activities` is empty. Click `Refresh`. The sequence advances again, but there’s still no `Render`.",
+          text: "**Motive clears a single Activity slot as soon as its outcome settles.** Even though `Rendering` is still active, `snapshot.activities` is empty. Click **Refresh**. The sequence advances again, but there’s still no `Render`.",
         },
         {
           _tag: "Paragraph",
-          text: "A self-target keeps `Rendering` active and skips entry. Add `.reenter()` and Motive exits `Rendering`, enters it again and runs `invoke` with fresh input. Click **Restart (.reenter())** to compare the new ref with the original one. Open either ref to see it in full.",
+          text: "A self-target keeps `Rendering` active and skips entry. Add `.reenter()` and Motive exits `Rendering`, enters it again and runs `invoke` with fresh input. Click **Restart (.reenter())**. The empty slot now holds a fresh ref. Click **Restart (.reenter())** again to compare two refs side by side. Open either one to see it in full.",
         },
         {
           _tag: "Code",
@@ -129,7 +129,7 @@ on(Restart, Rendering).reenter(),`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "**Any `Die` bypasses retry.** If the font service times out with a plain `Effect.fail`, Motive consults `RenderRetry` before delivering `Render.Error`. Now imagine the cleanup step also throws while closing a socket. Select **Fail + Die** to send both reasons together.",
+          text: "**Any `Die` bypasses retry.** If the font service times out with a plain `Effect.fail`, Motive consults `RenderRetry` before delivering `Render.Error`. Now imagine the cleanup step also throws while closing a socket. In the [invoice lab](#failure-site), choose **In place on Rendering** to start fresh, then **Fail + Die** to send both reasons together.",
         },
         {
           _tag: "Code",
@@ -169,7 +169,7 @@ on(Restart, Rendering).reenter(),`,
         },
         {
           _tag: "Paragraph",
-          text: "**Unexpected self-interruption also reaches `Activity.Defect`.** Try `Effect.interrupt` while `Rendering` is waiting for an answer. There’s no `Fail` or `Die`, so Motive wraps the interruption in `ActivityInterruptedWithoutCancellation`. Its `arming` identifies the interrupted ref. Now reset and click **Cancel (leave Rendering)**. Exiting the state cancels the work on purpose. You get no `Done`, `Error` or `Defect`.",
+          text: "**Unexpected self-interruption also reaches `Activity.Defect`.** Choose **Reset**, then **Effect.interrupt**. There’s no `Fail` or `Die`, so Motive wraps the interruption in `ActivityInterruptedWithoutCancellation`. Its `arming` identifies the interrupted ref. Now choose **Reset**, then **Cancel (leave Rendering)**. Exiting the state cancels the work on purpose. You get no `Done`, `Error` or `Defect`.",
         },
         {
           _tag: "Paragraph",
@@ -184,7 +184,7 @@ on(Restart, Rendering).reenter(),`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive checks that you’ve covered every possible modeled `Activity.Error`. Handling `Activity.Defect` is optional. Choose **Billing → Halted** and break the renderer. This time `Billing` catches `Render.Defect` and moves the whole billing phase to `Halted`, taking the evidence with it.",
+          text: "Motive checks that you’ve covered every possible modeled `Activity.Error`. Handling `Activity.Defect` is optional. In the [invoice lab](#failure-site), choose **Billing → Halted**, then **Die inside bound Effect**. This time `Billing` catches `Render.Defect` and moves the whole billing phase to `Halted`, taking the evidence with it.",
         },
         {
           _tag: "Paragraph",
@@ -210,7 +210,7 @@ on(Restart, Rendering).reenter(),`,
         },
         {
           _tag: "Paragraph",
-          text: "Now choose **Unhandled root (parks)** and click **Die inside bound Effect**. Where could the defect go if nobody handled it?",
+          text: "Return to the [invoice lab](#failure-site), choose **Unhandled root (parks)** and click **Die inside bound Effect**. Where could the defect go if nobody handled it?",
         },
         {
           _tag: "List",
@@ -223,7 +223,7 @@ on(Restart, Rendering).reenter(),`,
             {
               lead: "At the root,",
               detail:
-                "there’s no parent left to supervise it. The memory engine or Cluster parks the root at the last committed `Running` snapshot and interrupts any other running Activities. Try `Refresh` to see `InstanceParked`. Ordinary snapshot reads fail too, but the timeline stays readable. Operators can use `StatechartEngine.StatechartOps` to inspect the incident with `listParked` and `incident`, then choose `redriveParked` or `interruptParked`.",
+                "there’s no parent left to supervise it. The memory engine or Cluster parks the root at the last committed `Running` snapshot and interrupts any other running Activities. Try **Refresh** to see `InstanceParked`. Ordinary snapshot reads fail too, but the timeline stays readable. Operators can use `StatechartEngine.StatechartOps` to inspect the incident with `listParked` and `incident`, then choose `redriveParked` or `interruptParked`.",
             },
             {
               lead: "In the Simulator,",

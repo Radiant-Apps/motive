@@ -2927,7 +2927,7 @@ it("hydrates Activity.Defect and keeps its legacy anchors and original Playgroun
     ["restart", "Fresh ref"],
     ["unhandled", "Render running"],
     ["die", "Root parked"],
-    ["refresh", "InstanceParked"],
+    ["refresh", "Refresh → InstanceParked"],
     ["new", "Render running"],
   ]) {
     click(panel + '[data-command="' + action + '"]')

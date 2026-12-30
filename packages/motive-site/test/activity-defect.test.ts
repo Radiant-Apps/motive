@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { Cause, Effect, Logger } from "effect"
 import { expect, it } from "vitest"
-import { openInvoice, type Reading } from "../src/demos/activityDefect/invoice-render.js"
+import { openInvoice, type Reading } from "../src/demos/activityDefect/session.js"
 import { activityDefect } from "../src/lessons/wave2c/activityDefect.js"
 
 function run(...actions: string[]) {
@@ -21,7 +21,7 @@ it("keeps both failed decisions outside the commit and remounts only on re-entry
   expect(original).toBeTruthy()
   for (const frame of frames.slice(1, 3)) {
     expect(frame).toMatchObject({
-      original,
+      priorRef: original,
       current: original,
       prior: 1,
       seq: 1,
@@ -35,17 +35,32 @@ it("keeps both failed decisions outside the commit and remounts only on re-entry
   expect(frames[3]).toMatchObject({ reply: "Handled", seq: 2, current: original })
   expect(frames[4]).toMatchObject({ seq: 3, current: undefined, listener: "Rendering", active: true })
   expect(frames[4]!.caught?.defect).toEqual(new Error("Missing PDF font"))
-  expect(frames[5]).toMatchObject({ seq: 4, current: undefined, reply: "Handled" })
-  expect(frames[6]).toMatchObject({ seq: 5, original, caught: undefined })
+  expect(frames[5]).toMatchObject({
+    seq: 4,
+    prior: 3,
+    priorRef: undefined,
+    current: undefined,
+    reply: "Handled",
+  })
+  expect(frames[6]).toMatchObject({ seq: 5, prior: 4, priorRef: undefined, caught: undefined })
   expect(frames[6]!.current).toBeTruthy()
   expect(frames[6]!.current).not.toBe(original)
   expect(frames[7]).toMatchObject({
     seq: 6,
+    priorRef: frames[6]!.current,
     path: ["Invoice", "Cancelled"],
     current: undefined,
     parked: [],
     caught: undefined,
   })
+})
+
+it("compares consecutive mounts and keeps the replacement through rollback", async () => {
+  const [start, replaced, rollback, refreshed] = await run("Start", "restart", "input", "refresh")
+  expect(replaced!.priorRef).toBe(start!.current)
+  expect(replaced!.current).not.toBe(start!.current)
+  for (const frame of [rollback, refreshed])
+    expect(frame).toMatchObject({ prior: 2, priorRef: replaced!.current, current: replaced!.current })
 })
 
 it.each(["local", "ancestor"])("keeps the full Cause under %s supervision", async (policy) => {
@@ -68,7 +83,7 @@ it.each(["local", "ancestor"])("keeps the full Cause under %s supervision", asyn
   const interrupted = frames[3]!
   expect(interrupted.caught?.defect).toMatchObject({
     _tag: "ActivityInterruptedWithoutCancellation",
-    arming: interrupted.original,
+    arming: interrupted.priorRef,
     attempt: 1,
   })
   expect(interrupted.caught!.incident.incidentId).not.toBe(incident.incidentId)
@@ -81,6 +96,7 @@ it("retains the latest committed head and fences Refresh until reset", async () 
   expect(parked).toMatchObject({
     seq: 2,
     status: "Running",
+    priorRef: frames[1]!.current,
     parked: [{ seq: 2, origin: "Activity" }],
     current: undefined,
   })

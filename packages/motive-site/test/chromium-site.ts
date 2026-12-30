@@ -1253,8 +1253,13 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // Monaco uses a virtual list, hidden textareas and synthetic controls.
   // Exclude its implementation details from the page's target-size audit.
   const pageElement = (node: Element) => !node.closest(".monaco-editor")
+  // Chromium's forced GrayText is below 4.5:1. The invoice lab checks the
+  // system color on inactive controls separately, including their borders.
   const texts = visible("*")
     .filter(pageElement)
+    .filter(
+      (el) => !(el.matches(".ad-lab button:disabled") && matchMedia("(forced-colors: active)").matches),
+    )
     .filter(
       (el) =>
         !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
@@ -10108,9 +10113,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       targets: number[]
     }> = []
     for (const [width, height] of [
+      [1440, 900],
       [320, 800],
       [390, 844],
-      [1440, 900],
     ] as const) {
       for (const theme of ["forced", "light", "dark"] as const) {
         const polarity = theme === "forced" ? "light" : theme
@@ -10128,6 +10133,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.frames()
         const prefix = "activity-defect-" + width + "-" + theme + "-"
         const capture = async (name: string, selector: string) => {
+          if (theme === "forced") {
+            assert.ok(
+              await ui.evaluate(`(() => {
+              const probe = document.createElement("span")
+              probe.style.color = "GrayText"
+              document.body.append(probe)
+              const gray = getComputedStyle(probe).color
+              probe.remove()
+              return ${all(lab + " button:disabled")}.every(b => {
+                const style = getComputedStyle(b)
+                return style.color === gray && style.borderTopColor === gray && style.textDecorationLine === "none"
+              })
+            })()`),
+            )
+          }
           const stats = await activeAudit(ui, "article")
           readings.push({
             prefix,
@@ -10173,16 +10193,40 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: full,
           scale: 1,
         })
+        if (width < 480) {
+          const boxes = await ui.evaluate(
+            all(lab + " .ad-faults button") + ".map(b=>b.getBoundingClientRect().toJSON())",
+          )
+          assert.equal(new Set(boxes.map((b: DOMRect) => b.height)).size, 1)
+          assert.ok(boxes[1].bottom < boxes[2].top)
+        } else {
+          assert.equal(
+            await ui.evaluate(
+              all(".ms-table-scroll td:first-child code") +
+                ".every(c=>c.offsetHeight<=parseFloat(getComputedStyle(c).lineHeight)+1)",
+            ),
+            true,
+          )
+        }
         await capture("initial", lab)
         await act("input", "input", "StepDefect")
         await act("transition", "transition", "StepDefect")
         await act("refresh", "usable", "Same ref")
         await act("new", "reset", "seq 1")
         await act("die", "die", "Missing PDF font")
+        assert.equal(await read(ui, lab + " .ad-attempt"), "Die inside bound Effect")
+        assert.equal(await ui.evaluate(all(lab + " button:disabled[data-active=true]") + ".length"), 0)
         await act("refresh", "cleared", "Cleared on Defect")
         await act("restart", "remounted", "Fresh ref")
+        const prior = lab + " .ad-snapshots > div:first-child"
+        assert.match(await read(ui, prior), /seq 3/u)
+        assert.equal(await ui.evaluate(get(prior + " details") + " === null"), true)
+        const mounted = await read(ui, lab + " .ad-snapshots summary")
+        await act("restart", "replaced", "Fresh ref")
+        assert.equal(await read(ui, prior + " summary"), mounted)
         for (const side of ["first", "last"])
           await press(ui, lab + " .ad-snapshots > div:" + side + "-child summary")
+        assert.ok(await ui.evaluate(all(lab + " .ad-snapshots code wbr") + ".length > 0"))
         await capture("refs", lab)
         for (const side of ["first", "last"])
           await press(ui, lab + " .ad-snapshots > div:" + side + "-child summary")
@@ -10199,8 +10243,12 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           for (const fault of ["die", "mixed", "interrupt"]) {
             if (fault !== "die") await act("new", policy + "-before-" + fault, "seq 1")
             await act(fault, policy + "-" + fault, result)
-            if (policy === "unhandled")
+            if (policy === "unhandled") {
+              const status = await read(ui, lab + " [role=status]")
+              assert.match(status, /InstanceParked/u)
+              assert.doesNotMatch(status, /Interrupted on park/u)
               await act("refresh", policy + "-" + fault + "-refresh", "InstanceParked")
+            }
           }
         }
         await act("local", "return", "seq 1")
@@ -10217,6 +10265,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await press(ui, fold + " summary")
             await capture(section + "-source", fold)
             await press(ui, fold + " summary")
+          }
+          if (section !== "failure-site") {
+            await press(ui, selector + ' a[href="#failure-site"]')
+            await ui.wait(
+              get(lab) +
+                ".getBoundingClientRect().top < innerHeight && " +
+                get(lab) +
+                ".getBoundingClientRect().top >= 0",
+            )
           }
         }
       }
