@@ -484,6 +484,8 @@ if (p.isPresent(snapshot)) {
 `,
     )
     for (const name of [
+      "count-draft.ts",
+      "draft-incident.ts",
       "payment-gateway.ts",
       "document-policy.ts",
       "document-delegation.ts",

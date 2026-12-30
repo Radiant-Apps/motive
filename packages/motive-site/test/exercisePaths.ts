@@ -93,7 +93,7 @@ export const paths: Record<ExerciseKey, string> = {
 
 export const resourceSyllabus = [
   ["resource-boundaries/overview", "overview", 0],
-  ["resource-boundaries/confidential-and-external-data", "private", 3],
+  ["resource-boundaries/confidential-and-external-data", "private", 0],
   ["resource-boundaries/durable-keys-and-resource-input", "input", 0],
   ["resource-boundaries/scoped-acquisition-and-release", "draft", 0],
   ["resource-boundaries/durable-publication-with-resource-output", "output", 3],
@@ -110,9 +110,6 @@ export const resourceSyllabus = [
   ["components/parameterization-safety-and-identity", "identity", 0],
 ] as const
 export const wave2dPaths = {
-  private01: "field",
-  private02: "mount",
-  private03: "count",
   output01: "error confirm0",
   output02: "success commit confirm0",
   output03: "success commit lose confirm0 confirm1",

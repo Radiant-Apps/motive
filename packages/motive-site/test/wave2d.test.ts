@@ -30,7 +30,7 @@ import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
 import { CheckoutChart, Receipt } from "../src/demos/settlement/checkout.js"
 import { Voucher } from "../src/demos/settlement/voucher.js"
 import { wallet as makeWallet } from "../src/demos/settlement/wallet.js"
-import { serialize } from "../src/lessons/wave2d/inputs.js"
+import { serialize } from "../src/lessons/wave2d/serialize.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
 import { compile, Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
@@ -85,6 +85,9 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
   expect(files).toEqual(
     [
       "overview01.ts",
+      "private01.ts",
+      "private02.ts",
+      "private03.ts",
       "input01.ts",
       "input02.ts",
       "provider01.ts",
@@ -318,6 +321,8 @@ it.each(["typescript-ts6", "typescript"])(
     // Execute the same files once to catch ordering errors that types cannot detect.
     if (compiler === "typescript") {
       for (const name of [
+        "count-draft.ts",
+        "draft-incident.ts",
         "provider-service.ts",
         "prompt-worker.ts",
         "provider-relay.ts",
@@ -376,17 +381,6 @@ function inspect(key: keyof typeof sources, sequence = "") {
   return Object.fromEntries(run.snapshot().readouts.map((r) => [r.label, r.value]))
 }
 
-it("keeps the private draft out of all four serialized surfaces", () => {
-  expect(inspect("private01", "field key")["Snapshot matches"]).toBe("0")
-  expect(inspect("private03", "count")).toMatchObject({
-    "Handler input": expect.stringContaining(draft.sentinel),
-    "Word count": "5",
-    Snapshots: "0",
-    Claims: "0",
-    Outcome: "0",
-    Projection: "0",
-  })
-})
 it("abandons uncommitted stages and confirms distinct paths before delivering either outcome", () => {
   expect(inspect("output02", "success crash")).toMatchObject({
     Manifest: "Absent",

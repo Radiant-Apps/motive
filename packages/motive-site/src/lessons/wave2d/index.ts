@@ -4,7 +4,7 @@ import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { durableKeys } from "./durableKeys.js"
-import { inputs } from "./inputs.js"
+import { confidentialData } from "./confidentialData.js"
 import { outputs } from "./outputs.js"
 import { delegatingResourceAuthority } from "./delegatingResourceAuthority.js"
 import { contention } from "./contention.js"
@@ -18,7 +18,6 @@ import { parameterization } from "./parameterization.js"
 const labs = {
   ...restart,
   ...placements,
-  ...inputs,
   ...outputs,
   ...expiry,
 }
@@ -70,63 +69,7 @@ function shows(fields: Readonly<Record<string, string>>) {
 }
 
 export const wave2dLessons: readonly PublishedLesson[] = [
-  page({
-    id: "resource-boundaries/confidential-and-external-data",
-    title: "Confidential & External Data",
-    deck: "Pass confidential documents through Resource.Input so handlers can read them without writing their contents into durable snapshots.",
-    summary:
-      "Contrast an ordinary state field against an acquired DraftFile.Input and scan the serialized outputs for a synthetic sentinel.",
-    keywords: ["confidential", "sentinel", "draft.md", "snapshot", "CountWords"],
-    symbols: ["DraftFile.Input", "provide", "DraftFile.toLayer", "ResourceProtocol.acquisition"],
-    diagnostics: ["ResourceRequirementsNotClosed"],
-    proseSections: [
-      {
-        id: "private-boundary",
-        heading: "What the sentinel scan checks",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Ordinary state fields are always persisted in checkpoints; adding a `Resource` field elsewhere does not redact them. Scanning all four serialized surfaces (the pre- and post-count snapshots, admitted claims, committed count, and public selection) verifies that private material stays out of durable state.",
-          },
-          {
-            _tag: "Callout",
-            tone: "warning",
-            title: "Resource boundaries are opt-in per field",
-            text: "Zero matches across those four serialized surfaces confirms `DraftFile.Input` kept this draft out of persisted state. It cannot protect text copied into ordinary state fields, error payloads, or logs.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "private01",
-        title: "Ordinary state fields persist verbatim",
-        body: "Save the sample text into an ordinary `unsafeText` field and compare it with `CountWords`'s `DraftFile.Input` claim. Both snapshots record the claim, while `unsafeText` writes the sentinel directly into the snapshot.",
-        focus: ["unsafeText: Schema", "document: DraftFile.Input"],
-        prompt: "Save the sample text in ordinary state.",
-        expected: "`Snapshot matches` reports `1` sentinel.",
-        check: shows({ "Snapshot matches": "1" }),
-      },
-      {
-        program: "private02",
-        title: "Mount a provider to satisfy the requirement",
-        body: "The word counter declares a `DraftFile.Input` requirement. Mount `DraftFiles` on `Counting` to drop `chart.resourceRequirements` to `0` before acquiring any file.",
-        focus: ["provide(DraftFiles)", "DraftFile.acquire"],
-        prompt: "Mount `DraftFiles` on `Counting`.",
-        expected: "`chart.resourceRequirements` is `0` and `Claim` is `draft.md`.",
-        check: shows({ "chart.resourceRequirements": "0", Claim: "draft.md" }),
-      },
-      {
-        program: "private03",
-        title: "Acquire, count, and scan durable surfaces",
-        body: "Run `CountWords` through `DraftFile.toLayer` on a five-word draft containing the sentinel, then inspect the scan across all four serialized representations.",
-        focus: ["acquire:", "DraftFile.toLayer"],
-        prompt: "Count the document words and scan all four durable surfaces.",
-        expected: "`Word count` is `5` and `Durable matches` is `0`.",
-        check: shows({ "Word count": "5", "Durable matches": "0" }),
-      },
-    ],
-  }),
+  confidentialData,
   durableKeys,
   page({
     id: "resource-boundaries/durable-publication-with-resource-output",

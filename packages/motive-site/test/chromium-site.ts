@@ -1282,7 +1282,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     const style = getComputedStyle(node)
     if (
       node.matches(
-        ":is(.ap-lab,.st-lab,.ao-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button,.je button[data-command],.je input",
+        ":is(.ap-lab,.st-lab,.ao-lab,.cf-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button,.je button[data-command],.je input",
       )
     )
       return contrast(node.parentElement!, style.borderTopColor)
@@ -3837,7 +3837,7 @@ async function checkActivityError(ui: UI, chrome: Chrome) {
 }
 
 async function checkLongPreview(ui: UI, chrome: Chrome) {
-  const path = "/docs/resource-boundaries/confidential-and-external-data"
+  const path = "/docs/resource-boundaries/delegating-resource-authority-with-attenuation"
   const visible = () =>
     ui.evaluate(`(() => {
     const pane = document.querySelector("[data-long-preview]")
@@ -3857,7 +3857,7 @@ async function checkLongPreview(ui: UI, chrome: Chrome) {
   await ui.frames()
   assert.notEqual(await ui.evaluate("document.documentElement.dataset.hydrated"), "true")
   const initial = await visible()
-  assert.deepEqual(initial, [15, 16, 17, 18, 19, 20, 21, 22, 23])
+  assert.deepEqual(initial, [11, 12, 13, 14, 15, 16, 17, 18, 19])
   await chrome.navigate(path)
   await ui.settleLesson()
   assert.deepEqual(await visible(), initial)
@@ -12678,6 +12678,126 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { samples, bookmarks }
+  },
+  async confidentialData({ ui, chrome }) {
+    const path = "/docs/resource-boundaries/confidential-and-external-data"
+    const scan = "[data-explorable=draft-scan]"
+    const probe = "[data-explorable=draft-probe]"
+    const samples = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const [i, theme] of [...themes, "forced"].entries()) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        const prefix = "draft-" + width + "x" + height + "-" + theme + "-"
+        const ready = async (lab: string) => ui.wait(get(lab + " [aria-busy=false]") + " != null")
+        const choose = async (lab: string, key: string) => {
+          await press(ui, lab + ' [data-command="' + key + '"]')
+          await ready(lab)
+        }
+        const audits: ReturnType<typeof measure>[] = []
+        const capture = async (state: string, lab?: string) => {
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          const stats = await activeAudit(ui, lab ?? ".ms-lesson-article")
+          if (theme !== "forced") assert.equal(stats.polarity, theme)
+          audits.push(stats)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".cf-lab *, .ms-code-scroll, .ms-table-scroll, .ms-source-fold") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
+            ),
+            [],
+          )
+          const box = lab ? await ui.rect(lab) : undefined
+          const extent = box
+            ? Math.ceil(box.height) + 24
+            : await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(prefix + state, width, extent, screenshots, {
+            x: 0,
+            y: box ? Math.floor(box.top) - 12 : 0,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        }
+        const matches = (lab: string, name: string) =>
+          ui.evaluate(get(lab + ' [data-surface="' + name + '"]') + ".dataset.matches")
+        await chrome.navigate(path)
+        await ready(scan)
+        await ready(probe)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("#private-boundary") + ".length"), 1)
+        await capture("page")
+        assert.equal(await matches(scan, "Public Selection"), "1")
+        await capture("field", scan)
+        await choose(scan, "clean")
+        await choose(scan, "open")
+        await choose(scan, "run")
+        assert.match(await read(ui, scan), /ResourceRequirementsNotClosed.*0 timeline rows/su)
+        await capture("open", scan)
+        await choose(scan, "mount")
+        await choose(scan, "run")
+        assert.equal(await matches(scan, "Public Selection"), "0")
+        await press(ui, scan + ' [data-surface="Activity input"] summary')
+        assert.match(await read(ui, scan), /FailFast/u)
+        await capture("claim", scan)
+        await choose(scan, "reset")
+        assert.equal(await matches(scan, "Public Selection"), "1")
+        for (const [key, surface] of [
+          ["clean", "Committed state"],
+          ["copy", "Public Selection"],
+          ["key", "Provider ledger"],
+          ["parse", "Retry journal"],
+          ["acquire", "Retry journal"],
+          ["caught", "event.defect"],
+          ["park", "Host Effect logger"],
+          ["log", "Host Effect logger"],
+        ] as const) {
+          await choose(probe, key)
+          assert.equal(Number(await matches(probe, surface)) > 0, key !== "clean")
+          if (key === "park") assert.equal(await matches(probe, "Stored incident"), "0")
+          await press(ui, probe + ' [data-surface="' + surface + '"] summary')
+          if (key === "caught")
+            await press(ui, probe + ' [data-surface="Incident.redact(…).cause"] summary')
+          if (key === "park") await press(ui, probe + ' [data-surface="Stored incident"] summary')
+          await capture(key, probe)
+          await press(ui, probe + ' [data-surface="' + surface + '"] summary')
+        }
+        await choose(probe, "reset")
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=true)")
+        assert.equal(await ui.evaluate(all(".ms-source-fold[open]") + ".length"), 2)
+        await capture("sources")
+        const id = "confidential-and-external-data-0" + (i + 1)
+        await chrome.navigate("/playground?example=" + id)
+        await editorReady(ui, id, width === 1440)
+        if (width < 1440) await press(ui, '[data-pg-action="simulator"]')
+        await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
+        const status = await ui.evaluate(get(".pg-running") + ".dataset.status")
+        assert.equal(await ui.evaluate(get(".pg-title a") + '.getAttribute("href")'), path)
+        await ui.capture(prefix + id, width, height)
+        const anchor = "#beat-" + (i + 1)
+        await chrome.navigate(path + anchor)
+        await ready(scan)
+        await ui.soon(async () => {
+          const top = (await ui.rect(anchor)).top
+          assert(top >= (await ui.rect(".ms-header")).bottom && top < height)
+        })
+        await ui.capture(prefix + "return", width, height)
+        samples.push({ width, height, theme, audits, id, status, anchor, heading: await read(ui, anchor) })
+      }
+    }
+    return { path, samples }
   },
   async providerClosure({ ui, chrome }) {
     const placement = '[data-explorable="provider-placement"]'
