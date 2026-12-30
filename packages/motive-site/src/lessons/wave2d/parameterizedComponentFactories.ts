@@ -39,7 +39,7 @@ export const parameterizedComponentFactories = defineLesson({
   exercises: [],
   opening: [
     "A routine purchase order goes straight from `Pending` to `Approved` on a single `Approve` command. A high-value order needs a second sign-off. The same command moves it to `Escalated`, where it waits for `Confirm`.",
-    "Either order can change reviewers while approval is in progress. Which of these choices belongs in the function that builds the component?",
+    "Either order can change reviewers while approval is in progress.",
   ],
   proseSections: [
     {
@@ -148,7 +148,7 @@ export const parameterizedComponentFactories = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "On Confirm, the `captureReceipt` query reads the current reviewer. The host receives the receipt in `event.value` and passes it to Fulfilled. If Grace took over, her name is now in `snapshot.value`. A later assignment returns `AlreadyTerminal` in the simulator or fails with `InstanceEnded` on a live client.",
+          text: "On Confirm, a `captureReceipt` query reads the current reviewer. The host receives the receipt in `event.value` and passes it to Fulfilled. If Grace took over, her name is now in `snapshot.value`. A later assignment returns `AlreadyTerminal` in the simulator or fails with `InstanceEnded` on a live client.",
         },
         {
           _tag: "Paragraph",

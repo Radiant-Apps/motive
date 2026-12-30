@@ -25,6 +25,7 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
   const active = configuration.at(-1)!
   const title = runtime ? snapshot.instanceId : 'assembleOrder("' + run.name + '")'
   const done = snapshot._tag === "Done"
+  const rejected = run.sim.trace.at(-1)?.outcome === "AlreadyTerminal"
   const reviewer = runtime && !done ? run.reviewer : undefined
   const action = (name: string, label: string, enabled = true) =>
     button(h, run.name + "-" + name, label, enabled, name === reviewer)
@@ -78,7 +79,12 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
               h.dt("snapshot.value"),
               h.dd(h.code(done ? JSON.stringify(snapshot.value) : "Unsettled")),
             ),
-          h.div.class("ap-step").children(h.span("Last step"), h.code(run.lastStep)),
+          h.div
+            .class("ap-step")
+            .children(
+              h.span(rejected ? "Last step · Assign rejected" : "Last step"),
+              h.code.attr("data-rejected", rejected ? "" : undefined).children(run.lastStep),
+            ),
         ),
     )
 }
@@ -122,7 +128,7 @@ const Structural = Html.component({
                     ),
                     h.code(c.error),
                   ]
-                : h.code('ApprovalMode accepts "standard" or "escalated"'),
+                : [h.span("ApprovalMode accepts"), h.code('"standard" or "escalated"')],
             ),
         ),
         h.div.class("ap-columns").children(lane(h, c.standard), lane(h, c.escalated)),

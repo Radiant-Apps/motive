@@ -7172,6 +7172,8 @@ async function checkApprovalFactories(ui: UI, chrome: Chrome) {
       assert.equal(await read(ui, '[data-command="PO-1042-Ada"]'), "Probe Assign Ada")
       await capture("receipt", reviewers)
       await click("PO-1042-Ada", first, "AlreadyTerminal")
+      assert.match(await read(ui, first + " .ap-step"), /Assign rejected/u)
+      assert.match(await read(ui, first + " [data-rejected]"), /AlreadyTerminal/u)
       assert.equal(await read(ui, first + " dd:last-child"), '{"reviewer":"Grace"}')
       assert.equal(await read(ui, first + " .ap-status"), "DoneFulfilled#5")
       assert.equal(await read(ui, second + " .ap-status"), "RunningOrderApproval.Pending#2")

@@ -6,6 +6,9 @@ export const styles = `
     max-inline-size: 66ch; line-height: 1.58;
   }
   .ms-lesson-prose .ms-callout, .ms-lesson-prose .ms-callout p { max-inline-size: none; }
+  .ms-callout[data-tone="note"] .ms-inline-code {
+    background: color-mix(in srgb, light-dark(var(--ms-accent), var(--ms-ink)) 8%, transparent);
+  }
   .ms-callout[data-tone="warning"] .ms-inline-code { display: inline-block; max-inline-size: 100%; }
   @media (width < 560px) {
     .ms-lesson-intro h1 { margin-block-start: 16px; }
@@ -48,7 +51,10 @@ export const styles = `
   }
   .ap-lab button[data-command="urgent"] { flex: none; color: var(--ms-error); }
   .ap-lab button[data-command$="-reset"] { padding: 5px 9px; min-block-size: 32px; }
-  .ap-lab button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); border-style: dashed; }
+  .ap-lab button:disabled {
+    color: light-dark(var(--ms-ink-muted), color-mix(in srgb, var(--ms-ink-muted) 80%, var(--ms-well)));
+    background: var(--ms-well); border-style: dashed;
+  }
   .ap-lab button:enabled:is([data-command$="-approve"],[data-command$="-confirm"]) {
     background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
   }
@@ -66,6 +72,7 @@ export const styles = `
   .ap-probe, .ap-title, .ap-status, .ap-digest, .ap-path {
     display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
   }
+  .ap-probe { min-block-size: 58px; align-content: center; column-gap: 5px; }
   .ap-probe strong { color: var(--ms-error); }
   .ap-digest strong, .ap-status code:last-child { margin-inline-start: auto; }
   .ap-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -88,6 +95,8 @@ export const styles = `
   .ap-status strong { color: var(--ms-accent); }
   .ap-lab [data-done] { color: var(--ms-ok); }
   .ap-step { display: grid; gap: 3px; margin-block-start: 12px; }
+  .ap-step [data-rejected] { color: var(--ms-warn); font-weight: 600; }
+  .ap-step [data-rejected]::before { content: "✕ " / ""; }
   .ap-path { gap: 4px 8px; margin-block: 8px 14px; }
   .ap-path code + code::before { content: "→" / ""; color: var(--ms-ink-muted); margin-inline-end: 8px; }
   .ap-digest code { color: var(--ms-ink); }
@@ -101,14 +110,16 @@ export const styles = `
     .ap-lab code, .ap-lab dt { font-size: 12px; }
     .ap-title code, .ap-header > strong code { font-size: 13px; }
     .ap-lab button { padding-inline: 6px; }
-    .ap-readout dl { grid-template-columns: minmax(0,1fr); gap: 2px; }
+    .ap-readout dl { grid-template-columns: minmax(0,1fr); gap: 0; }
     .ap-readout dd { text-align: start; }
-    .ap-readout dd + dt { margin-block-start: 5px; }
+    .ap-readout dd + dt { margin-block-start: 12px; }
   }
   @container approval (width < 680px) {
     .ap-columns { grid-template-columns: minmax(0,1fr); }
     .ap-order + .ap-order { border: 0; border-block-start: 1px solid var(--ms-border); }
     .ap-gate { display: grid; }
+    .ap-probe { min-block-size: 75px; }
+    .ap-probe:not([data-error]) { display: grid; gap: 0; }
     .ap-digest strong { margin-inline-start: 0; }
     .ap-header { background: var(--ms-well); }
   }
@@ -121,7 +132,9 @@ export const styles = `
       forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: ButtonText;
     }
     .ap-probe[data-error] { border-color: CanvasText; }
-    .ap-lab button:disabled { border-color: GrayText; }
+    .ap-lab button:disabled {
+      forced-color-adjust: none; color: ButtonText; background: ButtonFace; border: 1px dashed ButtonText;
+    }
     .ap-lab button:focus-visible { outline-color: Highlight; }
     .ap-tree [aria-current] { outline: 2px solid CanvasText; }
   }
