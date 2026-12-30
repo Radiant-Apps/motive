@@ -222,14 +222,23 @@ it("follows the deep initial target and preserves bitrate only below Connected",
   expect(ended.beside.snapshot.seq).toBe(dropped.beside.snapshot.seq)
   const restored = dispatch(ended, "RestoreNetwork")
   expect(inspect(restored, "inside").outcome).toBe("Refused")
-  expect(inspect(restored, "beside").remaining).toBe(30)
+  expect(inspect(restored, "beside")).toMatchObject({
+    remaining: 30,
+    configuration: ["", "Connected", "Connected.Live"],
+  })
+  expect(inspect(dispatch(restored, "HangUp"), "beside")).toMatchObject({
+    owner: "Connected",
+    outcome: "Handled",
+    configuration: ["", "Idle"],
+  })
 })
 
 for (const outer of [true, false])
   for (const inner of [true, false]) {
     const order = (outer ? "Connected" : "Idle") + " first, " + (inner ? "Muted" : "Live") + " first"
-    it.each(["Connected", "LastCall"] as const)("rejects initial %s with " + order, (target) => {
-      const result = enter(outer, inner, target)
+    it("rejects a direct initial child with " + order, () => {
+      const result = enter(outer, inner, "Connected")
+      expect(result.connected).toEqual(inner ? ["Muted", "Live"] : ["Live", "Muted"])
       expect(result.error).toBeInstanceOf(Violation)
       expect(result.error?.message).toBe("InitialMustBeDeepDescendant (Call)")
     })

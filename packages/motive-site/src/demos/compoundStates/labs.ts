@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import { breakIdentifier, type SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { button } from "../scopedInstrument.js"
+import { button, type Content } from "../scopedInstrument.js"
 import { dispatch, enter, inspect, staged, targets, type Placement } from "./model.js"
 import { styles } from "./styles.js"
 
@@ -92,7 +92,7 @@ const PlacementPanel = Html.component({
                     s.remaining !== undefined
                       ? "Armed · " + s.remaining + "s"
                       : s.cancelled
-                        ? "Cancelled · None"
+                        ? "Cancelled"
                         : "None",
                   ),
                 ),
@@ -198,6 +198,19 @@ const EntryPanel = Html.component({
   },
   view(h, { connectedFirst, mutedFirst, initial }) {
     const result = enter(connectedFirst, mutedFirst, initial)
+    const node = (name: string, children?: readonly string[]): Content =>
+      h.div
+        .class("cs-node")
+        .attr("data-entered", String(result.entries?.includes(name) ?? false))
+        .children(
+          h.span(name),
+          children &&
+            h.div
+              .class("cs-branches")
+              .children(
+                children.map((child) => node(child, child === "Connected" ? result.connected : undefined)),
+              ),
+        )
     const order = (label: string, first: string, second: string, reversed: boolean) =>
       h.div
         .class("cs-order")
@@ -207,8 +220,8 @@ const EntryPanel = Html.component({
           h.div
             .class("cs-switch")
             .children(
-              button(h, first.toLowerCase(), "[" + first + ", " + second + "]", true, !reversed),
-              button(h, second.toLowerCase(), "[" + second + ", " + first + "]", true, reversed),
+              button(h, first.toLowerCase(), first, true, !reversed),
+              button(h, second.toLowerCase(), second, true, reversed),
             ),
         )
     return h.div
@@ -216,28 +229,20 @@ const EntryPanel = Html.component({
       .attrs({ role: "group", "aria-label": "Entry Path Explorer", "data-explorable": "entry-path" })
       .children(
         h.h3("Entry Path Explorer"),
-        h.div.class("cs-choices").children(
-          order("Call.states", "Idle", "Connected", connectedFirst),
-          order("Connected.states", "Live", "Muted", mutedFirst),
-          h.div
-            .class("cs-order")
-            .attrs({ role: "group", "aria-label": "Call initial" })
-            .children(
-              h.strong("Call initial"),
-              h.div.class("cs-switch").children(targets.map((t) => button(h, t, t, true, t === initial))),
-            ),
-        ),
-        h.div
-          .class("cs-source")
-          .children(
-            h.code.children(
-              "Call.states = States.make(() => ",
-              h.strong(result.call),
-              initial !== "None" && h.span(", { initial: () => ", h.strong(initial), " }"),
-              ")",
-            ),
-            h.code.children("Connected.states = States.make(() => ", h.strong(result.connected), ")"),
+        h.div.class("cs-entry").children(
+          h.div.class("cs-choices").children(
+            order("First in Call", "Idle", "Connected", connectedFirst),
+            order("First in Connected", "Live", "Muted", mutedFirst),
+            h.div
+              .class("cs-order")
+              .attrs({ role: "group", "aria-label": "Call initial" })
+              .children(
+                h.strong("Call initial"),
+                h.div.class("cs-switch").children(targets.map((t) => button(h, t, t, true, t === initial))),
+              ),
           ),
+          h.div.class("cs-tree").attr("aria-hidden", "true").children(node("Call", result.call)),
+        ),
         h.div
           .class("cs-birth")
           .attrs({ role: "status", "aria-atomic": "true" })
@@ -247,15 +252,28 @@ const EntryPanel = Html.component({
                   .class("cs-error")
                   .children(
                     h.strong(breakIdentifier(h, result.error.message, true)),
-                    initial === "Connected"
-                      ? "Tuple order already chooses a direct child."
-                      : "History bookmarks are never active states. Putting one first gives CompoundNeedsInitial.",
-                    initial === "Connected" && button(h, "Reorder", "Reorder tuple instead"),
+                    "Tuple order already chooses a direct child.",
+                    button(h, "Reorder", "Reorder tuple instead"),
                   )
               : h.div.children(
                   path(h, result.entries),
                   h.div.class("cs-after").children(breakIdentifier(h, configuration(result.configuration))),
                 ),
+          ),
+        h.div
+          .class("cs-source")
+          .children(
+            h.code.children(
+              "Call.states = States.make(() => ",
+              h.strong("[" + result.call.join(", ") + "]"),
+              initial !== "None" && h.span(", { initial: () => ", h.strong(initial), " }"),
+              ")",
+            ),
+            h.code.children(
+              "Connected.states = States.make(() => ",
+              h.strong("[" + result.connected.join(", ") + "]"),
+              ")",
+            ),
           ),
       )
   },
@@ -264,7 +282,6 @@ const EntryPanel = Html.component({
 export const entryExplorer: Explorable = {
   _tag: "Explorable",
   title: "Entry Path Explorer",
-  outcome:
-    "A compound state always enters the first child in its tuple by default, and Motive keeps following first children until it reaches a leaf.",
+  outcome: "Compare the default entry path with an explicit target on Call.",
   render: (h, key) => EntryPanel(h, { key, props: {} }),
 }

@@ -1,13 +1,4 @@
-import {
-  HistoryDefault,
-  Query,
-  Selection,
-  Simulator,
-  State,
-  Statechart,
-  States,
-  Violation,
-} from "@radiantops/motive"
+import { Query, Selection, Simulator, State, Statechart, States, Violation } from "@radiantops/motive"
 import { DateTime, Effect, Option, Result, Schema } from "effect"
 import * as inside from "../../lessons/wave2a/charts/call-inside.js"
 import * as beside from "./beside.js"
@@ -97,11 +88,10 @@ export function inspect(calls: Calls, placement: Placement) {
   }
 }
 
-export const targets = ["None", "Muted", "Connected", "LastCall"] as const
+export const targets = ["None", "Muted", "Connected"] as const
 export type Initial = (typeof targets)[number]
 export function enter(connectedFirst: boolean, mutedFirst: boolean, initial: Initial) {
-  const options =
-    initial === "None" ? undefined : { initial: () => ({ Muted, Connected, LastCall })[initial] }
+  const options = initial === "None" ? undefined : { initial: () => ({ Muted, Connected })[initial] }
   class Call extends State.Compound<Call>()("Call") {
     static states = connectedFirst
       ? States.make(() => [Connected, Idle], options)
@@ -109,28 +99,17 @@ export function enter(connectedFirst: boolean, mutedFirst: boolean, initial: Ini
   }
   class Idle extends State.Atomic<Idle>()("Idle") {}
   class Connected extends State.Compound<Connected>()("Connected") {
-    // Put the bookmark deep enough that only its kind disqualifies it.
-    static states =
-      initial === "LastCall"
-        ? mutedFirst
-          ? States.make(() => [Muted, Live, LastCall])
-          : States.make(() => [Live, Muted, LastCall])
-        : mutedFirst
-          ? States.make(() => [Muted, Live])
-          : States.make(() => [Live, Muted])
+    static states = mutedFirst ? States.make(() => [Muted, Live]) : States.make(() => [Live, Muted])
   }
   class Live extends State.Atomic<Live>()("Live") {}
   class Muted extends State.Atomic<Muted>()("Muted") {}
-  class LastCall extends State.DeepHistory()("LastCall") {
-    static default = HistoryDefault.make(this, () => Live)
-  }
-  const names = { Idle, Connected, Live, Muted, LastCall }
+  const names = { Idle, Connected, Live, Muted }
   const tuple = (refs: readonly State.Ref[]) =>
-    "[" + refs.map((ref) => Object.entries(names).find(([, state]) => state === ref)![0]).join(", ") + "]"
+    refs.map((ref) => Object.entries(names).find(([, state]) => state === ref)![0])
   const call = tuple(Call.states.build())
   const connected = tuple(Connected.states.build())
   try {
-    // @ts-expect-error InvalidStateTopology: let assembly check the two invalid choices.
+    // @ts-expect-error InvalidStateTopology: let assembly reject the direct child.
     const chart = Statechart.make(Call)
     const { snapshot, trace } = Effect.runSync(Simulator.make(chart))
     const entries = trace[0]!.step!.trace![0]!.entries.map((i) => snapshot.program.nodes[i]!.tag)

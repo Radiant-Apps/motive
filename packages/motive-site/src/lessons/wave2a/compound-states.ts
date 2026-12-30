@@ -10,7 +10,7 @@ const { lesson } = defineLesson({
   title: "Compound States",
   pageLayout: "reference",
   examplePrefix: "compound-states",
-  deck: "So here is the real question you hit the moment a state machine grows beyond a flat list of modes.",
+  deck: "When a call loses its signal, should the caller still be able to hang up?",
   summary:
     "Put a sub-state inside a compound parent when it should keep that parent's data, mounted work, and shared transitions alive.",
   keywords: [
@@ -29,11 +29,14 @@ const { lesson } = defineLesson({
     "CompoundNeedsInitial",
     "InvalidStateTopology",
     "OnlyCompoundTakesInitial",
+    "LeafHasNoChildren",
+    "ReferenceMustBelongToChart",
     "TargetsMustBeOrthogonal",
     "InitialNeedsTarget",
     "FixedTupleRequired",
     "SiblingTagsMustBeDistinct",
     "EnteredStatesNeedProducers",
+    "TargetOfFieldedStateNeedsProducer",
     "TransitionPropsTargetMustBeEntered",
   ],
   beats: [],
@@ -46,28 +49,13 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Imagine you are modeling a voice call. Once the call connects, the caller can be `Live` or `Muted`. Both modes sit inside a `Connected` parent state that owns the negotiated audio `bitrate` (48 kbps), arms a `Keepalive` timer, and handles `HangUp` by returning to `Idle`.",
+          text: "In a voice call, the caller can be `Live` or `Muted`. Both modes sit inside `Connected`. This parent state stores the audio `bitrate` (48 kbps), arms a `Keepalive` timer, and handles `HangUp` by returning to `Idle`.",
         },
         {
           _tag: "Paragraph",
-          text: "Now the caller steps into an elevator and loses signal. You need a `Reconnecting` state. Before you write a single transition out of `Reconnecting`, you have an architectural choice, and in code it is literally a one-line difference in which child tuple lists `Reconnecting`:",
+          text: "The caller steps into an elevator and loses signal. Where should `Reconnecting` go? Both versions below have just handled `DropNetwork`. Send `HangUp`, then switch between them to compare the results.",
         },
         placementBench,
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "Put `Reconnecting` **inside** `Connected`: `Connected.states = States.make(() => [Live, Muted, Reconnecting])`.",
-            },
-            {
-              detail:
-                "Put `Reconnecting` **beside** `Connected` as a sibling under `Call`: `Call.states = States.make(() => [Idle, Connected, Reconnecting])`.",
-            },
-          ],
-        },
-        { _tag: "Paragraph", text: "It looks like a tidy diagram choice until `DropNetwork` arrives." },
         {
           _tag: "Paragraph",
           text: 'When `Reconnecting` sits **inside** `Connected`, transitioning from `Live` to `Reconnecting` never leaves `Connected`. The active configuration moves from `["", "Connected", "Connected.Live"]` to `["", "Connected", "Connected.Reconnecting"]`. Because `Connected` stayed active across that step:',
@@ -92,7 +80,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Now move `Reconnecting` **beside** `Connected`. The second `DropNetwork` arrives, Motive has to exit `Connected` in order to enter its sibling `Reconnecting`. The active configuration becomes `["", "Reconnecting"]`, and everything owned by `Connected` tears down in that same step:',
+          text: 'With `Reconnecting` **beside** `Connected`, the same `DropNetwork` event takes the call out of `Connected`. The active configuration becomes `["", "Reconnecting"]`.',
         },
         {
           _tag: "List",
@@ -105,13 +93,13 @@ const { lesson } = defineLesson({
             { detail: "`Keepalive` is cancelled on exit." },
             {
               detail:
-                "When the caller taps `HangUp`, Motive checks `Reconnecting`, checks `Call`, finds no matching rule, and refuses the event. The caller is stuck unless you remember to duplicate `on(HangUp, Idle)` on `Reconnecting`.",
+                "`HangUp` is refused. Neither `Reconnecting` nor `Call` has a matching rule. In the bench, send `RestoreNetwork` to return to `Live`, then try `HangUp` again.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "That is the real test for `State.Compound`. Nesting is not folder organization for nicer pictures. A compound state is a shared lifetime boundary. Put a sub-state inside a compound parent when it should keep that parent's data, mounted work, and shared transitions alive. Put it beside the parent when entering it should cleanly tear all of those down.",
+          text: "Put `Reconnecting` inside `Connected` if the call should keep its bitrate, timer, and shared rules while it waits for signal. Put it beside `Connected` if losing signal should end that connection.",
         },
         {
           _tag: "Code",
@@ -134,7 +122,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "That upward walk is why `on(HangUp, Idle)` written once on `Connected` covers `Live`, `Muted`, and `Reconnecting`. In a flat state machine (`[Idle, Live, Muted, Reconnecting]`), every active mode needs its own copy of `on(HangUp, Idle)`, and the day someone adds `OnHold` and forgets to copy `HangUp`, callers are trapped there.",
+          text: "In the nested example, a single `on(HangUp, Idle)` on `Connected` covers `Live`, `Muted`, and `Reconnecting`. The flat example below repeats the rule on `Live` and `Muted`. You could also put `on(HangUp, Idle).when(Guard.inactive(Idle))` on `Call` to handle hang-ups in every non-idle mode.",
         },
         {
           _tag: "Code",
@@ -160,7 +148,7 @@ const { lesson } = defineLesson({
             },
             {
               detail:
-                "**Siblings never inherit from each other.** Placing `Reconnecting` inside `Connected` gives it `Connected`'s `HangUp` rule, not `Live`'s `Mute` rule or `Muted`'s `Unmute` rule. Sending `Mute` while `Reconnecting` is active is refused in both topologies because `Live` already exited. Only active ancestors participate in lookup.",
+                "**Siblings never inherit from each other.** While `Reconnecting` is active, both versions refuse `Mute`. The rule belongs to `Live`, which has already exited.",
             },
           ],
         },
@@ -204,7 +192,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Now suppose `Connect` jumps straight into a deep child `Muted` that also requires its own field, or enters `Connected` whose default first child `Live` also needs data. Because a single transition is newly entering more than one fielded state along the entry path, pass a pair list naming each newly entered state and its producer:",
+          text: "Suppose `Connect` targets `Muted` directly. The transition also enters `Connected`. If both states require data, pair each one with its producer. The same rule applies when a child enters by default.",
         },
         {
           _tag: "Code",
@@ -218,11 +206,11 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Motive checks the entire entry path in TypeScript and again at assembly. Omit a required state along the path and TypeScript stops you with `EnteredStatesNeedProducers`. Supply a producer for a state that is not actually entered (such as a parent that stays active across an internal move) and you get `TransitionPropsTargetMustBeEntered`.",
+          text: "Omit the producer for a required state along this path and TypeScript reports `EnteredStatesNeedProducers`. At assembly, `Statechart.make` reports `TargetOfFieldedStateNeedsProducer` for the missing producer. Supplying data for a state the transition never enters can instead give `TransitionPropsTargetMustBeEntered`.",
         },
         {
           _tag: "Paragraph",
-          text: "One quick boundary to keep straight: if a rule on `Connected` targets `Connected` itself (`on(Reset, Connected)`), Motive retains `Connected` (keeping `bitrate` and `Keepalive` intact) and only resets its active child back to `Connected`'s initial child (`Live`). Chain `.reenter()` when you want `Connected` itself to exit, reconstruct its data, and restart its work. See [Internal Descendant Transitions](/docs/events-and-transitions/internal-descendant-transitions) and [Reenter](/docs/events-and-transitions/reenter) for the full mechanics.",
+          text: "A rule on `Connected` that targets itself, `on(Reset, Connected)`, keeps the bitrate and timer and resets the child to `Live`. Chain `.reenter()` to exit `Connected`, reconstruct its data, and restart its work. See [Internal Descendant Transitions](/docs/events-and-transitions/internal-descendant-transitions) and [Reenter](/docs/events-and-transitions/reenter).",
         },
       ],
     },
@@ -238,12 +226,17 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'The arrow function `() => [Idle, Connected]` is lazy so you can write classes top-down from parent to child in the file without hitting JavaScript class initialization order errors. Meanwhile, **tuple order controls runtime behavior**. A compound state always enters the first child in its tuple by default, and Motive keeps following first children until it reaches a leaf. Because `Call` lists `Idle` first, a fresh call boots into `["", "Idle"]`. When `Idle` transitions to `Connected`, Motive enters `Connected` and automatically enters `Connected`\'s first child, `Live`, landing in `["", "Connected", "Connected.Live"]`.',
+          text: 'The function `() => [Idle, Connected]` lets you declare the children later in the file. **Tuple order sets the default.** A fresh call enters `["", "Idle"]`. When `Idle` targets `Connected`, Motive also enters `Live`, the first child of `Connected`.',
         },
-        entryExplorer,
         {
           _tag: "Paragraph",
-          text: "Because Motive inspects that tuple statically, it enforces these structural rules right away:",
+          text: "Suppose a new call should start muted, but a later transition to `Connected` should still start in `Live`. Set `{ initial: () => Muted }` on `Call`. Try changing the tuple order with and without this override.",
+        },
+        entryExplorer,
+        { _tag: "Code", language: "ts", filename: "deep-entry.ts", code: sources.deepEntry },
+        {
+          _tag: "Paragraph",
+          text: 'At birth, Motive enters the whole path to `Muted` (`["", "Connected", "Connected.Muted"]`). The default for `Connected` itself stays the same.',
         },
         {
           _tag: "List",
@@ -262,28 +255,19 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Now suppose you want a call to boot already connected and muted (`["", "Connected", "Connected.Muted"]`), skipping `Idle` and also bypassing `Connected`\'s own default `Live`. You do not want to reorder `Connected` to `[Muted, Live]`, because normal `Idle -> Connected` transitions should still start `Live`.',
+          text: "An explicit `initial` must name a grandchild or deeper descendant. With `{ initial: () => Connected }` on `Call`, TypeScript reports `InvalidStateTopology` and `Statechart.make` reports `InitialMustBeDeepDescendant (Call)`. To start in a direct child, put it first in the tuple, as in `[Connected, Idle]`.",
         },
         {
           _tag: "Paragraph",
-          text: "That is what the optional `{ initial }` option on `States.make` is for:",
-        },
-        { _tag: "Code", language: "ts", filename: "deep-entry.ts", code: sources.deepEntry },
-        {
-          _tag: "Paragraph",
-          text: 'At birth, Motive enters every state along the path down to `Muted`: `["", "Connected", "Connected.Muted"]`.',
+          text: "For a single target, assembly first checks whether the state is mounted anywhere in the state machine. An unmounted reference gives `ReferenceMustBelongToChart`. A mounted state outside the owner, the owner itself, or a [History bookmark](/docs/completion-and-history/deep-history) gives `InitialMustBeDeepDescendant`.",
         },
         {
           _tag: "Paragraph",
-          text: "Here is the exact rule enforced in `Statechart.ts` (and `Topology.ts`) that catches people off guard at first: **explicit `initial` only accepts a proper deep descendant (a grandchild or deeper). Direct children are rejected.**",
+          text: "Only `State.Compound` accepts `initial`. A `State.Parallel` with valid regions and a single mounted initial target gives `OnlyCompoundTakesInitial`. A leaf with a nonempty child tuple fails earlier with `LeafHasNoChildren`.",
         },
         {
           _tag: "Paragraph",
-          text: "If you write `States.make(() => [Idle, Connected], { initial: () => Connected })`, TypeScript flags `InvalidStateTopology` and `Statechart.make` throws `InitialMustBeDeepDescendant` naming `Call`. Why? Because tuple order already chooses a direct child. If you want `Connected` to be `Call`'s default child, put `Connected` first: `States.make(() => [Connected, Idle])`. Allowing `{ initial }` to pick a direct child would create a second mechanism that contradicts the first slot of the tuple.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "The exact same rule in `Statechart.ts` rejects targeting the owner itself, targeting any state outside the owner, or targeting a [History bookmark](/docs/completion-and-history/deep-history) (`InitialMustBeDeepDescendant`). Only `State.Compound` accepts `initial` (`OnlyCompoundTakesInitial` on a `State.Parallel` or leaf). When a compound state contains a nested `State.Parallel`, `initial` may return a tuple of orthogonal deep descendants (`{ initial: () => [LeafA, LeafB] }`), provided every pair first meets at a `State.Parallel` and none is a History state (`TargetsMustBeOrthogonal` otherwise, and `InitialNeedsTarget` for an array with fewer than two targets). Untargeted parallel regions enter by their own defaults.",
+          text: "To choose entry paths in several regions of a nested `State.Parallel`, use a tuple such as `{ initial: () => [LeafA, LeafB] }`. TypeScript checks each initial target individually. At assembly, `Statechart.make` checks that each pair lies in separate regions of their nearest common ancestor, which must be parallel. Other regions follow their own defaults.",
         },
       ],
     },
@@ -337,7 +321,7 @@ export const maybeConnected = CallChart.at(Call).select(
         },
         {
           _tag: "Paragraph",
-          text: "If you later add `OnHold` to `Connected.states`, TypeScript immediately flags every exhaustive `switch (view.substate._tag)` so callers cannot silently miss the new mode.",
+          text: "Adding `OnHold` to `Connected.states` expands the discriminated union. In a `switch (view.substate._tag)`, an exhaustiveness check such as `view.substate satisfies never` in the default branch flags the missing case.",
         },
       ],
     },
@@ -347,51 +331,53 @@ export const maybeConnected = CallChart.at(Call).select(
       blocks: [
         {
           _tag: "Table",
-          headers: ["Mistake", "Where caught", "Diagnostic"],
+          headers: ["Mistake", "TypeScript", "Assembly (`Statechart.make`)"],
           rows: [
             [
-              "Returning a widened array from `States.make` instead of a fixed tuple",
-              "TypeScript (`States.make`)",
+              "Returning a variable-length, nonempty array from `States.make`",
               "`FixedTupleRequired`",
+              "Tuple length information is erased",
             ],
+            ["Giving siblings the same tag", "`SiblingTagsMustBeDistinct`", "`SiblingTagsMustBeDistinct`"],
             [
-              "Giving sibling states under one compound parent the same tag",
-              "TypeScript (`States.make`) and `Statechart.make`",
-              "`SiblingTagsMustBeDistinct`",
-            ],
-            [
-              "Leaving a compound state empty or placing a History state first in its tuple",
-              "TypeScript (`InvalidStateTopology`) and `Statechart.make`",
+              "Omitting the children of a compound state or placing History first",
+              "`InvalidStateTopology`",
               "`CompoundNeedsInitial`",
             ],
             [
-              "Passing `{ initial }` on a `State.Parallel` or leaf state",
-              "TypeScript (`InvalidStateTopology`) and `Statechart.make`",
+              "Passing `{ initial }` on a `State.Parallel` with valid regions",
+              "`InvalidStateTopology`",
               "`OnlyCompoundTakesInitial`",
             ],
+            ["Declaring a nonempty child tuple on a leaf", "`InvalidStateTopology`", "`LeafHasNoChildren`"],
             [
-              "Passing a direct child, self, foreign state, or History state to `{ initial }`",
-              "TypeScript (`InvalidStateTopology`) and `Statechart.make`",
+              "Naming an unmounted state as the initial target",
+              "`InvalidStateTopology` if its type is distinct",
+              "`ReferenceMustBelongToChart`",
+            ],
+            [
+              "Naming a direct child, the owner, a mounted state outside it, or a History bookmark as the single initial target",
+              "`InvalidStateTopology`",
               "`InitialMustBeDeepDescendant`",
             ],
             [
-              "Passing multiple `{ initial }` targets that do not first meet at a `State.Parallel`",
-              "TypeScript and `Statechart.make`",
+              "Choosing two deep initial targets whose nearest common ancestor is compound",
+              "Checks each target individually",
               "`TargetsMustBeOrthogonal`",
             ],
             [
               "Passing an array with fewer than two targets to `{ initial }`",
-              "TypeScript (`States.make`) and `Statechart.make`",
+              "Tuple too short for `States.make`",
               "`InitialNeedsTarget`",
             ],
             [
-              "Entering a compound path without producers for every required entered state",
-              "TypeScript (`Rules.of`) and `Statechart.make`",
+              "Omitting a producer for a newly entered state that requires data",
               "`EnteredStatesNeedProducers`",
+              "`TargetOfFieldedStateNeedsProducer`",
             ],
             [
-              "Supplying a producer for a state that is not entered (such as a retained parent)",
-              "TypeScript (`Rules.of`) and `Statechart.make`",
+              "Supplying a producer for an unrelated sibling that never enters",
+              "`TransitionPropsTargetMustBeEntered`",
               "`TransitionPropsTargetMustBeEntered`",
             ],
           ],
@@ -414,7 +400,7 @@ export const compoundStates: PublishedLesson = {
       chart: flat,
       sourceCode: sources.callFlat,
       summary:
-        "Send `Connect`, `Mute`, then `HangUp`. Both `Live` and `Muted` need a copy of `on(HangUp, Idle)` to let the caller leave.",
+        "Send `Connect`, `Mute`, then `HangUp`. Notice how `Live` and `Muted` both declare `on(HangUp, Idle)`.",
     },
     {
       id: "compound-states-02",

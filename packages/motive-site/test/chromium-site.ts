@@ -9272,15 +9272,18 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     ] as const) {
       for (const theme of ["dark", "light", "forced"] as const) {
         const forced = theme === "forced"
-        await ui.viewport(width, height, forced ? "light" : theme)
-        if (forced)
-          await ui.send("Emulation.setEmulatedMedia", {
-            features: [
-              { name: "forced-colors", value: "active" },
-              { name: "prefers-color-scheme", value: "light" },
-              { name: "prefers-reduced-motion", value: "reduce" },
-            ],
-          })
+        const setViewport = async (extent: number) => {
+          await ui.viewport(width, extent, forced ? "light" : theme)
+          if (forced)
+            await ui.send("Emulation.setEmulatedMedia", {
+              features: [
+                { name: "forced-colors", value: "active" },
+                { name: "prefers-color-scheme", value: "light" },
+                { name: "prefers-reduced-motion", value: "reduce" },
+              ],
+            })
+        }
+        await setViewport(height)
         await chrome.navigate("/docs/state-modeling/compound-states")
         await ui.wait(get(bench + " .cs-leaf") + '?.textContent==="Reconnecting"')
         await ui.evaluate("document.fonts.ready.then(()=>true)")
@@ -9293,12 +9296,39 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           "test-the-boundary",
         ])
           assert.equal(await ui.evaluate(all("#" + id) + ".length"), 1)
-        const capture = async (lab: string, state: string) => {
+        // captureBeyondViewport resets Chromium's forced palette even when the media query still matches.
+        const palette = () =>
+          ui.evaluate("getComputedStyle(" + get(bench + " [aria-pressed=true]") + ").backgroundColor")
+        const selectedColor = await palette()
+        const photograph = async (state: string, extent: number = height) => {
           const name = "compound-" + width + "x" + height + "-" + theme + "-" + state
           await ui.mouse("mouseMoved", { x: 1, y: 1 })
-          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
           await ui.frames()
-          if (await ui.capture(name, width, height, captureDir)) saved.push(name + ".png")
+          if (forced) assert.equal(await palette(), selectedColor, name)
+          if (await ui.capture(name, width, extent, captureDir)) saved.push(name + ".png")
+          return name
+        }
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await photograph("hero")
+        await ui.evaluate(get("#checks") + '.scrollIntoView({block:"start",behavior:"instant"})')
+        await photograph("lower")
+        const fullHeight = await ui.evaluate("document.documentElement.scrollHeight")
+        await setViewport(fullHeight)
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        assert.equal(await ui.evaluate("document.documentElement.scrollHeight <= innerHeight"), true)
+        await photograph("full-page", fullHeight)
+        await setViewport(height)
+        const capture = async (lab: string, state: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          const name = await photograph(state)
+          if (forced)
+            assert.deepEqual(
+              await ui.evaluate(
+                all(lab + " :is(code,strong,.cs-leaf,.cs-node span)") +
+                  ".filter(el=>getComputedStyle(el).textDecorationLine!=='none' || getComputedStyle(el).color!==getComputedStyle(document.body).color).map(el=>el.textContent)",
+              ),
+              [],
+            )
           const stats = await ui.evaluate(
             "(" + measure.toString() + ")(" + contrastRatio.toString() + ', ".ms-lesson-article")',
           )
@@ -9322,10 +9352,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await read(ui, bench + " .cs-owner span"), "Active")
         assert.match(await read(ui, bench + " .cs-boundary"), /48 kbps.*Armed · 30s/u)
         assert.match(await read(ui, bench + " .cs-readings"), /Some\(.*substate: Reconnecting/u)
+        assert.equal(
+          await ui.evaluate(
+            all(bench + " .cs-actions button") + ".every(el=>el.getBoundingClientRect().height>=38)",
+          ),
+          true,
+        )
         await capture(bench, "inside")
         await select(bench, "beside")
         assert.equal(await read(ui, bench + " .cs-owner span"), "Exited")
-        assert.match(await read(ui, bench + " .cs-boundary"), /Cancelled · None/u)
+        assert.equal(await read(ui, bench + " .cs-boundary dl > div:last-child dd"), "Cancelled")
         await select(bench, "HangUp")
         assert.equal(await read(ui, bench + " [data-result]"), "Refused")
         assert.deepEqual(await ui.evaluate(all(bench + " .cs-walk strong") + ".map(x=>x.textContent)"), [
@@ -9341,16 +9377,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.match(await read(ui, bench + " .cs-walk"), /restart\(Keepalive\)/u)
         await select(explorer, "Muted")
         assert.match(await read(ui, explorer + " .cs-after"), /Connected\.Muted/u)
+        const entered = all(explorer + " .cs-node[data-entered=true] > span") + ".map(el=>el.textContent)"
+        assert.deepEqual(await ui.evaluate(entered), ["Call", "Connected", "Muted"])
         await capture(explorer, "deep")
         await select(explorer, "Connected")
         assert.equal(await read(ui, explorer + " .cs-error strong"), "InitialMustBeDeepDescendant (Call)")
+        assert.deepEqual(await ui.evaluate(entered), [])
         await capture(explorer, "direct-child")
         await select(explorer, "Reorder")
         assert.match(await read(ui, explorer + " .cs-after"), /Connected\.Live/u)
-        await select(explorer, "LastCall")
-        assert.equal(await read(ui, explorer + " .cs-error strong"), "InitialMustBeDeepDescendant (Call)")
-        await capture(explorer, "history")
-        await select(explorer, "None")
+        assert.deepEqual(await ui.evaluate(entered), ["Call", "Connected", "Live"])
         await select(explorer, "muted")
         assert.match(await read(ui, explorer + " .cs-after"), /Connected\.Muted/u)
         await select(explorer, "idle")
