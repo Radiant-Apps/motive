@@ -50,9 +50,10 @@ const references = [
   "activity-done",
   "activity-error",
   "timer-done",
+  "named-timer-occurrences",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["exit", "update", "emit", "event-schemas", "timers-and-arm"]
+const standalone = ["exit", "update", "emit", "event-schemas", "timers-and-arm", "named-timer-occurrences"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -170,10 +171,8 @@ it.each(["typescript-ts6", "typescript"])(
       for (const [index, block] of blocks.entries()) {
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(
-            join(
-              dir,
-              lesson.slug === "timers-and-arm" ? block.filename! : lesson.slug + "-prose-" + index + ".ts",
-            ),
+            // Preserve relative imports between exhibits, such as the Session binding.
+            join(dir, block.filename ?? lesson.slug + "-prose-" + index + ".ts"),
             entrySnippet(block.filename, block.code),
           )
       }
@@ -343,40 +342,6 @@ it("captures timer input once, then rereads the policy on explicit restart", () 
   expect(run.dispatch("1200").activePaths).toContain("Waiting")
   expect(valueOf(run.dispatch("RestartDeadline"), "Resolved deadline")).toBe("3600 ms")
   expect(run.dispatch("2400").activePaths).toContain("Expired")
-})
-
-it("shares the Deadline binding while the two named occurrences race independently", () => {
-  const single = runtime("named-timer-occurrences-01")
-  expect(valueOf(single.dispatch("BeginWaiting"), "Resolved deadline")).toBe("1400 ms")
-  expect(single.dispatch("1400").activePaths).toContain("Expired")
-  const pair = runtime("named-timer-occurrences-02")
-  const both = pair.dispatch("BeginWaiting")
-  expect(valueOf(both, "Mounted timers")).toBe("2")
-  expect(valueOf(both, "Reminder ref")).not.toBe(valueOf(both, "Expiration ref"))
-  expect(valueOf(both, "Reminder deadline")).toBe("800 ms")
-  expect(valueOf(both, "Expiration deadline")).toBe("1900 ms")
-  const reminded = pair.dispatch("800")
-  expect(reminded.activePaths).toContain("Waiting")
-  expect(valueOf(reminded, "Reminder")).toBe("Fired")
-  expect(valueOf(reminded, "Expiration")).toBe("Armed")
-  expect(valueOf(reminded, "Expiration ref")).toBe(valueOf(both, "Expiration ref"))
-  expect(valueOf(reminded, "Mounted timers")).toBe("1")
-  expect(valueOf(reminded, "Last Waiting.reminded")).toBe("true")
-  const expired = pair.dispatch("1900")
-  expect(expired.activePaths).toContain("Expired")
-  expect(valueOf(expired, "Expiration")).toBe("Fired")
-  expect(valueOf(expired, "Last Waiting.reminded")).toBe("true")
-  const swapped = pair.dispatch("swap")
-  expect(valueOf(swapped, "Virtual clock")).toBe("0 ms")
-  expect(valueOf(swapped, "Reminder deadline")).toBe("1900 ms")
-  expect(valueOf(swapped, "Expiration deadline")).toBe("800 ms")
-  const early = pair.dispatch("800")
-  expect(early.activePaths).toContain("Expired")
-  expect(valueOf(early, "Mounted timers")).toBe("0")
-  expect(valueOf(early, "Reminder")).toBe("Canceled")
-  expect(valueOf(early, "Expiration")).toBe("Fired")
-  expect(valueOf(early, "Last Waiting.reminded")).toBe("false")
-  expect(pair.dispatch("1900").trace.at(-1)?.outcome).toBe("Noop")
 })
 
 it("rejects a superseded ref, expires its replacement and rearms after cancellation", () => {

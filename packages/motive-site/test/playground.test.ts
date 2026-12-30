@@ -259,7 +259,7 @@ describe("playground declarations", () => {
 
   it.each(programs.filter(({ mode }) => mode === "browser"))(
     "boots a valid $id chart with serializable results",
-    async ({ id, chart, lessonId, beatId }) => {
+    async ({ id, chart, lessonId, beatId, lessonAnchor }) => {
       const javascript = await emit(id)
       expect(issues(executeTranspiledModule(javascript))).toEqual([])
       const snapshot = createSandboxSession()({ type: "load", javascript })
@@ -278,6 +278,8 @@ describe("playground declarations", () => {
       const lesson = lessonId ? catalog.getLesson(lessonId) : undefined
       expect(Boolean(chart)).toBe(!Object.hasOwn(standalone, id))
       expect(beatId).toBe(lesson?.beats.find((beat) => beat.playgroundExampleId === id)?.id)
+      const anchors = lesson?.proseSections.map((section) => section.id) ?? []
+      expect([undefined, ...anchors]).toContain(lessonAnchor)
       expect(snapshot.chartName).toBe(chart?.name ?? standalone[id])
       expect(structuredClone(snapshot)).toEqual(snapshot)
     },

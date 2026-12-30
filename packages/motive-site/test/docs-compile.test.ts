@@ -512,6 +512,10 @@ if (p.isPresent(snapshot)) {
       "parallel-init.ts",
       "promote-canary.ts",
       "rollout-producers.ts",
+      "single-deadline.ts",
+      "deadline-aliases.ts",
+      "session.ts",
+      "deadline-binding.ts",
     ]) {
       const source = files.get(name)!
       expect(readFileSync(join(dir, name), "utf8")).toBe(source)
@@ -519,12 +523,15 @@ if (p.isPresent(snapshot)) {
     }
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
+    const beatPrograms = new Set(
+      catalog.lessons.flatMap((lesson) => lesson.beats.map((beat) => beat.playgroundExampleId)),
+    )
     const programs = new Set<string>()
     for (const example of catalog.playgroundExamples) {
       if (!/^[a-z0-9-]+$/u.test(example.id) || programs.has(example.id))
         throw new Error("Invalid or duplicate program " + example.id)
       programs.add(example.id)
-      if (!example.beatId) write("program-" + example.id + ".ts", example.sourceCode)
+      if (!beatPrograms.has(example.id)) write("program-" + example.id + ".ts", example.sourceCode)
     }
     for (const lesson of catalog.lessons) {
       for (const beat of lesson.beats) {
