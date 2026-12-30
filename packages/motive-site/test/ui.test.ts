@@ -825,7 +825,7 @@ it("opens, filters, dismisses and follows palette destinations", async () => {
   key("Escape", {}, escape)
   await expect.poll(() => get(".ms-palette").hasAttribute("open")).toBe(false)
   expect(text("h1")).toBe("Page not found")
-  await search("docs deployment", false, 5)
+  await search("docs deployment", false, 6)
   const identity = "/docs/components/parameterization-safety-and-identity"
   expect(get('[role="option"][data-href="' + identity + '"]')).toBeTruthy()
   expect(get('[role="option"][data-href^="/docs/data-and-queries/data-and-facets"]')).toBeTruthy()
