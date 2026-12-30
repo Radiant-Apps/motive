@@ -1,17 +1,23 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Option } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { SiteRoute } from "../src/contracts.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { Migration } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
 import { expect, it } from "vitest"
 import ts from "typescript-ts6"
-import { assemble, compare } from "../src/demos/identity/model.js"
+import { assemble } from "../src/demos/identity/collisions.js"
+import { baselineTree, compare } from "../src/demos/identity/model.js"
+import { rollout } from "../src/demos/identity/rollout.js"
+import { assembleDeployment } from "../src/demos/identity/deployment.js"
+import * as collision from "../src/lessons/wave2d/charts/identity04.js"
+import * as versions from "../src/lessons/wave2d/charts/identity03.js"
 import { parameterization } from "../src/lessons/wave2d/parameterization.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 
 it("prints the modules used by both labs verbatim", async () => {
-  const modules = ["deployment", "rollout", "collisions"].map((name) => {
+  const modules = ["deployment", "rollout"].map((name) => {
     const code = readFileSync(
       join(import.meta.dirname, "../src/demos/identity", name + ".ts"),
       "utf8",
@@ -39,38 +45,60 @@ it("separates root identity, structural compatibility and rule numbering", () =>
   })
   const { baseline, candidate, sameManifest } = compare("counter")
   expect(sameManifest).toBe(false)
-  expect(candidate!.manifest.mounts[0]!.id).not.toBe(baseline.manifest.mounts[0]!.id)
+  expect(candidate.manifest.mounts[0]!.id).not.toBe(baseline.manifest.mounts[0]!.id)
   expect(compare("reorder")).toMatchObject({ sameManifest: true, sameDigest: false })
   const bump = compare("release")
   expect(bump).toMatchObject({ sameManifest: false, sameDigest: false, forward: true, reverse: false })
-  expect(bump.candidate!.manifest.accepts).toContain("Confirm")
-  expect(bump.candidate!.manifest.states.map((s) => s.path)).toContain("ReleaseApproval.Escalated")
-  expect(compare("urgent").issue).toBe("SchemaError")
-  expect(compare("self").issue).toBe("InvalidReleaseLineage")
-  expect(compare("provider").issue).toBe("UnknownProvider")
+  expect(bump.candidate.manifest.accepts).toContain("Confirm")
+  expect(bump.candidate.manifest.states.map((s) => s.path)).toContain("ReleaseApproval.Escalated")
 })
 
-it("compiles both valid constructions and repairs every placement independently", () => {
-  const baseline = assemble("reuse", false).manifest!
-  expect(Migration.canonical(assemble("fresh", false).manifest!)).toBe(Migration.canonical(baseline))
-  expect(baseline.accepts).toEqual(["Platform/Approve", "Reset", "Security/Approve"])
+it("rejects malformed modes, lineage and unknown providers before comparison", () => {
+  expect(() => assembleDeployment("urgent")).toThrow(Schema.SchemaError)
+  const stamp = { release: "1", build: "gate-1" }
+  expect(() => Migration.versioned(baselineTree, { ...stamp, readsMessagesFrom: [stamp] })).toThrow(
+    /InvalidReleaseLineage/u,
+  )
+  expect(() => Migration.versioned(baselineTree, { ...stamp, providers: { missing: "1" } })).toThrow(
+    /UnknownProvider/u,
+  )
+})
+
+it("binds the shared activity once and repairs every placement to the same baseline", () => {
+  expect(rollout.toLayer({ activities: { RecordSignoff: () => Effect.void } })).toBeDefined()
+  expect(baselineTree.accepts).toEqual(["Platform/Approve", "Reset", "Security/Approve"])
   for (const [choice, tag, detail] of [
     ["sibling", "SiblingTagsMustBeDistinct", "Security"],
-    ["mount", "StateMountsAtMostOnce", "Left.Security & Right.Security"],
-    ["event", "EventAddressConflict", "Approve"],
+    ["mount", "StateMountsAtMostOnce", "Security.Pending & Pending"],
+    ["event", "EventAddressConflict", "Platform/Approve"],
     ["activity", "ConflictingDefinition", "Activity.RecordSignoff"],
     ["shadow", "HostArmMustNotShadowDefinitionArm", "Platform"],
   ] as const) {
     expect(assemble(choice, false)).toMatchObject({ issue: tag, detail: expect.stringContaining(detail) })
     const fixed = assemble(choice, true).manifest!
     expect(new Set(fixed.mounts.map((m) => m.id)).size).toBe(2)
-    expect(fixed.states.map((s) => s.path)).toContain(
-      choice === "mount" ? "Right.Platform.Pending" : "Platform.Pending",
-    )
-    expect(fixed.accepts).toEqual(
-      choice === "activity" || choice === "shadow" ? baseline.accepts : ["Approve"],
-    )
+    expect(fixed).toEqual(baselineTree)
   }
+})
+
+it("preserves the original Order upgrade and Reviews probes", () => {
+  const fresh = versions.assemble("standard")
+  expect(fresh.root).not.toBe(versions.chart.root)
+  expect(Migration.canonical(compile(fresh).manifest)).toBe(versions.representation)
+  expect(Migration.canonical(versions.next)).not.toBe(versions.representation)
+  expect(versions.next.states.map((s) => s.path)).toContain("OrderApproval.Escalated")
+  expect(versions.next.lineage).toMatchObject({ release: "2", build: "review" })
+  expect(Migration.readsMessages(versions.next, { release: "1", build: "standard" })).toBe(false)
+  for (const kind of ["reuse", "fresh"] as const)
+    expect([...collision.pair(kind).paths.values()]).toEqual(
+      expect.arrayContaining(["Left.Pending", "Right.Pending"]),
+    )
+  expect(() => collision.pair("event")).toThrow(/EventAddressConflict/u)
+  expect(() => collision.pair("activity")).toThrow(/ConflictingDefinition/u)
+  expect(() => collision.pair("shadow")).toThrow(/HostArmMustNotShadowDefinitionArm/u)
+  expect(() => collision.hierarchy("sibling")).toThrow(/SiblingTagsMustBeDistinct/u)
+  expect(() => collision.hierarchy("mount")).toThrow(/StateMountsAtMostOnce/u)
+  expect(collision.hierarchy("fixed")).toContain("Right.Secondary.Pending")
 })
 
 it("boots all four published Playground URLs with their intended state machines", async () => {
@@ -80,26 +108,23 @@ it("boots all four published Playground URLs with their intended state machines"
     const { catalog, loader } = createBrowserCatalog()
     await loader(Option.getOrThrow(SiteRoute.parse("/playground?example=" + example.id)))!()
     const loaded = catalog.getPlaygroundExample(example.id)!
-    expect(loaded.sourceCode).toBe(example.sourceCode)
+    expect(loaded.sourceCode).toBe(
+      readFileSync(
+        join(import.meta.dirname, "../src/lessons/wave2d/charts/identity0" + (i + 1) + ".ts"),
+        "utf8",
+      ),
+    )
     const { outputText } = ts.transpileModule(loaded.sourceCode, {
       compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
     })
     const run = createSandboxSession()
     const state = run({ type: "load", javascript: outputText })
     expect(state.error).toBeUndefined()
-    expect(state.chartName).toBe(i === 3 ? "Rollout" : "Deployment")
+    expect(state.chartName).toBe(i === 3 ? "Reviews" : "Order")
     expect(state.status).toBe("Running")
-    expect(state.activePaths).toContain(i === 3 ? "Platform.Pending" : "ReleaseApproval.Pending")
-    const first = run({ type: "send", tag: i === 3 ? "Security/Approve" : "Approve" })
-    const final =
-      i === 2
-        ? run({ type: "send", tag: "Confirm" })
-        : i === 3
-          ? run({ type: "send", tag: "Platform/Approve" })
-          : first
-    expect(first.activePaths).toContain(
-      ["SignedOff", "SignedOff", "ReleaseApproval.Escalated", "Platform.Pending"][i],
-    )
-    expect(final.status).toBe("Done")
+    expect(state.activePaths).toContain(i === 3 ? "Right.Pending" : "OrderApproval.Pending")
+    const approved = run({ type: "send", tag: "Approve" })
+    const paths = i === 3 ? ["Left.Approved", "Right.Approved"] : ["OrderApproval.Approved"]
+    expect(approved.activePaths).toEqual(expect.arrayContaining(paths))
   }
 })

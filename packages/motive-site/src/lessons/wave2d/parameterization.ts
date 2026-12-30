@@ -1,8 +1,11 @@
 import { bench, inspector } from "../../demos/identity/panels.js"
-import { assembleDeployment, standardDeployment } from "../../demos/identity/deployment.js"
-import { rollout } from "../../demos/identity/rollout.js"
+import identity01 from "./charts/identity01.js"
+import identity02 from "./charts/identity02.js"
+import identity03 from "./charts/identity03.js"
+import identity04 from "./charts/identity04.js"
+import { sources } from "./sources.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
-import { deploymentSource, rolloutSource, collisionsSource } from "./identitySources.js"
+import { deploymentSource, rolloutSource } from "./identitySources.js"
 
 const prefix = "parameterization-safety-and-identity"
 const rebuild = `import { Migration } from "@radiantops/motive"
@@ -11,10 +14,8 @@ import { assembleDeployment, standardCanonical, standardDeployment } from "./rel
 
 const freshDeployment = assembleDeployment("standard")
 
-// Different JS class constructors in memory:
 export const sameRootReference = freshDeployment.root === standardDeployment.root // false
 
-// Identical canonical manifest across fresh builds:
 export const sameCanonicalManifest =
   Migration.canonical(compile(freshDeployment).manifest) === standardCanonical // true`
 const lineage = `import { Migration } from "@radiantops/motive"
@@ -32,7 +33,6 @@ export const v1Manifest = Migration.versioned(v1Program.manifest, v1Stamp)
 
 export const v2Manifest = Migration.versioned(v2Program.manifest, {
   ...v2Stamp,
-  // Declare that V2's decoders can still read in-flight messages sent by V1 runners.
   readsMessagesFrom: [v1Stamp],
 })
 
@@ -52,9 +52,9 @@ const { lesson } = defineLesson({
   title: "Parameterization Safety and Identity",
   pageLayout: "reference",
   examplePrefix: prefix,
-  deck: "Keep component factories pure so fresh builds emit identical canonical manifests, mark semantic releases with `Migration.versioned`, and isolate the placement collisions Motive rejects at assembly.",
+  deck: "Compare two builds of a deployment gate and fix naming conflicts when the same gate appears twice.",
   summary:
-    "Separate structural factory parameters from per-instance state fields, verify deterministic canonical manifests across fresh builds with compile(machine).manifest and Migration.canonical, distinguish manifest changes from ruleDigest and codec changes with Migration.versioned, and reproduce and fix each placement collision in a dual-gate rollout state machine.",
+    "Choose factory parameters, compare canonical manifests and rule digests, declare release compatibility and repair placement collisions.",
   keywords: [
     "parameterization",
     "factory",
@@ -101,9 +101,9 @@ const { lesson } = defineLesson({
   beats: [],
   exercises: [],
   opening: [
-    "Once you start generating reusable state machine components from TypeScript factory functions, two practical questions show up almost immediately. If two servers each run your factory and mint fresh classes in memory, will Motive agree they built the same durable state machine? When a host mounts two placements side by side, which shared names are safe and which ones collide?",
-    "Across builds and restarts, Motive compares the compiled canonical manifest and checks that the new release can decode the saved data. The JavaScript classes can be different objects. Within one assembled state machine, TypeScript and runtime assembly check which state paths, wire event addresses and mounted work bindings each placement claims.",
-    'We’ll use a deployment signoff gate throughout. In `"standard"` mode, one approval is enough. In `"escalated"` mode, you also need confirmation. We’ll put one gate in `Deployment`, then place `Security` and `Platform` side by side in `Rollout`.',
+    "Two servers build the same deployment gate. Each creates fresh JavaScript classes. Can one server resume a deployment that the other started?",
+    "Motive compares the compiled manifests, then tries to decode the saved data. Inside a single machine, a different question matters. Can two gates share a definition while keeping their approvals separate?",
+    'A `"standard"` gate needs one approval. An `"escalated"` gate also needs confirmation. We’ll start with one gate in `Deployment`, then place two in parallel in `Rollout`.',
   ],
   proseSections: [
     {
@@ -121,14 +121,14 @@ const { lesson } = defineLesson({
             {
               lead: "Per-instance values",
               detail:
-                "like `changeId`, `approver` and `ticketUrl` belong in `input` and `init` or in typed state fields. Putting a change ID in a placement tag would give every deployment a different manifest.",
+                "like `changeId` and `approver` belong in `input` and `init` or in typed state fields. Putting a change ID in a placement tag would give every deployment a different manifest.",
             },
           ],
         },
         {
           _tag: "Code",
           language: "ts",
-          code: excerpt(deploymentSource, "function signoffGate", "const DeploymentInput"),
+          code: excerpt(deploymentSource, "export function signoffGate", "export const DeploymentInput"),
         },
         {
           _tag: "Paragraph",
@@ -145,7 +145,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The factory hoists `Approve`, `Confirm`, `AssignApprover` and `RecordSignoff` to module scope. We’ll see why when we mount two gates. The optional `edit` argument reproduces two changes you can try below.",
+          text: "Define `Approve`, `Confirm`, `AssignApprover` and `RecordSignoff` once at module scope so each gate can reuse them.",
         },
         {
           _tag: "Code",
@@ -164,36 +164,8 @@ const { lesson } = defineLesson({
           code: excerpt(deploymentSource, "export const standardDeployment"),
         },
         {
-          _tag: "Table",
-          headers: ["Field", "What it captures"],
-          rows: [
-            ["`formatVersion`", "`1` (`Migration.formatVersion`)."],
-            ["`name`", "Durable state machine name from the root state tag (or `Statechart.named`)."],
-            [
-              "`lineage`",
-              "`null` for an unversioned build, or the `Migration.Lineage` stamp applied via `Migration.versioned` / registration options.",
-            ],
-            [
-              "`states`",
-              "Every state in document order, with its `id`, `path`, `kind`, `parent`, `initial` targets, sorted field names and any history depth and target. A `static stableId` overrides the default ID derived from name and path.",
-            ],
-            [
-              "`mounts`",
-              "Every Timer, Activity, Child and Resource provider. Each records `id`, `owner`, `kind`, `mode`, `name`, `definition`, `retry`, `retryVersion`, sorted `resources` and `subscriptions`. The default ID combines owner ID, mount space and occurrence name.",
-            ],
-            [
-              "`slots`, `accepts`, `emits`",
-              "Sorted Resource slot names, sorted accepted event addresses, and sorted published event addresses.",
-            ],
-          ],
-        },
-        {
           _tag: "Paragraph",
-          text: "`Migration.canonical` stringifies the manifest with recursively sorted object keys. The compiler sorts the field names, slots and event addresses. Array order survives serialization.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "[Open Deployment in the Playground](/playground?example=parameterization-safety-and-identity-01)",
+          text: "The manifest records the format version, machine name, release lineage, states, work mounts, Resource slots and event addresses. By default, a state ID comes from its path and a mount ID includes its owner. `Migration.canonical` sorts object keys and preserves array order.",
         },
       ],
     },
@@ -203,10 +175,17 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Call `assembleDeployment("standard")` twice. Each call executes inside a fresh function scope and allocates completely distinct JavaScript classes for `Deployment`, `ReleaseApproval`, `Pending`, and `Approved`.',
+          text: 'Call `assembleDeployment("standard")` twice. Each call creates fresh classes, but the paths and mount IDs stay the same.',
         },
-        { _tag: "Code", language: "ts", filename: "deterministic-rebuild.ts", expand: true, code: rebuild },
-        { _tag: "Paragraph", text: "If those manifests differ, check three places first." },
+        { _tag: "Code", language: "ts", code: excerpt(rebuild, "const freshDeployment") },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "deterministic-rebuild.ts",
+          expand: false,
+          code: rebuild,
+        },
+        { _tag: "Paragraph", text: "If the manifests differ, check these inputs." },
         {
           _tag: "List",
           items: [
@@ -229,7 +208,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "[Try a fresh rebuild in the Playground](/playground?example=parameterization-safety-and-identity-02)",
+          text: "[Rebuild an Order from fresh classes in the Playground](/playground?example=parameterization-safety-and-identity-02)",
         },
       ],
     },
@@ -239,7 +218,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When a Cluster runner on SQLite or PostgreSQL, or a resident browser worker on IndexedDB, opens a saved checkpoint, it has two questions to answer.",
+          text: "A Cluster runner or resident browser worker checks both the manifest and the saved data.",
         },
         {
           _tag: "List",
@@ -258,7 +237,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try **Reorder rules**, then **Escalated v2**. The browser assembles both machines, compiles their manifests and checks message compatibility in both directions. **Counter in tag** models the second build by naming the placement `ReleaseApproval2`. The lab predicts the Cluster manifest check. It doesn’t open storage or decode a checkpoint.",
+          text: "Try **Reorder rules**, then **Escalated v2**. Watch the digest and the two directions of message compatibility. **Counter in tag** renames the second build’s placement to `ReleaseApproval2`.",
         },
         inspector,
         {
@@ -290,14 +269,19 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Benign rebuilds don’t need migrations. But equal manifests tell you only that the recorded structure matches. The manifest stores field names. The 16-character `ruleDigest` helps a trace reader interpret rule numbers. Neither hashes function text or records the full field codecs.",
+          text: "The manifest records field names. The 16-character `ruleDigest` helps interpret rule numbers in a trace. Neither records function bodies or full field codecs.",
         },
         { _tag: "Subheading", text: "Stamping releases with Migration.versioned" },
         {
           _tag: "Paragraph",
           text: "If live instances can’t safely mix transition semantics or persisted codecs, stamp the release explicitly. Pass `{ lineage }` as the second argument to `chart.register`, `chart.toLayer` or `chart.registration`. In a release check, call `Migration.versioned` directly.",
         },
-        { _tag: "Code", language: "ts", filename: "release-lineage.ts", expand: true, code: lineage },
+        {
+          _tag: "Code",
+          language: "ts",
+          code: excerpt(lineage, "export const v2Manifest", "export const addedStates"),
+        },
+        { _tag: "Code", language: "ts", filename: "release-lineage.ts", expand: false, code: lineage },
         {
           _tag: "List",
           items: [
@@ -305,18 +289,14 @@ const { lesson } = defineLesson({
             {
               lead: "Messages.",
               detail:
-                "`readsMessagesFrom` is sorted by release and build. Repeating a sender or listing yourself throws `InvalidReleaseLineage`. Listing v1 says your current decoders already understand v1 messages. It installs no decoders. A failed decode from an unlisted versioned sender can defer delivery with `CheckpointIncompatible` before commit.",
+                "`readsMessagesFrom` declares which other builds your decoders understand. Motive tries decoding first. An unlisted sender can still deliver a decodable message. A failed decode from an unlisted versioned sender can defer delivery.",
             },
             {
               lead: "Providers.",
               detail:
-                "`providers` maps Resource provider mount IDs to non-empty contract versions. A compatible replacement definition can retain a provider ledger during migration. A key outside the manifest’s `Provider` mounts throws `UnknownProvider`.",
+                "`providers` maps Resource provider mount IDs to non-empty contract versions. A compatible replacement definition can retain a provider ledger during migration.",
             },
           ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "[Open the escalated release in the Playground](/playground?example=parameterization-safety-and-identity-03)",
         },
         {
           _tag: "Paragraph",
@@ -343,12 +323,12 @@ const { lesson } = defineLesson({
         {
           _tag: "Code",
           language: "ts",
-          code: excerpt(rolloutSource, "function gate", "export type Construction"),
+          code: excerpt(rolloutSource, "const Gate = gate", "const accepts"),
         },
         { _tag: "Code", language: "ts", filename: "rollout.ts", expand: false, code: rolloutSource },
         {
           _tag: "Paragraph",
-          text: "[Try Security/Approve and Platform/Approve in the Playground](/playground?example=parameterization-safety-and-identity-04)",
+          text: "[Try a shared Approve event in the Reviews Playground](/playground?example=parameterization-safety-and-identity-04)",
         },
       ],
     },
@@ -358,31 +338,17 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Choose a fault, then **Apply fix**. Each choice runs `Statechart.make` in your browser. When assembly fails, the tree stays on the last accepted construction. The two hierarchy probes deliberately cross the TypeScript boundary so you can see the runtime checks.",
+          text: "Choose a fault and compare the broken line with its replacement. **Apply fix** assembles the corrected machine. **Inject fault** restores the same error.",
         },
         bench,
-        { _tag: "Subheading", text: "1. Duplicate sibling tags" },
+        { _tag: "Subheading", text: "State identity across branches" },
         {
           _tag: "Paragraph",
-          text: "Two direct children of one parent cannot share a tag. TypeScript reports `SiblingTagsMustBeDistinct` at `States.make`. Assembly checks again. Give the second placement its own tag.",
-        },
-        {
-          _tag: "Code",
-          language: "ts",
-          code: excerpt(collisionsSource, "  class Security extends Gate.as", "  if (duplicate)"),
-        },
-        { _tag: "Subheading", text: "2. Mounting one class twice" },
-        {
-          _tag: "Paragraph",
-          text: "Put the exact same `Security` class under `Left` and `Right` and assembly rejects both paths with `StateMountsAtMostOnce`. Call `.as` separately for each placement and use distinct tags.",
+          text: "Assembly checks actual constructors. Mounting `Security.Pending` again at the root gives one class two paths. Reuse the gate definition and let each placement create its own `Pending`.",
         },
         {
           _tag: "Paragraph",
-          text: "TypeScript also compares `State.IdentityOf<S>` within a placement scope. It’s `{ kind, slot } & Identity`, where `slot` is the decoded tagged field shape. Two placements called `Primary` in separate branches can still have indistinguishable roots and descendants. The type check catches them even without a query.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Plain state cousins that intentionally share a tag can use distinct brands. Brands don’t make duplicate sibling tags legal.",
+          text: "TypeScript also compares `State.IdentityOf<S>` within a placement scope. It checks the state kind, decoded tagged fields and optional identity. Plain cousins with identical shapes can use distinct brands. Siblings still need distinct tags.",
         },
         {
           _tag: "Code",
@@ -401,52 +367,30 @@ export class PlatformWaiting extends State.Atomic<
   Brand.Brand<"Platform">
 >()("Waiting") {}`,
         },
-        { _tag: "Subheading", text: "3. Two schemas claiming one event address" },
+        { _tag: "Subheading", text: "Sharing work and routing commands" },
         {
           _tag: "Paragraph",
-          text: 'If each call creates a new `Schema.TaggedStruct("Approve", {})` for the bare address `Approve`, you’ll see `EventAddressConflict` even when the fields match. Hoist one shared schema for a broadcast, or use `namespace` for independent commands.',
+          text: "Bind one handler for `RecordSignoff` in `rollout.toLayer`. Each placement gets its own mount ID. The same distinction between definition and occurrence applies to timers and retries.",
         },
         {
           _tag: "Code",
           language: "ts",
-          code: excerpt(collisionsSource, "  const first = gate()", "  class Rollout"),
-        },
-        {
-          _tag: "Code",
-          language: "ts",
-          filename: "placement-collisions.ts",
+          filename: "bind-signoff.ts",
           expand: false,
-          code: collisionsSource,
-        },
-        { _tag: "Subheading", text: "4. Two work definitions with the same tag" },
-        {
-          _tag: "Paragraph",
-          text: 'When you bind handlers in `rollout.toLayer`, Motive keys bindings by definition tag across the whole machine. Two calls to `Activity.make("RecordSignoff", ...)` produce distinct definitions and trigger `ConflictingDefinition`. The same rule applies to `Timer.relative`, `Timer.absolute` and `Retry.make`.',
-        },
-        {
-          _tag: "Code",
-          language: "ts",
-          code: excerpt(rolloutSource, "  const first = gate()", "  const host"),
+          code: `import { Effect } from "effect"
+import { rollout } from "./rollout.js"
+
+export const Live = rollout.toLayer({
+  activities: {
+    RecordSignoff: ({ address }) => Effect.log("Signoff requested", address),
+  },
+})`,
         },
         {
           _tag: "Paragraph",
-          text: "Hoist the definition once. `Security.Pending.activities.RecordSignoff` and `Platform.Pending.activities.RecordSignoff` still have separate mount IDs and share one handler.",
+          text: "A host rule on `Platform` runs before the component’s own root rule. Handling `Platform.events.Approve` there without a guard would swallow the approval. Give the host its own `Reset` command.",
         },
-        {
-          _tag: "Paragraph",
-          text: 'Mounting the same occurrence twice in one scope gives `OccurrenceMountsAtMostOnce`. Two occurrences with the same name in one state’s mount space give `DuplicateOccurrence`. Use `.as("SecondSignoff")` for another site.',
-        },
-        { _tag: "Subheading", text: "5. Shadowing a component’s root rule" },
-        {
-          _tag: "Paragraph",
-          text: "A host can add rules to `Platform`. Its arms run before the component’s own root arms. An unguarded host arm for the same event would swallow the root rule, so Motive reports `HostArmMustNotShadowDefinitionArm`. Give the host a distinct `Reset` event or guard the host arm with `.when(...)`.",
-        },
-        {
-          _tag: "Code",
-          language: "ts",
-          code: excerpt(rolloutSource, "  class Platform extends second.as", "  return Statechart.make"),
-        },
-        { _tag: "Subheading", text: "Three smaller identity boundaries" },
+        { _tag: "Subheading", text: "Other identity boundaries" },
         {
           _tag: "List",
           items: [
@@ -475,85 +419,69 @@ export class PlatformWaiting extends State.Atomic<
       blocks: [
         {
           _tag: "Table",
-          headers: ["Diagnostic", "Stage", "Cause", "Fix"],
+          headers: ["Diagnostic", "Stage", "What to change"],
           rows: [
             [
               "`SchemaError`",
               "Before assembly",
-              "Invalid structural parameter passed to `Schema.decodeUnknownSync(GateMode)`",
-              "Decode against a finite `Schema.Literals` / `Schema.Union` before calling `Statechart.make`",
+              "Decode the mode against `GateMode` and handle unsupported values.",
             ],
             [
               "`SiblingTagsMustBeDistinct`",
-              "TypeScript (`States.make`) and runtime assembly",
-              "Two sibling states or placements share a tag under the same parent",
-              "Give each sibling placement a distinct literal tag",
+              "Types and assembly",
+              "Give each child of the same parent a distinct tag in `States.make`.",
             ],
             [
               "`StateMountsAtMostOnce`",
-              "TypeScript (`Statechart.make`) and runtime assembly",
-              "One class used twice, or structurally identical cousins in one scope (TypeScript only for distinct constructors)",
-              'Call `.as<...>()` once per placement with distinct placement tags, or add `Brand.Brand<"...">` to plain state cousins',
+              "Types and assembly",
+              "Place each class once. Brand identical plain cousins for TypeScript.",
             ],
             [
               "`EventAddressConflict`",
-              "Runtime assembly (`Statechart.make`)",
-              "Two distinct `Schema` objects claim the same wire event address",
-              "Hoist one shared event schema, or isolate addresses with `namespace(...)` inside `Component.make`",
+              "Assembly",
+              "Share one schema per wire address or separate commands with `namespace`.",
             ],
             [
               "`ConflictingDefinition`",
-              "Runtime assembly (`Statechart.make`)",
-              "Two separate `Activity`, `Timer`, or `Retry` definition objects share one tag",
-              "Hoist `Activity.make`, `Timer.relative`/`absolute`, and `Retry.make` to module scope",
+              "Assembly",
+              "Reuse one Activity, Timer or Retry definition per tag within its kind.",
             ],
             [
               "`HostArmMustNotShadowDefinitionArm`",
-              "Runtime assembly (`Statechart.make`)",
-              "Unguarded host rule on a placement handles an event already handled at the component root",
-              "Use a distinct host event or add a `.when(...)` guard on the host arm",
+              "Assembly",
+              "Guard the host rule with `.when(...)` or give it another event.",
             ],
             [
               "`OccurrenceMountsAtMostOnce`",
-              "Runtime assembly (`Statechart.make`)",
-              "Same work occurrence mounted twice within one chart or placement scope",
-              'Use `.as("Alias")` for a second occurrence, or move the mount inside a `Component` placed twice',
+              "Assembly",
+              'Use `.as("SecondSignoff")` to mount work again in the same scope.',
             ],
             [
               "`DuplicateOccurrence`",
-              "Component placement or compilation",
-              "Two mounts in the same kind space share a name on the same state",
-              "Rename one occurrence with `.as(...)`",
+              "Placement or compilation",
+              "Rename one of the occurrences sharing a name in the same mount space.",
             ],
             [
               "`ReservedPlacementMember`",
               "Placement discovery",
-              "A component child tag is `events`, `children`, `resources`, `timers`, or `activities`",
-              "Rename the child state tag (PascalCase like `Timers` is allowed)",
+              "Rename a child that collides with a placement property.",
             ],
-            [
-              "`StateIdentityConflict`",
-              "Compilation (`compile`)",
-              "Two states in the same state machine resolve to the same `id` (usually duplicate `static stableId`)",
-              "Give every pinned state a unique `stableId`",
-            ],
+            ["`StateIdentityConflict`", "Compilation", "Give each state a unique `stableId`."],
             [
               "`InvalidReleaseLineage`",
-              "`Migration.versioned` / registration",
-              "`readsMessagesFrom` duplicates a `{ release, build }` entry or includes the current release",
-              "Deduplicate `readsMessagesFrom` and omit the release's own stamp",
+              "Versioning",
+              "Remove duplicate senders and the current build from `readsMessagesFrom`.",
             ],
+            ["`UnknownProvider`", "Versioning", "Key `lineage.providers` by the ID of a `Provider` mount."],
             [
-              "`UnknownProvider`",
-              "`Migration.versioned` / registration",
-              "A key in `lineage.providers` does not match any `Provider` mount ID in the manifest",
-              'Use `manifest.mounts.filter((m) => m.kind === "Provider").map((m) => m.id)` for valid keys',
+              "`CheckpointIncompatible`",
+              "Durable load",
+              "For `ManifestMismatch` or `Head`, check the saved manifest and codecs. Migrate incompatible data.",
             ],
             [
               "`CheckpointIncompatible`",
-              "Durable load / rolling message delivery",
-              "Stored canonical manifest or codecs disagree with the registered release (`ManifestMismatch` or `Head`)",
-              "Keep benign rebuilds deterministic. Stamp breaking changes and migrate saved instances.",
+              "Message delivery",
+              "If decoding fails for an unlisted sender, the artifact names its release and build (`Cannot decode message from release …`). Check the payload and deploy a compatible decoder.",
             ],
           ],
         },
@@ -562,28 +490,10 @@ export class PlatformWaiting extends State.Atomic<
   ],
 })
 const programs = [
-  [
-    "Inspect the canonical manifest",
-    deploymentSource + "\nexport default standardDeployment",
-    standardDeployment,
-  ],
-  [
-    "Deterministic manifests across fresh factory calls",
-    deploymentSource +
-      "\n\n" +
-      excerpt(rebuild, "const freshDeployment") +
-      "\nexport default freshDeployment",
-    standardDeployment,
-  ],
-  [
-    "Track release changes with Migration.versioned",
-    deploymentSource +
-      '\nimport { ruleDigest } from "@radiantops/motive/driver"\n' +
-      excerpt(lineage, "const v1Stamp") +
-      "\nexport default escalatedDeployment",
-    assembleDeployment("escalated"),
-  ],
-  ["Isolate and repair placement conflicts", rolloutSource, rollout],
+  ["Inspect the canonical manifest", sources.identity01, identity01],
+  ["Deterministic manifests across fresh factory calls", sources.identity02, identity02],
+  ["Track release changes with Migration.versioned", sources.identity03, identity03],
+  ["Isolate and repair placement conflicts", sources.identity04, identity04],
 ] as const
 export const parameterization: PublishedLesson = {
   lesson,

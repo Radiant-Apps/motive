@@ -8029,7 +8029,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     const path = "/docs/components/parameterization-safety-and-identity"
     const deployment = '[data-explorable="deployment"]'
     const rollout = '[data-explorable="rollout"]'
-    const samples: Array<{ name: string; state: string; extent: number }> = []
+    const samples: Array<{ name: string; state: string; extent: number; pageHeight: number }> = []
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -8061,6 +8061,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate("matchMedia('(forced-colors:active)').matches"), mode === "forced")
         if (mode !== "forced")
           assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        assert.equal(await ui.evaluate(all(deployment + " .gi-options button") + ".length"), 4)
+        assert.equal(await ui.evaluate(all(rollout + " .gi-options button") + ".length"), 5)
+        assert.equal(await read(ui, rollout + " [data-command=toggle]:enabled"), "Apply fix")
+        const active = rollout + " .gi-diff [aria-current=true] strong"
+        assert.equal(await read(ui, active), "− Broken")
+        const tree = () => ui.evaluate(all(rollout + " .gi-topology code") + ".map(el=>el.textContent)")
+        const baseline = await tree()
+        assert(baseline.includes("Security.Pending") && baseline.includes("Platform.Pending"))
+        assert(baseline.includes("Platform/Approve") && baseline.includes("Security/Approve"))
         const heights = new Map<string, number>()
         const capture = async (selector: string, state: string) => {
           await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
@@ -8073,7 +8082,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.deepEqual(
             await ui.evaluate(
               all(".gi-lab,.gi-lab *, .ms-table-scroll,.ms-code-scroll") +
-                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+                ".filter(el=>!el.matches('details pre') && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
             ),
             [],
             name,
@@ -8084,6 +8093,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             selector === "body"
               ? await ui.evaluate("document.documentElement.scrollHeight")
               : Math.ceil(box.height) + 20
+          const pageHeight = await ui.evaluate("document.documentElement.scrollHeight")
+          assert(pageHeight < 16384, name + " " + state + " " + pageHeight)
           await ui.capture(name + "-" + state, width, extent, screenshots, {
             x: 0,
             y,
@@ -8095,12 +8106,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             mode === "forced" && selector === "body"
               ? {}
               : await activeAudit(ui, selector === "body" ? "article" : selector)
-          if (state !== "canonical" && selector !== "body") {
-            const previous = heights.get(selector)
+          if (selector === rollout) {
+            const key = state.split("-")[1]!
+            const previous = heights.get(key)
             if (previous !== undefined) assert.equal(extent, previous, name + " " + state)
-            heights.set(selector, extent)
+            heights.set(key, extent)
+            assert.deepEqual(await tree(), baseline)
           }
-          samples.push({ name, state, extent, ...stats })
+          samples.push({ name, state, extent, pageHeight, ...stats })
         }
         await capture("body", "full")
         for (const panel of [deployment, rollout]) {
@@ -8125,23 +8138,35 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           counter: "ReleaseApproval2.Pending",
           reorder: "rule order changed",
           release: "ReleaseApproval.Escalated",
-          urgent: "SchemaError",
-          self: "InvalidReleaseLineage",
-          provider: "UnknownProvider",
         })) {
           await click(deployment, key, expected)
           await capture(deployment, "deployment-" + key)
           if (key === "release") {
             await press(ui, deployment + " summary")
             await ui.wait(get(deployment + " details") + ".open")
-            assert.equal(await ui.evaluate(all(deployment + " pre") + ".length"), 2)
+            assert.deepEqual(
+              await ui.evaluate(
+                all(deployment + " .gi-lineage[data-change] b") + ".map(el=>el.textContent)",
+              ),
+              ["No", "Yes"],
+            )
+            assert.deepEqual(
+              await ui.evaluate(
+                all(deployment + " pre") + ".map(el=>JSON.parse(el.textContent).lineage.build)",
+              ),
+              ["gate-1", "gate-2"],
+            )
+            assert(
+              await ui.evaluate(
+                all(deployment + " pre [data-change=add]") +
+                  ".some(el=>el.textContent.includes('Escalated'))",
+              ),
+            )
             await capture(deployment, "canonical")
             await press(ui, deployment + " summary")
           }
         }
         for (const [key, expected] of Object.entries({
-          reuse: "Accepted",
-          fresh: "Accepted",
           sibling: "SiblingTagsMustBeDistinct",
           mount: "StateMountsAtMostOnce",
           event: "EventAddressConflict",
@@ -8149,17 +8174,32 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           shadow: "HostArmMustNotShadowDefinitionArm",
         })) {
           await click(rollout, key, expected)
+          assert.equal(await read(ui, active), "− Broken")
+          assert.equal(await read(ui, rollout + " .gi-topology > strong"), "Baseline tree")
           await capture(rollout, "rollout-" + key)
-          if (expected === "Accepted") continue
           await click(rollout, "toggle", "Inject fault")
           assert.equal(await read(ui, rollout + " [role=status] strong"), "Accepted")
           assert.equal(await ui.evaluate(all(rollout + " .gi-branch") + ".length"), 2)
+          assert.equal(await read(ui, active), "+ Fixed")
+          assert.equal(await read(ui, rollout + " .gi-topology > strong"), "Assembled tree")
           await capture(rollout, "fixed-" + key)
           await click(rollout, "toggle", expected)
+          assert.equal(await read(ui, active), "− Broken")
+          await click(rollout, "toggle", "Inject fault")
         }
       }
     }
-    return { path, samples }
+    await ui.viewport(1440, 900, "light")
+    const programs = []
+    for (const index of [1, 2, 3, 4]) {
+      const id = "parameterization-safety-and-identity-0" + index
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      const chart = index === 4 ? "Reviews" : "Order"
+      assert((await read(ui, ".pg-topology")).includes(chart))
+      programs.push({ id, chart })
+    }
+    return { path, samples, programs }
   },
   async settlement({ ui, chrome, manifest }) {
     const path = "/docs/capacity-and-settlement/resource-settlement-and-retention"

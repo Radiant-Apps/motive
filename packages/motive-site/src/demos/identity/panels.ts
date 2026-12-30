@@ -3,7 +3,8 @@ import type { View } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { assemble, cases, compare, edits, presets, type Case, type Preset } from "./model.js"
+import { baselineTree, compare, presets, type Preset } from "./model.js"
+import { assemble, faults, type Fault } from "./collisions.js"
 import { styles } from "./styles.js"
 
 type UI = SiteView<string>
@@ -35,6 +36,58 @@ function controls(
 const identifier = (h: UI, value: string) =>
   value.split(/(?<=[./]|%2f)/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
 
+// Keep canonical key order and give each array item its own line. Inserting a
+// state should not mark every subsequent state as changed.
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+function jsonView(h: UI, value: string, other: string, change: "remove" | "add") {
+  const fields: Record<string, unknown> = JSON.parse(value)
+  const peer: Record<string, unknown> = JSON.parse(other)
+  const entries = Object.entries(fields)
+  const field = (text: string, changed: boolean) =>
+    changed ? h.span.attr("data-change", change).children(text) : text
+  return h.pre.attr("tabindex", "0").children(
+    "{\n",
+    entries.flatMap(([key, item], i) => {
+      const previous = peer[key]
+      const prefix = '  "' + key + '": '
+      const end = i === entries.length - 1 ? "\n" : ",\n"
+      if (key === "lineage" && isRecord(item) && isRecord(previous)) {
+        const parts = Object.entries(item)
+        return [
+          prefix,
+          "{\n",
+          ...parts.flatMap(([name, value], j) => {
+            const text = JSON.stringify(value)
+            return [
+              '    "' + name + '": ',
+              field(text, text !== JSON.stringify(previous[name])),
+              j === parts.length - 1 ? "\n" : ",\n",
+            ]
+          }),
+          "  }",
+          end,
+        ]
+      }
+      if (Array.isArray(item) && item.length && Array.isArray(previous)) {
+        const known = new Set(previous.map((x) => JSON.stringify(x)))
+        return [
+          prefix,
+          "[\n",
+          ...item.flatMap((x, j) => {
+            const text = JSON.stringify(x)
+            return ["    ", field(text, !known.has(text)), j === item.length - 1 ? "\n" : ",\n"]
+          }),
+          "  ]",
+          end,
+        ]
+      }
+      const text = JSON.stringify(item)
+      return [prefix, field(text, text !== JSON.stringify(previous)), end]
+    }),
+    "}",
+  )
+}
+
 const PresetName = Schema.Literals(Object.keys(presets) as Preset[])
 const Inspector = Html.component({
   name: "DeploymentInspector",
@@ -49,72 +102,50 @@ const Inspector = Html.component({
   view(h: UI, choice): View.Content<string> {
     const result = compare(choice)
     const { baseline, candidate } = result
-    const same = (value?: boolean) => (value === undefined ? "Unavailable" : value ? "Yes" : "No")
+    const same = (value: boolean) => (value ? "Yes" : "No")
     const label = (build: typeof baseline) => {
       const { release, build: id } = build.manifest.lineage
       return "v" + release + " · " + id
     }
-    const column = (build: typeof baseline | undefined, before: boolean) => {
+    const column = (build: typeof baseline, before: boolean) => {
       const other = before ? candidate : baseline
-      const { manifest } = build ?? baseline
-      const ids = other?.manifest.states.map((s) => s.id)
+      const { manifest } = build
       const change = (value: string, changed: boolean) =>
         h.code
           .attr("data-change", changed ? (before ? "remove" : "add") : undefined)
           .children(changed && (before ? "− " : "+ "), identifier(h, value))
-      return h.div
-        .class("gi-build")
-        .children(
-          h.strong(before ? "Baseline build" : "Candidate build"),
-          build
-            ? [
-                change(label(build), !!other && label(build) !== label(other)),
-                change("ruleDigest · " + build.digest, !!other && build.digest !== other.digest),
-                h.span("State IDs"),
-                h.div
-                  .class("gi-ids")
-                  .children(manifest.states.map((s) => change(s.id, !!ids && !ids.includes(s.id)))),
-                h.span("Mount IDs"),
-                h.div
-                  .class("gi-mounts")
-                  .children(
-                    manifest.mounts.map((m) =>
-                      change(m.id, !!other && !other.manifest.mounts.some((o) => o.id === m.id)),
-                    ),
-                  ),
-                h.span("Accepted events"),
-                h.div
-                  .class("gi-events")
-                  .children(
-                    manifest.accepts.map((addr) =>
-                      change(addr, !!other && !other.manifest.accepts.includes(addr)),
-                    ),
-                  ),
-                h.span("Reads messages from " + (before ? "candidate" : "baseline")),
-                h.code(same(before ? result.reverse : result.forward)),
-                h.span("Reads other releases"),
-                h.code(
-                  manifest.lineage.readsMessagesFrom
-                    .map((s) => "v" + s.release + " · " + s.build)
-                    .join(", ") || "None",
-                ),
-              ]
-            : [
-                h.code.class("gi-failure").children(result.detail),
-                h.span("Try this change"),
-                h.div(
-                  choice === "urgent"
-                    ? 'Choose "standard" or "escalated". The mode schema rejected this value before it could create any classes.'
-                    : choice === "self"
-                      ? "Remove gate-1 from its own readsMessagesFrom list. A release already reads its own messages."
-                      : "Remove the missing provider key. RecordSignoff is an Activity, so this deployment has no provider mount to version.",
-                ),
-                h.span("Candidate manifest"),
-                h.div(
-                  "No stamped manifest to compare. Choose Fresh rebuild to compare the same release again.",
-                ),
-              ],
-        )
+      const compatible = before ? result.reverse : result.forward
+      return h.div.class("gi-build").children(
+        h.strong(before ? "Baseline build" : "Candidate build"),
+        change(label(build), label(build) !== label(other)),
+        change("ruleDigest · " + build.digest, build.digest !== other.digest),
+        h.div
+          .class("gi-lineage")
+          .attr(
+            "data-change",
+            result.forward === result.reverse ? undefined : compatible ? "add" : "remove",
+          )
+          .children(
+            h.strong("Declared lineage compatibility"),
+            h.div(before ? "Candidate → baseline" : "Baseline → candidate", h.b(same(compatible))),
+          ),
+        h.span("State IDs"),
+        h.div
+          .class("gi-ids")
+          .children(
+            manifest.states.map((s) => change(s.id, !other.manifest.states.some((o) => o.id === s.id))),
+          ),
+        h.span("Mount IDs"),
+        h.div
+          .class("gi-mounts")
+          .children(
+            manifest.mounts.map((m) => change(m.id, !other.manifest.mounts.some((o) => o.id === m.id))),
+          ),
+        h.span("Accepted events"),
+        h.div
+          .class("gi-events")
+          .children(manifest.accepts.map((addr) => change(addr, !other.manifest.accepts.includes(addr)))),
+      )
     }
     return h.section
       .class("gi-lab")
@@ -126,20 +157,13 @@ const Inspector = Html.component({
           .class("gi-verdict")
           .attrs({ role: "status", "data-failed": result.sameManifest ? "false" : "true" })
           .children(
-            h.strong(
-              result.issue ??
-                (result.sameManifest ? "Canonical manifests match" : "Canonical manifests differ"),
-            ),
+            h.strong(result.sameManifest ? "Canonical manifests match" : "Canonical manifests differ"),
             h.span(
-              result.issue
-                ? choice === "urgent"
-                  ? "Input rejected before assembly."
-                  : "Candidate rejected by Migration.versioned."
-                : !result.sameManifest
-                  ? "Cluster would refuse direct activation with CheckpointIncompatible (ManifestMismatch)."
-                  : !result.sameDigest
-                    ? "The manifest check passes. The rule order changed, so the old trace uses a different digest."
-                    : "The manifest check passes. The runner still has to decode the saved checkpoint.",
+              !result.sameManifest
+                ? "Cluster would refuse direct activation with CheckpointIncompatible (ManifestMismatch)."
+                : !result.sameDigest
+                  ? "The rule order changed. Use the original digest to interpret old traces."
+                  : "The classes are new. The saved state paths and work IDs still match.",
             ),
           ),
         h.div.class("gi-facts").children(
@@ -147,41 +171,56 @@ const Inspector = Html.component({
             ["Same JS root", same(result.sameRoot)],
             ["Same manifest", same(result.sameManifest)],
             ["Same ruleDigest", same(result.sameDigest)],
-            ["Format version", String(baseline.manifest.formatVersion)],
           ].map(([name, value]) => h.div(h.span(name), h.strong(value))),
         ),
         h.div.class("gi-pair").children(column(baseline, true), column(candidate, false)),
+        h.div
+          .class("gi-note")
+          .children(
+            "Compiled manifests predict Cluster lineage compatibility without opening storage or decoding a checkpoint.",
+          ),
         h.details.children(
           h.summary("Canonical JSON"),
           h.strong("Baseline"),
-          h.pre(baseline.canonical),
-          candidate && [h.strong("Candidate"), h.pre(candidate.canonical)],
+          jsonView(h, baseline.canonical, candidate.canonical, "remove"),
+          h.strong("Candidate"),
+          jsonView(h, candidate.canonical, baseline.canonical, "add"),
         ),
       )
   },
 })
 
-const CaseName = Schema.Literals(Object.keys(cases) as Case[])
+const CaseName = Schema.Literals(Object.keys(faults) as Fault[])
+const cases = Object.fromEntries(Object.entries(faults).map(([key, value]) => [key, value.label]))
 const Bench = Html.component({
   name: "RolloutBench",
   props: Schema.Struct({}),
-  model: Schema.Struct({ choice: CaseName, repaired: Schema.Boolean, last: CaseName }),
+  model: Schema.Struct({ choice: CaseName, repaired: Schema.Boolean }),
   message: Schema.String,
   restore: false,
 }).make({
-  init: () => ({ choice: "reuse", repaired: false, last: "reuse" }),
-  update: ({ model }, command) => {
-    const choice = command === "toggle" ? model.choice : Schema.decodeUnknownSync(CaseName)(command)
-    const repaired = command === "toggle" && !model.repaired
-    const last =
-      model.repaired || model.choice === "reuse" || model.choice === "fresh" ? model.choice : model.last
-    return { choice, repaired, last }
-  },
-  view(h: UI, { choice, repaired, last }): View.Content<string> {
+  init: () => ({ choice: "sibling", repaired: false }),
+  update: ({ model }, command) =>
+    command === "toggle"
+      ? { choice: model.choice, repaired: !model.repaired }
+      : { choice: Schema.decodeUnknownSync(CaseName)(command), repaired: false },
+  view(h: UI, { choice, repaired }): View.Content<string> {
     const result = assemble(choice, repaired)
-    const current = result.manifest ?? assemble(last, true).manifest
-    if (!current) throw new Error("Missing accepted rollout")
-    const edit = choice === "reuse" || choice === "fresh" ? undefined : edits[choice]
+    const current = result.manifest ?? baselineTree
+    const edit = faults[choice]
+    const row = (fixed: boolean) => {
+      const active = repaired === fixed
+      return h.div
+        .attrs({
+          "data-change": fixed ? "add" : "remove",
+          "aria-current": active ? "true" : "false",
+        })
+        .children(
+          h.strong(fixed ? "+ Fixed" : "− Broken"),
+          h.code(fixed ? edit.fixed : edit.broken),
+          active && h.b("Active"),
+        )
+    }
     return h.section
       .class("gi-lab")
       .attrs({ "data-explorable": "rollout", "aria-label": "Test a Rollout placement" })
@@ -189,21 +228,9 @@ const Bench = Html.component({
         h.h3("Test a Rollout placement"),
         controls(h, cases, choice, "Rollout construction"),
         h.div.class("gi-operation").children(
-          h.div
-            .class("gi-diff")
-            .children(
-              edit
-                ? [
-                    h.code.attr("data-change", "remove").children("− ", edit[0]),
-                    h.code.attr("data-change", "add").children("+ ", edit[1]),
-                  ]
-                : h.code(
-                    choice === "reuse" ? "const second = first" : "const second = gate(RecordSignoff)",
-                  ),
-            ),
+          h.div.class("gi-diff").children(row(false), row(true)),
           h.button
             .attrs({ type: "button", "data-command": "toggle" })
-            .disabled(!edit)
             .on("click", "toggle")
             .children(repaired ? "Inject fault" : "Apply fix"),
         ),
@@ -213,14 +240,13 @@ const Bench = Html.component({
           .children(
             h.strong(result.issue ?? "Accepted"),
             h.span(
-              result.detail ??
-                (current.accepts.includes("Approve")
-                  ? "Both regions listen to the same bare Approve command."
-                  : "Security and Platform each have their own Approve address."),
+              result.issue
+                ? edit.reason
+                : "Security and Platform each have their own Approve address and share one RecordSignoff handler.",
             ),
           ),
         h.div.class("gi-topology").children(
-          h.strong(result.manifest ? "Assembled tree" : "Last accepted tree"),
+          h.strong(result.manifest ? "Assembled tree" : "Baseline tree"),
           h.code(current.name + " · " + current.states[0]!.kind),
           h.div.class("gi-pair").children(
             current.mounts.map((m) => {
@@ -259,6 +285,6 @@ export const bench: Explorable = {
   _tag: "Explorable",
   title: "Test a Rollout placement",
   outcome:
-    "Reusing one gate and calling the factory twice both work. Repair each of five collisions and compare the resulting paths, mount IDs and accepted addresses.",
+    "Repair each placement collision and compare the resulting paths, mount IDs and accepted addresses.",
   render: (h, key) => Bench(h, { key, props: {} }),
 }

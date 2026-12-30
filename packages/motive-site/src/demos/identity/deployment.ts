@@ -53,20 +53,17 @@ function escalatedGate() {
   })
 }
 
-function signoffGate(mode: "standard"): ReturnType<typeof standardGate>
-function signoffGate(mode: "escalated"): ReturnType<typeof escalatedGate>
-function signoffGate(mode: GateMode) {
+export function signoffGate(mode: "standard"): ReturnType<typeof standardGate>
+export function signoffGate(mode: "escalated"): ReturnType<typeof escalatedGate>
+export function signoffGate(mode: GateMode) {
   return mode === "standard" ? standardGate() : escalatedGate()
 }
 
-const DeploymentInput = Schema.Struct({
+export const DeploymentInput = Schema.Struct({
   changeId: Schema.NonEmptyString,
 })
 
-export function assembleDeployment(
-  rawMode: unknown,
-  edit?: "counter" | "reorder",
-): Statechart.AnyStatechart {
+export function assembleDeployment(rawMode: unknown): Statechart.AnyStatechart {
   const mode = Schema.decodeUnknownSync(GateMode)(rawMode)
   if (mode === "standard") {
     const Gate = signoffGate(mode)
@@ -76,17 +73,12 @@ export function assembleDeployment(
       approver: Schema.optionalKey(Schema.NonEmptyString),
     }) {
       static states = States.make(() => [ReleaseApproval, SignedOff])
-      static rules = rules(this, ({ on }) => {
-        const assign = on(AssignApprover).update(Deployment, ({ event }) => ({
-          approver: event.approver,
-        }))
-        const finish = on(State.done(ReleaseApproval), SignedOff)
-        return edit === "reorder" ? [finish, assign] : [assign, finish]
-      })
+      static rules = rules(this, ({ on }) => [
+        on(AssignApprover).update(Deployment, ({ event }) => ({ approver: event.approver })),
+        on(State.done(ReleaseApproval), SignedOff),
+      ])
     }
-    class ReleaseApproval extends Gate.as<ReleaseApproval>()(
-      edit === "counter" ? "ReleaseApproval2" : "ReleaseApproval",
-    ) {}
+    class ReleaseApproval extends Gate.as<ReleaseApproval>()("ReleaseApproval") {}
     class SignedOff extends State.Done<SignedOff>()("SignedOff") {}
     return Statechart.make(Deployment, {
       input: DeploymentInput,

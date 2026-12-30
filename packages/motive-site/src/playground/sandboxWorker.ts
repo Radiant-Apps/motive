@@ -1,6 +1,6 @@
 import * as Motive from "@radiantops/motive"
 import * as Experimental from "@radiantops/motive/experimental"
-import { compile, eventName, ruleDigest, type Mount } from "@radiantops/motive/driver"
+import { compile, eventName, type Mount } from "@radiantops/motive/driver"
 import * as UI from "@radiantops/motive-ui"
 import * as EffectModules from "effect"
 import { Cause, DateTime, Duration, Effect, Result, Schema } from "effect"
@@ -15,7 +15,7 @@ type Model = UI.ReadModel.StatechartReadModel
 
 const modules = new Map<string, object>([
   ["@radiantops/motive", Motive],
-  ["@radiantops/motive/driver", { compile, ruleDigest }],
+  ["@radiantops/motive/driver", { compile }],
   ["@radiantops/motive/experimental", Experimental],
   ["@radiantops/motive-ui", UI],
   ["effect", EffectModules],

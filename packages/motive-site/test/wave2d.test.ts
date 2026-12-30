@@ -90,6 +90,10 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider02.ts",
       "provider03.ts",
       ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      "identity01.ts",
+      "identity02.ts",
+      "identity03.ts",
+      "identity04.ts",
     ].sort(),
   )
   const header = "// Generated from charts by wave2d.test.ts --update.\n"

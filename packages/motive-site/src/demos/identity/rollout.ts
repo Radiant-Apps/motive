@@ -2,10 +2,10 @@ import { Activity, Component, Rules, State, Statechart, States } from "@radianto
 import { Schema } from "effect"
 
 const Approve = Schema.TaggedStruct("Approve", {})
-const Reset = Schema.TaggedStruct("Reset", {})
-const RecordSignoff = Activity.make("RecordSignoff", { success: Schema.Void })
+export const Reset = Schema.TaggedStruct("Reset", {})
+export const RecordSignoff = Activity.make("RecordSignoff", { success: Schema.Void })
 
-function gate(record = RecordSignoff) {
+export function gate(record = RecordSignoff) {
   return Component.make(({ namespace }) => {
     const e = namespace([Approve])
     const rules = Rules.of<typeof Approval>()
@@ -21,27 +21,19 @@ function gate(record = RecordSignoff) {
   })
 }
 
-export type Construction = "reuse" | "fresh" | "activity" | "shadow"
-
-export function buildRollout(choice: Construction): Statechart.AnyStatechart {
-  const first = gate()
-  const record =
-    choice === "activity" ? Activity.make("RecordSignoff", { success: Schema.Void }) : RecordSignoff
-  const second = choice === "reuse" ? first : gate(record)
-  const host = Rules.of<typeof Rollout>()
-  class Rollout extends State.Parallel<Rollout>()("Rollout") {
-    static states = States.make(() => [Security, Platform])
-  }
-  class Security extends first.as<Security>()("Security") {}
-  class Platform extends second.as<Platform>()("Platform") {
-    static rules = host(this, ({ on }) => [
-      on(choice === "shadow" ? Platform.events.Approve : Reset, Platform.Pending),
-    ])
-  }
-  return Statechart.make(Rollout, {
-    accepts: [Security.events.Approve, Platform.events.Approve, Reset],
-  })
+const Gate = gate(RecordSignoff)
+const host = Rules.of<typeof Rollout>()
+class Rollout extends State.Parallel<Rollout>()("Rollout") {
+  static states = States.make(() => [Security, Platform])
+  static rules = host(this, ({ on }) => [on(Platform.events.Approve)])
+}
+class Security extends Gate.as<Security>()("Security") {}
+class Platform extends Gate.as<Platform>()("Platform") {
+  static rules = host(this, ({ on }) => [on(Reset, Platform.Pending)])
 }
 
-export const rollout = buildRollout("reuse")
+const accepts = [Security.events.Approve, Platform.events.Approve, Reset] as const
+export const rollout: Statechart.ChartOf<typeof Rollout, typeof accepts> = Statechart.make(Rollout, {
+  accepts,
+})
 export default rollout
