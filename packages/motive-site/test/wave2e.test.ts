@@ -56,8 +56,11 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 3, 3, 3, 3, 3, 3, 0, 3, 0, 3, 0, 1])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 3, 0, 3, 0, 1])
   expect(examples.map((e) => e.id)).toEqual([
+    "engines-01",
+    "engines-02",
+    "engines-03",
     ...Object.keys(paths),
     "recovery-readiness-01",
     "migration-commit-01",
@@ -233,8 +236,18 @@ it.each(["typescript-ts6", "typescript"])(
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
+          // An excerpt must occur verbatim in a program this suite compiles.
+          if (
+            !block.filename &&
+            lesson.id === "run-and-observe/engines" &&
+            examples.some((e) => e.lessonId === lesson.id && e.sourceCode.includes(block.code))
+          )
+            continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
-          expect(files.has(block.filename!)).toBe(false)
+          // Engines displays the standalone Playground files verbatim.
+          expect(files.get(block.filename!)).toBe(
+            lesson.id === "run-and-observe/engines" ? block.code : undefined,
+          )
           files.set(block.filename!, block.code)
         }
     for (const name of ["inspect-read-after-write.ts", "inspect-resume-gap.ts", "inspect-cold-parked.ts"])
@@ -262,6 +275,15 @@ it.each(["typescript-ts6", "typescript"])(
   },
   190000,
 )
+it("engines-02 delivers through the activation grant and writes the index in SQLite", () => {
+  const example = examples.find((e) => e.id === "engines-02")!
+  expect(execute(example.filename, example.sourceCode)).toEqual({
+    outcome: "Handled",
+    headSeq: 2,
+    indexed: [1],
+  })
+}, 35000)
+
 it("recovery-readiness-01 restarts Cluster over SQLite and returns while ReceiptRequested remains undischarged", () => {
   const example = wave2eExtraExamples[0]!
   expect(execute(example.filename, example.sourceCode)).toEqual({

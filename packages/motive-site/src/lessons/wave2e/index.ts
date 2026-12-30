@@ -3,12 +3,11 @@ import { explorables } from "../../demos/RunAndObserveHubExplorables.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { observed, valueOf } from "../runtime.js"
 import { TicketChart } from "./charts/ticket.js"
-import { DocumentChart } from "./charts/document.js"
 import { DoorChart } from "./charts/door.js"
 import { ServiceWindowChart } from "./charts/serviceWindow.js"
 import { CoordinatorChart } from "./charts/coordinator.js"
-import { documents } from "./engines.js"
-import { cluster, memory, readiness, resident } from "./hostPrograms.js"
+import { engines } from "./engines.js"
+import { readiness } from "./hostPrograms.js"
 import { doors, outcomes, windows } from "./simulations.js"
 import { sources } from "./sources.js"
 import { tickets } from "./tickets.js"
@@ -315,102 +314,7 @@ export const lifecycle = Effect.gen(function* () {
       },
     ],
   }),
-  page({
-    slug: "engines",
-    title: "Engines",
-    chart: DocumentChart,
-    deck: "Compare how Memory, Cluster + SQL, and the Browser SharedWorker engine persist committed state and pending outbox duties across crashes.",
-    summary:
-      "Model a crash or reload after Publish commits and before indexing finishes across all three Motive engines.",
-    keywords: ["SQL", "SharedWorker", "IndexedDB", "Scope", "Document", "outbox"],
-    symbols: [
-      "StatechartEngine.layerMemory",
-      "ClusterStatechartEngine.layerSingle",
-      "BrowserStatechartEngine.layer",
-      "runResident",
-      "BrowserStatechartClient.layerResident",
-    ],
-    diagnostics: ["GenerationProtocolFailure"],
-    steps: [
-      {
-        source: memory,
-        createRuntime: documents("Memory"),
-        title: "In-memory engine scoped to one process",
-        body: "Click `Publish`. The transition plans `IndexRequested`. The Memory engine keeps state, receipts, and a bounded timeline inside its Effect `Scope`, so simulating a process crash leaves a fresh engine with no record of the edition.",
-        focus: ["StatechartEngine.layerMemory", "on(Publish"],
-        prompt: "Click `Publish`, then model a process crash.",
-        expected:
-          "`Plan` shows `IndexRequested`, `Failure` is `Process crash`, and `Surviving head` is `Lost`.",
-        check: shows({ Plan: "IndexRequested", Failure: "Process crash", "Surviving head": "Lost" }),
-      },
-      {
-        source: cluster,
-        mode: "host",
-        createRuntime: documents("Cluster"),
-        title: "Cluster and SQL durable recovery model",
-        body: "Click `Publish` and model a process crash after commit. On a durable SQLite or PostgreSQL store, the next runner recovers both `Published` and the pending `IndexRequested` outbox duty.",
-        focus: ["ClusterStatechartEngine.layerSingle", "StatechartStorage.layerSqlite"],
-        prompt: "Model a process crash after `Publish` on the Cluster engine.",
-        expected: "`Surviving head` stays `Published` and `Outbox` keeps `IndexRequested owed`.",
-        check: shows({
-          Failure: "Process crash",
-          "Surviving head": "Published",
-          Outbox: "IndexRequested owed",
-        }),
-      },
-      {
-        source: resident,
-        mode: "host",
-        createRuntime: documents("Resident"),
-        title: "Browser SharedWorker and IndexedDB model",
-        body: "Click `Publish` and model a tab reload. A resident SharedWorker writes the committed head and pending duty in one IndexedDB transaction, surviving reloads until site data is cleared.",
-        focus: [
-          "runResident(generation",
-          "locks: navigator.locks",
-          "BrowserStatechartClient.layerResident",
-        ],
-        prompt: "Model a tab reload while edition 1 is waiting for indexing.",
-        expected: "`Surviving head` stays `Published` and `Outbox` keeps `IndexRequested owed`.",
-        check: shows({
-          Failure: "Tab reload",
-          "Surviving head": "Published",
-          Outbox: "IndexRequested owed",
-        }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "boundaries",
-        heading: "What commits inside the database transaction",
-        blocks: [
-          paragraph(
-            "Memory defaults to `timelineRetention: 100` within its `Scope`. For durable server restarts, back Cluster with a disk SQLite file or PostgreSQL database.",
-          ),
-          paragraph(
-            "`StatechartStorage.layerSqlite` or `layerPostgres` supplies one `SqlClient` to `ClusterStatechartEngine.layerSingle`, which installs `TimelySqlMessageStorage`. The checkpoint, changed family members, timeline step, receipt, outbox duties, timer wakeups, and Cluster reply all commit in one SQL transaction; external handlers such as search indexing execute afterward.",
-          ),
-          paragraph(
-            "For a turnkey server, register charts with `@radiantops/motive-alchemy` and import `@radiantops/motive-alchemy/node`. `Node.serve` or `Node.run` initializes the SQL layers, completes recovery, and runs `beforeServe` before accepting traffic.",
-          ),
-          paragraph(
-            "Because an acknowledgement can be lost after an external write succeeds, real receivers should deduplicate the supplied `idempotencyKey` atomically with their write.",
-          ),
-        ],
-      },
-      {
-        id: "worker",
-        heading: "Browser resident runtime requirements",
-        blocks: [
-          paragraph(
-            "The resident browser runtime requires a secure context, `SharedWorker`, Web Locks, Web Crypto, and IndexedDB. Call `serve(self)` in the worker entry point; Motive derives the resident lock automatically from the storage identity and holds it through shutdown.",
-          ),
-          paragraph(
-            "On startup, the worker registers charts, recovers persisted state, runs `beforeReady`, finalizes registrations, and accepts tab clients via `BrowserStatechartClient.layerResident`. Browser storage can still be denied, evicted, or cleared by the user.",
-          ),
-        ],
-      },
-    ],
-  }),
+  engines,
   page({
     slug: "client-reads-and-timeline",
     title: "Client Reads & Timeline",

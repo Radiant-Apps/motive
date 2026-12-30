@@ -380,10 +380,6 @@ const guides: Readonly<Record<string, string>> = {
 const hostGuides: Readonly<Record<string, string>> = {
   "call-12":
     "Trace the voice call from registration to NodeRuntime.runMain. Change the instance ID and typecheck the program.",
-  "engines-02":
-    "Inspect how a Cluster runner publishes a document and handles IndexRequested. Edit the SQLite filename and typecheck the host.",
-  "engines-03":
-    "Compare the SharedWorker entry point with the tab client, see how the Web Lock coordinates IndexedDB access, and typecheck or download the worker files.",
   "committed-inspection-and-provenance-01":
     "Inspect the read-only SQL query for a Fulfillment checkpoint. Edit the target ID and typecheck the reader.",
   "committed-inspection-and-provenance-02":

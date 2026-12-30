@@ -48,6 +48,7 @@ function blockView<Msg>(
     if (
       lessonId === "operations/overview" ||
       lessonId === "views-and-rpc/overview" ||
+      lessonId === "run-and-observe/engines" ||
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "lint/overview" ||
       lessonId === "understand/testing-simulation-and-conformance" ||
@@ -83,6 +84,7 @@ function blockView<Msg>(
         .key(key)
         .children(
           h.summary(
+            lessonId === "run-and-observe/engines" && "Full program · ",
             lessonId === "deployment/overview" && block.language === "ts"
               ? h.span
                   .class("ms-file")
