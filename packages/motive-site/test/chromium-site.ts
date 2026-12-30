@@ -1360,6 +1360,16 @@ async function checkFlightRecorder(ui: UI) {
   assert.equal(await ui.evaluate(get('[data-explorable="flight"] a') + ".search"), "?example=review-01")
 }
 
+async function checkAtomicLabs(ui: UI) {
+  await ui.soon(async () => {
+    assert.equal(await read(ui, '[data-explorable="signal"] .as-path strong'), '["", "Stop"]')
+    assert.equal(
+      await read(ui, '[data-explorable="interlocking"] .as-path strong'),
+      '["", "Northbound", "Northbound.Waiting", "Southbound", "Southbound.Waiting"]',
+    )
+  })
+}
+
 async function visual(
   ui: UI,
   width: number,
@@ -1395,6 +1405,7 @@ async function visual(
   }
   if (chart) await checkDiagramFit(ui, ".site-workbench")
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
+  else if (capturePrefix === "docs-atomic-states") await checkAtomicLabs(ui)
   else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
@@ -1405,10 +1416,7 @@ async function visual(
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
     })
   }
-  if (
-    width === 390 &&
-    ["docs-getting-started", "docs-atomic-states", "docs-persistence"].includes(capturePrefix ?? "")
-  ) {
+  if (width === 390 && ["docs-getting-started", "docs-persistence"].includes(capturePrefix ?? "")) {
     await ui.soon(async () => {
       const leaf = await ui.evaluate(
         all('.ms-lesson-drawing svg [data-state][data-active="true"]') +
@@ -2826,7 +2834,7 @@ async function checkTheme(ui: UI, chrome: Chrome) {
 const flagships = new Map<string, [string, number]>([
   ["/docs/start/getting-started", ["getting-started", 12]],
   ["/docs/start/crash-course", ["crash-course", 5]],
-  ["/docs/state-modeling/atomic-states", ["atomic-states", 4]],
+  ["/docs/state-modeling/atomic-states", ["atomic-states", 0]],
   ["/docs/events-and-transitions/guards", ["guards", 3]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
@@ -3956,21 +3964,20 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "light")
   await checkActivityError(ui, chrome)
   await checkLongPreview(ui, chrome)
-  await checkImportFold(ui, chrome)
-  await chrome.navigate("/docs/state-modeling/atomic-states")
+  await chrome.navigate("/docs/start/getting-started")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await ui.evaluate("window.lessonHost = " + get(viewport) + "; true")
   await scroll(2)
   await ui.settleLesson()
-  await watch("Proceed", "class")
+  await watch("Call", "class")
   await scroll(3)
   const preview = await finish()
   assert(preview.animations > 0)
   const lightContrast = await contrast()
-  await ui.click('[data-action="ClearSignal"]')
-  await ui.wait(get('.ms-lesson-drawing [data-state="state:Proceed"]') + '?.dataset.active === "true"')
+  await ui.click('[data-action="Connect"]')
+  await ui.wait(get('.ms-lesson-drawing [data-state="state:Live"]') + '?.dataset.active === "true"')
   await ui.settleLesson()
-  await ui.capture("scrolly-atomic", 1440, 900)
+  await ui.capture("scrolly-call", 1440, 900)
   await scroll(4)
   await scroll(3)
   await ui.soon(async () => {
@@ -3979,11 +3986,12 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   })
   await ui.click(".ms-lesson-preview button")
   await ui.settleLesson()
-  await watch("SignalChart")
+  await watch("CallChart")
   await scroll(4)
   await ui.capture("scrolly-source", 1440, 900)
   const source = await finish()
   await ui.capture("scrolly-source-settled", 1440, 900)
+  await checkImportFold(ui, chrome)
   await ui.viewport(1440, 900, "dark")
   await chrome.navigate("/docs/start/getting-started")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
@@ -4882,6 +4890,11 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         await ui.click(lab + ' [data-command="' + step + '"]')
         await ui.soon(async () => assert.equal(await read(ui, result), expected))
       }
+      continue
+    }
+    if (name === "atomic-states") {
+      await checkAtomicLabs(ui)
+      await cover(ui, name)
       continue
     }
     if (name === "activities") {
@@ -7390,6 +7403,230 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     assert.equal(await ui.evaluate('document.activeElement.matches(":focus-visible")'), true)
     assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
     return { samples }
+  },
+  async atomicStates({ ui, chrome }) {
+    const signal = '[data-explorable="signal"]'
+    const tracks = '[data-explorable="interlocking"]'
+    const samples: Array<{
+      name: string
+      theme: string
+      width: number
+      contrast: number
+      target: number[]
+    }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const)
+      for (const theme of ["dark", "light"] as const) {
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/state-modeling/atomic-states")
+        const ready = async (lab: string) => {
+          await ui.wait(get(lab + " [aria-busy]") + '?.getAttribute("aria-busy")==="false"')
+          assert.equal(await ui.evaluate(get(lab + ' [role="alert"]')), null)
+        }
+        const step = async (lab: string, command: string) => {
+          await press(ui, lab + ' [data-command="' + command + '"]')
+          await ui.frames()
+          await ready(lab)
+        }
+        const field = (lab: string, key: string) => read(ui, lab + ' [data-field="' + key + '"] dd')
+        const capture = async (lab: string, name: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          await photo(ui, "atomic-" + name, width, height, theme)
+          const stats = await ui.evaluate(
+            "(" + measure.toString() + ")(" + contrastRatio.toString() + ', ".ms-lesson-article")',
+          )
+          assert(
+            stats.textContrast >= 4.5 &&
+              stats.controlContrast >= 3 &&
+              stats.minTarget.every((n: number) => n >= 24),
+            JSON.stringify(stats),
+          )
+          samples.push({ name, theme, width, contrast: stats.textContrast, target: stats.minTarget })
+        }
+        await ready(signal)
+        await ready(tracks)
+        await ui.evaluate("document.fonts.ready.then(() => true)")
+        await photo(ui, "atomic-default", width, height, theme)
+        const column = await ui.rect(signal)
+        const table = await ui.rect("#leaf-or-outcome table")
+        assert(
+          table.width <= column.width && table.left >= column.left && table.right <= column.right,
+          JSON.stringify({ table, column }),
+        )
+        if (width === 1440) {
+          const prose = await ui.rect("#leaf-or-outcome p")
+          assert(
+            column.width <= 760 && table.width <= prose.width && table.right <= prose.right,
+            JSON.stringify({ table, column, prose }),
+          )
+          assert.equal(await ui.evaluate(get("#leaf-or-outcome table") + ".rows[0].cells.length"), 5)
+          assert.equal(
+            await ui.evaluate("getComputedStyle(" + get("#leaf-or-outcome thead") + ").position"),
+            "static",
+          )
+        }
+        const buttons = signal + " .as-actions button"
+        const geometry = () =>
+          ui.evaluate(`(() => {
+          const card = ${get(signal)}.getBoundingClientRect()
+          return { height: card.height, buttons: ${all(buttons)}.map(button => {
+            const r = button.getBoundingClientRect()
+            return [r.left - card.left, r.top - card.top, r.width, r.height]
+          }) }
+        })()`)
+        const initial = await geometry()
+        assert(initial.buttons.every(([, , w]: number[]) => w! < column.width / 2))
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ms-lesson-article :is(.ms-table-scroll,.ms-code-scroll,.as-instrument)") +
+              ".filter(node => node.scrollWidth > node.clientWidth).map(node => node.className)",
+          ),
+          [],
+        )
+        const fullHeight = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture("atomic-full-" + width + "-" + theme, width, fullHeight, captureDir, {
+          x: 0,
+          y: 0,
+          width,
+          height: fullHeight,
+          scale: 1,
+        })
+        const check = async (status: string, seq: number, leaf: string, result: string) => {
+          assert.equal(await read(ui, signal + " [data-status]"), status + " · #" + seq)
+          assert.equal(await read(ui, signal + " .as-path strong"), '["", "' + leaf + '"]')
+          assert.equal(await field(signal, "Signal.blockId"), "B-14")
+          assert.equal(await read(ui, signal + " .as-log div:first-child strong"), result + " · #" + seq)
+          assert.equal(await field(signal, "ClearanceExpiry"), leaf === "Proceed" ? "Armed · 30s" : "None")
+          const entered = leaf !== "Stop" && leaf !== "Proceed"
+          assert.deepEqual(await ui.evaluate(all(buttons) + ".map(b => b.disabled)"), [
+            false,
+            leaf !== "Proceed",
+            false,
+            leaf !== "Proceed",
+            entered,
+          ])
+          await ui.soon(async () => {
+            const primary = await ui.evaluate(`(() => {
+              const accent = getComputedStyle(${get(signal + " [aria-pressed=true]")}).backgroundColor
+              return ${all(buttons)}.map(b => getComputedStyle(b).backgroundColor === accent)
+            })()`)
+            assert.deepEqual(primary, [entered, false, false, false, !entered])
+          })
+          assert.deepEqual(await geometry(), initial, leaf + " moved the controls")
+          if (leaf !== "Proceed") assert.equal(await field(signal, "Proceed.trainId"), "None")
+        }
+        await check("Running", 1, "Stop", "Started")
+        await capture(signal, "stop")
+        await step(signal, "ClearSignal")
+        await check("Running", 2, "Proceed", "Handled")
+        assert.equal(await field(signal, "Proceed.trainId"), "IC-402")
+        await capture(signal, "proceed")
+        await step(signal, "Reclear")
+        assert.equal(await field(signal, "Proceed.trainId"), "FR-88")
+        await check("Running", 3, "Proceed", "Handled")
+        await step(signal, "Advance")
+        await check("Running", 4, "Stop", "ClearanceExpiry.Done")
+        await step(signal, "ClearSignal")
+        await step(signal, "StopSignal")
+        await check("Running", 6, "Stop", "Handled")
+        await step(signal, "Reset")
+        const colors = new Set<string>()
+        for (const [variant, event, status, result, output] of [
+          ["ManualHold", "HoldSignal", "Running", "Refused", "None"],
+          ["Decommissioned", "Decommission", "Done", "InstanceEnded (done)", '{"retiredBy":"Dispatch"}'],
+          ["SignalFault", "TripFault", "Error", "InstanceEnded (error)", 'Cause.fail({"code":"E-14"})'],
+        ] as const) {
+          if (variant !== "ManualHold") await step(signal, variant)
+          await check("Running", 1, "Stop", "Started")
+          assert.equal(await read(ui, buttons + ":last-child"), event)
+          await step(signal, event)
+          assert.equal(
+            await read(ui, signal + " .as-log div:first-child span"),
+            "client.send." + event + "()",
+          )
+          await check(status, 2, variant, "Handled")
+          await step(signal, "ClearSignal")
+          await check(status, 2, variant, result)
+          assert.equal(await field(signal, "Terminal output / cause"), output)
+          const color = await ui.evaluate("getComputedStyle(" + get(signal + " [data-status]") + ").color")
+          assert.notEqual(
+            color,
+            await ui.evaluate("getComputedStyle(" + get(signal + " .as-status span") + ").color"),
+          )
+          colors.add(color)
+          if (status === "Error")
+            assert.equal(
+              color,
+              await ui.evaluate(
+                "getComputedStyle(" + get(signal + " .as-log div:first-child strong") + ").color",
+              ),
+            )
+          await capture(signal, variant)
+        }
+        assert.equal(colors.size, 3)
+        await step(signal, "Reset")
+        await check("Running", 1, "Stop", "Started")
+        const waiting = async (side: string, active: boolean) => {
+          const name = side + "boundWaiting"
+          assert.equal(
+            await read(ui, tracks + ' [data-track="' + side + '"] h4'),
+            side + "bound · " + (active ? "Waiting" : side + "boundProceed"),
+          )
+          assert.equal(await field(tracks, "snapshot.at(" + name + ")"), active ? "Some" : "None")
+          assert.equal(await field(tracks, side.toLowerCase() + " instanceof " + name), String(active))
+          assert.equal(
+            await field(tracks + ' [data-track="' + side + '"]', "Wire JSON"),
+            active ? '{"_tag":"Waiting"}' : "None",
+          )
+        }
+        await waiting("North", true)
+        await waiting("South", true)
+        assert.equal(await field(tracks, "north !== south"), "true")
+        assert.equal(await field(tracks, "JSON.stringify(north) === JSON.stringify(south)"), "true")
+        await capture(tracks, "waiting")
+        await step(tracks, "ClearNorth")
+        await waiting("North", false)
+        await waiting("South", true)
+        for (const label of ["north !== south", "JSON.stringify(north) === JSON.stringify(south)"])
+          assert.equal(await field(tracks, label), "n/a (both must be Waiting)")
+        await capture(tracks, "clear-north")
+        await step(tracks, "ClearSouth")
+        await waiting("South", false)
+        await step(tracks, "HoldNorth")
+        await waiting("North", true)
+        await step(tracks, "HoldSouth")
+        await waiting("South", true)
+        await step(tracks, "ClearNorth")
+        await step(tracks, "Reset")
+        await waiting("North", true)
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    await ui.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ],
+    })
+    await ui.evaluate(get(signal + ' [data-command="Reset"]') + ".focus()")
+    await ui.key("Tab")
+    await ui.wait(get(signal + ' [aria-pressed="true"]') + " === document.activeElement")
+    const focus = await ui.evaluate(`(() => {
+      const style = getComputedStyle(document.activeElement)
+      return { ink:style.color, fill:style.backgroundColor, outline:parseFloat(style.outlineWidth), transition:style.transitionDuration }
+    })()`)
+    assert.notEqual(focus.ink, focus.fill)
+    assert(focus.outline >= 2)
+    assert.equal(focus.transition, "0s")
+    await ui.key("Tab")
+    await ui.key("Enter")
+    await ui.wait(
+      get(signal + ' [data-command="Decommissioned"]') + '.getAttribute("aria-pressed")==="true"',
+    )
+    assert.deepEqual(chrome.exceptions, [])
+    return { samples, focus }
   },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'

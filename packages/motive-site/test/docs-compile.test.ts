@@ -328,6 +328,9 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         }
       }
     }
+    expect(files.get("signal-timer.ts")).toContain(
+      'SignalChart.toLayer({\n  timers: { ClearanceExpiry: () => "30 seconds" },\n})',
+    )
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
     const programs = new Set<string>()
@@ -554,9 +557,88 @@ export class Working extends State.Atomic<Working>()("Working", { round: Schema.
   ])
 }`,
     )
+    const root = files.get("signal-root.ts")!
+    const leaves = files.get("signal-leaves.ts")!
+    const collision = files.get("waiting-collision.ts")!
+    const signal = files.get("signal-aspects.ts")!
+    const atomicFailures: Array<[string, string, string, RegExp]> = [
+      [
+        "missing-self.ts",
+        root.split("export const")[0]!.replace("<Signal>", ""),
+        "extends State.Atomic",
+        /MissingSelf<"Atomic">/u,
+      ],
+      [
+        "inert.ts",
+        `import { Rules, States } from "@radiantops/motive"
+const rules = Rules.of<typeof Signal>()
+class Signal extends State.Compound<Signal>()("Signal") {
+  static states = States.make(() => [ManualHold, Decommissioned, SignalFault])
+}
+${leaves.replace(") {}\n\nexport class SignalFault", ") {\n  static rules = rules(this, ({ entry }) => [entry()])\n}\n\nexport class SignalFault")}`,
+        "static rules",
+        /InertStateCannotDeclareRules/u,
+      ],
+      [
+        "siblings.ts",
+        `import { States } from "@radiantops/motive"
+${collision}
+States.make(() => [NorthboundWaiting, SouthboundWaiting])`,
+        "States.make",
+        /SiblingTagsMustBeDistinct/u,
+      ],
+      [
+        "cousins.ts",
+        `import { Statechart, States } from "@radiantops/motive"
+class Interlocking extends State.Parallel<Interlocking>()("Interlocking") {
+  static states = States.make(() => [Northbound, Southbound])
+}
+class Northbound extends State.Compound<Northbound>()("Northbound") {
+  static states = States.make(() => [NorthboundWaiting])
+}
+class Southbound extends State.Compound<Southbound>()("Southbound") {
+  static states = States.make(() => [SouthboundWaiting])
+}
+${collision}
+Statechart.make(Interlocking)`,
+        "Statechart.make(Interlocking)",
+        /StateMountsAtMostOnce<"Waiting",.*Interlocking.Northbound.Waiting.*Interlocking.Southbound.Waiting/u,
+      ],
+      [
+        "producer.ts",
+        signal.replace(", ({ event }) => ({ trainId: event.trainId })", ""),
+        "on(ClearSignal, Proceed)",
+        /EnteredStatesNeedProducers/u,
+      ],
+      [
+        "atomic-children.ts",
+        root
+          .replace("{ State, Statechart }", "{ State, Statechart, States }")
+          .replace(
+            "}) {}",
+            '}) { static states = States.make(() => [Stop]) }\nclass Stop extends State.Atomic<Stop>()("Stop") {}',
+          ),
+        "Statechart.make",
+        /InvalidStateTopology/u,
+      ],
+      [
+        "retained.ts",
+        files
+          .get("signal-timer.ts")!
+          .split("export const SignalChart")[0]!
+          .replace(")).reenter()", ")) // retained"),
+        "// retained",
+        /TransitionPropsTargetMustBeEntered/u,
+      ],
+    ]
+    for (const [file, source] of atomicFailures) write(file, source)
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(7)
+    for (const [file, source, needle, pattern] of atomicFailures) {
+      const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
+      expectFailure(invalid.diagnostics, file, row, pattern)
+    }
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(7 + atomicFailures.length)
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(
