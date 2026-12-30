@@ -3,8 +3,6 @@ import { Cause, Option, Predicate, Result } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, control } from "./lab.js"
-import * as modeled01 from "./charts/modeled01.js"
-import * as modeled02 from "./charts/modeled02.js"
 import * as activity01 from "./charts/activity01.js"
 import * as activity02 from "./charts/activity02.js"
 import * as causes01 from "./charts/causes01.js"
@@ -14,7 +12,7 @@ function describe(value: unknown) {
   if (Predicate.hasProperty(value, "_tag")) return String(value._tag)
   return typeof value === "string" ? value : "—"
 }
-function review(m: typeof modeled01 | typeof modeled02 | typeof causes01 | typeof causes02) {
+function review(m: typeof causes01 | typeof causes02) {
   return demonstration(
     m.ReviewChart,
     lab(m.ReviewChart, (run) => {
@@ -34,7 +32,7 @@ function review(m: typeof modeled01 | typeof modeled02 | typeof causes01 | typeo
         const checking = run.frame.activities.length > 0
         const modeled = Option.getOrUndefined(run.frame.at(m.NeedsReview))
         const halted = "Halted" in m ? Option.getOrUndefined(run.frame.at(m.Halted)) : undefined
-        const projected = sent && "inspect" in m ? m.inspect(sent) : undefined
+        const projected = sent ? m.inspect(sent) : undefined
         return {
           rows: [
             readout("Channel", modeled ? "ReviewOrder.Error" : halted ? "ReviewOrder.Defect" : "—"),
@@ -50,24 +48,20 @@ function review(m: typeof modeled01 | typeof modeled02 | typeof causes01 | typeo
                   readout("Defect", describe(halted?.defect)),
                 ]
               : []),
-            ...("inspect" in m
-              ? [
-                  readout(
-                    "Cause.findErrorOption",
-                    projected ? describe(Option.getOrUndefined(projected.first)) : "—",
-                  ),
-                  readout("Cause.hasFails", projected ? String(projected.fails) : "—"),
-                  readout("Cause.hasDies", projected ? String(projected.dies) : "—"),
-                  readout(
-                    "Evidence",
-                    sent
-                      ? sanitize(sent)
-                          .map((r) => r.index + " " + r.kind)
-                          .join(" · ")
-                      : "—",
-                  ),
-                ]
-              : []),
+            readout(
+              "Cause.findErrorOption",
+              projected ? describe(Option.getOrUndefined(projected.first)) : "—",
+            ),
+            readout("Cause.hasFails", projected ? String(projected.fails) : "—"),
+            readout("Cause.hasDies", projected ? String(projected.dies) : "—"),
+            readout(
+              "Evidence",
+              sent
+                ? sanitize(sent)
+                    .map((r) => r.index + " " + r.kind)
+                    .join(" · ")
+                : "—",
+            ),
           ],
           controls: [
             control("fail", "Fail review", checking, () => reject(Cause.fail(unavailable)), "reject"),
@@ -169,8 +163,6 @@ function activity(m: typeof activity01 | typeof activity02) {
 }
 
 export const supervision = {
-  modeled01: review(modeled01),
-  modeled02: review(modeled02),
   activity01: activity(activity01),
   activity02: activity(activity02),
   causes01: review(causes01),

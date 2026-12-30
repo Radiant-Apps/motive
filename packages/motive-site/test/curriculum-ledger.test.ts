@@ -85,7 +85,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["child-charts/child-mail-and-send", 3],
   ["child-charts/child-emissions", 2],
   ["child-charts/ports", 0],
-  ["supervision/modeled-error-and-defect", 2],
+  ["supervision/modeled-error-and-defect", 0],
   ["supervision/activity-defect", 2],
   ["supervision/child-defect", 0],
   ["supervision/causes-and-defect-channels", 2],

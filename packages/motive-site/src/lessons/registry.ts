@@ -1,3 +1,4 @@
+import { modeledErrorAndDefect } from "./supervision/modeledErrorAndDefect.js"
 import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
 import { call } from "./call.js"
 import { checkout } from "./checkout.js"
@@ -48,6 +49,7 @@ const publications = [
   ...wave2bLessons,
   childChartsAndSpawn,
   ...wave2cLessons,
+  modeledErrorAndDefect,
   childDefect,
   retryPolicies,
   fixedFamilies,

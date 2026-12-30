@@ -8100,6 +8100,136 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { readings, exceptions: chrome.exceptions }
   },
+  async modeledError({ ui, chrome }) {
+    const outcomes = '[data-explorable="review-outcomes"]'
+    const listeners = '[data-explorable="review-listeners"]'
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/supervision/modeled-error-and-defect")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const name = "review-" + width + "-" + theme + "-"
+        const ready = async (lab: string, state: string) => {
+          await ui.wait(get(lab + '[aria-busy="false"] [data-state="' + state + '"]') + " != null")
+          await ui.frames()
+          assert.deepEqual(chrome.exceptions, [])
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll("html, article, article .ms-table-scroll, article [data-explorable]")].filter(e=>e.scrollWidth>e.clientWidth).map(e=>[e.className,e.scrollWidth,e.clientWidth])`,
+            ),
+            [],
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll("article button,article summary,article a")].filter(e=>e.checkVisibility() && (e.offsetWidth<24 || e.offsetHeight<24)).map(e=>e.textContent)`,
+            ),
+            [],
+          )
+        }
+        const capture = async (lab: string, step: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          await ui.capture(name + step, width, height)
+        }
+        const choose = async (lab: string, action: string) => {
+          await press(ui, lab + ' [data-command="' + action + '"]')
+          await ui.frames()
+        }
+        await ready(outcomes, "NeedsManualReview")
+        assert.equal(
+          await ui.evaluate(get("main[data-page-layout=reference]") + ".dataset.polarity"),
+          theme,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all("article #classification,article #bound-handlers,article #payload,article #listeners") +
+              ".length",
+          ),
+          4,
+        )
+        assert.match(
+          await read(ui, outcomes),
+          /ReviewOrder.Error.*1 → 2 → 3.*WaitRetry.*WaitRetry.*UPSTREAM_503/su,
+        )
+        await ui.capture(name + "opening", width, height)
+        const fullHeight = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "full", width, fullHeight, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: fullHeight,
+          scale: 1,
+        })
+        await capture(outcomes, "fail")
+        for (const [action, reason] of [
+          ["die", "Risk service unavailable"],
+          ["mixed", "[Fail(ReviewUnavailable), Die(TypeError)]"],
+          ["reverse", "[Die(TypeError), Fail(ReviewUnavailable)]"],
+          ["interrupt", "ActivityInterruptedWithoutCancellation"],
+        ] as const) {
+          await choose(outcomes, action)
+          await ready(outcomes, "Halted")
+          const text = await read(ui, outcomes)
+          assert.match(text, /Attempts1.*ReviewOrder.Defect.*incident-/su)
+          assert.doesNotMatch(text, /WaitRetry/u)
+          assert(text.includes(reason), text)
+          if (action === "mixed" || action === "reverse")
+            assert(text.includes("event.defectReviewUnavailable"))
+          await capture(outcomes, action)
+        }
+        await choose(outcomes, "never")
+        await ready(outcomes, "Checking")
+        await capture(outcomes, "pending")
+        await choose(outcomes, "cancel")
+        await ready(outcomes, "Cancelled")
+        assert.match(
+          await read(ui, outcomes),
+          /None \(cancelled\).*CancelReview.*snapshot.activities.length0/su,
+        )
+        assert.equal(await ui.evaluate(all(outcomes + ' [data-event="Outcome"]') + ".length"), 0)
+        await capture(outcomes, "cancelled")
+        await capture("#payload .ms-table-scroll", "payload")
+        await capture("#listeners .ms-table-scroll", "coverage")
+        for (const [action, state] of [
+          ["exact", "Halted"],
+          ["scope", "Degraded"],
+          ["unhandled", "Parked"],
+        ] as const) {
+          await choose(listeners, action)
+          await choose(listeners, "trigger")
+          await ready(listeners, state)
+          const text = await read(ui, listeners)
+          if (action === "unhandled") {
+            assert.match(text, /Sequence1.*InstanceParked.*Checking/su)
+            const ids = text.match(/incident-[\da-f-]+/gu)
+            assert.equal(ids?.length, 2)
+            assert.equal(ids?.[0], ids?.[1])
+          } else {
+            assert.match(text, /Running.*snapshot.activities.length0/su)
+            if (action === "scope") assert(text.includes("event.incident.originActivity"))
+          }
+          await capture(listeners, action)
+        }
+      }
+    }
+    await ui.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ],
+    })
+    await press(ui, outcomes + ' [data-command="fail"]')
+    await ui.wait(get(outcomes + ' [data-state="NeedsManualReview"]') + " != null")
+    assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), true)
+    assert.equal(
+      await ui.evaluate("getComputedStyle(document.querySelector('.me-lab button')).transitionDuration"),
+      "0s",
+    )
+    return { exceptions: chrome.exceptions }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'
