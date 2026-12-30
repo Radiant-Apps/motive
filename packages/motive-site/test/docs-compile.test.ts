@@ -21,6 +21,7 @@ import type { DraftCall } from "../src/lessons/charts/draft.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
 import { bundleBrowser } from "../scripts/build-site.ts"
+import { listenerRules } from "../src/demos/ModeledErrorExplorables.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
 
@@ -524,6 +525,18 @@ import { requireMember } from "./policy.ts"
 Motive.expose(DeskSurface, { authorize: requireMember })`
     write("deploy-auth-check.ts", validAuth)
     const review = files.get("orderReview.ts")!
+    // Move the listener from Checking to OrderReview for the scope variant.
+    const exact = /    on\(ReviewOrder\.Defect,[\s\S]*?^    \}\)\),\n/mu
+    expect(review).toMatch(exact)
+    write("review-exact.ts", review.replace(exact, "    " + listenerRules.exact + ",\n"))
+    const scope = review
+      .replace(exact, "")
+      .replace(
+        /^(  static states = .+)$/mu,
+        "$1\n  static rules = rules(this, ({ on }) => [" + listenerRules.scope + "])",
+      )
+    expect(scope).toContain(listenerRules.scope)
+    write("review-scope.ts", scope)
     write(
       "review-bindings.ts",
       `import { OrderReviewChart } from "./orderReview.js"

@@ -123,8 +123,9 @@ it.each(["exact", "scope"] as const)("handles a defect with the %s listener", as
   const r = await run(triggerDefect(listener))
   expect(r).toMatchObject({
     snapshot: "Running",
-    state: listener === "scope" ? "Degraded" : "Halted",
-    origin: "Activity",
+    state: "Halted",
+    listener,
+    halted: { incident: { origin: "Activity" }, defect: new Error("Risk service unavailable") },
     start: { state: "Checking", seq: 1 },
     seq: 2,
     activities: 0,
@@ -136,6 +137,7 @@ it("allows assembly without a listener and matches the fenced read to the real i
   expect(issues(chartFor("unhandled"))).toEqual([])
   const r = await run(triggerDefect("unhandled"))
   expect(r).toMatchObject({ snapshot: "InstanceParked", state: "Checking", seq: 1 })
+  if (r.snapshot !== "InstanceParked") throw new Error("Expected a parked root")
   expect(r.incidentId).toMatch(/^incident-/u)
   expect(r.parked).toMatchObject([{ incidentId: r.incidentId, origin: "Activity", seq: 1 }])
 })

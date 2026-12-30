@@ -93,13 +93,16 @@ export type ReviewReading = Effect.Success<ReturnType<typeof openReview>>["readi
 function supervised(listener: typeof Listener.Type) {
   const rules = Rules.of<typeof OrderReview>()
   class OrderReview extends State.Compound<OrderReview>()("OrderReview") {
-    static states = States.make(() => [Checking, Approved, NeedsManualReview, Halted, Degraded])
+    static states = States.make(() => [Checking, Approved, NeedsManualReview, Halted])
     static rules = rules(this, ({ on }) => {
       const done = on(ReviewOrder.Done, Approved)
       return listener === "scope"
         ? ([
             done,
-            on(State.defect(OrderReview), Degraded, ({ event }) => ({ origin: event.incident.origin })),
+            on(State.defect(OrderReview), Halted, ({ event }) => ({
+              incident: event.incident,
+              defect: event.defect,
+            })),
           ] as const)
         : ([done] as const)
     })
@@ -113,16 +116,17 @@ function supervised(listener: typeof Listener.Type) {
       return listener === "exact"
         ? ([
             ...mounts,
-            on(ReviewOrder.Defect, Halted, ({ event }) => ({ origin: event.incident.origin })),
+            on(ReviewOrder.Defect, Halted, ({ event }) => ({
+              incident: event.incident,
+              defect: event.defect,
+            })),
           ] as const)
         : mounts
     })
   }
   class Approved extends State.Atomic<Approved>()("Approved") {}
   class NeedsManualReview extends State.Atomic<NeedsManualReview>()("NeedsManualReview") {}
-  class Halted extends State.Atomic<Halted>()("Halted", { origin: Schema.String }) {}
-  class Degraded extends State.Atomic<Degraded>()("Degraded", { origin: Schema.String }) {}
-  return { chart: Statechart.make(OrderReview), Halted, Degraded }
+  return Statechart.make(OrderReview)
 }
 
 const variants = {
@@ -132,7 +136,7 @@ const variants = {
 }
 
 export function chartFor(listener: typeof Listener.Type): Statechart.AnyStatechart {
-  return variants[listener].chart
+  return variants[listener]
 }
 
 const saved = Schema.decodeUnknownSync(
@@ -141,7 +145,7 @@ const saved = Schema.decodeUnknownSync(
 
 export function triggerDefect(listener: typeof Listener.Type) {
   return Effect.gen(function* () {
-    const { chart, Halted, Degraded } = variants[listener]
+    const chart = variants[listener]
     const ops = yield* StatechartEngine.StatechartOps
     yield* chart.register({ activities: { ReviewOrder: ReviewOrder.of(crash) } })
     const client = (yield* chart.client)(instance())
@@ -159,20 +163,22 @@ export function triggerDefect(listener: typeof Listener.Type) {
     const { entries } = yield* client.timeline()
     const first = entries[0]!
     const last = entries.at(-1)!
-    return {
+    const history = {
       start: { state: saved(first.snapshot).configuration.at(-1)!, seq: first.seq },
       state: saved(last.snapshot).configuration.at(-1)!,
       seq: last.seq,
-      snapshot: snapshot._tag,
-      incidentId: snapshot._tag === "InstanceParked" ? snapshot.incidentId : undefined,
-      activities: snapshot._tag === "InstanceParked" ? undefined : snapshot.activities.length,
-      origin:
-        snapshot._tag === "InstanceParked"
-          ? undefined
-          : (Option.getOrUndefined(snapshot.at(Halted))?.origin ??
-            Option.getOrUndefined(snapshot.at(Degraded))?.origin),
       parked,
     }
+    if (snapshot._tag === "InstanceParked") {
+      return { ...history, snapshot: snapshot._tag, incidentId: snapshot.incidentId } as const
+    }
+    return {
+      ...history,
+      snapshot: snapshot._tag,
+      activities: snapshot.activities.length,
+      halted: Option.getOrThrow(snapshot.at(Halted)),
+      listener,
+    } as const
   }).pipe(Effect.timeout("5 seconds"))
 }
 export type SupervisionReading = Effect.Success<ReturnType<typeof triggerDefect>>

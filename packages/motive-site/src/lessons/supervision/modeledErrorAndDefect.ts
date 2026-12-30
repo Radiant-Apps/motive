@@ -71,7 +71,7 @@ export const modeledErrorAndDefect = defineLesson({
             {
               lead: "Owner cancellation.",
               detail:
-                "Leaving the mounting state or removing an `.each` key stops the Activity or its retry wait. Motive discards any late result. No `Done`, `Error` or `Defect` fires.",
+                "Leaving the mounting state or removing an `.each` key stops the Activity or its retry wait. Motive discards any late result. No `Done`, `Error`, or `Defect` fires.",
             },
           ],
           ordered: true,
@@ -251,7 +251,7 @@ export const live = OrderReviewChart.toLayer({
             [
               "`Work.Defect` / `State.defect(scope)`",
               "`event.defect`: `Cause.squash(cause)`",
-              "`event.incident`: an `Incident.Record` carrying `incidentId`, `origin`, `target`, `ancestry`, `occurredAt`, `seq`, `messageId`, `stimulus`, `provenance`, and the full `cause`",
+              "`event.incident`: an `Incident.Record` carrying `incidentId`, `origin`, the full `cause`, and routing/provenance metadata",
               "`Family.MemberDefect` adds `event.key: string`",
             ],
           ],
@@ -260,9 +260,9 @@ export const live = OrderReviewChart.toLayer({
           _tag: "List",
           items: [
             {
-              lead: "Do not assume `event.defect` is always the `Die` reason.",
+              lead: "Inspect all reasons on `event.incident.cause.reasons`.",
               detail:
-                "Effect's `Cause.squash` picks the first `Fail` ahead of any `Die`, even when the `Die` comes first. Read `event.incident.cause.reasons` to find the cleanup error or inspect all reasons in order.",
+                "Because `event.defect` is `Cause.squash(cause)`, it picks the first `Fail` ahead of any `Die` in a mixed cause. Read `event.incident.cause.reasons` when you need every reason in order, such as the cleanup `TypeError` behind a timeout.",
             },
             {
               lead: "Use `Schema.Defect()` when storing defects or mixed causes in durable state.",

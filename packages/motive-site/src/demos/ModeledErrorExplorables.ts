@@ -27,7 +27,7 @@ class Session extends Schema.Class<Session, { readonly brand: unique symbol }>("
 
 class Boot extends Command.Service<Boot>()("motive-site/BootReview", {
   args: {},
-  success: Schema.Literal("fail"),
+  success: Schema.Literal("boot"),
 }) {}
 class Cancel extends Command.Service<Cancel>()("motive-site/CancelReview", {
   args: { session: Session },
@@ -172,49 +172,57 @@ function reviewResult(h: UI, { attempts, state, failure, halted, timeline, activ
     )
 }
 
-function supervisionResult(h: UI, run?: SupervisionReading) {
-  const parked = run?.snapshot === "InstanceParked"
-  const state = parked ? "Parked" : run?.state
+function supervisionResult(h: UI, run: SupervisionReading) {
+  const parked = run.snapshot === "InstanceParked"
+  const state = parked ? "Parked" : run.state
+  const matched = parked
+    ? "None (root parked)"
+    : run.listener === "exact"
+      ? "Checking · ReviewOrder.Defect"
+      : "OrderReview · State.defect(OrderReview)"
   return h.div
     .class("me-result")
-    .attr("data-state", state ?? "Ready")
+    .attr("data-state", state)
     .children(
       h.div
-        .class("me-transition")
+        .class("me-strip")
         .children(
-          run
-            ? [
-                h.code(run.start.state + " (#" + run.start.seq + ")"),
-                " → ",
-                h.code(state + " (#" + run.seq + ")"),
-              ]
-            : "Waiting for Effect.die",
+          h.div
+            .class("me-transition")
+            .children(
+              h.code(run.start.state + " (#" + run.start.seq + ")"),
+              " → ",
+              h.code(state + " (#" + run.seq + ")"),
+            ),
+          field(h, "Listener matched", matched),
         ),
       h.div
         .class("me-summary")
         .children(
-          field(h, "Last committed state", run?.state ?? "—"),
-          field(h, "client.snapshot", run?.snapshot ?? "—"),
-          field(h, "snapshot.activities.length", run?.activities ?? "—"),
+          field(h, "Last committed state", run.state),
+          field(h, "client.snapshot", run.snapshot),
+          field(h, "snapshot.activities.length", parked ? "None (parked)" : run.activities),
         ),
       h.div
         .class("me-payload")
         .children(
-          run?.incidentId
+          parked
             ? field(h, "InstanceParked.incidentId", run.incidentId)
-            : field(h, "event.incident.origin", run?.origin ?? "—"),
+            : field(h, "event.incident.origin", run.halted.incident.origin),
           field(
             h,
             'ops.listParked("OrderReview") · incident IDs',
-            run ? JSON.stringify(run.parked.map((item) => item.incidentId)) : "—",
+            JSON.stringify(run.parked.map((item) => item.incidentId)),
           ),
         ),
     )
 }
 
-const rules = {
-  exact: "on(ReviewOrder.Defect, Halted, ({ event }) => ({ origin: event.incident.origin }))",
-  scope: "on(State.defect(OrderReview), Degraded, ({ event }) => ({ origin: event.incident.origin }))",
+export const listenerRules = {
+  exact:
+    "on(ReviewOrder.Defect, Halted, ({ event }) => ({ incident: event.incident, defect: event.defect }))",
+  scope:
+    "on(State.defect(OrderReview), Halted, ({ event }) => ({ incident: event.incident, defect: event.defect }))",
   unhandled: "// no Defect or State.defect listener attached",
 }
 function controls(h: UI, { choice }: Session) {
@@ -227,9 +235,7 @@ function controls(h: UI, { choice }: Session) {
           button(h, "scope", "Scope listener", choice === "scope"),
           button(h, "unhandled", "No defect listener", choice === "unhandled"),
         ),
-      h.div
-        .class("me-rule")
-        .children(h.code(rules[choice]), button(h, "trigger", "Trigger Effect.die on ReviewOrder")),
+      h.div.class("me-rule").children(h.code(listenerRules[choice]), button(h, "trigger", "Run again")),
     ]
   const mixed = choice === "mixed" || choice === "reverse"
   return [
@@ -262,10 +268,7 @@ function instrument(id: string, title: string, initial: "fail" | "exact", outcom
       message: Schema.String,
       model: Schema.Struct({ session: Session, busy: Schema.Boolean }),
     }).make({
-      init: ($) => {
-        const model = { session: new Session({ choice: initial }), busy: initial === "fail" }
-        return model.busy ? $.set(model).run(Boot.make({})) : model
-      },
+      init: ($) => $.set({ session: new Session({ choice: initial }), busy: true }).run(Boot.make({})),
       head: () => (initial === "fail" ? [HtmlHead.style(styles)] : []),
       update: ($, action) => {
         const { session } = $.model
@@ -274,8 +277,7 @@ function instrument(id: string, title: string, initial: "fail" | "exact", outcom
         if (action === "cancel") {
           return $.set({ session, busy: true }).run(Cancel.make({ session }))
         }
-        if (Schema.is(Listener)(action)) return { session: new Session({ choice: action }), busy: false }
-        const choice = action === "forward" ? "mixed" : Schema.is(Outcome)(action) ? action : session.choice
+        const choice = action === "forward" ? "mixed" : Schema.is(Choice)(action) ? action : session.choice
         const next = new Session({ choice })
         return $.set({ session: next, busy: true }).run(Run.make({ session: next }))
       },
@@ -291,14 +293,17 @@ function instrument(id: string, title: string, initial: "fail" | "exact", outcom
           .children(
             h.div
               .class("me-head")
-              .children(h.h3(title), initial === "fail" && h.code("ReviewBackoff · 2 × 20 ms")),
+              .children(
+                h.h3(title),
+                h.code(initial === "fail" ? "ReviewBackoff · 2 × 20 ms" : "ReviewOrder · Effect.die"),
+              ),
             controls(h, session),
             h.div
               .attrs({ role: "status", "aria-atomic": "true" })
               .children(
                 session.review && reviewResult(h, session.review),
-                initial === "exact" && supervisionResult(h, session.supervision),
-                busy && initial === "fail" && h.div.class("me-wait").children("Running…"),
+                session.supervision && supervisionResult(h, session.supervision),
+                busy && h.div.class("me-wait").children("Running…"),
               ),
             session.error && h.div.attr("role", "alert").children(session.error),
           )
@@ -309,7 +314,7 @@ function instrument(id: string, title: string, initial: "fail" | "exact", outcom
       Cancel.toLayer(({ session }) =>
         Deferred.succeed(session.cancel, undefined).pipe(Effect.as("sent" as const)),
       ),
-      Boot.toLayer(() => Effect.succeed("fail" as const)),
+      Boot.toLayer(() => Effect.succeed("boot" as const)),
     ),
   )
   return { _tag: "Explorable", title, outcome, render: (h, key) => Panel(h, { key, props: {} }) }
@@ -325,5 +330,5 @@ export const listenersLab = instrument(
   "review-listeners",
   "Who handles the defect?",
   "exact",
-  "Exact listener: Halted. Scope listener: Degraded. No defect listener: InstanceParked.",
+  "Exact listener: Halted. Scope listener: Halted. No defect listener: InstanceParked.",
 )

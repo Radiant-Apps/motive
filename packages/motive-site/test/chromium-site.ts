@@ -8125,6 +8125,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.wait(get(lab + '[aria-busy="false"] [data-state="' + state + '"]') + " != null")
           await ui.frames()
           assert.deepEqual(chrome.exceptions, [])
+          assert.equal(await ui.evaluate("document.documentElement.outerHTML.includes('\u2014')"), false)
           assert.deepEqual(
             await ui.evaluate(
               `[...document.querySelectorAll("html, article, article .ms-table-scroll, article [data-explorable]")].filter(e=>e.scrollWidth>e.clientWidth).map(e=>[e.className,e.scrollWidth,e.clientWidth])`,
@@ -8148,6 +8149,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.frames()
         }
         await ready(outcomes, "NeedsManualReview")
+        await ready(listeners, "Halted")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        if (width === 1440) {
+          assert.deepEqual(
+            await ui.evaluate(
+              all("#bound-handlers [data-long-identifier]") +
+                ".map(e=>{const range=document.createRange(); range.selectNodeContents(e);" +
+                "return [e.textContent,new Set([...range.getClientRects()].map(r=>r.top)).size]})",
+            ),
+            [
+              ["ActivityInterruptedWithoutCancellation", 1],
+              ["ChildInterruptedWithoutCancellation", 1],
+            ],
+          )
+        }
         assert.equal(
           await ui.evaluate(get("main[data-page-layout=reference]") + ".dataset.polarity"),
           polarity,
@@ -8202,6 +8218,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.match(text, /Attempts1.*ReviewOrder.Defect.*incident-/su)
           assert.doesNotMatch(text, /WaitRetry/u)
           assert(text.includes(reason), text)
+          if (theme !== "forced")
+            assert.equal(
+              await ui.evaluate("getComputedStyle(document.querySelector('.me-summary code')).color"),
+              await ui.evaluate(
+                "getComputedStyle(document.querySelector('#classification li:nth-child(2) strong code')).color",
+              ),
+            )
           if (action === "mixed" || action === "reverse")
             assert(text.includes("event.defect (Cause.squash)ReviewUnavailable"))
           await capture(outcomes, action)
@@ -8223,43 +8246,50 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ready(outcomes, "Cancelled")
         await capture("#payload .ms-table-scroll", "payload")
         await capture("#listeners .ms-table-scroll", "coverage")
-        const heightOfLab = () => ui.evaluate(get(listeners) + ".offsetHeight")
-        const initialHeight = await heightOfLab()
-        for (const [action, state] of [
-          ["exact", "Halted"],
-          ["scope", "Degraded"],
-          ["unhandled", "Parked"],
+        const listenerHeight = () => ui.evaluate(get(listeners) + ".offsetHeight")
+        const handledHeight = await listenerHeight()
+        for (const [action, state, matched, source] of [
+          ["exact", "Halted", "Checking · ReviewOrder.Defect", "ReviewOrder.Defect"],
+          ["scope", "Halted", "OrderReview · State.defect(OrderReview)", "State.defect(OrderReview)"],
+          ["unhandled", "Parked", "None (root parked)", undefined],
         ] as const) {
-          await choose(listeners, action)
-          assert.equal(await heightOfLab(), initialHeight, action + " before trigger")
-          const rule = await read(ui, listeners + " .me-rule")
-          assert(
-            rule.includes(
-              action === "unhandled"
-                ? "// no Defect or State.defect listener attached"
-                : "origin: event.incident.origin",
-            ),
-          )
-          await choose(listeners, "trigger")
+          if (action !== "exact") await choose(listeners, action)
           await ready(listeners, state)
+          assert.equal(
+            await read(ui, listeners + " .me-rule code"),
+            source
+              ? "on(" +
+                  source +
+                  ", Halted, ({ event }) => ({ incident: event.incident, defect: event.defect }))"
+              : "// no Defect or State.defect listener attached",
+          )
           const text = await read(ui, listeners)
-          assert.equal(await heightOfLab(), initialHeight, action + " after trigger")
+          assert(text.includes("Listener matched" + matched), text)
           assert(
             text.includes("Checking (#1) → " + state + (action === "unhandled" ? " (#1)" : " (#2)")),
             text,
           )
           if (action === "unhandled") {
-            assert.match(text, /Last committed stateChecking.*InstanceParked/su)
+            assert.match(text, /Last committed stateChecking.*InstanceParked.*None \(parked\)/su)
             const ids = text.match(/incident-[\da-f-]+/gu)
             assert.equal(ids?.length, 2)
             assert.equal(ids?.[0], ids?.[1])
             assert(text.includes(JSON.stringify([ids?.[0]])))
           } else {
+            assert.equal(await listenerHeight(), handledHeight)
             assert.match(text, /Running.*snapshot.activities.length0/su)
             assert(text.includes("event.incident.originActivity"))
           }
           await capture(listeners, action)
+          await choose(listeners, "trigger")
+          await ready(listeners, state)
+          const replay = await read(ui, listeners)
+          assert(replay.includes("Listener matched" + matched))
+          if (action === "unhandled") assert.notEqual(replay, text)
         }
+        await choose(listeners, "exact")
+        await ready(listeners, "Halted")
+        assert((await read(ui, listeners)).includes("Checking · ReviewOrder.Defect"))
       }
     }
     return { exceptions: chrome.exceptions }
