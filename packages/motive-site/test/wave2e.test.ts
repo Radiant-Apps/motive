@@ -53,7 +53,7 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 3, 0, 3, 0])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 0, 0, 3, 0])
   expect(examples.map((e) => e.id)).toEqual([
     "engines-01",
     "engines-02",
@@ -65,8 +65,6 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
   expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([
     "engines-02",
     "engines-03",
-    "committed-inspection-and-provenance-01",
-    "committed-inspection-and-provenance-02",
     "recovery-readiness-01",
     "migration-commit-01",
   ])
@@ -80,8 +78,8 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(26)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(20)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(23)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(19)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -247,7 +245,15 @@ it.each(["typescript-ts6", "typescript"])(
           )
           files.set(block.filename!, block.code)
         }
-    for (const name of ["inspect-read-after-write.ts", "inspect-resume-gap.ts", "inspect-cold-parked.ts"])
+    for (const name of [
+      "sql-cold-inspect.ts",
+      "browser-cold-inspect.ts",
+      "inspect-rpc-boundary.ts",
+      "read-model-coherence.ts",
+      "inspect-read-after-write.ts",
+      "inspect-resume-gap.ts",
+      "inspect-cold-parked.ts",
+    ])
       expect(files.has(name)).toBe(true)
     expect(files.size).toBeGreaterThan(examples.length + Object.keys(sources).length)
     for (const [name, code] of files) writeFileSync(join(dir, name), code)
@@ -460,26 +466,6 @@ it("keeps correlation on the exact Memory cause while a timer inherits its admis
   expect(Provenance.correlationOf(JSON.parse(JSON.stringify(firing)))).toEqual(Option.none())
   expect(JSON.stringify([admission, firing])).not.toContain("C7")
   expect(Capture.redact(admission, evidence).safe).toBe(true)
-})
-
-function experimentFor(id: string) {
-  const beat = wave2eLessons.flatMap((p) => p.lesson.beats).find((b) => b.playgroundExampleId === id)!
-  const run = beat.createRuntime!()
-  onTestFinished(() => run.dispose?.())
-  return run
-}
-
-it("keeps the last coherent frame through a race and a same-name artifact mismatch", () => {
-  const run = experimentFor("committed-inspection-and-provenance-03")
-  expect(valueOf(run.dispatch("Advance"), "Render")).toBe("Hold · mixed sequences")
-  expect(run.dispatch("Advance").seq).toBe(2)
-  run.dispatch("Other")
-  const wrong = run.dispatch("Refresh")
-  expect(valueOf(wrong, "Render")).toBe("Hold · wrong build")
-  expect(valueOf(wrong, "Projection")).toBe("ReadModelProjectionError")
-  expect(wrong.activePaths).toContain("Assigned")
-  expect(run.dispatch("Original").activePaths).toContain("Resolved")
-  expect(run.snapshot().seq).toBe(4)
 })
 
 it("boots every Wave 2E browser program in the Playground sandbox", () => {

@@ -3,17 +3,11 @@ import { defineLesson } from "../authoring.js"
 import { explorer } from "./explorer.js"
 import { valueOf } from "../runtime.js"
 import { CaptureChart } from "./charts/capture.js"
-import { FulfillmentChart } from "./fulfillment.js"
-import { TicketChart } from "./charts/ticket.js"
 import { causes } from "./causes.js"
-import { checkpoint, inspectAll } from "./durable.js"
-import { inspectTicket } from "./inspection.js"
-import { fulfillment } from "./operations.js"
 import { page, paragraph, shows, snippet } from "./page.js"
 import { sources } from "./sources.js"
 
 const section = "observability"
-const ticket = sources.ticket + "\n" + sources.archive
 export const inspection = [
   defineLesson({
     id: "observability/overview",
@@ -347,129 +341,6 @@ export const traceOrder = Effect.gen(function* () {
               ],
             ],
           },
-        ],
-      },
-    ],
-  }),
-  page({
-    section,
-    slug: "committed-inspection-and-provenance",
-    title: "Committed Inspection & Provenance",
-    chart: FulfillmentChart,
-    deck: "Query SQL and IndexedDB checkpoints without waking instances, page multi-action commits with composite cursors, and pair rows with the right diagram build.",
-    summary:
-      "Read a persisted checkpoint, page multiple outbox duties from one commit, and guard UI projection against concurrent writes and mismatched builds.",
-    keywords: ["SQL", "IndexedDB", "artifact", "cursor", "history"],
-    symbols: [
-      "StatechartInspect.layerWith",
-      "BrowserInspect",
-      "InspectRpc.group",
-      "ReadModel.exportStatechart",
-      "ReadModel.projectStatechart",
-    ],
-    diagnostics: ["ReadModelProjectionError", "StorageError"],
-    steps: [
-      {
-        title: "Read persisted checkpoints without waking the instance",
-        mode: "host",
-        source: checkpoint,
-        createRuntime: fulfillment("head"),
-        body: "Query a missing ID, then order 42 in SQL and IndexedDB. Both stores inspect the persisted head directly with `Wakes: 0`.",
-        focus: ["StatechartInspect.layerWith", "inspect.headCheckpoint"],
-        prompt: "Read the IndexedDB head for order 42 without starting an instance.",
-        expected: "`Read` is `Some(InspectHead #1)` with `Wakes: 0`.",
-        check: shows({ Read: "Some(InspectHead #1)", Wakes: "0" }),
-      },
-      {
-        title: "Composite cursor paging within a single commit",
-        mode: "host",
-        source: inspectAll,
-        createRuntime: fulfillment("rows"),
-        body: "`Processing` schedules both `Pick` (index 0) and `Label` (index 1) in commit `#1`. Page one row at a time with the `(seq, actionIndex)` cursor so `Label` is not skipped.",
-        focus: ["inspect.outboxPending", "after: [last.seq", "inspect.parkJournal"],
-        prompt: "Page past `Pick` to inspect `Label` at action index 1.",
-        expected: "`Projection` is `outboxPending` and `Page` shows `Label [1]`.",
-        check: shows({ Projection: "outboxPending", Page: "Label [1]" }),
-      },
-      {
-        title: "Keep diagram build, head, and step consistent",
-        chart: TicketChart,
-        source: ticket,
-        createRuntime: inspectTicket,
-        body: "Hold step `#2` while Tab B adds a note (`#3`), then load a different chart build also named `Ticket`. Refresh to assemble a matching head, step, and exported diagram artifact at `#3`.",
-        focus: [
-          "ReadModel.projectStatechart",
-          "ReadModel.exportStatechart(chart)",
-          "ReadModel.projectInspection",
-        ],
-        prompt: "Refresh to assemble a coherent view at step `#3`.",
-        expected: "`Render` shows `Show #3` with matching head, step, and build.",
-        check: shows({ Render: "Show #3" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "cold-read",
-        heading: "Read-only storage inspection",
-        blocks: [
-          paragraph(
-            "`StatechartInspect.layerWith({ prefix })` reads SQL tables directly without running DDL, registering charts, or waking cluster entities (`headCheckpoint` returns `Head | undefined`). `BrowserInspect` opens read-only IndexedDB transactions returning `Option<InspectHead>`.",
-          ),
-          snippet(
-            "browser-head",
-            `import { BrowserInspect } from "@radiantops/motive-browser"
-import { Effect } from "effect"
-
-export const head = Effect.gen(function* () {
-  const reader = yield* BrowserInspect
-  return yield* reader.headCheckpoint({ chartName: "Fulfillment", instanceId: "42" })
-})`,
-          ),
-        ],
-      },
-      {
-        id: "projections",
-        heading: "The six InspectRpc storage projections",
-        blocks: [
-          paragraph(
-            "`InspectRpc.group` exposes six read-only storage projections behind authorization. Treat all rows as internal operator data, as retained steps can contain private fields.",
-          ),
-          {
-            _tag: "Table",
-            headers: ["Read", "Data returned", "Cursor / scope"],
-            rows: [
-              ["`headCheckpoint`", "Current committed head", "Single target"],
-              ["`members`", "Keyed family member rows", "Single target"],
-              ["`steps`", "Retained decision history", "Inclusive `fromSeq` and `toSeq`"],
-              [
-                "`outboxPending`",
-                "Pending, delivering, or exhausted outbox rows",
-                "Exclusive `after: (seq, actionIndex)`",
-              ],
-              [
-                "`instancesByStatus`",
-                "Fleet listing by chart and status",
-                "Exclusive `after: (updatedAt, instanceId)`",
-              ],
-              [
-                "`parkJournal`",
-                "Recorded operational incidents",
-                "Exclusive `after: (occurredAt, incidentId)`",
-              ],
-            ],
-          },
-          paragraph(
-            "Reconstruct retained history from `headCheckpoint`, `members`, and `steps` via the read model (pruned predecessors limit diffs, and concurrent reads can span a commit).",
-          ),
-        ],
-      },
-      {
-        id: "geometry",
-        heading: "Matching rows to exported diagram artifacts",
-        blocks: [
-          paragraph(
-            "Archive `ReadModel.exportStatechart(chart)` per release build because a chart name can persist across topology changes. Validate untrusted artifacts with `ReadModel.decodeStatechart`, project known ones with `ReadModel.projectStatechart`, and keep the last valid render visible if `projectInspection` returns `ReadModelProjectionError`.",
-          ),
         ],
       },
     ],

@@ -382,10 +382,6 @@ const guides: Readonly<Record<string, string>> = {
 const hostGuides: Readonly<Record<string, string>> = {
   "call-12":
     "Trace the voice call from registration to NodeRuntime.runMain. Change the instance ID and typecheck the program.",
-  "committed-inspection-and-provenance-01":
-    "Inspect the read-only SQL query for a Fulfillment checkpoint. Edit the target ID and typecheck the reader.",
-  "committed-inspection-and-provenance-02":
-    "Trace the SQL outbox cursor through seq and actionIndex. Remove the second field to see why TypeScript requires both.",
 }
 
 export function playgroundSummary(item: PlaygroundExample): string {

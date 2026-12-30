@@ -322,7 +322,7 @@ describe("Playground presentation", () => {
     const picker = new Map(examples.map((item) => [item.id, item.summary]))
     const window = new Window()
     try {
-      expect(examples.filter((item) => item.mode === "host")).toHaveLength(8)
+      expect(examples.filter((item) => item.mode === "host")).toHaveLength(6)
       for (const { id, summary, mode } of catalog.playgroundExamples) {
         expect(picker.get(id)).toBe(summary)
         expect(search.get("playground:" + id)).toBe(summary)

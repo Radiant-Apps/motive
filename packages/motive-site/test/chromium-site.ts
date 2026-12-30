@@ -5778,6 +5778,36 @@ async function checkEngines(ui: UI, chrome: Chrome) {
   await ui.wait(stores + ".then(rows=>!rows.length)")
 }
 
+async function checkCommittedInspection(ui: UI, chrome: Chrome) {
+  await chrome.navigate("/docs/observability/committed-inspection-and-provenance")
+  const inspect = '[data-explorable="cold-read-inspector"]'
+  const guard = '[data-explorable="coherence-guard"]'
+  async function act(panel: string, id: string, proof: string) {
+    await press(ui, panel + ' [data-command="' + id + '"]')
+    await ui.wait(get(panel + " [aria-busy=false]") + "?.innerText.includes(" + JSON.stringify(proof) + ")")
+  }
+  await act(inspect, "compare", "skips Label [1]")
+  await act(inspect, "next", "delivering")
+  await act(inspect, "next", "exhausted")
+  await act(inspect, "headCheckpoint", "Head #2")
+  await act(inspect, "404", "undefined")
+  await act(inspect, "browser", "Option.none()")
+  assert.match(await read(ui, inspect + " .ci-status"), /Wakes: 0/u)
+  await act(guard, "advance", "InvalidWindow")
+  assert.match(await read(ui, guard + " dl"), /Ticket\/42 #2/u)
+  await act(guard, "publishing-1", "UnknownState")
+  await act(guard, "refresh", "UnknownState")
+  await act(guard, "helpdesk-v2", "ChartMismatch")
+  assert.match(await read(ui, guard + " .ci-visible"), /Assigned #2/u)
+  await act(guard, "helpdesk-2", "Show #3")
+  await act(guard, "advance", "InvalidWindow")
+  await act(guard, "refresh", "Show #4")
+  assert.equal(
+    await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+    0,
+  )
+}
+
 async function checkViewsRpc(ui: UI, chrome: Chrome) {
   await chrome.navigate("/docs/views-and-rpc/overview")
   const gate = '[data-explorable="operator-surface-gate"]'
@@ -5878,6 +5908,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     await ui.viewport(width, height, "light")
     if (width === 390) {
       await checkEngines(ui, chrome)
+      await checkCommittedInspection(ui, chrome)
       await checkViewsRpc(ui, chrome)
     }
     await chrome.navigate("/docs/recipes/overview")
@@ -5939,6 +5970,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
   }
   await ui.viewport(1440, 900, "dark")
   await checkEngines(ui, chrome)
+  await checkCommittedInspection(ui, chrome)
   await checkViewsRpc(ui, chrome)
   await checkSupervision(ui, chrome)
   const capacity = "/docs/capacity-and-settlement"
