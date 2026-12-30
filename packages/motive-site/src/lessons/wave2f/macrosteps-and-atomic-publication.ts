@@ -240,7 +240,7 @@ export const OrderWallChart = Statechart.make(Order, { accepts: [ConfirmOrder, R
       blocks: [
         {
           _tag: "Paragraph",
-          text: "The engine resolves timer deadlines and runs producers before commit. It installs the new head and reserves the resulting work together. In Memory this happens without yielding. On Cluster SQL, `Checkpoint.write` saves the head, step and `duties` rows in one transaction.",
+          text: "The engine resolves timer deadlines and runs producers before commit. It installs the new head and reserves the resulting work together. In Memory this happens without yielding. On Cluster SQL, the engine saves the head, retained step history and `duties` rows in one transaction.",
         },
         {
           _tag: "Paragraph",
