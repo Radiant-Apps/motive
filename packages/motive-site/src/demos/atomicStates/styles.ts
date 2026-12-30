@@ -58,13 +58,12 @@ export const styles = `@layer site-components {
     .as-status { font-size:15px; }
     .as-instrument :is(dt,.as-path span,.as-log,.as-status span) { color:var(--ms-ink-muted); }
     .as-status [data-status=Running],.as-log strong { color:var(--ms-ok); }
-    .as-status [data-status=Done] { color:var(--ms-ink-muted); }
+    .as-status [data-status=Done] { color:var(--ms-accent); }
     .as-instrument [data-result=Refused] { color:var(--ms-warn); }
     .as-instrument :is([data-result^=InstanceEnded],[data-status=Error]) { color:var(--ms-error); }
     .as-path { justify-content:start; padding-block:10px; }
     .as-path strong { font-weight:520; }
     .as-fields,.as-comparison,.as-tracks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .as-comparison { grid-template-columns: 2fr 3fr; }
     .as-fields { background:var(--ms-well); border-radius:var(--ms-inner); }
     .as-fields > div,.as-comparison > div { padding:10px var(--pad); }
     .as-fields > div:nth-child(n+3) { border-block-start:1px solid var(--ms-hairline); }

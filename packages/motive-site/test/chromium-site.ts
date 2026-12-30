@@ -7539,6 +7539,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await check(status, 2, variant, result)
           assert.equal(await field(signal, "Terminal output / cause"), output)
           const color = await ui.evaluate("getComputedStyle(" + get(signal + " [data-status]") + ").color")
+          assert.notEqual(
+            color,
+            await ui.evaluate("getComputedStyle(" + get(signal + " .as-status span") + ").color"),
+          )
           colors.add(color)
           if (status === "Error")
             assert.equal(

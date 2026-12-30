@@ -527,7 +527,7 @@ it.each([
       if (result.error) throw result.error
       return { status: result.status, diagnostics: result.stdout + result.stderr }
     }
-    const files = new Map<string, string>()
+    const files = new Set<string>()
     const witnesses: Array<{
       name: string
       line: number
@@ -543,8 +543,8 @@ it.each([
           const { filename: name } = block
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
             throw new Error("Invalid or duplicate prose filename " + name)
-          files.set(name, block.code)
-          const code = completeAtomicExcerpt(name, block.code, files)
+          files.add(name)
+          const code = completeAtomicExcerpt(name, block.code)
           expect(code).toMatch(/^import /u)
           expect(code).toMatch(/^export /mu)
           checkSource(name, code)

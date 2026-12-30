@@ -326,7 +326,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             filename,
             filename === "acknowledge-step.ts"
               ? sendingRule(code)
-              : entrySnippet(filename, completeAtomicExcerpt(filename, code, files)),
+              : entrySnippet(filename, completeAtomicExcerpt(filename, code)),
           )
         }
       }
@@ -627,7 +627,8 @@ Statechart.make(Interlocking)`,
       ],
       [
         "retained.ts",
-        completeAtomicExcerpt("signal-timer.ts", files.get("signal-timer.ts")!, files)
+        files
+          .get("signal-timer.ts")!
           .split("export const SignalChart")[0]!
           .replace(")).reenter()", ")) // retained"),
         "// retained",

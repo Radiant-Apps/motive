@@ -58,7 +58,7 @@ export const SignalChart = Statechart.make(Signal, {
         },
         {
           _tag: "Paragraph",
-          text: 'Passing the class itself as the first type argument (`State.Atomic<Signal>()`) is mandatory across all state kinds, or TypeScript rejects the class with `MissingSelf`. The tag string becomes `_tag` on the decoded instance, and for non-root states it becomes the snapshot path segment (the root itself mounts at `""`), so slashes and dots are rejected at compile time.',
+          text: 'Passing the class itself as the first type argument (`State.Atomic<Signal>()`) is mandatory across `State.Atomic`, `State.Compound`, `State.Parallel`, `State.Done`, and `State.Error` (history states take no `Self` type), or TypeScript rejects the class with `MissingSelf`. The tag string becomes `_tag` on the decoded instance, and for non-root states it becomes the snapshot path segment (the root itself mounts at `""`), so slashes and dots are rejected at compile time.',
         },
         {
           _tag: "Paragraph",
@@ -150,7 +150,29 @@ export const SignalChart = Statechart.make(Signal, {
           filename: "signal-timer.ts",
           language: "ts",
           expand: true,
-          code: `export const ClearanceExpiry = Timer.relative("ClearanceExpiry")
+          code: `import { Rules, State, Statechart, States, Timer } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const ClearSignal = Schema.TaggedStruct("ClearSignal", {
+  trainId: Schema.NonEmptyString,
+})
+export const StopSignal = Schema.TaggedStruct("StopSignal", {})
+
+export const ClearanceExpiry = Timer.relative("ClearanceExpiry")
+
+const rules = Rules.of<typeof Signal>()
+
+export class Signal extends State.Compound<Signal>()("Signal", {
+  blockId: Schema.NonEmptyString,
+}) {
+  static states = States.make(() => [Stop, Proceed])
+}
+
+export class Stop extends State.Atomic<Stop>()("Stop") {
+  static rules = rules(this, ({ on }) => [
+    on(ClearSignal, Proceed, ({ event }) => ({ trainId: event.trainId })),
+  ])
+}
 
 export class Proceed extends State.Atomic<Proceed>()("Proceed", {
   trainId: Schema.NonEmptyString,
@@ -165,8 +187,14 @@ export class Proceed extends State.Atomic<Proceed>()("Proceed", {
   ])
 }
 
+export const SignalChart = Statechart.make(Signal, {
+  input: Schema.Struct({ blockId: Schema.NonEmptyString }),
+  init: ({ input }) => [new Signal(input)],
+  accepts: [ClearSignal, StopSignal],
+})
+
 // Supply the 30-second delay when registering the state machine:
-const SignalLive = SignalChart.toLayer({
+export const SignalLive = SignalChart.toLayer({
   timers: { ClearanceExpiry: () => "30 seconds" },
 })`,
         },
