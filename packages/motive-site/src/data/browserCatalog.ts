@@ -118,7 +118,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "capacity-and-settlement/expiration-and-acknowledgement": resources,
   "recursive-systems/overview": async () =>
     (await import("../lessons/wave2d/recursiveOverview.js")).recursiveOverview,
-  "recursive-systems/statechart-contract": resources,
+  "recursive-systems/statechart-contract": async () =>
+    (await import("../lessons/wave2d/statechartContract.js")).statechartContract,
   "recursive-systems/depth-and-recursion-queries": async () =>
     (await import("../lessons/wave2d/depthAndRecursionQueries.js")).depthAndRecursionQueries,
   "recursive-systems/child-lifecycle-and-restart": resources,
