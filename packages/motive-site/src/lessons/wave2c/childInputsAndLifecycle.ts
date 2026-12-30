@@ -84,7 +84,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Look closely at what happened the moment `Document` entered `Exporting`.",
+          text: "Follow the two rules that read and update the document revision.",
         },
         {
           _tag: "Code",
@@ -96,27 +96,23 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'When `Document` transitions from `Draft` into `Exporting`, Motive installs `Exporting`’s state data (`documentId: "guide"`, `revision: 1`), then immediately runs the `spawn(ExportWorker, ...)` producer and constructs the value against `ExportInput`.',
+          text: 'On entry, Motive sets `Exporting`’s fields to `documentId: "guide"` and `revision: 1`. The producer in `spawn(ExportWorker, ...)` reads those fields once and Motive checks the result against `ExportInput`.',
         },
         {
           _tag: "Paragraph",
-          text: "If you combine `spawn()` with `entry()` actions on the same state, child birth inputs are captured right before those actions run. Singular `invoke()` and `arm()` capture their inputs right after. If an `entry()` action patches a field on `Exporting`, a spawned child sees the value `Exporting` entered with, whereas an Activity on `Exporting` sees the patched value.",
+          text: "Click Edit parent to send `Edit({ revision: 2 })`. The rule calls `.update(Exporting, ...)` without leaving the state, so this edit skips the spawn producer. The parent advances to sequence 3 with revision 2. The worker keeps uploading revision 1.",
         },
         {
           _tag: "Paragraph",
-          text: "The parent stores that captured input on its child slot (`Snapshot.Member.input`) so the engine can boot the child and recover it after a restart. Inside `ExportJobChart`, `init({ input, instanceId })` is a pure function that receives the decoded `ExportInput` alongside the child’s derived `child-...` instance ID and returns a fixed tuple of initial state instances (`[new Uploading(input)]`). TypeScript and boot validation both make sure `init` seeds only initially entered states, with no duplicates and no required seeds omitted.",
+          text: "The parent keeps the captured input on its child slot (`Snapshot.Member.input`) for startup and recovery. The child’s `init` receives the decoded input and its derived instance ID. It returns a fixed tuple of initial states, here `[new Uploading(input)]`. TypeScript and the startup checks reject duplicate seeds, seeds for inactive states and missing required seeds.",
         },
         {
           _tag: "Paragraph",
-          text: "The child’s own snapshot does not keep a hidden copy of its birth input. Anything the child needs after boot belongs on the state that `init` seeds. Here `Uploading` holds `documentId` and `revision` directly, so `UploadDocument` reads them from `state` and `Uploading` drops them automatically when the job finishes.",
+          text: "The child’s snapshot has no separate copy of its birth input. Here `Uploading` holds the document ID and revision so the `UploadDocument` Activity can read them. Leaving that state drops both fields.",
         },
         {
           _tag: "Paragraph",
-          text: "Now send `Edit({ revision: 2 })` while `Exporting` is active. That rule is targetless and calls `.update(Exporting, ...)`, so `Document` never leaves `Exporting`. `Exporting.revision` advances to `2`, and `Document`’s sequence number ticks up, while the parent’s recorded birth input, the child’s `Uploading` state, and the running `UploadDocument` Activity all stay on revision `1`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "If you want a live child to react to mid-flight changes, send it an explicit command with `.send()` (covered on [Child mail and .send()](/docs/child-charts/child-mail-and-send)) or replace the worker by re-entering `Exporting`.",
+          text: "To change what a running worker does, [send it a command](/docs/child-charts/child-mail-and-send). To start a new worker with the latest revision, re-enter `Exporting`.",
         },
       ],
     },
@@ -127,15 +123,15 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "So what happens when revision 1 is no longer the export you want? Send `CancelExport`.",
+          text: "Click Cancel export. `Document` leaves `Exporting` and commits `Draft` with a `Stop` intent for the worker.",
         },
         {
           _tag: "Paragraph",
-          text: "`Document` leaves `Exporting`, commits `Draft` first, and records a `Stop` intent for `ExportWorker` in that commit’s plan. The parent does not block waiting for the child to unwind before committing `Draft`. Instead, the engine enacts the stop duty asynchronously against the child’s mailbox.",
+          text: "The memory engine used here keeps the parent’s mailbox locked after that commit until the child has ended. Cluster records a durable stop duty in the parent commit and delivers the cancellation asynchronously.",
         },
         {
           _tag: "Paragraph",
-          text: 'If cancellation wins the race with birth, the child cannot start (`InstanceEnded` with `status: "cancelled"`). If it is already `Running`, the engine submits a `Cancel` stimulus to the child. The child runs its own `exit` actions inside out, stops `UploadDocument` (and cancels any grandchildren of its own), and commits terminal status `Cancelled`.',
+          text: "If the stop reaches a running worker, the worker handles `Cancel` by running its exit actions from the innermost state outward and committing `Cancelled`. Only then does the engine interrupt `UploadDocument` and cancel any children the worker owns. If the stop wins the race with birth, the worker never starts.",
         },
         { _tag: "Subheading", text: "`Cancelled` vs. `Interrupted`" },
         {
@@ -143,43 +139,48 @@ const { lesson } = defineLesson({
           items: [
             {
               detail:
-                "`Cancelled` means the parent stopped owning the child (the parent exited `Exporting`, removed a family key, re-entered `Exporting` with `.reenter()`, or itself ended). A `Cancelled` child sends no `Done`, `Error`, or `Defect` back to its parent. Its retirement was already decided by the parent’s own transition.",
+                "`Cancelled` means the parent stopped owning the child. This happens on owner exit, re-entry, removal of a family key or termination of the parent. A cancelled worker sends no `Done`, `Error` or `Defect` back to the parent.",
             },
             {
               detail:
-                "`Interrupted` means a caller or operator explicitly stopped a root state machine via `client.interrupt` (or `interruptParked`). When you interrupt a root, the root commits `Interrupted`, and its active children still receive `Cancel` and commit `Cancelled`. You cannot call `interrupt` on a child handle at all, and if a child somehow ends with an unexpected interruption outside parent cancellation, the parent sees `ChildInterruptedWithoutCancellation` on `ExportWorker.Defect`.",
+                "`Interrupted` records an explicit stop of a root state machine through `client.interrupt` or the operator’s `interruptParked`. Child handles have no interrupt command.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Compare clicking Cancel export (`Document` moves to `Draft`, worker commits `Cancelled`) with clicking Interrupt root (`Document` commits `Interrupted`, and the active worker still commits `Cancelled`).",
+          text: "Click Interrupt root during an upload. The root commits `Interrupted` and the worker commits `Cancelled`. Cancel export leaves the root in `Draft` instead.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'An unexpected interruption outside parent cancellation goes through `ExportWorker.Defect`. The kernel converts an interruption-only cause to `ChildInterruptedWithoutCancellation`. When an interrupted child has no recorded cause, the memory engine uses that same diagnostic and Cluster uses `Exit.die("ChildInterrupted")`.',
         },
         { _tag: "Subheading", text: "Every re-entry mints a fresh incarnation" },
         {
           _tag: "Paragraph",
-          text: "Now go back to `Draft` and start another export at revision 2 (or use a self-transition with `.reenter()`, like `on(RestartExport, Exporting, ...).reenter()`, to replace the worker in one parent commit).",
+          text: "Reset the lab, edit once, cancel and start another export. Worker #1 captured revision 1 at parent sequence 2. Worker #2 captured revision 2 at sequence 5. The history labels these birth positions `seq 2` and `seq 5`.",
         },
         {
           _tag: "Paragraph",
-          text: "Every time `Exporting` enters, Motive computes a fresh occurrence reference (`ref`) from the exact parent coordinate where that mount was born.",
+          text: "Each entry into `Exporting` creates an occurrence reference for the worker. On the wire, the field called `revision` holds the parent commit sequence. The document revision belongs to the input.",
         },
         {
           _tag: "Paragraph",
+          id: "occurrence-ref",
           text: '`["Ref/v1", chartName, instanceId, mountId, key, revision, microstep, ordinal]`',
         },
         {
           _tag: "Paragraph",
-          text: "Here `revision` is the parent commit sequence (`seq`) that entered `Exporting`, `microstep` is the microstep index inside that commit, and `ordinal` is the mount’s position within that microstep (durable deployments also append the instance’s `startId`). Motive then hashes that `ref` together with `attempt` (`1` on first spawn) into the child’s deterministic instance ID.",
+          text: "The `microstep` identifies the step within that commit and `ordinal` distinguishes mounts in the same step. Durable instances also append `startId`. Motive hashes the reference and attempt number together to derive the child’s instance ID.",
         },
-        { _tag: "Paragraph", text: '`child-<sha256(["Child/v1", ref, attempt])>`' },
+        { _tag: "Paragraph", id: "child-id", text: '`child-<sha256(["Child/v1", ref, attempt])>`' },
         {
           _tag: "Paragraph",
-          text: "Edit once, cancel, and start revision 2. In the incarnation history, worker 1 was born at parent `seq` 2 and worker 2 at `seq` 5. Compare `[rev 2, ms 1, ord 0]` with `[rev 5, ms 1, ord 0]`. Their `ref` coordinates differ, so their `child-...` instance IDs differ too.",
+          text: "Expand the two IDs in the history. Both workers started on attempt 1, but their birth sequences differ, so each has its own ID. A self-transition with `.reenter()` also creates a fresh reference, even when it replaces the worker in one commit.",
         },
         {
           _tag: "Paragraph",
-          text: "If you attach `.retry(...)` to a spawned child and a modeled failure triggers attempt 2, Motive keeps the same `ref` and bumps `attempt` from `1` to `2`. Because `Identity.child` hashes both `ref` and `attempt`, the retry still boots under a brand-new `child-...` ID, while exiting and re-entering `Exporting` starts over with a brand-new `ref` at `attempt: 1`.",
+          text: "A retry after a modeled failure keeps the reference and increments `attempt`. That also changes the ID, so a result from the first attempt cannot settle the second.",
         },
         { _tag: "Subheading", text: "Both sides of the late-result fence" },
         {
@@ -248,39 +249,39 @@ export const replace = Effect.gen(function* () {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Notice one intentional quirk in `DocumentChart` above. `BeginExport` accepts any `Schema.Int` for `revision`, while `ExportInput` requires `Schema.Int.check(Schema.isGreaterThan(0))`. That lets you see how Motive separates public command admission from child mounting when invalid data arrives while `Document` is in `Draft`.",
+          text: "In `Draft`, try an empty ID and then revision 0. The first command fails before any rule runs. The second reaches the spawn producer because `BeginExport` accepts any integer, but `ExportInput` requires a positive revision.",
         },
         {
           _tag: "Table",
           headers: ["Input tried in `Draft`", "Where validation runs", "Outcome", "What changes"],
           rows: [
             [
-              '`documentId: ""`, `revision: 1`',
-              "Command encoding / admission (`BeginExport` requires `Schema.NonEmptyString`)",
-              "`MalformedEvent` on `StatechartClient` or raw engine (`SchemaError` if decoding manually before `Simulator.send`)",
+              '`documentId: ""`',
+              "At command admission, `BeginExport` requires `Schema.NonEmptyString`.",
+              "`MalformedEvent` from the client or engine. Decoding manually before `Simulator.send` gives `SchemaError`.",
               "Nothing commits. `Document` stays in `Draft` at the same `seq`.",
             ],
             [
-              '`documentId: "guide"`, `revision: 0`',
-              "Child arming inside `Exporting` (`ExportInput` requires `revision > 0`)",
+              "`revision: 0`",
+              "When arming the child, `ExportInput` requires `revision > 0`.",
               '`ChildArmingDefect` naming `site: "ExportWorker"`',
-              "The fold rolls back. `Document` stays in `Draft` at the same `seq`, and no child is born.",
+              "The step rolls back. The parent stays in `Draft` and no child is born.",
             ],
             [
-              "Calling `start(...)` on a child ID",
-              'Root identity check (`Statechart.id("child-...")`)',
+              "Using a child ID for a root",
+              'Root ID construction with `Statechart.id("child-...")`',
               "`InvalidStatechartIdentity`",
-              "Children are started only by parent `spawn(...)`, never manually.",
+              "Only the parent can start a child with `spawn(...)`.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "For comparison, a root state machine with a declared `input` checks its own birth data on `root.start(input)`. Invalid fields fail with `MalformedInput`. Repeating `start` with equal encoded input returns `AlreadyStarted`, and calling `start` again with different encoded bytes fails with `InputMismatch`. Children skip `start()` completely because the parent’s `spawn()` producer supplies and validates their input inside the parent’s entering step.",
+          text: "For a root state machine, `root.start(input)` checks the declared input and rejects invalid fields with `MalformedInput`. Repeating the call with equal encoded input returns `AlreadyStarted`, even if object keys appear in a different order. A valid call with different encoded input fails with `InputMismatch`.",
         },
         {
           _tag: "Paragraph",
-          text: "From here, see how a child’s terminal output crosses back into the parent on [Child.Done](/docs/child-charts/child-done) and [Child.Error](/docs/child-charts/child-error), how a parent sends commands to a running child on [Child mail and .send()](/docs/child-charts/child-mail-and-send), how numbered progress updates stay ordered across retries and replacement on [Child emissions](/docs/child-charts/child-emissions), or revisit when to choose `spawn()` over `invoke()` and `Component` on [Child charts and spawn](/docs/child-charts/child-charts-and-spawn).",
+          text: "Follow a worker’s result back to its parent in [Child.Done](/docs/child-charts/child-done) and [Child.Error](/docs/child-charts/child-error). For progress updates during an upload, see [Child emissions](/docs/child-charts/child-emissions). To compare a worker with an Activity or a component, revisit [Child charts and spawn](/docs/child-charts/child-charts-and-spawn).",
         },
       ],
     },

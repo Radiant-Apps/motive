@@ -100,7 +100,7 @@ export const openLab = Effect.gen(function* () {
         before._tag !== "Running"
           ? `Document is already ${before._tag}.`
           : slot
-            ? `Packet ref (rev ${packet.revision}) does not match the active ref (rev ${slot.revision}). Worker #${current!.number} keeps uploading revision ${current!.input.revision}.`
+            ? `Worker #${retired.number} was born at seq ${packet.revision}, worker #${current!.number} at seq ${slot.revision}. The new worker keeps uploading revision ${current!.input.revision}.`
             : "Document is in Draft. No ExportWorker is mounted."
     } else if (op === "handle" && retired?.child._tag === "Cancelled") {
       const reply = yield* retired.handle.send
@@ -132,11 +132,7 @@ export const openLab = Effect.gen(function* () {
         action = "UploadDocument.Done → ExportWorker.Done"
       }
     } else if (before._tag === "Running") {
-      if (op === "next" || op === "previous") {
-        draft = { ...draft, revision: Math.max(1, draft.revision + (op === "next" ? 1 : -1)) }
-      } else if (op === "guide" || op === "notes") {
-        draft = { ...draft, documentId: op }
-      } else if (op === "Start" || op === "begin" || op === "empty" || op === "zero") {
+      if (op === "Start" || op === "begin" || op === "empty" || op === "zero") {
         const input =
           op === "empty" ? { ...draft, documentId: "" } : op === "zero" ? { ...draft, revision: 0 } : draft
         action = `BeginExport { documentId: "${input.documentId}", revision: ${input.revision} }`
@@ -157,14 +153,14 @@ export const openLab = Effect.gen(function* () {
           const member = parent.children[0]!
           const handle = yield* doc.child(ExportWorker, parent)
           yield* Deferred.await(gate.entered)
-          const [, , , , , rev, ms, ord] = yield* Schema.decodeEffect(Delivery.Ref)(member.ref)
+          const [, , , , , seq, ms, ord] = yield* Schema.decodeEffect(Delivery.Ref)(member.ref)
           const worker = {
             member,
             handle,
             number: history.length + 1,
             input: inputOf(member.input),
             id: Identity.child(member),
-            coordinate: `rev ${rev} · ms ${ms} · ord ${ord} · attempt ${member.attempt}`,
+            coordinate: `seq ${seq} · ms ${ms} · ord ${ord} · attempt ${member.attempt}`,
             child: yield* handle.snapshot,
           }
           history = [...history, worker]

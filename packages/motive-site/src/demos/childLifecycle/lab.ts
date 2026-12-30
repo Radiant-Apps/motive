@@ -18,65 +18,43 @@ function parentCard(h: UI, { parent, draft, active }: Lab) {
   const terminal = parent._tag !== "Running"
   const slot = parent.children[0]
   const state = terminal ? parent._tag : parent.configuration.at(-1)
-  return h.div.class("xl-card", "xl-parent").children(
-    h.div.class("xl-line").children(h.strong("Document"), h.span("seq #" + parent.seq)),
-    h.div.class("xl-state").children(state),
-    active
-      ? [
-          revision(h, draft.documentId + " · revision", draft.revision),
-          h.div
-            .class("xl-actions")
-            .children(
-              button(h, "edit", "Edit parent → rev " + (draft.revision + 1)),
-              button(h, "cancel", "Cancel export"),
-            ),
-        ]
-      : terminal
-        ? h.div.class("xl-empty").children("Reset the lab to start a new export.")
-        : [
-            h.div.class("xl-line").children(
-              h.span("documentId"),
-              h.div
-                .class("xl-actions")
-                .attrs({ role: "group", "aria-label": "Document ID" })
-                .children(
-                  ...["guide", "notes"].map((id) =>
-                    button(h, id, id, { pressed: draft.documentId === id }),
-                  ),
-                ),
-            ),
-            h.div
-              .class("xl-line")
-              .children(
-                h.span("revision"),
-                h.div
-                  .class("xl-step")
-                  .children(
-                    button(h, "previous", "−", { disabled: draft.revision === 1 }).attr(
-                      "aria-label",
-                      "Decrease revision",
-                    ),
-                    h.strong(String(draft.revision)),
-                    button(h, "next", "+").attr("aria-label", "Increase revision"),
-                  ),
-              ),
-            h.div.class("xl-actions").children(button(h, "begin", `Start export (rev ${draft.revision})`)),
+  return h.div
+    .class("xl-card", "xl-parent")
+    .children(
+      h.div.class("xl-line").children(h.strong("Document"), h.span("seq #" + parent.seq)),
+      h.div.class("xl-state").children(state),
+      active
+        ? [
+            revision(h, draft.documentId + " · revision", draft.revision),
             h.div
               .class("xl-actions")
-              .children(button(h, "empty", "Try empty ID"), button(h, "zero", "Try revision 0")),
-          ],
-    h.div
-      .class("xl-slot")
-      .children(
-        slot
-          ? h.details.children(h.summary("ExportWorker · " + slot.status), h.code(slot.ref))
-          : h.span("ExportWorker · Unmounted"),
-        !terminal && button(h, "interrupt", "Interrupt root"),
-      ),
-  )
+              .children(
+                button(h, "edit", "Edit parent → rev " + (draft.revision + 1)),
+                button(h, "cancel", "Cancel export"),
+              ),
+          ]
+        : terminal
+          ? h.div.class("xl-empty").children("Reset the lab to start a new export.")
+          : [
+              h.div
+                .class("xl-actions")
+                .children(button(h, "begin", `Start export (rev ${draft.revision})`)),
+              h.div
+                .class("xl-actions")
+                .children(button(h, "empty", "Try empty ID"), button(h, "zero", "Try revision 0")),
+            ],
+      h.div
+        .class("xl-slot")
+        .children(
+          slot
+            ? h.details.children(h.summary("ExportWorker · " + slot.status), h.code(slot.ref))
+            : h.span("ExportWorker · Unmounted"),
+          !terminal && button(h, "interrupt", "Interrupt root"),
+        ),
+    )
 }
 
-function childCard(h: UI, { active, uploading, activity, verdict, parent }: Lab) {
+function childCard(h: UI, { active, uploading, activity, parent }: Lab) {
   if (!active || !uploading || !activity)
     return h.div
       .class("xl-card", "xl-vacant")
@@ -84,15 +62,7 @@ function childCard(h: UI, { active, uploading, activity, verdict, parent }: Lab)
         h.strong("ExportWorker"),
         h.div.class("xl-state").children("Unmounted"),
         parent._tag === "Running" &&
-          h.div
-            .class("xl-reason")
-            .children(
-              verdict.outcome === "MalformedEvent"
-                ? h.code('BeginExport.documentId ≠ ""')
-                : verdict.outcome === "ChildArmingDefect"
-                  ? h.code("ExportInput.revision > 0")
-                  : "Start an export to capture a fresh input.",
-            ),
+          h.div.class("xl-reason").children("Start an export to capture a fresh input."),
       )
   return h.div
     .class("xl-card", "xl-child")
@@ -113,13 +83,10 @@ function childCard(h: UI, { active, uploading, activity, verdict, parent }: Lab)
           revision(h, active.input.documentId + " · revision", active.input.revision),
         ),
       h.div
-        .class("xl-propagation")
+        .class("xl-activity")
         .children(
-          h.div.children(h.span("Uploading"), h.strong(uploading.documentId + " · r" + uploading.revision)),
-          h.div.children(
-            h.span("UploadDocument"),
-            h.strong(activity.documentId + " · r" + activity.revision),
-          ),
+          h.span("Activity:"),
+          h.code("UploadDocument · " + activity.documentId + " r" + activity.revision),
         ),
       h.div.class("xl-slot").children(identity(h, active), button(h, "finish", "Finish upload")),
     )

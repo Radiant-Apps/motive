@@ -18,7 +18,7 @@ it("keeps the parent edit out of the captured input, seeded state and running Ac
         expect(start.parent.seq).toBe(2)
         expect(start.active?.child._tag).toBe("Running")
         expect(start.active?.child.instanceId).toBe(start.active?.id)
-        expect(start.active?.coordinate).toBe("rev 2 · ms 1 · ord 0 · attempt 1")
+        expect(start.active?.coordinate).toBe("seq 2 · ms 1 · ord 0 · attempt 1")
         const edited = yield* run("edit")
         expect(edited.parent.seq).toBe(3)
         expect(Option.getOrThrow(edited.parent.at(Exporting)).revision).toBe(2)
@@ -56,10 +56,8 @@ it("checks the command and child input at distinct boundaries without committing
           expect(lab.parent.children).toHaveLength(0)
           expect(lab.history).toHaveLength(1)
         }
-        yield* run("notes")
-        yield* run("next")
         const replacement = yield* run("begin")
-        expect(replacement.activity).toEqual({ documentId: "notes", revision: 2 })
+        expect(replacement.activity).toEqual({ documentId: "guide", revision: 1 })
       }),
     ),
   )
@@ -76,7 +74,7 @@ it("fences any retired worker in Draft, during replacement and after root interr
         expect((yield* run("late:0")).verdict).toMatchObject({ outcome: "Stale", before: 4, after: 4 })
         const second = (yield* run("begin")).active!
         expect(second.id).not.toBe(first.id)
-        expect(second.coordinate).toBe("rev 5 · ms 1 · ord 0 · attempt 1")
+        expect(second.coordinate).toBe("seq 5 · ms 1 · ord 0 · attempt 1")
         expect(second.member.ref).not.toBe(first.member.ref)
         expect(Option.getOrThrow(second.child.at(Uploading)).revision).toBe(2)
         yield* run("cancel")

@@ -9712,6 +9712,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
         await chrome.navigate("/docs/child-charts/child-inputs-and-lifecycle")
         await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const tones = new Map<string, string>()
         const ready = async (outcome: string, text: string) => {
           await ui.wait(
             get(lab + ' [aria-busy="false"] .xl-verdict') +
@@ -9725,6 +9726,19 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           assert.equal(await ui.evaluate(get(lab + ' [role="alert"]')), null)
           assert.deepEqual(chrome.exceptions, [])
+          const group = ["Handled", "Done"].includes(outcome)
+            ? "accepted"
+            : ["MalformedEvent", "ChildArmingDefect"].includes(outcome)
+              ? "invalid"
+              : "retired"
+          const tone: string = await ui.evaluate(
+            "getComputedStyle(" +
+              get(".xl-verdict strong") +
+              ")." +
+              (forced ? "borderInlineStartStyle" : "color"),
+          )
+          if (tones.has(group)) assert.equal(tone, tones.get(group), outcome)
+          tones.set(group, tone)
         }
         const click = async (command: string, outcome: string, text: string) => {
           await press(ui, lab + ' [data-command="' + command + '"]')
@@ -9756,20 +9770,31 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), forced)
         assert.equal(await ui.evaluate(get("#beat-1") + ".parentElement.id"), "birth-input-capture")
         assert.equal(await ui.evaluate(get("#beat-2") + ".parentElement.id"), "cancellation-and-fencing")
+        assert.equal(
+          await ui.evaluate(get(".xl-row > code") + ".textContent"),
+          "seq 2 · ms 1 · ord 0 · attempt 1",
+        )
         await capture("opening", "")
         assert((await ui.rect(lab + ' [data-command="edit"]')).bottom <= height)
         await click("edit", "Handled", "seq #2 → #3")
         assert.equal(await ui.evaluate(get(".xl-parent .xl-revision strong") + ".textContent"), "2")
         assert.equal(await ui.evaluate(get(".xl-child .xl-revision strong") + ".textContent"), "1")
+        assert.equal(
+          await ui.evaluate(get(".xl-activity code") + ".textContent"),
+          "UploadDocument · guide r1",
+        )
         await capture("edited")
         await press(ui, ".xl-parent summary")
         await press(ui, ".xl-child summary")
         await capture("reference")
         await click("cancel", "Handled", "#1 · Cancelled")
+        const vacant = await ui.evaluate(get(".xl-vacant") + ".textContent")
         await capture("draft")
         await click("empty", "MalformedEvent", "seq #4 → #4")
+        assert.equal(await ui.evaluate(get(".xl-vacant") + ".textContent"), vacant)
         await capture("malformed", lab, "end")
         await click("zero", "ChildArmingDefect", "seq #4 → #4")
+        assert.equal(await ui.evaluate(get(".xl-vacant") + ".textContent"), vacant)
         await capture("arming", lab, "end")
         await click("late:0", "Stale", "No ExportWorker is mounted")
         await click("begin", "Handled", "Captured at parent #5")
@@ -9785,12 +9810,24 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("interrupt", lab, "end")
         await click("late:0", "AlreadyTerminal", "seq #3 → #3")
         await capture("terminal", lab, "end")
+        assert.equal(new Set(tones.values()).size, 3)
         await capture("birth", "#birth-input-capture")
         await press(ui, ".ms-source-fold summary")
-        await capture("source", ".ms-source-fold")
+        const uploading = '.ms-source-fold [data-line="30"] .ms-source'
+        if (width === 1440) {
+          const line = await ui.rect(uploading)
+          assert.equal(
+            line.height,
+            await ui.evaluate("parseFloat(getComputedStyle(" + get(uploading) + ").lineHeight)"),
+          )
+        }
+        await capture("source", uploading, "center")
         await press(ui, ".ms-source-fold summary")
         await capture("cancellation", "#cancellation-and-fencing")
-        await capture("identity", "#cancellation-and-fencing h3:nth-of-type(2)")
+        await capture(
+          "identity",
+          width === 1440 ? "#cancellation-and-fencing h3:nth-of-type(2)" : "#occurrence-ref",
+        )
         await capture("fence", "#cancellation-and-fencing h3:nth-of-type(3)")
         await capture("client", "#cancellation-and-fencing figure")
         await capture("validation", "#input-boundaries")

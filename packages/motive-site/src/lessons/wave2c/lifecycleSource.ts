@@ -28,7 +28,7 @@ export class ExportJob extends State.Compound<ExportJob>()("ExportJob") {
   static states = States.make(() => [Uploading, Uploaded])
 }
 
-export class Uploading extends State.Atomic<Uploading>()("Uploading", ExportInput.fields) {
+export class Uploading extends State.Atomic<Uploading>()("Uploading", ExportInput) {
   static rules = jobRules(this, ({ invoke, on }) => [
     invoke(UploadDocument, ({ state }) => ({
       documentId: state.documentId,
