@@ -307,7 +307,7 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
         },
         {
           _tag: "Paragraph",
-          text: "Unclassified resources always schedule in `fifo` order (and passing `discipline` on `provide(...)` is disallowed). To prioritize or weight traffic, declare ordered service classes from highest priority (index 0) to lowest priority (last index) with `Resource.ServiceClass.make`, then attach them with `.classify(...)`:",
+          text: "Unclassified resources always schedule in `fifo` order (and passing `discipline` on `provide(...)` is rejected). To prioritize or weight traffic, declare ordered service classes from highest priority (index 0) to lowest priority (last index) with `Resource.ServiceClass.make`, then attach them with `.classify(...)`:",
         },
         {
           _tag: "Code",

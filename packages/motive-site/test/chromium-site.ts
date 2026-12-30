@@ -9251,6 +9251,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     const pool = '[data-explorable="render-studio"]'
     const books = '[data-explorable="permit-ledger"]'
     const samples: Array<{ name: string; state: string; stats: ReturnType<typeof measure> }> = []
+    const bindings = []
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -9392,6 +9393,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await command(pool, "other", "Busy: pool paused at 0")
         await capture(pool, "paused")
         await capture("#capacity-boundary", "binding")
+        const binding = await ui.evaluate(`(() => {
+          const code = document.querySelector("#capacity-boundary > p .ms-inline-code")
+          const range = document.createRange()
+          range.selectNodeContents(code.lastChild)
+          const end = range.getBoundingClientRect()
+          range.setStart(code.nextSibling, 0)
+          range.setEnd(code.nextSibling, 1)
+          const period = range.getBoundingClientRect()
+          return {
+            punctuation: range.toString(),
+            gap: period.left - end.right,
+            sameLine: period.top < end.bottom && period.bottom > end.top,
+          }
+        })()`)
+        bindings.push({ name, ...binding })
+        assert.equal(binding.punctuation, ".")
+        assert(binding.sameLine && Math.abs(binding.gap) <= 5, name + JSON.stringify(binding))
         if (width === 1440) {
           assert.equal(
             (await ui.rect("#fail-fast-and-waiting .ms-callout")).width,
@@ -9413,6 +9431,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture(books, "queue")
         await command(books, "pause", "Paused at 0. Existing grants stay in force.")
         assert.equal(await ui.evaluate(all('.cp-row[data-state="Waiting"]') + ".length"), 16)
+        assert.deepEqual(
+          await ui.evaluate(all(books + " .cp-held") + ".map(el => el.textContent)"),
+          Array.from({ length: 4 }, () => "2 held · paused at 0"),
+        )
         await capture(books, "preserved")
         await command(books, "grow", "1/1 fence")
         await capture(books, "fence")
@@ -9455,7 +9477,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all(".cp-row") + ".length"), 20)
       }
     }
-    return { samples }
+    return { samples, bindings }
   },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'

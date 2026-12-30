@@ -18,8 +18,11 @@ export const styles = `
   #fail-fast-and-waiting td:first-child .ms-inline-code { display: inline-block; max-inline-size: 100%; }
   .ms-prose .ms-table-scroll .ms-inline-code { background: transparent; padding: 0; }
   .ms-prose { container: prose / inline-size; }
-  #capacity-boundary > p:first-of-type .ms-inline-code {
-    display: inline-block; max-inline-size: calc(100% - 1ch);
+  @container prose (width >= 34rem) {
+    #capacity-boundary > p:first-of-type .ms-inline-code { white-space: nowrap; }
+  }
+  @media (max-width: 540px) {
+    .ms-lesson-article :is(h1,h2,h3) { word-spacing: .055em; }
   }
   @container prose (width < 670px) {
     .ms-prose .ms-table-scroll table {
@@ -59,6 +62,7 @@ export const styles = `
     color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent); z-index: 1;
   }
   .cp-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 2; }
+  .cp-segments button[aria-pressed=true]:focus-visible { outline-color: light-dark(var(--ms-ink), #fff); }
   .cp-head,.cp-toolbar,.cp-actions,.cp-outcome { display: flex; align-items: center; gap: 8px; }
   .cp-head { justify-content: space-between; padding: 12px var(--pad) 4px; }
   .cp-head button { background: transparent; border-color: transparent; color: var(--ms-accent); }
@@ -92,6 +96,7 @@ export const styles = `
   .cp-outcome[data-decision=Busy] strong::before { content: "Ⅱ" / ""; }
   .cp-outcome[data-decision=ExceedsCapacity] strong::before { content: "×" / ""; }
   .cp-state,.cp-counts,.cp-held { color: var(--ms-ink-muted); font-size: 13px; }
+  .cp-held,.cp-counts { color: light-dark(var(--ms-ink-muted), color-mix(in srgb, var(--ms-ink-muted) 70%, var(--ms-ink))); }
   .cp-books { display: grid; border-top: 1px solid var(--ms-border); grid-template-columns: repeat(4,minmax(0,1fr)); }
   .cp-book { display: flex; flex-direction: column; padding-top: 14px; border-inline-start: 1px solid var(--ms-border); }
   .cp-book:first-child { border: 0; }
@@ -155,6 +160,7 @@ export const styles = `
     .cp-lab button:disabled {
       forced-color-adjust: none; color: CanvasText; background: Canvas; border: 1px dashed CanvasText;
     }
+    .cp-segments button[aria-pressed=true]:focus-visible { outline-color: Highlight; }
     .cp-meter [data-held] { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; }
     .cp-meter[data-draining] [data-held] { color: CanvasText; }
     .cp-row[data-state=Granted] strong,.cp-overtaken,.cp-grant strong,.cp-queue:has(code) strong {

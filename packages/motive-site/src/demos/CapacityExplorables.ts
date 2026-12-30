@@ -21,6 +21,10 @@ function resize(h: UI, capacity: number, labeled = false) {
     )
 }
 
+function heldLabel(held: number, capacity: number) {
+  return capacity === 0 ? held + " held · paused at 0" : held + " of " + capacity + " held"
+}
+
 function ledger(h: UI, { group, requests, held, history }: Book) {
   const { policy } = group
   const limit = policy._tag === "boundedPriority" ? policy.maximumOvertakes : undefined
@@ -35,7 +39,7 @@ function ledger(h: UI, { group, requests, held, history }: Book) {
     .attr("data-policy", policy._tag)
     .children(
       h.h4(breakIdentifier(h, policy._tag, true), label && "(" + label + ")"),
-      h.div.class("cp-held").children(held + " of " + group.capacity + " held"),
+      h.div.class("cp-held").children(heldLabel(held, group.capacity)),
       h.div.class("cp-requests").children(
         requests.map((row) => {
           const waiting = row.status === "Waiting" && row.serviceClass === "background"
@@ -160,11 +164,7 @@ export const pool = commandPanel(
             .children(
               h.div.class("cp-pool").children(
                 h.div.class("cp-budget").children(
-                  h.strong(
-                    capacity
-                      ? holder.permits + " of " + capacity + " held"
-                      : holder.permits + " held · paused at 0",
-                  ),
+                  h.strong(heldLabel(holder.permits, capacity)),
                   h.div
                     .class("cp-meter")
                     .attrs({
