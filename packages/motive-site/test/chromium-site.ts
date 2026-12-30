@@ -7787,15 +7787,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           assert.deepEqual(
             await ui.evaluate(
-              all(".qh-lab,.qh-lab button,.qh-lab dd,.ms-code-scroll") +
-                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
+              all(
+                ".qh-lab,.qh-lab button,.qh-lab dd,.ms-code-scroll,.ms-table-scroll,.ms-table-scroll td",
+              ) + ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
             ),
             [],
             name,
           )
           assert.deepEqual(
             await ui.evaluate(
-              all(".qh-lab button,.ms-prose :is(p,li) a") +
+              all(".qh-lab button,.ms-prose :is(p,li,td) a") +
                 ".filter(el=>el.offsetWidth<24 || el.offsetHeight<24).map(el=>el.textContent)",
             ),
             [],
@@ -7821,6 +7822,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 2)
         assert.equal(await ui.evaluate(all(".ms-lesson-progress,.ms-eyebrow") + ".length"), 0)
+        assert.equal(await ui.evaluate(all(".qh-expression") + ".length"), 4)
+        assert.equal(await ui.evaluate(all("#when-to-use-each-piece td a") + ".length"), 6)
+        const jump = '#query-perspective-selection a[href="#when-to-use-each-piece"]'
+        assert.equal(await ui.evaluate(all(jump) + ".length"), 1)
+        if (width === 1440)
+          assert.ok(
+            await ui.evaluate(
+              get("#query-perspective-selection figure") + ".getBoundingClientRect().bottom <= innerHeight",
+            ),
+          )
         assert.equal(await result("count"), "Some(2)")
         assert.equal(await result("firstItem"), 'Some(Some("label"))')
         if (mode !== "forced") {
@@ -7834,6 +7845,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             scale: 1,
           })
         }
+        await press(ui, jump)
+        await ui.wait('location.hash === "#when-to-use-each-piece"')
+        await capture("guides", "#when-to-use-each-piece")
         await press(ui, ".ms-source-fold summary")
         await geometry()
         await press(ui, ".ms-source-fold summary")
@@ -7862,12 +7876,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
         }
         await capture("rejected", list)
-        assert.equal(await ui.evaluate(all('.qh-discoveries [data-seen="true"]') + ".length"), 4)
         await command(list, "ReopenPacking")
         assert.equal(await result("count"), "Some(2)")
         await command(list, "Reset")
-        assert.equal(await ui.evaluate(all('.qh-discoveries [data-seen="true"]') + ".length"), 1)
         assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 2 items")')
+        assert.deepEqual(await ui.evaluate(all(".qh-station [role=tab]") + ".map(t=>t.textContent)"), [
+          "at(Atomic)",
+          "at(Compound)",
+          "Query.substate",
+          "at(Parallel)",
+          "Query.substates",
+        ])
+        assert.equal(
+          await ui.evaluate("new Set(" + all(".qh-station [role=tab]") + ".map(t=>t.offsetTop)).size"),
+          1,
+        )
         await command(station, "FinishPacking")
         assert.equal(await answer(), "None")
         await command(station, "PrintLabel")
@@ -7880,11 +7903,30 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await read(ui, ".qh-panel dd"), "StationChart.at(PackingStation).select()")
         assert.match(await answer(), /substates: \{ Picking: Picking.*Labeling: Labeling/u)
         assert.doesNotMatch(await answer(), /Ready|Printed/u)
+        assert.match(await answer(), /passes: 1.*prints: 1, voids: 0/u)
+        const focusedTabVisible = async () =>
+          assert.ok(
+            await ui.evaluate(`(() => {
+            const tab = document.activeElement.getBoundingClientRect()
+            const strip = document.activeElement.parentElement.getBoundingClientRect()
+            return tab.left >= strip.left - 1 && tab.right <= strip.right + 1
+          })()`),
+          )
+        await focusedTabVisible()
         await capture("parallel", station)
         await ui.key("End")
         assert.match(await answer(), /^Some\(\{ Picking:/u)
+        await focusedTabVisible()
         await command(station, "ReopenPacking")
+        assert.match(await answer(), /passes: 2.*prints: 1, voids: 0/u)
         await command(station, "VoidLabel")
+        assert.match(await answer(), /passes: 2.*prints: 1, voids: 1/u)
+        await press(ui, station + " [data-tab=parallel]")
+        await command(station, "FinishPacking")
+        assert.match(await answer(), /passes: 3.*prints: 1, voids: 1/u)
+        await command(station, "PrintLabel")
+        assert.match(await answer(), /passes: 3.*prints: 2, voids: 1/u)
+        await command(station, "ReopenPacking")
         await press(ui, station + " [data-tab=atomic]")
         assert.match(await answer(), /^Some\(Collecting/u)
         await geometry()

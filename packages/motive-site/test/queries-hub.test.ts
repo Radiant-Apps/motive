@@ -13,17 +13,12 @@ import {
   type Labeling,
   type PackingStation,
 } from "../src/demos/queriesHub/station.js"
-import {
-  events,
-  label,
-  listReads,
-  nonEmptySummary,
-  PackingListChart,
-  startList,
-} from "../src/lessons/wave2a/charts/queriesHub.js"
+import { events, listReads, startList } from "../src/demos/queriesHub/list.js"
+import { PackingListChart } from "../src/lessons/wave2a/charts/packing-list.js"
+import { label, readyToShip } from "../src/lessons/wave2a/charts/packing-queries.js"
 import { queries } from "../src/lessons/wave2a/queries.js"
 
-it("keeps the hub anchors, both labs and the six parts of one TypeScript module", () => {
+it("keeps the hub anchors, both labs and the overview, machine and query excerpts", () => {
   const { lesson } = queries
   expect(lesson.proseSections.filter((s) => s.heading).map((s) => s.id)).toEqual([
     "a-perspective-proves-presence",
@@ -35,9 +30,11 @@ it("keeps the hub anchors, both labs and the six parts of one TypeScript module"
     "PackingListChart",
     "PackingStationChart",
   ])
-  expect(blocks.filter((b) => b._tag === "Code").map((b) => b.filename)).toEqual(
-    Array(6).fill("queries-hub.ts"),
-  )
+  expect(blocks.filter((b) => b._tag === "Code").map((b) => b.filename)).toEqual([
+    "packing-overview.ts",
+    "packing-list.ts",
+    ...Array(4).fill("packing-queries.ts"),
+  ])
 })
 
 it("distinguishes an empty active facet, a failed guard and an exited branch", () => {
@@ -75,7 +72,7 @@ it("distinguishes an empty active facet, a failed guard and an exited branch", (
     "Collecting",
   ])
   expect(Selection.option(label, empty.snapshot)).toEqual(Option.some("order-123 · 0 items"))
-  expect(stages.map(({ snapshot }) => Option.isSome(Selection.option(nonEmptySummary, snapshot)))).toEqual([
+  expect(stages.map(({ snapshot }) => Option.isSome(Selection.option(readyToShip, snapshot)))).toEqual([
     true,
     false,
     false,
@@ -104,12 +101,27 @@ it("reads immediate regions and tracks their descendants independently", () => {
   expect(show(after.labeling)).toBe('Some(Printed({ carrier: "Ground" }))')
   expect(after.atomic).toEqual(Option.none())
   expect(show(after.child)).toBe("Some(Ready)")
-  expect(show(after.compound)).toBe('Some({ state: Picking({ picker: "Mina" }), substate: Ready })')
-  expect(show(after.parallel)).toBe(
-    'Some({ state: PackingStation({ stationId: "Bay-4" }), substates: { Picking: Picking({ picker: "Mina" }), Labeling: Labeling } })',
+  expect(show(after.compound)).toBe(
+    'Some({ state: Picking({ picker: "Mina", passes: 1 }), substate: Ready })',
   )
-  expect(after.regions).toEqual(before.regions)
   const reopened = sendStation(ready, "ReopenPacking")
   expect(stationReads(reopened).labeling).toEqual(after.labeling)
-  expect(stationReads(sendStation(reopened, "VoidLabel"))).toEqual(before)
+  const voided = sendStation(reopened, "VoidLabel")
+  expect(stationReads(voided).labeling).toEqual(before.labeling)
+  const stages = [initial, printed, ready, reopened, voided, sendStation(voided, "PrintLabel")]
+  expect(
+    stages.map((run) => {
+      const { regions, parallel } = stationReads(run)
+      const { Picking, Labeling } = Option.getOrThrow(regions)
+      expect(Option.getOrThrow(parallel).substates).toEqual({ Picking, Labeling })
+      return [Picking.passes, Labeling.prints, Labeling.voids]
+    }),
+  ).toEqual([
+    [0, 0, 0],
+    [0, 1, 0],
+    [1, 1, 0],
+    [2, 1, 0],
+    [2, 1, 1],
+    [2, 2, 1],
+  ])
 })

@@ -19,6 +19,7 @@ import ts from "typescript-ts6"
 import type { DraftCall } from "../src/lessons/charts/draft.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
+import { packingOverview } from "./packingOverview.js"
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
@@ -299,8 +300,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
-          if (filename === "queries-hub.ts" && lesson.id === "data-and-queries/queries") {
-            // Readers build one file across six consecutive snippets.
+          if (filename === "packing-queries.ts" && lesson.id === "data-and-queries/queries") {
+            // Preserve the reading order of the four excerpts from the query module.
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
             continue
           }
@@ -314,6 +315,10 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
+          if (filename === "packing-overview.ts") {
+            write(filename, packingOverview(code))
+            continue
+          }
           if (
             compiler === "typescript-ts6" &&
             /from "(?:effect[/]ui|@radiantops[/]motive-ui-effect)/u.test(code)
@@ -337,14 +342,15 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       'SignalChart.toLayer({\n  timers: { ClearanceExpiry: () => "30 seconds" },\n})',
     )
     // Check inline calls in the same scope, including the type before yielding the Effect.
-    const hub = files.get("queries-hub.ts")!
+    const hub = files.get("packing-queries.ts")!
     write(
-      "queries-hub.ts",
+      "packing-queries.ts",
       hub +
         `
 
-import type { StatechartEngine } from "@radiantops/motive"
-declare const client: Statechart.Client<typeof PackingListChart>
+import { Simulator, type StatechartEngine } from "@radiantops/motive"
+import { Effect } from "effect"
+declare const client: PackingListClient
 export const current: Effect.Effect<Option.Option<number>, StatechartEngine.SnapshotError> = client.read(count)
 export const optionalChild = Query.option(Query.substate(PackingList))
 const p = PackingListChart.at(Collecting)
@@ -549,13 +555,19 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     const select = witness.indexOf("Query.gen(", witness.indexOf("export const illegal"))
     const line = witness.slice(0, select).split("\n").length
     write("proof-error.ts", witness)
-    const hub = files.get("queries-hub.ts")!
-    const rejected = hub.replace(/^\/\/ export const (fromReady|fromRoot) = /gmu, "export const $1 = ")
+    const hub = files.get("packing-queries.ts")!
+    const rejected =
+      hub +
+      `
+import { Ready } from "./packing-list.js"
+export const fromReady = PackingListChart.at(Ready).select(summary)
+export const fromRoot = PackingListChart.at(PackingList).select(summary)
+`
     const rejectedLines = rejected
       .split("\n")
       .flatMap((text, i) => (/^export const (fromReady|fromRoot) = /u.test(text) ? [i + 1] : []))
     expect(rejectedLines).toHaveLength(2)
-    write("queries-hub.ts", rejected)
+    write("packing-queries.ts", rejected)
     const invalidAuth = validAuth.replace("{ authorize: requireMember }", "{}")
     write("deploy-auth-check.ts", invalidAuth)
     const composed = files.get("composed-query.ts")!
@@ -688,7 +700,7 @@ Statechart.make(Interlocking)`,
     for (const rejectedLine of rejectedLines)
       expectFailure(
         invalid.diagnostics,
-        "queries-hub.ts",
+        "packing-queries.ts",
         rejectedLine,
         /StrictReadMustBeProvablyActive<"Collecting", "perspective">/u,
       )

@@ -9,8 +9,24 @@ export const styles = `@layer site-components {
   .ms-lesson-prose .ms-prose > section > h3 { margin-block: 36px 12px; font-size: clamp(18px,1.5vw,21px); }
   .ms-lesson-article .ms-prose code.ms-inline-code { padding-inline: .16em; box-decoration-break: slice; font-size: .87em; }
   .ms-lesson-article .ms-prose strong code.ms-inline-code { font-weight: 650; }
-  #query-perspective-selection ol li::marker { color: var(--ms-accent); font-weight: 650; }
-  #when-to-use-each-piece li + li { margin-block-start: 1.2em; }
+  #query-perspective-selection > p:first-child { max-inline-size: 850px; }
+  #query-perspective-selection p a, #when-to-use-each-piece td a { display: inline-block; min-block-size: 24px; }
+  #when-to-use-each-piece .ms-table-scroll { max-inline-size: 850px; }
+  #when-to-use-each-piece table :is(th,td) { min-width: 0; text-wrap: pretty; overflow-wrap: normal; }
+  #when-to-use-each-piece td a { font-weight: 620; text-wrap: balance; }
+  #when-to-use-each-piece td code.ms-inline-code { white-space: nowrap; }
+  @media (width >= 560px) {
+    #when-to-use-each-piece table { width: 100%; font-size: 15px; }
+    #when-to-use-each-piece :is(th,td) { padding: 12px 8px; }
+    #when-to-use-each-piece th:first-child { width: 24%; }
+    #when-to-use-each-piece th:nth-child(2) { width: 28%; }
+  }
+  @media (width < 560px) {
+    #when-to-use-each-piece table { display: block; }
+    #when-to-use-each-piece td[data-column]::before { display: none; }
+    #when-to-use-each-piece td a { font-size: 16px; }
+    #when-to-use-each-piece td[data-column] { padding-block: 3px; }
+  }
   .ms-source-fold summary, .ms-lesson-prose .ms-copy { min-block-size: 38px; }
   .qh-lab {
     container: qh / inline-size; margin-block: 26px 32px; max-inline-size: 960px;
@@ -25,7 +41,7 @@ export const styles = `@layer site-components {
   }
   .ms-prose .qh-lab h3 { margin: 0 0 12px; font: 620 16px/1.4 var(--ms-font); }
   .qh-lab h3 code { font-size: 15px; font-weight: 625; }
-  .qh-bar,.qh-actions,.qh-choices,.qh-discoveries,.qh-region { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .qh-bar,.qh-actions,.qh-choices,.qh-region { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .qh-bar { padding: 14px var(--pad) 4px; gap: 6px 18px; }
   .qh-path, .qh-bar > strong { color: var(--ms-accent); font-size: 15px; font-weight: 620; }
   .qh-path::before, .qh-bar > strong::before {
@@ -57,6 +73,9 @@ export const styles = `@layer site-components {
   .qh-lab dl > div:first-child { padding-block-start: 0; }
   .qh-lab dl > div:last-child { padding-block-end: 0; }
   .qh-lab dt { color: var(--ms-ink-muted); }
+  .qh-results dl > div { grid-template-columns: 44% minmax(0,1fr); }
+  .qh-results dt > code:first-child { color: var(--ms-ink); font-weight: 620; font-size: 14px; }
+  .qh-results .qh-expression { display: block; font-size: 12px; }
   .ms-lesson-article .qh-lab dd { text-wrap: wrap; }
   .qh-lab dd code, .qh-proof code { font-size: 14px; }
   .qh-results dd, .qh-answer { color: var(--ms-accent); }
@@ -69,26 +88,21 @@ export const styles = `@layer site-components {
   .qh-proof[data-valid="false"] { border-color: var(--ms-error); }
   .qh-proof[data-valid="false"] strong { color: var(--ms-error); }
   .qh-proof .qh-answer { font-size: 15px; font-weight: 600; }
-  .qh-discoveries { padding: 0 var(--pad) var(--pad); }
-  .qh-discoveries span {
-    color: var(--ms-ink-muted); padding: 3px 9px; border-radius: 99px;
-    background: var(--ms-well); font-size: 12px; font-weight: 550;
-  }
-  .qh-discoveries [data-seen="true"] { color: var(--ms-ok); background: var(--ms-ok-soft); }
-  .qh-regions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 8px var(--pad) var(--pad); }
-  .qh-region { justify-content: space-between; }
-  @container qh (width >= 820px) {
-    .qh-region + .qh-region { border-inline-start: 1px solid var(--ms-hairline); padding-inline-start: 16px; }
+  .qh-regions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 8px var(--pad) var(--pad); }
+  .qh-region {
+    justify-content: space-between; padding: 10px 12px;
+    border: 1px solid var(--ms-hairline); border-radius: var(--ms-inner); background: var(--ms-well);
   }
   .qh-region > div { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
   .qh-region strong { font-weight: 650; }
   .qh-region button { min-inline-size: 16ch; }
   .qh-station .ms-tabs {
-    display: flex; flex-wrap: wrap; border: 0; border-radius: 0; margin: 0; overflow: visible;
+    display: flex; flex-wrap: nowrap; border: 0; border-radius: 0; margin: 0; overflow-x: auto;
+    scrollbar-width: thin; overscroll-behavior-inline: contain;
     border-block-start: 1px solid var(--ms-hairline);
   }
   .qh-station .ms-tabs button {
-    flex: 1 1 auto; background: transparent; border: 0; border-radius: 0; padding-inline: 8px;
+    flex: 1 0 auto; white-space: nowrap; background: transparent; border: 0; border-radius: 0; padding-inline: 8px;
     border-block-end: 3px solid transparent; font-weight: 610;
   }
   .qh-station .ms-tabs button[aria-selected="true"] {
@@ -96,12 +110,11 @@ export const styles = `@layer site-components {
   }
   .qh-station .ms-tabs button:focus-visible,.qh-panel:focus-visible { outline-offset: -4px; }
   .qh-panel { border-block-end: 0; border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
-  @container qh (width < 820px) {
+  @container qh (width < 640px) {
     .qh-regions { grid-template-columns: minmax(0,1fr); gap: 8px; }
-    .qh-results dl > div { grid-template-columns: 105px minmax(0,1fr); }
   }
   @container qh (width < 560px) {
-    .qh-actions, .qh-choices, .qh-discoveries { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .qh-actions, .qh-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .qh-lab .qh-actions button { min-inline-size: 0; margin: 0; }
     .qh-lab button { padding-inline: 5px; font-size: 12px; min-block-size: 38px; }
     .qh-bar { padding-block: 10px 0; gap: 2px 12px; }
@@ -114,12 +127,12 @@ export const styles = `@layer site-components {
     .qh-proof { margin-block-start: 10px; padding: 8px 10px; gap: 3px; }
     .qh-results, .qh-perspective { padding-block: 10px; }
     .qh-lab dl > div { grid-template-columns: minmax(0,1fr); gap: 2px; padding-block: 5px; }
-    .qh-results dl > div:nth-child(-n+2) { grid-template-columns: 10ch minmax(0,1fr); }
+    .qh-results dl > div { gap: 0; padding-block: 4px; }
+    .qh-results .qh-expression { display: inline; margin-inline-start: 10px; }
+    .qh-station .ms-tabs button { min-inline-size: calc(100% / 3); padding-inline: 4px; }
     .qh-lab dd code, .qh-proof code { font-size: 13px; }
-    .qh-discoveries span { font-size: 11.5px; padding-inline: 7px; }
-    .qh-region { gap: 4px; }
+    .qh-region { gap: 4px; padding: 6px 8px; }
     .qh-region > div { flex: 1 1 12ch; }
-    .qh-station .ms-tabs button { flex-basis: 30%; padding-inline: 2px; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .qh-lab button { transition: transform 90ms ease-out; }

@@ -15,10 +15,10 @@ import { checkSource } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
+import { packingOverview } from "./packingOverview.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
-import { sources } from "../src/lessons/wave2a/sources.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
 import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
@@ -53,7 +53,8 @@ it("derives the browser exhibits verbatim from all compiled modules", async () =
     .map((name) => {
       const text = readFileSync(join(charts, name), "utf8").trimEnd()
       const escaped = text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
-      return "  " + name.slice(0, -3) + ": `" + escaped + "`,\n"
+      const key = name.slice(0, -3)
+      return "  " + (key.includes("-") ? JSON.stringify(key) : key) + ": `" + escaped + "`,\n"
     })
   const generated =
     "// Generated from wave2a/charts. Refresh with wave2a.test.ts --update.\nexport const sources = {\n" +
@@ -519,7 +520,7 @@ it.each([
       if (result.error) throw result.error
       return { status: result.status, diagnostics: result.stdout + result.stderr }
     }
-    const files = new Set<string>()
+    const files = new Map<string, string>()
     const witnesses: Array<{
       name: string
       line: number
@@ -533,15 +534,19 @@ it.each([
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename: name } = block
-          // Lint the source module in house order. docs-compile also compiles the excerpts in reading order.
-          if (name === "queries-hub.ts" && files.has(name)) continue
-          const code = name === "queries-hub.ts" ? sources.queriesHub : block.code
-          if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
+          const partial = lesson.id === "data-and-queries/queries" && name === "packing-queries.ts"
+          if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || (files.has(name) && !partial))
             throw new Error("Invalid or duplicate prose filename " + name)
-          files.add(name)
+          const code = [files.get(name), block.code].filter(Boolean).join("\n\n")
+          files.set(name, code)
+          if (partial) checkSource(name, block.code)
+          checkSource(name, code)
+          if (name === "packing-overview.ts") {
+            write(name, packingOverview(code))
+            continue
+          }
           expect(code).toMatch(/^import /u)
           expect(code).toMatch(/^export /mu)
-          checkSource(name, code)
           write(name, code)
           const witness =
             /^\/\/ StrictReadMustBeProvablyActive<"(\w+)", "perspective">\n\/\/ export const illegal = /mu.exec(
@@ -581,7 +586,9 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(20)
+    expect(files.size).toBe(22)
+    for (const name of ["packing-list.ts", "packing-queries.ts"])
+      expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
     expect(witnesses).toHaveLength(7)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)

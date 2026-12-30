@@ -12,25 +12,43 @@ export class PackingStation extends State.Parallel<PackingStation>()("PackingSta
 }) {
   static states = States.make(() => [Picking, Labeling])
 }
-export class Picking extends State.Compound<Picking>()("Picking", { picker: Schema.String }) {
+export class Picking extends State.Compound<Picking>()("Picking", {
+  picker: Schema.String,
+  passes: Schema.Int,
+}) {
   static states = States.make(() => [Collecting, Ready])
 }
 export class Collecting extends State.Atomic<Collecting>()("Collecting", {
   items: Schema.Array(Schema.String),
 }) {
-  static rules = rules(this, ({ on }) => [on(FinishPacking, Ready)])
+  static rules = rules(this, ({ on }) => [
+    on(FinishPacking, Ready).update(Picking, ({ target }) => ({ passes: target.passes + 1 })),
+  ])
 }
 export class Ready extends State.Atomic<Ready>()("Ready") {
-  static rules = rules(this, ({ on }) => [on(ReopenPacking, Collecting, () => ({ items }))])
+  static rules = rules(this, ({ on }) => [
+    on(ReopenPacking, Collecting, () => ({ items })).update(Picking, ({ target }) => ({
+      passes: target.passes + 1,
+    })),
+  ])
 }
-export class Labeling extends State.Compound<Labeling>()("Labeling") {
+export class Labeling extends State.Compound<Labeling>()("Labeling", {
+  prints: Schema.Int,
+  voids: Schema.Int,
+}) {
   static states = States.make(() => [Unlabeled, Printed])
 }
 class Unlabeled extends State.Atomic<Unlabeled>()("Unlabeled") {
-  static rules = rules(this, ({ on }) => [on(PrintLabel, Printed, () => ({ carrier: "Ground" }))])
+  static rules = rules(this, ({ on }) => [
+    on(PrintLabel, Printed, () => ({ carrier: "Ground" })).update(Labeling, ({ target }) => ({
+      prints: target.prints + 1,
+    })),
+  ])
 }
 class Printed extends State.Atomic<Printed>()("Printed", { carrier: Schema.String }) {
-  static rules = rules(this, ({ on }) => [on(VoidLabel, Unlabeled)])
+  static rules = rules(this, ({ on }) => [
+    on(VoidLabel, Unlabeled).update(Labeling, ({ target }) => ({ voids: target.voids + 1 })),
+  ])
 }
 
 const items = ["label", "seal"]
@@ -39,8 +57,9 @@ export const StationChart = Statechart.make(PackingStation, {
   input: Schema.Struct({ stationId: Schema.String }),
   init: ({ input }) => [
     new PackingStation(input),
-    new Picking({ picker: "Mina" }),
+    new Picking({ picker: "Mina", passes: 0 }),
     new Collecting({ items }),
+    new Labeling({ prints: 0, voids: 0 }),
   ],
 })
 
@@ -55,24 +74,24 @@ export const shapeIds = ["atomic", "compound", "child", "parallel", "regions"] a
 export type Shape = (typeof shapeIds)[number]
 const regionType = "{ readonly Picking: Picking; readonly Labeling: Labeling }"
 export const shapes = {
-  atomic: ["Atomic", "StationChart.at(Collecting).select()", "Option<Collecting>"],
+  atomic: ["at(Atomic)", "StationChart.at(Collecting).select()", "Option<Collecting>"],
   compound: [
-    "Compound",
+    "at(Compound)",
     "StationChart.at(Picking).select()",
     "Option<{ readonly state: Picking; readonly substate: Collecting | Ready }>",
   ],
   child: [
-    "substate",
+    "Query.substate",
     "StationChart.at(Picking).select(Query.substate(Picking))",
     "Option<Collecting | Ready>",
   ],
   parallel: [
-    "Parallel",
+    "at(Parallel)",
     "StationChart.at(PackingStation).select()",
     "Option<{ readonly state: PackingStation; readonly substates: " + regionType + " }>",
   ],
   regions: [
-    "substates",
+    "Query.substates",
     "StationChart.at(PackingStation).select(Query.substates(PackingStation))",
     "Option<" + regionType + ">",
   ],

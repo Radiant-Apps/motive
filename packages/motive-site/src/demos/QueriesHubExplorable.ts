@@ -4,13 +4,8 @@ import { Html, HtmlHead } from "effect/ui/html"
 import { breakLongIdentifier, type SiteView } from "../components/Html.js"
 import { tabList } from "../components/Tabs.js"
 import type { Explorable } from "../contracts.js"
-import {
-  events,
-  label,
-  listReads,
-  nonEmptySummary,
-  startList,
-} from "../lessons/wave2a/charts/queriesHub.js"
+import { label, readyToShip } from "../lessons/wave2a/charts/packing-queries.js"
+import { events, listReads, startList } from "./queriesHub/list.js"
 import {
   sendStation,
   shapeIds,
@@ -38,7 +33,12 @@ export function show(value: unknown, tagsOnly = false): string {
 }
 
 const anchors = ["Collecting", "when", "PackingList", "Ready"] as const
-const discoveries = ["Active with items", "Active but empty", "Inactive anchor", "Rejected anchor"] as const
+const expressions = {
+  count: "at(Collecting).select(itemCount)",
+  firstItem: "at(Collecting) → Option.fromUndefinedOr(items[0])",
+  orderStatus: "at(PackingList) → Query.option(Collecting)",
+  root: "at(PackingList).select()",
+} as const
 type Anchor = (typeof anchors)[number]
 const ListMessage = Schema.Union([
   Schema.TaggedStruct("Anchor", { anchor: Schema.Literals(anchors) }),
@@ -49,25 +49,16 @@ const ListMessage = Schema.Union([
 ])
 type ListUI = SiteView<typeof ListMessage.Type>
 
-function activity(count: Option.Option<number>) {
-  return Option.isNone(count)
-    ? "Inactive anchor"
-    : count.value === 0
-      ? "Active but empty"
-      : "Active with items"
-}
 class ListCursor extends Schema.Class<ListCursor, { readonly brand: unique symbol }>("PackingListCursor")(
   {},
 ) {
   run = startList()
   anchor: Anchor = "Collecting"
-  readonly seen = new Set<(typeof discoveries)[number]>([activity(listReads(this.run).count)])
 }
 
 function perspective(h: ListUI, { anchor, run }: ListCursor) {
-  const call =
-    anchor === "when" ? "when(Guard.and(Guard.active(Collecting), hasItems))" : "at(" + anchor + ")"
-  const selection = anchor === "Collecting" ? label : anchor === "when" ? nonEmptySummary : undefined
+  const call = anchor === "when" ? "when(collectingWithItems)" : "at(" + anchor + ")"
+  const selection = anchor === "Collecting" ? label : anchor === "when" ? readyToShip : undefined
   return h.div.class("qh-perspective").children(
     h.h3("Try anchoring ", h.code("summary"), " somewhere else"),
     h.div
@@ -119,12 +110,9 @@ const ListPanel = Html.component({
         return { cursor: new ListCursor(), revision: revision + 1 }
       case "Event":
         cursor.run = Result.getOrThrow(cursor.run.send(events[message.name]))
-        cursor.seen.add(activity(listReads(cursor.run).count))
         break
       case "Anchor":
         cursor.anchor = message.anchor
-        if (message.anchor === "Ready" || message.anchor === "PackingList")
-          cursor.seen.add("Rejected anchor")
         break
     }
     return { cursor, revision: revision + 1 }
@@ -139,7 +127,7 @@ const ListPanel = Html.component({
         .attrs({ type: "button", "data-command": name })
         .disabled(disabled)
         .on("click", { _tag: "Event", name })
-        .children(name === "AddItem" ? 'AddItem ("tape")' : name)
+        .children(name === "AddItem" ? 'AddItem("tape")' : name)
     return h.div
       .class("qh-lab")
       .attrs({ role: "group", "aria-label": "PackingListChart", "data-explorable": "packing-list-queries" })
@@ -168,27 +156,17 @@ const ListPanel = Html.component({
           .children(
             h.h3(h.code("Selection.option")),
             h.dl.children(
-              Object.entries(reads).map(([key, option]) =>
+              (Object.keys(expressions) as Array<keyof typeof expressions>).map((key) =>
                 h.div
                   .key(key)
                   .children(
-                    h.dt(h.code(key)),
-                    h.dd.attr("data-read", key).children(h.code(show(option, key === "root"))),
+                    h.dt(h.code(key), h.code.class("qh-expression").children(expressions[key])),
+                    h.dd.attr("data-read", key).children(h.code(show(reads[key], key === "root"))),
                   ),
               ),
             ),
           ),
         perspective(h, cursor),
-        h.div
-          .class("qh-discoveries")
-          .attrs({ role: "group", "aria-label": "Discoveries" })
-          .children(
-            discoveries.map((name) =>
-              h.span
-                .attr("data-seen", String(cursor.seen.has(name)))
-                .children(cursor.seen.has(name) ? "✓ " : "○ ", name),
-            ),
-          ),
       )
   },
 })
@@ -301,13 +279,13 @@ export const packingListLab: Explorable = {
   _tag: "Explorable",
   title: "PackingListChart",
   outcome:
-    "Collecting is active with items: [] -> Selection.option(count, snapshot) returns Some(0). Collecting has exited (Ready is active) -> both return None.",
+    "Collecting is active with items: [] → Selection.option(count, snapshot) returns Some(0). Collecting has exited (Ready is active) → both return None.",
   render: (h, key) => ListPanel(h, { key, props: {} }),
 }
 export const stationLab: Explorable = {
   _tag: "Explorable",
   title: "PackingStationChart",
   outcome:
-    "StationChart.at(PackingStation).select() returns { state: PackingStation, substates: { Picking, Labeling } }, the same shape as Query.parallel(PackingStation).",
+    "StationChart.at(PackingStation).select() produces a Selection that reads { state: PackingStation, substates: { Picking, Labeling } }, the same shape as Query.parallel(PackingStation).",
   render: (h, key) => StationPanel(h, { key, props: {} }),
 }
