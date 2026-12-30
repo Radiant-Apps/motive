@@ -166,7 +166,11 @@ export function buildSearchIndex(catalog: SiteCatalog): SearchIndex {
   }
   function sections(href: string, context: string, entries: readonly DocSection[]) {
     for (const section of entries) {
-      const url = href + "#" + encodeURIComponent(section.id)
+      const anchor =
+        href === "/docs/resource-boundaries/scoped-acquisition-and-release"
+          ? (section.headingAlias ?? section.id)
+          : section.id
+      const url = href + "#" + encodeURIComponent(anchor)
       const code = section.blocks.flatMap((block) => (block._tag === "Code" ? [block.code] : []))
       add(
         {

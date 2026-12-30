@@ -1419,10 +1419,11 @@ async function visual(
   else if (capturePrefix === "docs-atomic-states") await checkAtomicLabs(ui)
   else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
   else if (capturePrefix === "docs-guards") await checkGuardLabs(ui)
+  else if (capturePrefix === "docs-resources") await ui.rect('[data-explorable="DraftGrants"]')
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
-  if (width >= 1280 && ["docs-crash-course", "docs-resources"].includes(capturePrefix ?? "")) {
+  if (width >= 1280 && capturePrefix === "docs-crash-course") {
     await ui.soon(async () => {
       const zoom = await ui.evaluate(get(".ms-lesson-drawing [data-camera]") + ".getScreenCTM().a")
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
@@ -2849,7 +2850,7 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/state-modeling/atomic-states", ["atomic-states", 0]],
   ["/docs/events-and-transitions/guards", ["guards", 0]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
-  ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
+  ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 0]],
   ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
   ["/docs/data-and-queries/query-option", ["queries", 0]],
   ["/docs/deployment/overview", ["deployment", 0]],
@@ -4701,56 +4702,41 @@ async function checkLessonHistory(ui: UI, chrome: Chrome) {
 async function checkRead(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "dark")
   await chrome.navigate("/docs/resource-boundaries/scoped-acquisition-and-release#beat-2")
-  await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-2"')
   await ui.wait(get("#beat-2") + ".getBoundingClientRect().top <= Math.min(240, innerHeight * 0.27)")
-  await ui.frames()
-  await ui.click(".ms-lesson-tabs button:last-child")
-  const rows = () =>
-    ui.evaluate(
-      "Object.fromEntries(" +
-        all(".ms-lesson-evidence dt") +
-        ".map(dt => [dt.textContent,dt.nextElementSibling.textContent]))",
-    )
-  const results: Record<string, { live: Record<string, string>; done: Record<string, string> }> = {}
-  for (const [id, exit, disposition] of [
-    ["cancel", "Interrupted", "Cancelled"],
-    ["resolve", "Success", "Succeeded"],
-  ] as const) {
-    await ui.soon(async () => {
-      assert(await ui.evaluate(get('[data-action="cancel"]') + ".disabled"))
+  await ui.wait(all(".ms-prose td code") + ".every(el => el.getClientRects().length === 1)")
+  const grant = '[data-explorable="DraftGrants"]'
+  const desk = '[data-explorable="DraftPublication"]'
+  const step = async (lab: string, id: string, expected: string) => {
+    await ui.click(lab + ' [data-command="' + id + '"]')
+    return ui.soon(async () => {
+      const text = await read(ui, lab + " .sd-result")
+      assert(text.includes(expected), text)
+      return text
     })
-    await ui.click('[data-action="start"]')
-    const live = await ui.soon(async () => {
-      const live = await rows()
-      assert.equal(live["Local handle"], "Acquired")
-      assert.equal(live["Durable grant"], "Open")
-      assert.equal(live["Provider calls"], "acquire")
-      assert.equal(live["Grant commit"], "Pending")
-      assert.equal(live["Local releases"], "0")
-      return live
-    })
-    if (id === "cancel") await photo(ui, "resources-in-flight")
-    await ui.click('[data-action="' + id + '"]')
-    const done = await ui.soon(async () => {
-      const done = await rows()
-      assert.equal(done["Local handle"], "Released")
-      assert.equal(done["Durable grant"], "Closed")
-      assert.equal(done["Release exit"], exit)
-      assert.equal(done["Grant commit"], "#2 · " + disposition)
-      assert.equal(
-        done["Provider calls"],
-        "acquire → release (15 characters) → releaseGrant (" + disposition + ")",
-      )
-      assert.equal(
-        await ui.evaluate(get('[data-exercise-beat="beat-2"]') + ".dataset.passed"),
-        String(id === "cancel"),
-      )
-      return done
-    })
-    if (id === "cancel") await photo(ui, "resources-cancelled")
-    results[id] = { live, done }
-    await ui.click(".ms-lesson .ms-reset")
   }
+  const results: Record<string, string> = {}
+  for (const [id, expected] of [
+    ["cancel", "Cancelled"],
+    ["complete", "Succeeded"],
+    ["crash", "Lost on crash"],
+  ] as const) {
+    await step(grant, "acquire", "Acquired")
+    if (id === "cancel") await photo(ui, "resources-in-flight")
+    const result = await step(grant, id, expected)
+    results[id] = result
+    if (id === "cancel") await photo(ui, "resources-cancelled")
+    assert(!result.includes("Running"))
+    await step(grant, "replay", "duplicate ignored")
+    await step(grant, "reset", "Absent")
+  }
+  const missing = await step(grant, "missing", "Unavailable")
+  assert(!missing.includes("Running"))
+  results.missing = missing
+  await step(grant, "replay", "duplicate ignored")
+  results.abandon = await step(desk, "stage", "abandon")
+  results.reject = await step(desk, "reject", "Blocked")
+  results.publish = await step(desk, "publish", "Erased by Acknowledge")
+  results.stale = await step(desk, "stale", "older write ignored")
   return results
 }
 
@@ -4758,16 +4744,8 @@ async function checkCouncil(ui: UI, chrome: Chrome) {
   await ui.viewport(1280, 800, "light")
   await chrome.navigate("/docs/resource-boundaries/scoped-acquisition-and-release")
   await ui.frames()
-  await ui.wait('!!document.querySelector(".ms-lesson-drawing svg[data-motive-diagram]")')
+  await ui.rect('[data-explorable="DraftGrants"]')
   await ui.capture("resource-preview")
-  await ui.soon(async () => {
-    const preview = await ui.rect(".ms-lesson-preview .ms-code-line:nth-child(4)")
-    assert(preview.bottom <= 800, "fourth line ends at " + preview.bottom)
-    const chart = await ui.evaluate(
-      'getComputedStyle(document.querySelector(".ms-lesson-stage-head .ms-file")).borderInlineStartWidth',
-    )
-    assert.equal(chart, "1px")
-  })
   const rail = ".ms-lesson-sidebar"
   for (const id of [
     "actions/entry",
@@ -4908,6 +4886,28 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       }
       continue
     }
+    if (name === "resources") {
+      await cover(ui, name)
+      // Keep the overflow-readout checks on a stepped lesson with ten readings.
+      for (const [width, height] of [
+        [390, 844],
+        [320, 700],
+      ] as const)
+        for (const input of ["tap", "Enter", "Space"])
+          mobileEvidence.push(
+            await checkMobileEvidence(
+              ui,
+              chrome,
+              "/docs/multiplicity/keys-and-incarnation-identity",
+              "keys",
+              width,
+              height,
+              input,
+            ),
+          )
+      await ui.viewport(1440, 900, "dark")
+      continue
+    }
     if (name === "atomic-states") {
       await checkAtomicLabs(ui)
       await cover(ui, name)
@@ -4944,16 +4944,6 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       await ui.viewport(1440, 900, "dark")
     }
     await cover(ui, name)
-    if (name === "resources") {
-      for (const [width, height] of [
-        [390, 844],
-        [320, 700],
-      ] as const) {
-        for (const input of ["tap", "Enter", "Space"])
-          mobileEvidence.push(await checkMobileEvidence(ui, chrome, path, name, width, height, input))
-      }
-      await ui.viewport(1440, 900, "dark")
-    }
     if (name === "persistence") {
       await ui.evaluate(get("[data-next]") + ".focus()")
       await ui.key("ArrowRight")

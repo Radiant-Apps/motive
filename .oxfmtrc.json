@@ -11,7 +11,10 @@
       "options": { "printWidth": 86 }
     },
     {
-      "files": ["packages/motive-site/src/lessons/wave2d/charts/overview01.ts"],
+      "files": [
+        "packages/motive-site/src/lessons/wave2d/charts/overview01.ts",
+        "packages/motive-site/src/lessons/charts/draftProvider.ts"
+      ],
       "options": { "printWidth": 84 }
     },
     {

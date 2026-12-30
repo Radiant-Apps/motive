@@ -43,7 +43,7 @@ import { buildSearchIndex, plainText } from "../src/search/index.js"
 import { generateLlmsTxt } from "../src/llms/generate.js"
 import { DocsPage } from "../src/pages/DocsPage.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
-import * as draft from "../src/lessons/charts/draft.js"
+import { Grants } from "../src/demos/scopedDraft/grants.js"
 import { siteTokens } from "../src/theme/index.js"
 
 const root = join(import.meta.dirname, "../src/lessons")
@@ -579,63 +579,6 @@ it("keeps the payment experiments and their Playground source together without a
   )
 })
 
-it("runs both release hooks, skips local release when acquire fails and publishes both output channels", () => {
-  expect(resources.boundaryCards?.[0]?.columns).toHaveLength(2)
-  const run = runtime(resources, 2)
-  expect(read(run.snapshot(), "DraftFile key")).toBe("draft-42")
-  expect(read(run.snapshot(), "chart.resourceRequirements")).toBe("0")
-  const initial = run.snapshot()
-  expect(run.dispatch("cancel")).toBe(initial)
-  expect(run.dispatch("resolve")).toBe(initial)
-  const acquired = run.dispatch("start")
-  expect(acquired.seq).toBe(initial.seq)
-  expect(acquired.activePaths).toContain("Reading")
-  expect(read(acquired, "Provider calls")).toBe("acquire")
-  expect(read(acquired, "Local handle")).toBe("Acquired")
-  expect(read(acquired, "Durable grant")).toBe("Open")
-  expect(read(acquired, "Local releases")).toBe("0")
-  expect(read(acquired, "Grant commit")).toBe("Pending")
-  expect(run.dispatch("missing")).toBe(acquired)
-  expect(run.dispatch("start")).toBe(acquired)
-  const success = run.dispatch("resolve")
-  expect(read(success, "Release exit")).toBe("Success")
-  expect(read(success, "Grant commit")).toBe("#2 · Succeeded")
-  expect(read(success, "Provider calls")).toBe(
-    "acquire → release (15 characters) → releaseGrant (Succeeded)",
-  )
-  expect(read(success, "snapshot.at(Counted)")).toBe("15")
-  run.reset()
-  expect(run.dispatch("start")).toEqual(acquired)
-  const interrupted = run.dispatch("cancel")
-  expect(interrupted.activePaths).toContain("Closed")
-  expect(read(interrupted, "Local handle")).toBe("Released")
-  expect(read(interrupted, "Release exit")).toBe("Interrupted")
-  expect(read(interrupted, "Durable grant")).toBe("Closed")
-  expect(read(interrupted, "Grant commit")).toBe("#2 · Cancelled")
-  expect(run.dispatch("resolve")).toBe(interrupted)
-  expect(read(interrupted, "Local releases")).toBe("1")
-  expect(read(interrupted, "releaseGrant disposition")).toBe("Cancelled")
-  expect(read(interrupted, "Provider calls")).toBe(
-    "acquire → release (15 characters) → releaseGrant (Cancelled)",
-  )
-  run.reset()
-  run.dispatch("start")
-  expect(run.reset()).toEqual(initial)
-  const missing = run.dispatch("missing")
-  expect(read(missing, "Release exit")).toBe("None")
-  expect(read(missing, "Grant commit")).toBe("#2 · Failed")
-  expect(read(missing, "Provider calls")).toBe("acquire → releaseGrant (Failed)")
-  expect(read(missing, "Local releases")).toBe("0")
-  for (const [outcome, key] of [
-    ["success", "revision-1"],
-    ["error", "refusal-1"],
-  ] as const) {
-    const published = runtime(resources, 3).dispatch(outcome)
-    expect(read(published, "Revision.key")).toBe(key)
-    expect(read(published, "Publication confirmations")).toBe("1")
-  }
-})
-
 it("forks the surviving approval checkpoint on each side of the commit", () => {
   expect(persistence.boundaryCards?.[0]?.columns).toHaveLength(3)
   const run = runtime(persistence, 1)
@@ -742,7 +685,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
       ],
     ],
     [checkout, [["reenter"], ["501"]]],
-    [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
     [
       lesson("run-and-observe/model-checking"),
@@ -940,35 +882,64 @@ it("hydrates the Introduction, reports real receipts and closes the active engin
   expect(dispose.mock.calls[0]![0].scope.state._tag).toBe("Closed")
 })
 
-it("closes an acquired draft once on reset or lesson unmount, never on beat navigation", async () => {
-  const { click, selected, get, close } = await mount(resources)
-  const calls: draft.DraftCall[] = []
-  const hooks = draft.draftHooks
-  vi.spyOn(draft, "draftHooks").mockImplementation((files, record) =>
-    hooks(files, (call) => {
-      calls.push(call)
-      record(call)
-    }),
-  )
-  const start = '[data-action="start"]'
-  const pending = () => get(".ms-lesson-readouts").textContent?.includes("Acquired")
+it("keeps the published draft links and highlights the hooks behind each publication decision", async () => {
+  const { host, get, click } = await mount(resources)
+  expect(host.querySelector("article :is(.ms-eyebrow,.ms-lesson,.ms-exercises)")).toBeNull()
+  const prose = get(".ms-prose").cloneNode(true) as HTMLElement
+  for (const node of prose.querySelectorAll("pre,code")) node.remove()
+  expect(prose.textContent).not.toMatch(/statechart|\u2014/iu)
+  for (const id of [
+    "recovering-a-grant",
+    "when-a-resource-belongs-in-the-chart",
+    "publication-and-erasure",
+    "retrying-a-delivery",
+    "admission-fairness-and-attenuation",
+    "requesting-a-draft-by-key #beat-1",
+    "two-lifetimes-per-attempt #beat-2",
+    "staging-outputs-on-success-and-error #beat-3",
+  ])
+    expect(host.querySelectorAll("#" + id)).toHaveLength(1)
+  expect(get('.ms-code-scroll[aria-label="draftReview.ts"]').closest("details")).toBeNull()
+  const lab = '[data-explorable="DraftPublication"] '
+  const labels = () => Array.from(host.querySelectorAll(lab + "dt"), (dt) => dt.textContent)
+  const initialLabels = labels()
+  expect(initialLabels).toEqual(expect.arrayContaining(["latestKey", "rejectionKey"]))
+  const highlights = () =>
+    Array.from(host.querySelectorAll(lab + '[data-active="true"] code'), (line) => line.textContent).join(
+      " ",
+    )
+  for (const [id, expected, cell] of [
+    ["stage", /prepare:.*abandon:/u, "None"],
+    ["reject", /prepare:.*settle:.*orderedSettlement.*PublishDraft.Error/u, "Rejected · order 1"],
+    [
+      "publish",
+      /prepare:.*settle:.*orderedSettlement.*PublishDraft.Done.*\.acknowledge/u,
+      "Published · order 2",
+    ],
+    ["stale", /^settle:.*orderedSettlement/u, "Published · order 2"],
+  ] as const) {
+    click(lab + '[data-command="' + id + '"]')
+    await expect.poll(highlights).toMatch(expected)
+    expect(highlights()).not.toContain("=> ({")
+    expect(labels()).toEqual(initialLabels)
+    expect(get(lab + ".sd-result").textContent).toContain(cell)
+  }
+})
+
+it("closes an acquired draft once on reset or unmount", async () => {
+  const dispose = vi.spyOn(Grants.prototype, "dispose")
+  const disposed = () =>
+    dispose.mock.instances.find((instance): instance is Grants => instance instanceof Grants)
+  const { click, get, close } = await mount(resources)
+  const lab = '[data-explorable="DraftGrants"] '
   for (const end of ["reset", "unmount"]) {
-    click(start)
-    await expect.poll(pending).toBe(true)
-    click("[data-next]")
-    await expect.poll(selected).toBe("beat-2")
-    click("[data-prev]")
-    await expect.poll(pending).toBe(true)
-    expect(calls).toEqual([{ _tag: "acquire" }])
-    if (end === "reset") click(".ms-lesson .ms-reset")
+    click(lab + '[data-command="acquire"]')
+    await expect.poll(() => get(lab + ".sd-result").textContent).toContain("Acquired")
+    if (end === "reset") click(lab + '[data-command="reset"]')
     else await close()
-    await expect.poll(() => calls.length).toBe(3)
-    expect(calls).toMatchObject([
-      { _tag: "acquire" },
-      { _tag: "release", exit: "Interrupted" },
-      { _tag: "releaseGrant", disposition: "Cancelled", commit: { seq: 2 } },
-    ])
-    calls.length = 0
+    await expect.poll(() => disposed()?.provider.exits).toEqual(["Interrupted"])
+    expect(disposed()?.release?.disposition).toBe("Cancelled")
+    dispose.mockClear()
   }
 })
 

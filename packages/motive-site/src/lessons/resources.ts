@@ -1,516 +1,366 @@
-import { Simulator } from "@radiantops/motive"
-import { ResourceProtocol } from "@radiantops/motive/driver"
-import { Cause, Deferred, Effect, Exit, Fiber, Option, Result, Schema } from "effect"
-import { defineLesson, demonstration, excerpt } from "./authoring.js"
-import { Cancel, Counted, ReadDraft, chart, count, draftHooks, type DraftCall } from "./charts/draft.js"
-import { Publish, Revision, RevisionChart } from "./charts/publication.js"
-import { action, evidence, experiment, readout, valueOf } from "./runtime.js"
+import type { DocBlock, PlaygroundExample } from "../contracts.js"
+import { grants, publication } from "../demos/scopedDraft/panels.js"
+import { playgroundSummary } from "../playground/PlaygroundExamples.js"
+import { defineLesson } from "./authoring.js"
+import { chart } from "./charts/draft.js"
+import { RevisionChart } from "./charts/publication.js"
 import { sources } from "./sources/resources.js"
 
-interface Reading {
-  readonly run: Simulator.Simulator<typeof chart>
-  readonly calls: readonly DraftCall[]
-  readonly finish?: (cancel: boolean) => Reading
-}
+const paragraph = (text: string): DocBlock => ({ _tag: "Paragraph", text })
+const code = (filename: string, code: string, foldLabel: string): DocBlock => ({
+  _tag: "Code",
+  language: "ts",
+  filename,
+  code,
+  foldLabel,
+  expand: filename === "draftReview.ts",
+})
+const list = (items: [string, string][], ordered = false): DocBlock => ({
+  _tag: "List",
+  ordered,
+  items: items.map(([lead, detail]) => ({ lead, detail })),
+})
+const table = (headers: string[], rows: string[][]): DocBlock => ({ _tag: "Table", headers, rows })
 
-function describe(call: DraftCall) {
-  switch (call._tag) {
-    case "acquire":
-      return call._tag
-    case "release":
-      return `release (${call.characters} characters)`
-    case "releaseGrant":
-      return `releaseGrant (${call.disposition})`
-  }
-}
-
-// A Simulator plans work but never calls a provider. Exercise the actual local
-// hooks against its claim, then apply the Release intent from its decision.
-function read({ run, finish }: Reading, id: string): Reading {
-  if (finish) return finish(id === "cancel")
-  const claim = run.snapshot.activities[0]?.claims?.[0]
-  const provider = claim && run.snapshot.facets.providers[claim.provider]
-  if (!claim || !provider) throw new Error("No draft grant")
-  const request = {
-    ...ResourceProtocol.acquisition(provider, claim),
-    provenance: { _tag: "ExternalAdmission" as const, admissionId: claim.owner },
-    key: Schema.decodeUnknownSync(Schema.NonEmptyString)(claim.key),
-    profile: undefined,
-  }
-  const calls: DraftCall[] = []
-  const files = new Map<string, string>()
-  if (id !== "missing") files.set("draft-42", "One short draft")
-  const hooks = draftHooks(files, (call) => calls.push(call))
-  // Only the learner can resume the handler. The value stays inside the
-  // acquired scope while the simulator still owns the admitted grant.
-  const resume = Deferred.makeUnsafe<void>()
-  const fiber = Effect.runFork(
-    Effect.acquireUseRelease(
-      hooks.acquire(request),
-      (value) => Effect.andThen(Deferred.await(resume), () => count(value)),
-      (value, exit) => hooks.release({ ...request, value, exit }),
-    ),
-  )
-  const settle = (cancel: boolean): Reading => {
-    const cancelled = cancel ? run.send(Cancel.make({})) : undefined
-    if (cancelled) Effect.runSync(Fiber.interrupt(fiber))
-    else Effect.runSync(Deferred.succeed(resume, undefined))
-    const result = Effect.runSync(Fiber.await(fiber))
-    const operation =
-      cancelled ??
-      (Exit.isSuccess(result)
-        ? run.resolve<typeof ReadDraft>(ReadDraft, result.value)
-        : run.reject<typeof ReadDraft>(ReadDraft, result.cause))
-    const next = Result.getOrThrow(operation)
-    const decision = next.trace.at(-1)?.step
-    if (!decision?.committed) throw new Error("Expected a committed draft outcome")
-    for (const [index, intent] of decision.plan.entries()) {
-      if (intent._tag !== "Release" || intent.acquisition.grant.id !== claim.grant.id) continue
-      Effect.runSync(
-        hooks.releaseGrant({
-          ...request,
-          disposition: intent.disposition,
-          commit: ResourceProtocol.commit(next.snapshot, next.snapshot.seq, index),
-        }),
-      )
-    }
-    return { run: next, calls }
-  }
-  return fiber.pollUnsafe() ? settle(false) : { run, calls, finish: settle }
-}
-
-const readRuntime = experiment<Reading>(
-  () => ({ run: Effect.runSync(Simulator.make(chart)), calls: [] }),
-  ({ run, calls, finish }) => {
-    const claim = run.snapshot.activities[0]?.claims?.[0]
-    const release = run.trace.at(-1)?.step?.plan.find((item) => item._tag === "Release")
-    const grant = calls.find((call) => call._tag === "releaseGrant")
-    const local = calls.find((call) => call._tag === "release")
-    const active = !!finish
-    return evidence(
-      run,
-      [
-        active
-          ? action("resolve", "Complete read", "resolve")
-          : action("start", "Start read", "send", !!claim),
-        action("cancel", "Cancel read", "send", active),
-        action("missing", "Missing file", "reject", !!claim && !active),
-      ],
-      [
-        readout(
-          "DraftFile key",
-          Schema.decodeUnknownSync(Schema.NonEmptyString)(claim?.key ?? release?.acquisition.key ?? "None"),
-        ),
-        readout(
-          "Local handle",
-          active ? "Acquired" : local ? "Released" : "Absent",
-          active ? "active" : "neutral",
-        ),
-        readout("Durable grant", grant ? "Closed" : "Open"),
-        readout("Release exit", local?.exit ?? "None"),
-        readout("Grant commit", grant ? "#" + grant.commit.seq + " · " + grant.disposition : "Pending"),
-        readout("Provider calls", calls.map(describe).join(" → ") || "Awaiting read"),
-        readout("Local releases", local ? 1 : 0),
-        readout("releaseGrant disposition", grant?.disposition ?? "Pending"),
-        readout("chart.resourceRequirements", chart.resourceRequirements.length, "ok"),
-        readout(
-          "snapshot.at(Counted)",
-          Option.match(run.snapshot.at(Counted), {
-            onNone: () => "None",
-            onSome: (state) => String(state.value),
-          }),
-        ),
-      ],
-      { resolve: "ReadDraft.Done", reject: "ReadDraft.Error" },
-    )
-  },
-  read,
-  ({ finish }) => finish?.(true),
-)
-
-function publish(run: Simulator.Simulator<typeof RevisionChart>, id: string) {
-  const op =
-    id === "success"
-      ? run.resolve(Publish, { document: "revision-1" })
-      : run.reject(Publish, Cause.fail({ rejection: "refusal-1" }))
-  return Result.getOrThrow(op)
-}
-
-const publishRuntime = experiment(
-  () => Effect.runSync(Simulator.make(RevisionChart)),
-  (run) => {
-    const active = run.snapshot.activities.some((a) => a.status === "Running")
-    const revision = Option.getOrThrow(run.snapshot.at(Revision))
-    return evidence(
-      run,
-      [
-        action("success", "Publish revision", "resolve", active),
-        action("error", "Publish rejection", "reject", active),
-      ],
-      [
-        readout("Revision.key", revision.key ?? "None", revision.key ? "ok" : "neutral"),
-        readout("Publication confirmations", run.trace.filter((t) => t.op === "Published").length),
-      ],
-      { resolve: "Publish.Done", reject: "Publish.Error" },
-    )
-  },
-  publish,
-)
-
-const draft = { ...demonstration(chart, readRuntime), program: sources.draft }
-export const resources = defineLesson({
+const article = defineLesson({
   id: "resource-boundaries/scoped-acquisition-and-release",
   title: "Scoped Acquisition & Release",
+  pageLayout: "reference",
   examplePrefix: "draft",
   companionScenario: "send",
-  deck: "Separate an in-memory file handle from its durable grant so crash recovery can clean up safely.",
+  deck: "One Activity attempt has two lifetimes. An Effect scope closes the handle with `release`. A committed decision ends the grant with `releaseGrant`, even if the process that opened the handle is gone.",
   summary:
-    "Read a draft, cancel mid-read, or simulate a missing file to compare local Effect finalizers against durable grant release.",
-  keywords: ["Resource", "external value", "grant", "provider", "scope", "settlement", "draft"],
-  symbols: [
-    "Resource.make",
-    "DraftFile.Input",
-    "Resource.Output",
-    "provide",
-    "chart.resourceRequirements",
+    "Compare local cleanup and durable grant release across success, acquisition failure, cancellation, interruption, supersession and recovery. Stage a revision, publish it and authorize erasure of the draft it used.",
+  keywords: [
+    "Resource",
     "acquire",
     "release",
     "releaseGrant",
+    "grant",
+    "scope",
+    "disposition",
+    "commit",
+    "prepare",
+    "abandon",
+    "settle",
+    "orderedSettlement",
+    "acknowledge",
+    "draft",
   ],
-  diagnostics: ["ResourceRequirementsNotClosed", "WorkOutcomeNeedsHandler"],
-  boundaryCards: [
-    {
-      title: "Two lifecycles per attempt",
-      columns: [
-        {
-          title: "Process-local scope",
-          items: [
-            "acquire → handler → release",
-            "The provider opens the handle and an Effect scope closes it when the handler succeeds, fails, or is interrupted.",
-          ],
-        },
-        {
-          title: "Durable grant",
-          items: [
-            "grant admitted → releaseGrant",
-            "The committed grant tracks the attempt across crashes so recovery still runs `releaseGrant` even if the process dies.",
-          ],
-        },
-      ],
-      caption:
-        "A crash can skip local cleanup, but recovery still delivers `releaseGrant` to the provider.",
-    },
+  symbols: [
+    "Resource.make",
+    "DraftFile.toLayer",
+    "Resource.wait",
+    "Resource.consumeOnSuccess",
+    "Resource.eraseOnAcknowledged",
+    "Resource.orderedSettlement",
+    "DraftFile.Input",
+    "PublishedRevision.Output",
+    "provide",
+    "DraftReviewChart.resourceRequirements",
+    "acquire",
+    "release",
+    "releaseGrant",
+    "prepare",
+    "abandon",
+    "settle",
   ],
-  applicationsHeading: "Settlement ordering",
-  applications: [
-    {
-      eyebrow: "Late deliveries",
-      title: "Ordering out-of-order settlements",
-      body: "A delayed `settle` call can erase a republished key or overwrite a newer receipt. Store `order` alongside mutable rows and apply updates only when the incoming `order` is higher.",
-      href: "/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order",
-    },
+  diagnostics: [
+    "ResourceRequirementsNotClosed",
+    "WorkOutcomeNeedsHandler",
+    "ResourceBindingRequired",
+    "ResourceHandlersRequired",
+    "MissingResourceHooks",
+    "ResourceMarkerWrongDirection",
+    "EraseOnAcknowledgedRequired",
+    "ActionRequiresAncestorMount",
   ],
-  beats: [
-    {
-      ...draft,
-      source: excerpt(sources.draft, "import", "// The provider"),
-      focus: ["Resource.make", "DraftFile.Input", "provide(DraftFiles)", "chart.resourceRequirements"],
-      title: "Request a resource by key",
-      body: "`DraftFile.acquire` stores only a serializable key in durable state; the Activity receives the live value in memory after admission. Providing `DraftFiles` on the parent leaves zero open resource requirements.",
-    },
-    {
-      ...draft,
-      source: excerpt(sources.draft, "// The provider"),
-      focus: ["acquire:", "release:", "releaseGrant:"],
-      title: "Close the local handle and the durable grant",
-      body: "Run the provider hooks against the simulator’s grant. Both a normal read and a cancellation call `release` with the local value, while `releaseGrant` receives the outcome from the committed step.",
-      note: "Try `Missing file`: acquisition fails before any handle opens, so `release` never runs, while `releaseGrant` still closes the grant.",
-    },
-    {
-      ...demonstration(RevisionChart, publishRuntime),
-      source: sources.publication,
-      focus: ["success: Schema.Struct", "error: Schema.Struct", "on(Publish.Error)"],
-      title: "Stage outputs on both success and error",
-      body: "`Resource.Output` works on both success and modeled error paths. Whether the handler returns a document key or a rejection key, the provider stages and confirms it before the state reads it.",
-      note: "The simulator confirms publication automatically. On a durable host, bind `prepare`, `abandon`, and `settle`.",
-      filename: "revision.ts",
-    },
-  ],
+  beats: [],
+  exercises: [],
   proseSections: [
+    {
+      id: "requesting-a-draft-by-key",
+      headingAlias: "beat-1",
+      heading: "Request a draft by key",
+      blocks: [
+        paragraph(
+          "`Effect.acquireRelease` ties an open file to a `Scope`. When the scope closes, its finalizer runs even if the fiber failed or was interrupted.",
+        ),
+        paragraph(
+          "What if the process vanishes halfway through the check? No finalizer runs. Meanwhile, the durable checkpoint still says the attempt has access to the file. Another worker may be waiting for that slot.",
+        ),
+        paragraph(
+          'Say you’re checking a confidential editorial draft. You want the checkpoint and timeline to hold the key `"draft-42"` and keep the text private. Let a `Resource` provider open the draft and hand the text to `CheckDraft` in memory.',
+        ),
+        code("draftReview.ts", sources.draftReview, "Request and check a draft"),
+        list([
+          [
+            "What gets saved?",
+            '`DraftFile.acquire("draft-42")` returns a frozen `ResourceClaim`. It requests one permit. The `DraftFile.Input` field defaults to `FailFast`. Only after admission does the provider’s `acquire` hook supply `{ text, handleId }` to the handler.',
+          ],
+          [
+            "Who supplies it?",
+            "`provide(DraftFiles)` on `DraftReview` covers `Checking`, so `DraftReviewChart.resourceRequirements` is empty. Remove the provider and a parent could still supply it. Starting that state machine directly would fail with `ResourceRequirementsNotClosed`.",
+          ],
+          [
+            "Why handle an error?",
+            "`CheckDraft` declares no error of its own. Its input adds `DraftUnavailable` and `Resource.Unavailable(DraftFile)` to `CheckDraft.Error`. The latter carries the tag `ResourceUnavailable` and a reason of `Busy`, `ExceedsCapacity`, `Expired`, `Unauthorized` or `Closed`. Remove the error rule and you’ll get `WorkOutcomeNeedsHandler`.",
+          ],
+        ]),
+      ],
+    },
+    {
+      id: "two-lifetimes-per-attempt",
+      headingAlias: "beat-2",
+      heading: "Two lifetimes per attempt",
+      blocks: [
+        paragraph(
+          "Acquire the draft, then cancel mid-check. Compare the exit that `release` sees with the disposition that `releaseGrant` receives. Replay the release, then reset and try a process crash. Which hook still runs?",
+        ),
+        grants,
+        table(
+          ["Lifetime", "What the provider receives", "After a crash"],
+          [
+            [
+              "Local scope",
+              "`acquire` opens the handle. After a successful acquisition, `release` receives the live `value` and the scope’s `exit`.",
+              "The process can die before cleanup.",
+            ],
+            [
+              "Durable grant",
+              "`releaseGrant` receives the `grant`, `disposition` and `commit`. It never receives the live value.",
+              "A durable engine can redeliver the committed release.",
+            ],
+          ],
+        ),
+        paragraph(
+          "Use `DraftFile.of` to type the hooks and `DraftFile.toLayer` to supply them beneath `DraftReviewChart.toLayer`. Supply all three input hooks together. Both release hooks have error type `never`. `draftProvider.ts` keeps its records in memory. In production, persist the deduplication record and the cleanup in one transaction.",
+        ),
+        code("draftProvider.ts", sources.draftProvider, "Bind the provider and handler"),
+        paragraph(
+          "If one Activity needs several inputs, Motive acquires distinct claims in canonical order by provider and key ID inside one scope. If a later acquisition fails, the scope releases the values it already acquired and skips the handler.",
+        ),
+        { _tag: "Subheading", text: "Which disposition will I see?" },
+        table(
+          ["Disposition", "What ended the grant"],
+          [
+            ["`Succeeded`", "The Activity succeeded, including when its output still needs publication."],
+            [
+              "`Failed`",
+              "The state machine committed a failure during acquisition, execution or preparation, even if a retry follows. A defect counts here when a listener handles it and the outcome commits.",
+            ],
+            [
+              "`Cancelled`",
+              "The owner exited, a child was cancelled, or you removed or cancelled an open family member.",
+            ],
+            ["`Interrupted`", "You interrupted the root state machine."],
+            ["`Superseded`", "You restarted an open Activity member with `.restart(...)`."],
+          ],
+        ),
+        paragraph(
+          "`DraftReview` has no defect listener. If `CheckDraft` dies with an unhandled defect, the engine parks the root before committing the release. The grant stays open until an operator intervenes. Redriving the attempt can reacquire the same grant.",
+        ),
+        paragraph(
+          "A waiter that leaves the queue before admission has no grant to release. Motive removes that request without calling `releaseGrant`.",
+        ),
+      ],
+    },
     {
       id: "recovering-a-grant",
       heading: "Recovering after a process crash",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "A replacement worker can reacquire a committed grant using its grant and commit IDs to deduplicate cleanup. Retries receive a fresh attempt. Neither `release` nor `releaseGrant` authorizes deleting the source file.",
-        },
+        paragraph(
+          "On a durable engine, treat `releaseGrant` as an at-least-once delivery. A worker can finish the cleanup and disappear before it records the reply.",
+        ),
+        list([
+          [
+            "Deduplicate by grant and commit.",
+            "The grant carries its `id`, the Activity invocation ID (`arming`) and the `attempt` number. The commit carries `id`, `chartName`, `instanceId`, `seq` and `actionIndex`. Replaying the same release preserves both IDs.",
+          ],
+          [
+            "Resuming an attempt keeps its grant.",
+            "If recovery resumes the check, `acquire` runs again with the same `grant.id` and `grant.attempt`. A `Retry` policy instead closes the failed attempt and gives attempt 2 a fresh grant under the same invocation `idempotencyKey`.",
+          ],
+          [
+            "Account for a late worker.",
+            "A paused worker can wake up after its successor resumes the same attempt. Both have the same `grant.id`. On takeover, install the new runner’s proof of ownership (`CurrentGrant`) with `ProviderFence`, which rejects stale writers. The provider checks `(epoch, start_id)`, the ownership generation and instance start ID, in the same transaction as the write. Deduplicate repeated calls by their full operation identity.",
+          ],
+        ]),
       ],
     },
     {
       id: "when-a-resource-belongs-in-the-chart",
-      heading: "Keys, live values, and staged output material",
+      heading: "When a Resource belongs in the state machine",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Use a `Resource` when the lifetime, capacity, or disposal of something outside the chart depends on a committed decision. An Activity handler returns before the outcome commits. The handler alone cannot tell whether it’s safe to erase a submission.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "The example uses `Submission` for private text and `Transcript` for published revisions. Each resource separates the durable key from the values a handler uses.",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "`key`",
-              detail:
-                "The chart saves this handle in state and in claims. Keep the private text out of keys, errors, and evidence.",
-            },
-            {
-              lead: "`resource`",
-              detail:
-                "The provider’s `acquire` hook supplies a live value to the handler. A scoped `release` closes the local handle after the attempt.",
-            },
-            {
-              lead: "`material`",
-              detail:
-                "For a `Resource.Output` field, the handler returns material. The provider stages it in `prepare` and returns a key. Once the chart commits the key, `settle` publishes the result.",
-            },
+        paragraph(
+          "You can call ordinary Effect services directly from an Activity. Reach for a `Resource` when a committed decision controls who may access an object, how many attempts can hold it, or when it becomes visible or safe to erase. A handler returns before it knows whether its result will commit.",
+        ),
+        paragraph(
+          "Now let’s publish the draft. We’ll narrow access to `DraftFile` by prefix and require evidence before erasing it. A second Resource, `PublishedRevision`, holds what we publish.",
+        ),
+        list([
+          [
+            "`key`",
+            "The serializable reference saved in the checkpoint. Keep private text out of keys, errors and evidence.",
           ],
-        },
-        {
-          _tag: "Code",
-          filename: "send-resources.ts",
-          language: "ts",
-          caption:
-            "`Write` receives text through `Submission.Input` and returns an append through `Transcript.Output`.",
-          code: `import { Activity, Resource } from "@radiantops/motive"
-import { Schema } from "effect"
-
-const Unreadable = Schema.TaggedStruct("Unreadable", {
-  key: Schema.String,
-})
-const Conflict = Schema.TaggedStruct("Conflict", {
-  at: Schema.Int,
-})
-
-export const Submission = Resource.make("Submission", {
-  key: Schema.NonEmptyString,
-  resource: Schema.Struct({ text: Schema.String }),
-  acquisitionError: Unreadable,
-})
-  .attenuate({
-    scope: Schema.Struct({
-      prefix: Schema.NonEmptyString,
-    }),
-    allows: ({ claim, scope }) =>
-      claim.key.startsWith(scope.prefix),
-    narrows: ({ parent, child }) =>
-      child.prefix.startsWith(parent.prefix),
-  })
-  .pipe(
-    Resource.eraseOnAcknowledged(
-      Schema.Struct({
-        editId: Schema.String,
-        messageId: Schema.String,
-      }),
-    ),
-  )
-
-export const Transcript = Resource.make("Transcript", {
-  key: Schema.Int,
-  resource: Schema.Struct({
-    paragraphs: Schema.Array(Schema.String),
-  }),
-  material: Schema.Struct({
-    append: Schema.String,
-    base: Schema.Int,
-  }),
-  preparationError: Conflict,
-})
-
-export const Write = Activity.make("Write", {
-  input: Schema.Struct({
-    text: Submission.Input,
-    base: Schema.Int,
-    editId: Schema.NonEmptyString,
-  }),
-  success: Schema.Struct({
-    head: Transcript.Output,
-  }),
-})`,
-        },
+          ["`resource`", "The live value the handler gets from `acquire` and returns to `release`."],
+          [
+            "`material`",
+            "The payload the handler returns for an output. The provider stages it and returns a key. If you omit this schema it defaults to `resource`.",
+          ],
+        ]),
+        code(
+          "draftPublicationResources.ts",
+          sources.draftPublicationResources,
+          "Declare both output paths",
+        ),
+        paragraph(
+          "Adding `PublishedRevision.Output` widens `PublishDraft.Error` with `RevisionConflict` and `Resource.PublicationRefused(PublishedRevision)`. A `ResourcePublicationRefused` carries the reason `Unauthorized` or `Closed`.",
+        ),
       ],
     },
     {
       id: "publication-and-erasure",
       heading: "Crash-safe publication and authorized erasure",
       blocks: [
+        paragraph(
+          "When `PublishDraft` returns material, the publication manifest separates what the provider can discard from what it owes.",
+        ),
+        list(
+          [
+            [
+              "Before commit,",
+              "`prepare` stages material out of sight and returns a key. Recovery can repeat preparation under the same identity. If the attempt ends before commit, keyless `abandon` clears all staged paths at that provider by grant ID alone.",
+            ],
+            [
+              "At commit,",
+              "the state machine saves the key-only outcome and its paths, releases the input grant and marks the attempt `Publishing`. Even if the owner exits, the provider still owes `settle` with `Publish` for each committed path.",
+            ],
+            [
+              "After confirmation,",
+              "the live attempt can deliver `PublishDraft.Done` or `PublishDraft.Error`. The success rule advances the head and acknowledges exactly the draft it used in the same step.",
+            ],
+          ],
+          true,
+        ),
         {
-          _tag: "Paragraph",
-          text: "When `Write` returns an append, `Transcript` stages a revision under a stable key. If the runner crashes before commit, recovery can retry or abandon the staged revision. Once the chart commits that key, the provider still publishes it even if the caller disconnects or the runner restarts.",
+          _tag: "Subheading",
+          id: "staging-outputs-on-success-and-error",
+          headingAlias: "beat-3",
+          text: "Staging outputs on success and modeled error",
         },
-        {
-          _tag: "Paragraph",
-          text: "Once the provider confirms publication, the live attempt can deliver `Write.Done`. The rule advances the transcript head and calls `.acknowledge(Submission, ...)` in the same step, naming the exact pending submission so publishing one message cannot erase a newer draft.",
-        },
-        {
-          _tag: "Code",
-          filename: "acknowledge-step.ts",
-          caption:
-            "Completion rule inside `Sending` that advances the head and acknowledges only the published submission.",
-          language: "ts",
-          code: `on(Write.Done, Ready)
-  .acknowledge(Submission, ({ state, meta }) => ({
-    key: state.pending.submission,
-    evidence: {
-      editId: state.pending.editId,
-      messageId: meta.messageId,
-    },
-  }))
-  .update(Send, ({ event, target }) => ({
-    head: event.value.head,
-    queue: target.queue.slice(1),
-  }))`,
-        },
+        paragraph(
+          "Publish a rejection first. The provider confirms the rejection before `Blocked` records its key. Both drafts stay put. Now publish the corrected revision and replay the older settlement. Which version survives?",
+        ),
+        publication,
+        paragraph(
+          "Try the crash before commit. The attempt can still resume until the lab sends `Recheck`, a command that starts a fresh attempt on the same draft. That replacement lets the lab abandon the old grant’s staging.",
+        ),
+        code(
+          "acknowledgeDraftStep.ts",
+          sources.acknowledgeDraftStep,
+          "Queue drafts and acknowledge success",
+        ),
+        paragraph(
+          "Here the rejection and the corrected revision share a replaceable `rev-1` cell. A replay keeps its `commit.id`. Distinct decisions at one provider have increasing `order` values. Apply `Resource.orderedSettlement` inside an atomic update and keep the highest order even after deletion. Older calls then leave the cell alone.",
+        ),
+        code("revisionProvider.ts", sources.revisionProvider, "Stage, abandon and settle revisions"),
         {
           _tag: "Callout",
           tone: "warning",
-          title: "Acquisition and release never authorize erasure",
-          text: "Running `release` only closes a local handle. A provider needs a committed `Consume`, `Acknowledge`, or `Expire` decision to erase staged material.",
+          title: "Acquisition and release never authorize erasure.",
+          text: "Closing a handle or ending a grant only says this attempt has finished using the draft. Wait for a committed `Consume`, `Acknowledge` or `Expire` decision. In this example each draft key names one edit. If you reuse keys, verify the evidence against the stored edit before deleting anything.",
         },
+        paragraph(
+          "See [Durable Publication with Resource.Output](/docs/resource-boundaries/durable-publication-with-resource-output) for the manifest and [Expiration and Acknowledgement](/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order) for settlement order.",
+        ),
       ],
     },
     {
       id: "retrying-a-delivery",
-      heading: "Retrying delivery of a published report",
+      heading: "Retrying delivery of a published draft bundle",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Suppose a report should disappear after delivery. The provider’s `prepare` stages the text and returns a key. Once the key commits, `settle` receives `Publish`. Only after publication does `Generate.Done` hand the key to `Sending`.",
-        },
-        {
-          _tag: "Code",
-          filename: "report-delivery.ts",
-          language: "ts",
-          code: `import { Activity, Resource, Retry, Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-const Report = Resource.make("Report", {
-  key: Schema.String,
-  resource: Schema.String,
-}).pipe(Resource.consumeOnSuccess)
-const Generate = Activity.make("Generate", {
-  success: Schema.Struct({ report: Report.Output }),
-})
-const Deliver = Activity.make("Deliver", {
-  input: Schema.Struct({ text: Report.Input.pipe(Resource.wait) }),
-  success: Schema.Void,
-  error: Schema.Literal("Offline"),
-})
-const Again = Retry.make("Again")
-const rules = Rules.of<typeof Delivery>()
-class Delivery extends State.Compound<Delivery>()("Delivery") {
-  static states = States.make(() => [Generating, Sending, Sent, Failed])
-  static rules = rules(this, ({ provide }) => [provide(Report, { exclusive: true })])
-}
-class Generating extends State.Atomic<Generating>()("Generating") {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(Generate),
-    on(Generate.Done, Sending, ({ event }) => ({ key: event.value.report })),
-    on(Generate.Error, Failed),
-  ])
-}
-class Sending extends State.Atomic<Sending>()("Sending", { key: Schema.String }) {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(Deliver, ({ state }) => ({ text: Report.acquire(state.key) })).retry(Again),
-    on(Deliver.Done, Sent),
-    on(Deliver.Error, Failed),
-  ])
-}
-class Sent extends State.Done<Sent>()("Sent") {}
-class Failed extends State.Error<Failed>()("Failed") {}
-export const DeliveryChart = Statechart.make(Delivery)`,
-        },
-        {
-          _tag: "Paragraph",
-          text: "Bind `Again` to retry `Offline` once. If another attempt holds that key, `Resource.wait` queues the claim. On admission the handler gets the report text. A failed attempt releases its grant and leaves the report intact. The retry acquires a fresh grant for the same key, so it skips generation and publication. Only success commits `Consume`. If deletion needs a separate receipt, use the acknowledgement policy above instead.",
-        },
+        paragraph(
+          "If delivery fails with `Offline`, the grant ends as `Failed`. A retry opens the same bundle under a fresh grant without rebuilding it. With `Resource.consumeOnSuccess`, successful delivery authorizes deletion. See [Resource Settlement and Retention](/docs/capacity-and-settlement/resource-settlement-and-retention).",
+        ),
+        code("draftDelivery.ts", sources.draftDelivery, "Keep the bundle across retries"),
       ],
     },
     {
       id: "admission-fairness-and-attenuation",
-      heading: "Capacity limits, scheduling policies, and narrowed child scopes",
+      heading: "Who gets the next grant?",
       blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Mount a provider with `provide(R, { capacity, discipline, exclusive })`. A claim that does not wait receives `Busy` if its permits or its key are taken, or if a request before it is still waiting for its own. Use `R.Input.pipe(Resource.wait)` to queue a claim. At zero capacity the queue pauses. Classified resources can use `fifo`, `strictPriority`, `boundedPriority`, or `weightedFair` scheduling.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "`weightedFair` shares permits across classes. `boundedPriority` limits how often a higher class can overtake a waiter. Both govern who runs next when capacity opens. Ten permits can serve hundreds of fast requests per second. Use a separate rate limiter to cap starts at ten per second.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Give each reader a separate prefix at spawn. The `legal` member can claim `thread-42/legal/edit-1`. A claim for `thread-42/editorial/edit-1` fails with `ResourceUnavailable` and reason `Unauthorized`. The policy checks each claim with `allows` and each further delegation with `narrows`.",
-        },
-        {
-          _tag: "Code",
-          filename: "reader.ts",
-          language: "ts",
-          caption:
-            "The child contract needs only `Submission.Input`. Bind a matching reader implementation before starting the parent.",
-          code: `import { Rules, State, Statechart } from "@radiantops/motive"
-import { Schema } from "effect"
-import { Submission } from "./send-resources.js"
-
-const Reader = Statechart.contract({
-  name: "Reader",
-  input: Schema.Struct({ thread: Schema.String }),
-  resources: [Submission.Input],
-  output: Schema.Never,
-  error: Schema.Never,
-})
-const Readers = Reader.each("Readers")
-
-const rules = Rules.of<typeof Thread>()
-class Thread extends State.Atomic<Thread>()("Thread") {
-  static rules = rules(this, ({ provide, spawn }) => [
-    provide(Submission),
-    spawn(Readers, () => ({
-      legal: { thread: "thread-42" },
-      editorial: { thread: "thread-42" },
-    })).attenuate(Submission, ({ member }) => ({
-      prefix: member.input.thread + "/" + member.key + "/",
-    })),
-  ])
-}
-
-export const ThreadChart = Statechart.make(Thread)`,
-        },
-        {
-          _tag: "Paragraph",
-          text: 'When a child needs a named pool, declare `const Inbox = Submission.slot("Inbox")`, use `invoke(Write, input).using(Inbox)`, and bind the slot at the spawn site. Apply the policy to that slot with `.attenuate(Child.Inbox, scopeQuery)`.',
-        },
+        paragraph(
+          "Set `capacity` on the provider and use `Resource.wait` to queue a claim when permits run out. [Contention and Weighted Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity) explains how the provider picks the next waiter.",
+        ),
+        paragraph(
+          "Limit each reader to its own prefix with [Delegating Resource Authority with Attenuation](/docs/resource-boundaries/delegating-resource-authority-with-attenuation). The legal reader can open `desk-42/legal/draft-42`. A request for an editorial draft fails with `Unauthorized` before admission.",
+        ),
+        code("draftReaders.ts", sources.draftReaders, "Give each reader its own prefix"),
+        { _tag: "Subheading", text: "Where a declaration can fail" },
+        table(
+          ["Diagnostic", "What to check"],
+          [
+            [
+              "`WorkOutcomeNeedsHandler`",
+              "Cover the Activity’s widened error channel with an unconditional rule.",
+            ],
+            [
+              "`ResourceRequirementsNotClosed`",
+              "Before root start or `Simulator.make`, provide the Resource or bind the open slot.",
+            ],
+            ["`ResourceBindingRequired`", "Supply the provider binding when installing the state machine."],
+            [
+              "`ResourceHandlersRequired`",
+              "Add at least one input or output hook group to the provider recipe.",
+            ],
+            [
+              "`MissingResourceHooks`",
+              "Include all three input hooks or all three output hooks as needed. Lifecycle policies also require `settle`.",
+            ],
+            [
+              "`ResourceMarkerWrongDirection`",
+              "At `Activity.make`, use `Input` in input and `Output` in success or error.",
+            ],
+            [
+              "`EraseOnAcknowledgedRequired`",
+              "Add `Resource.eraseOnAcknowledged` before using `.acknowledge`.",
+            ],
+            [
+              "`ActionRequiresAncestorMount`",
+              "Mount the acknowledged provider on the acting state or an ancestor. A parallel peer won’t do.",
+            ],
+          ],
+        ),
       ],
     },
   ],
-  exercises: [
-    {
-      beatId: "beat-2",
-      prompt: "Cancel a read after acquisition.",
-      expected: "The local release runs and the grant disposition is `Cancelled`.",
-      check: (s) =>
-        valueOf(s, "Release exit") === "Interrupted" &&
-        valueOf(s, "releaseGrant disposition") === "Cancelled" &&
-        valueOf(s, "Grant commit") === "#" + s.seq + " · Cancelled",
-    },
-    {
-      beatId: "beat-3",
-      prompt: "Record the rejection key from a failed publication.",
-      expected: "The modeled failure stores `refusal-1` on `Revision.key`.",
-      check: (s) => valueOf(s, "Revision.key") === "refusal-1",
-    },
-  ],
 })
+
+// Preserve the existing editable programs independently of the new labs.
+const examples: PlaygroundExample[] = [
+  ...["Request a resource by key", "Close the local handle and the durable grant"].map((title, i) => ({
+    id: "draft-0" + (i + 1),
+    title: article.lesson.title + " · " + title,
+    lessonId: article.lesson.id,
+    filename: "draft.ts",
+    mode: "browser" as const,
+    chart,
+    sourceCode: sources.draft,
+    summary: article.lesson.deck,
+  })),
+  {
+    id: "draft-03",
+    title: "Stage outputs on success and error",
+    lessonId: article.lesson.id,
+    filename: "revision.ts",
+    mode: "browser",
+    chart: RevisionChart,
+    sourceCode: sources.publication,
+    summary: article.lesson.deck,
+  },
+]
+export const resources = {
+  lesson: article.lesson,
+  examples: examples.map((example) => ({ ...example, summary: playgroundSummary(example) })),
+}

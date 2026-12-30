@@ -59,10 +59,8 @@ for (const id of ["draft-01", "draft-02"]) {
     "runs the copied " + id + " program through %s",
     async (choice) => {
       const example = catalog.getPlaygroundExample(id)!
-      const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
-      const { sourceCode } = fullSource(beat, example)
-      expect(sourceCode).toBe(example.sourceCode)
-
+      const { sourceCode } = example
+      expect(example.beatId).toBeUndefined()
       const dir = mkdtempSync(join(tmpdir(), "copied-draft-"))
       onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
       symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
