@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { issues, Migration, Selection, Statechart, StatechartEngine, type Frame } from "@radiantops/motive"
@@ -39,7 +39,6 @@ import * as reviewers from "../src/lessons/wave2d/charts/factory03.js"
 import * as versions from "../src/lessons/wave2d/charts/identity03.js"
 import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
-import { completeProviderExcerpts } from "./providerExcerpts.js"
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
 const sources = { overview01, ...otherSources }
@@ -247,9 +246,19 @@ it.each(["typescript-ts6", "typescript"])(
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
-    completeProviderExcerpts(files)
     expect(files.size).toBeGreaterThanOrEqual(52)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
+    // Execute the same files once to catch ordering errors that types cannot detect.
+    if (compiler === "typescript") {
+      for (const name of [
+        "provider-service.ts",
+        "prompt-worker.ts",
+        "provider-relay.ts",
+        "pool-access.ts",
+      ]) {
+        execFileSync(process.execPath, [name], { cwd: dir, timeout: 10000 })
+      }
+    }
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({

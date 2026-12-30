@@ -8824,9 +8824,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       [1440, 900],
       [390, 844],
     ] as const)
-      for (const theme of themes) {
+      for (const theme of [...themes, "forced"]) {
         const name = "providers-" + width + "x" + height + "-" + theme
-        await ui.viewport(width, height, theme)
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced") {
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        }
         await chrome.navigate("/docs/resource-boundaries/providers-and-requirement-closure")
         const verify = async (selector: string, expected: string) => {
           await ui.wait(get(selector) + "?.getAttribute('aria-busy') === 'false'")
@@ -8843,9 +8851,19 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             0,
           )
           const stats: ReturnType<typeof measure> = await ui.evaluate(
-            "(" + measure.toString() + ")(" + contrastRatio.toString() + ",'.ms-lesson-article')",
+            "(" +
+              measure.toString() +
+              ")(" +
+              contrastRatio.toString() +
+              (theme === "forced" ? ",'.ms-lesson-page')" : ",'.ms-lesson-article')"),
           )
-          assert.equal(stats.polarity, theme)
+          if (theme !== "forced") assert.equal(stats.polarity, theme)
+          else
+            assert(
+              await ui.evaluate(
+                "matchMedia('(forced-colors: active) and (prefers-reduced-motion: reduce)').matches",
+              ),
+            )
           assert.deepEqual([stats.small, stats.faint, stats.faintControls], [[], [], []], name)
           checks.push({
             text: stats.textContrast,
@@ -8876,59 +8894,57 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: full,
           scale: 1,
         })
-        await ui.evaluate("document.querySelectorAll('.ms-source-fold').forEach(el => el.open = true)")
+        assert.deepEqual(
+          await ui.evaluate(
+            `[...document.querySelectorAll('.ms-source-fold summary code')].map(el=>el.textContent)`,
+          ),
+          ["pool-access.ts"],
+        )
+        await ui.evaluate("document.querySelector('.ms-source-fold').open = true")
         await choose(placement, "Same state", primary)
         await choose(placement, "No provider", "ResourceRequirementsNotClosed")
         await choose(placement, "Parallel peer", primary)
         await choose(placement, "Exclusive sibling", "ResourceRequirementsNotClosed")
         await choose(placement, "run", "ResourceRequirementsNotClosed")
-        assert.match(await read(ui, placement), /Working.CompletePrompt.*Unresolved.*registerSucceeded/su)
-        await capture(placement, "unresolved")
+        const summary = placement + ' [data-field="chart.resourceRequirements"] code'
+        assert.equal(await read(ui, summary), "1 open · Working.CompletePrompt (Unresolved)")
+        assert.equal(await ui.evaluate(get(summary) + ".getClientRects().length"), 1)
+        await capture(placement, "placement-unresolved")
         await choose(placement, "Also provide Primary on Service", primary)
+        assert.match(await read(ui, placement + " .pc-winner"), /Primary/u)
+        await capture(placement, "placement-closed")
         await choose(placement, "Two providers", "AmbiguousResourceProvider")
         assert.match(await read(ui, placement), /Primary, Fallback/u)
+        assert.match(await read(ui, placement + " .pc-consumer"), /Ambiguous/u)
+        await capture(placement, "placement-ambiguous")
         await choose(placement, "Explicit binding", primary)
         await choose(placement, "Fallback", "Done (served by Fallback)")
         assert.match(await read(ui, placement), /WorkerCompletion → Completion → Fallback/u)
-        await capture(placement, "binding")
-        await choose(placement, "ExclusiveSibling", "BoundProviderMustBeActive")
+        assert.match(await read(ui, placement + " .pc-winner"), /FallbackBound/u)
+        await capture(placement, "placement-binding")
+        await choose(placement, "Backup", "BoundProviderMustBeActive")
         assert(await ui.evaluate(get(placement + " [data-command=run]") + ".disabled"))
         await choose(claim, "run", denied)
         assert.match(
           await read(ui, claim),
-          /Pool.Draining \(closed\).*consumerRootJobclaimantSandboxkey"small"permits1Policy returnedfalse/su,
+          /Gate 1Pools.authorizeCalledYesconsumerRootJobclaimantSandboxClaimkey "small", 1 permitPolicy returnedfalseGate 2Provider mountNot reached \(denied at Gate 1\)/u,
         )
-        await capture(claim, "unauthorized")
+        await capture(claim, "claim-unauthorized")
         await choose(claim, "Job", closed)
-        await capture(claim, "closed")
+        assert.match(
+          await read(ui, claim),
+          /Policy returnedtrueGate 2Provider mountPool.Draining \(closed\)/u,
+        )
+        await capture(claim, "claim-closed")
         await choose(claim, "Open", success)
         await choose(claim, "Sandbox", denied)
         await choose(claim, "Allow both", success)
         await choose(claim, "Not started", closed)
         await choose(claim, "Omit input policy", denied)
         assert.match(await read(ui, claim), /CalledNoPolicy returnedOmitted → deny/u)
+        await choose(placement, "Primary", primary)
         assert.deepEqual(chrome.exceptions, [])
       }
-    await ui.send("Emulation.setEmulatedMedia", {
-      features: [
-        { name: "forced-colors", value: "active" },
-        { name: "prefers-reduced-motion", value: "reduce" },
-      ],
-    })
-    await press(ui, placement + ' [data-command="Primary"]')
-    await ui.wait(get(placement) + "?.getAttribute('aria-busy') === 'false'")
-    assert.equal(await read(ui, placement + " .pc-action strong"), "Done (served by Primary)")
-    assert.equal(
-      await ui.evaluate(
-        "matchMedia('(forced-colors: active) and (prefers-reduced-motion: reduce)').matches",
-      ),
-      true,
-    )
-    assert.equal(
-      await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
-      0,
-    )
-    assert.deepEqual(chrome.exceptions, [])
     await ui.send("Emulation.setEmulatedMedia", { features: [] })
     return {
       states: checks.length,

@@ -1,14 +1,40 @@
 import { claimLab, placementLab } from "../../demos/providerClosure/Explorables.js"
 import { defineLesson } from "../authoring.js"
 
+const prompt = `const ModelPool = Resource.make("ModelPool", { key: Schema.String, resource: Schema.String })
+const CompletePrompt = Activity.make("CompletePrompt", {
+  input: Schema.Struct({ model: ModelPool.Input }),
+  success: Schema.String,
+})
+`
+
+const providers = `const Primary = ModelPool.as("Primary")
+const Fallback = ModelPool.as("Fallback")`
+
+const worker = `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+${prompt}
+const WorkerCompletion = ModelPool.slot("WorkerCompletion")
+
+const workerRules = Rules.of<typeof PromptWorker>()
+class PromptWorker extends State.Atomic<PromptWorker>()("PromptWorker") {
+  static rules = workerRules(this, ({ invoke, on }) => [
+    invoke(CompletePrompt, () => ({ model: ModelPool.acquire("small") })).using(WorkerCompletion),
+    on(CompletePrompt.Done),
+    on(CompletePrompt.Error),
+  ])
+}
+
+export const PromptWorkerChart = Statechart.make(PromptWorker)`
+
 export const providersAndRequirementClosure = defineLesson({
   id: "resource-boundaries/providers-and-requirement-closure",
   title: "Providers and Requirement Closure",
   examplePrefix: "providers-and-requirement-closure",
   pageLayout: "reference",
-  deck: "`provide(Resource)` tells Motive where a provider lives in the state tree, not just how its hooks run. Motive checks which providers are guaranteed active whenever an Activity or child state machine needs one, fails assembly if two guaranteed providers compete, lets open requirements bubble up until a parent or cross-root slot closes them, and blocks starting a root until every requirement has a route.",
-  summary:
-    "provide(Resource) tells Motive where a provider lives in the state tree, not just how its hooks run.",
+  deck: "A provider must be active whenever its consumer needs it. Move `provide(Primary)` between states to see which requirements close, which reach a parent, and which prevent a root from starting. Then follow a claim across roots to see who can use the pool.",
+  summary: "How Motive chooses a Resource provider and when to bind a named slot.",
   keywords: [
     "provider",
     "dominance",
@@ -55,7 +81,7 @@ export const providersAndRequirementClosure = defineLesson({
           _tag: "Paragraph",
           text: "At assembly time, Motive inspects every Activity and spawned child in the state machine and asks a simple dominance question: which mounted providers for that same `Resource` are **guaranteed to be active** in every configuration where this consumer can be active?",
         },
-        { _tag: "Paragraph", text: "Three placements satisfy that guarantee:" },
+        { _tag: "Paragraph", text: "Four placements satisfy that guarantee." },
         {
           _tag: "List",
           ordered: true,
@@ -67,13 +93,17 @@ export const providersAndRequirementClosure = defineLesson({
             },
             {
               detail:
-                "**A guaranteed parallel peer**, meaning another region of a shared `Parallel` ancestor (or a single-child chain inside that region), because all regions of a `Parallel` state enter and exit together.",
+                "**A mandatory descendant**, such as a `Compound` state’s only child. Follow single-child compounds and all regions of a `Parallel` until you reach a choice.",
+            },
+            {
+              detail:
+                "**A guaranteed parallel peer**, such as another region of a shared `Parallel` ancestor or a mandatory descendant of that region.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "An **exclusive sibling** never satisfies the check. If `Working` invokes `CompletePrompt` and its sibling `Standby` mounts `provide(ModelPool)` under a `Compound` parent `Service`, `Standby` is guaranteed to be *inactive* whenever `Working` is running. Motive ignores `Standby` as a candidate.",
+          text: "An **exclusive sibling** never satisfies the check. If `Working` invokes `CompletePrompt` and its sibling `Standby` mounts `provide(Fallback)` under a `Compound` parent `Service`, `Standby` is guaranteed to be *inactive* whenever `Working` is running. Motive ignores `Standby` as a candidate.",
         },
         {
           _tag: "Paragraph",
@@ -90,67 +120,51 @@ export const providersAndRequirementClosure = defineLesson({
             ],
             [
               "**0**",
-              "**`Unresolved`**",
+              "**Unresolved**",
               "The requirement stays open in `chart.resourceRequirements` and bubbles up through `spawn(...)` so a parent can close it.",
             ],
             [
               "**2 or more**",
-              "**`Ambiguous`**",
+              "**Ambiguous**",
               "`Statechart.make` fails immediately with `AmbiguousResourceProvider`, listing every competing provider path.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "One detail trips people up at first: a second provider that is only *possibly* active does not create ambiguity. If `Service` mounts `provide(Primary)` at the ancestor and `Standby` also mounts `provide(Backup)` as an exclusive sibling, `Working` still resolves cleanly to `Primary`. Only providers guaranteed active alongside the consumer compete.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "The flip side is strict too. If two guaranteed providers exist (for example, `provide(Primary)` and `provide(Fallback)` both on `Service`, or one on `Service` and another in a parallel peer), Motive refuses to guess and throws `AmbiguousResourceProvider` during `Statechart.make`. No state machine is created. The same rule holds if a child state machine already has an internal ambiguity: an outer parent cannot disambiguate two competing local providers inside a child.",
+          text: "Here `Service` provides `Primary` whenever `Working` runs. Move `provide(Fallback)` from `Standby` to `Service` alongside `provide(Primary)` and remove the empty `static rules` declaration from `Standby`. Both providers are now guaranteed. `Statechart.make` throws `AmbiguousResourceProvider` before a parent can supply a different provider.",
         },
         {
           _tag: "Code",
           filename: "provider-service.ts",
+          expand: true,
           language: "ts",
           code: `import { Activity, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
 const Suspend = Schema.TaggedStruct("Suspend", {})
-const ModelPool = Resource.make("ModelPool", {
-  key: Schema.String,
-  resource: Schema.String,
-})
-const Primary = ModelPool.as("Primary")
-const Fallback = ModelPool.as("Fallback")
-
-const CompletePrompt = Activity.make("CompletePrompt", {
-  input: Schema.Struct({ model: ModelPool.Input }),
-  success: Schema.String,
-})
+${prompt}
+${providers}
 
 const rules = Rules.of<typeof Service>()
 class Service extends State.Compound<Service>()("Service") {
   static states = States.make(() => [Working, Standby])
   static rules = rules(this, ({ on, provide }) => [
     on(Suspend, Standby),
-    // One guaranteed ancestor provider closes Working.CompletePrompt.
-    // Adding provide(Fallback) here throws AmbiguousResourceProvider ("Primary, Fallback").
     provide(Primary),
   ])
 }
 class Working extends State.Atomic<Working>()("Working") {
   static rules = rules(this, ({ invoke, on }) => [
-    invoke(CompletePrompt, request),
+    invoke(CompletePrompt, () => ({ model: ModelPool.acquire("small") })),
     on(CompletePrompt.Done),
     on(CompletePrompt.Error),
   ])
 }
 class Standby extends State.Atomic<Standby>()("Standby") {
-  // Exclusive sibling: inactive whenever Working runs, so it never competes with Primary.
+  // Standby is inactive whenever Working runs.
   static rules = rules(this, ({ provide }) => [provide(Fallback)])
 }
-
-const request = () => ({ model: ModelPool.acquire("small") })
 
 export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
 // ServiceChart.resourceRequirements is []`,
@@ -204,35 +218,18 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Implicit resolution works cleanly when a single provider covers a whole subtree. It stops working the moment a host needs two providers of the same `Resource` active at once (say `Primary` and `Fallback` model pools), or when you want a child state machine to declare an explicit dependency instead of silently picking up whatever happens to be in scope.",
+          text: "Two providers can be active at the same time without competing. Suppose `Primary` is always active with the consumer, while `Fallback` lives under a choice in a parallel region. Even when that region happens to select `Fallback`, implicit resolution still picks `Primary`. Only guaranteed providers count.",
         },
         {
           _tag: "Paragraph",
-          text: "That is what named sites (`R.as(...)`) and named slots (`R.slot(...)`) are for.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "First, declare a slot on the `Resource` and attach it to the Activity with `.using(slot)`:",
+          text: "When both providers are guaranteed, give the consumer a named slot with `ModelPool.slot(...)`. Attach it to the Activity with `.using(slot)` so the parent can choose a provider.",
         },
         {
           _tag: "Code",
           filename: "prompt-worker.ts",
+          expand: true,
           language: "ts",
-          code: `const Primary = ModelPool.as("Primary")
-const Fallback = ModelPool.as("Fallback")
-const WorkerCompletion = ModelPool.slot("WorkerCompletion")
-
-const workerRules = Rules.of<typeof PromptWorker>()
-class PromptWorker extends State.Atomic<PromptWorker>()("PromptWorker") {
-  static rules = workerRules(this, ({ invoke, on }) => [
-    invoke(CompletePrompt, request).using(WorkerCompletion),
-    on(CompletePrompt.Done),
-    on(CompletePrompt.Error),
-  ])
-}
-
-export const PromptWorkerChart = Statechart.make(PromptWorker)
-// PromptWorkerChart.WorkerCompletion is now a public slot token on the state machine.`,
+          code: worker,
         },
         {
           _tag: "Paragraph",
@@ -262,7 +259,7 @@ export const PromptWorkerChart = Statechart.make(PromptWorker)
           items: [
             {
               detail:
-                "**Close the slot to a local provider:** `spawn(PromptWorkerChart).bind(PromptWorkerChart.WorkerCompletion, Primary)`. The bound provider must use the exact same `Resource` (`BindingNeedsMatchingResource`) and must be guaranteed active at the `spawn` site (same state, ancestor, or guaranteed parallel peer; never an exclusive sibling). Binding a provider that is absent or only possibly active fails with `BoundProviderMustBeActive`.",
+                "**Close the slot to a local provider:** `spawn(PromptWorkerChart).bind(PromptWorkerChart.WorkerCompletion, Primary)`. The bound provider must use the exact same `Resource` (`BindingNeedsMatchingResource`) and must be guaranteed active at the `spawn` site. Binding a provider that is absent or only possibly active fails with `BoundProviderMustBeActive`.",
             },
             {
               detail:
@@ -273,8 +270,11 @@ export const PromptWorkerChart = Statechart.make(PromptWorker)
         {
           _tag: "Code",
           filename: "provider-relay.ts",
+          expand: true,
           language: "ts",
-          code: `const RelayCompletion = ModelPool.slot("Completion")
+          code: `${worker}
+
+const RelayCompletion = ModelPool.slot("Completion")
 
 const relayRules = Rules.of<typeof Relay>()
 class Relay extends State.Atomic<Relay>()("Relay") {
@@ -284,12 +284,13 @@ class Relay extends State.Atomic<Relay>()("Relay") {
 }
 export const RelayChart = Statechart.make(Relay)
 
+${providers}
 const hostRules = Rules.of<typeof Host>()
 class Host extends State.Atomic<Host>()("Host") {
   static rules = hostRules(this, ({ provide, spawn }) => [
     provide(Primary),
     provide(Fallback),
-    // Both providers are active here, and .bind() selects Primary explicitly.
+    // Both providers are guaranteed. Bind the slot to Primary.
     spawn(RelayChart).bind(RelayChart.Completion, Primary),
   ])
 }
@@ -302,7 +303,7 @@ export const HostChart = Statechart.make(Host)
         },
         {
           _tag: "Paragraph",
-          text: "Note that `.bind(...)` belongs on `spawn(...)`, not on `invoke(...)`. If two providers of the same `Resource` are active together and you need to pick one for a local Activity, wrap that work in a child state machine with a slot and bind it at the parent's `spawn(...)`, or place the consumer in a separate root bound through registration `slots`.",
+          text: "Note that `.bind(...)` belongs on `spawn(...)`, not on `invoke(...)`. If two providers of the same `Resource` are guaranteed active and you need to pick one for a local Activity, wrap that work in a child state machine with a slot and bind it at the parent's `spawn(...)`, or place the consumer in a separate root bound through registration `slots`.",
         },
       ],
     },
@@ -336,10 +337,25 @@ export const HostChart = Statechart.make(Host)
           _tag: "Code",
           filename: "pool-access.ts",
           language: "ts",
-          code: `const Pools = PoolChart.resource(ModelPools)
+          code: `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Layer, Schema } from "effect"
+
+${prompt}
+const ModelPools = ModelPool.as("ModelPools")
+const poolRules = Rules.of<typeof Pool>()
+class Pool extends State.Atomic<Pool>()("Pool") {
+  static rules = poolRules(this, ({ provide }) => [provide(ModelPools)])
+}
+const PoolChart = Statechart.make(Pool)
+const Pools = PoolChart.resource(ModelPools)
+const poolHooks = ModelPool.of({
+  acquire: () => Effect.succeed("ready"),
+  release: () => Effect.void,
+  releaseGrant: () => Effect.void,
+})
 
 // 1. Provider root: authorize cross-root callers explicitly by direction
-const PoolLive = PoolChart.toLayer(undefined, {
+export const PoolLive = PoolChart.toLayer(undefined, {
   access: [
     Pools.authorize({
       input: ({ consumerRoot, claimant }) =>
@@ -349,7 +365,20 @@ const PoolLive = PoolChart.toLayer(undefined, {
 }).pipe(Layer.provide(ModelPool.toLayer(poolHooks)))
 
 // 2. Consumer root: wire the open Completion slot to Pool instance "pool"
-const JobLive = JobChart.toLayer(jobHandlers, {
+const Completion = ModelPool.slot("Completion")
+const jobRules = Rules.of<typeof Job>()
+class Job extends State.Atomic<Job>()("Job") {
+  static rules = jobRules(this, ({ invoke, on }) => [
+    invoke(CompletePrompt, () => ({ model: ModelPool.acquire("small") })).using(Completion),
+    on(CompletePrompt.Done),
+    on(CompletePrompt.Error),
+  ])
+}
+const JobChart = Statechart.make(Job)
+const jobHandlers = {
+  activities: { CompletePrompt: CompletePrompt.of(({ input }) => Effect.succeed(input.model)) },
+}
+export const JobLive = JobChart.toLayer(jobHandlers, {
   slots: {
     Completion: Pools.instance(Statechart.id("pool")),
   },
@@ -370,14 +399,33 @@ const JobLive = JobChart.toLayer(jobHandlers, {
             },
             {
               detail:
-                '**Every child is authorized as its own `claimant`.** If `Job` spawns `Sandbox` and forwards `Completion` (`spawn(SandboxChart).bind(SandboxChart.Completion, Completion)`), `Sandbox` inherits the pinned route to `"pool"`, not `Job`\'s permission. On every admission, `Pools.authorize` receives:',
-              points: [
-                "`provider`: `{ chartName, instanceId, id, statePath, occurrence }`",
-                '`consumerRoot`: `{ chartName, instanceId }` (here `"Job"` for both `Job` and `Sandbox`)',
-                '`claimant`: `{ chartName, instanceId, ref, attempt, key? }` (`"Job"` when `Job` claims, `"Sandbox"` when `Sandbox` claims)',
-                "For `input` only: `key`, `permits`, and `serviceClass` (if classified). For `output`, keys do not exist before `prepare()`, so `output` policies see `provider`, `consumerRoot`, and `claimant`.",
-              ],
+                "**Each child makes its own claim.** If `Job` forwards `Completion` with `spawn(SandboxChart).bind(SandboxChart.Completion, Completion)`, `Sandbox` inherits the route to the pool. The pool still checks whether `Sandbox` may use it.",
             },
+          ],
+        },
+        {
+          _tag: "Table",
+          headers: ["`Pools.authorize` field", "What the policy receives"],
+          rows: [
+            ["`provider`", "The mount’s `chartName`, `instanceId`, `id`, `statePath` and `occurrence`."],
+            [
+              "`consumerRoot`",
+              "The root’s `chartName` and `instanceId`. Both claims here come from `Job`.",
+            ],
+            [
+              "`claimant`",
+              "The caller’s `chartName` (`Job` or `Sandbox`), `instanceId`, `ref`, `attempt` and optional `key`.",
+            ],
+            [
+              "Input only",
+              "`key`, `permits` and, if classified, `serviceClass`. Output keys come later, during preparation.",
+            ],
+          ],
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
             {
               detail:
                 "**Omitted directions deny by default.** Passing `{ input }` alone denies cross-root `Output` publication. Put both `input` and `output` in the same `Pools.authorize(...)` entry (registering two `access` entries for the same mount fails with `DuplicateResourceAccess`). Adding `input` or `output` in `access` also pulls the matching `ModelPool` hooks into `PoolChart`'s Layer requirements, even if `PoolChart` has no local Activities of its own.",

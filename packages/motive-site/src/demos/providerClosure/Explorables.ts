@@ -20,11 +20,14 @@ const Options = Schema.Union([Placement, ClaimOptions])
 const Report = Schema.Struct({
   rows: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
   outcome: Schema.String,
-  details: Schema.optionalKey(Schema.String),
+  served: Schema.optionalKey(Schema.String),
+  mount: Schema.optionalKey(Schema.String),
+  denied: Schema.optionalKey(Schema.Boolean),
   invalid: Schema.optionalKey(Schema.Boolean),
   failed: Schema.optionalKey(Schema.Boolean),
 })
 type Report = typeof Report.Type
+const Issues = Schema.Array(Schema.Struct({ path: Schema.String, detail: Schema.String }))
 const Model = Schema.Struct({ options: Options, report: Schema.NullOr(Report), busy: Schema.Boolean })
 const Message = Schema.Union([Schema.String, Report])
 type UI = SiteView<typeof Message.Type>
@@ -40,47 +43,50 @@ function execute(options: typeof Options.Type): Effect.Effect<Report> {
       const lab = assemble(options)
       if (!lab.run)
         return {
-          rows: [["context", JSON.stringify(lab.context, null, 2)]] as const,
+          rows: (yield* Schema.decodeUnknownEffect(Issues)(lab.context)).map(
+            ({ path, detail }) => [path, detail] as const,
+          ),
           outcome: lab.assembly,
           invalid: true,
         }
       const run = yield* lab.run
+      const summary = lab.requirements.map(({ path, reason }) => path + " (" + reason + ")")
       const assembly: Report["rows"] = [
         ["Statechart.make", lab.assembly],
-        ["chart.resourceRequirements", JSON.stringify(lab.requirements, null, 2)],
+        [
+          "chart.resourceRequirements",
+          summary.length ? summary.length + " open · " + summary.join(", ") : "[] · Closed",
+        ],
         ...(lab.route ? [[".using(slot) → .bind()", lab.route] as const] : []),
         ["register", "Succeeded"],
       ]
-      if ("error" in run && run.error) {
-        const { chartName, instanceId, requirements } = run.error
-        return {
-          rows: assembly,
-          outcome: run.start,
-          details: JSON.stringify({ chartName, instanceId, requirements }, null, 2),
-        }
-      }
+      if ("error" in run && run.error) return { rows: assembly, outcome: run.start }
       return {
         rows: [...assembly, ["client.start()", run.start]] as const,
+        served: run.served,
         outcome: "Done (served by " + run.served + ")",
       }
     }
     const { calls, mount, outcome } = yield* claim(options)
     return {
       rows: [
-        ["Provider mount", mount],
-        ["Pools.authorize · Called", calls.length ? "Yes" : "No"],
+        ["Called", calls.length ? "Yes" : "No"],
         ...calls.flatMap(
           ({ consumerRoot, claimant, key, permits, decision }) =>
             [
               ["consumerRoot", consumerRoot],
               ["claimant", claimant],
-              ["key", JSON.stringify(key)],
-              ["permits", String(permits)],
+              [
+                "Claim",
+                "key " + JSON.stringify(key) + ", " + permits + (permits === 1 ? " permit" : " permits"),
+              ],
               ["Policy returned", String(decision)],
             ] as const,
         ),
         ...(calls.length === 0 ? [["Policy returned", "Omitted → deny"] as const] : []),
       ] as const,
+      mount,
+      denied: !calls[0]?.decision,
       outcome,
     }
   }).pipe(
@@ -115,47 +121,81 @@ function select(
       ),
     )
 }
-function tree(h: UI, { placement, local, ancestor }: Placement): View.Content<typeof Message.Type> {
-  const branch = (name: string, ...sites: string[]) =>
-    h.div.class("pc-node").children(
-      h.strong(name),
-      sites.map((site) =>
-        h.code(site === "provide(ExclusiveSibling)" ? ["provide(", h.wbr, "ExclusiveSibling)"] : site),
-      ),
-    )
-  const prompt = "CompletePrompt"
-  const primary = "provide(Primary)"
-  const fallback = "provide(Fallback)"
+function tree(
+  h: UI,
+  { placement, local, ancestor }: Placement,
+  report: Report | null,
+): View.Content<typeof Message.Type> {
+  const branch = (name: string, ...sites: (View.Content<typeof Message.Type> | false)[]) =>
+    h.div.class("pc-node").children(h.strong(name), sites)
+  const provider = (name: string) =>
+    report?.served === name
+      ? h.code
+          .class("pc-winner")
+          .children("✓ " + name, h.span(placement === "Explicit binding" ? "Bound" : "Selected"))
+      : h.code(name)
+  const standby = (site?: string) =>
+    h.div
+      .class("pc-node", "pc-inactive")
+      .children(h.strong("Standby"), site && h.code(site), h.span("Inactive"))
+  const issue =
+    report?.outcome === "AmbiguousResourceProvider"
+      ? "Ambiguous"
+      : report?.outcome === "ResourceRequirementsNotClosed"
+        ? "Unresolved"
+        : report?.outcome === "BoundProviderMustBeActive"
+          ? "Invalid binding"
+          : undefined
+  const prompt = h.code
+    .class("pc-consumer")
+    .attr("data-issue", issue)
+    .children("CompletePrompt", issue && h.span(issue))
+  const primary = provider("Primary")
+  const fallback = provider("Fallback")
   const root = (...nodes: ReturnType<typeof branch>[]) =>
     h.div
       .class("pc-tree")
       .attrs({ role: "group", "aria-label": "Topology" })
-      .children(nodes[0], h.div.class("pc-branches").children(nodes.slice(1)))
+      .children(nodes[0], nodes.length > 1 && h.div.class("pc-branches").children(nodes.slice(1)))
   switch (placement) {
     case "Same state":
-      return root(branch("PromptWorker", ...(local ? [primary] : []), prompt))
+      return root(branch("PromptWorker", local && primary, prompt))
     case "Parallel peer":
       return root(branch("Workspace · Parallel"), branch("Runtime", primary), branch("Execution", prompt))
     case "Explicit binding":
       return root(
         branch("Host · Compound", primary, fallback),
-        branch("Working", "Relay → PromptWorker", prompt),
-        branch("Standby", "provide(ExclusiveSibling)"),
+        branch("Working", h.code("Relay → PromptWorker"), prompt),
+        standby("Backup"),
       )
     default:
       return root(
         branch(
           "Service · Compound",
-          ...(placement === "Two providers"
-            ? [primary, fallback]
-            : placement === "Ancestor" || ancestor
-              ? [primary]
-              : []),
+          (placement !== "Exclusive sibling" || ancestor) && primary,
+          placement === "Two providers" && fallback,
         ),
         branch("Working", prompt),
-        branch("Standby", ...(placement === "Exclusive sibling" ? [fallback] : [])),
+        standby(placement === "Two providers" ? undefined : "Fallback"),
       )
   }
+}
+function gates(h: UI, report: Report): View.Content<typeof Message.Type> {
+  return h.div.class("pc-gates").children(
+    h.div
+      .class("pc-gate")
+      .children(
+        h.h4(h.span("Gate 1"), h.code("Pools.authorize")),
+        h.dl.children(report.rows.map(([label, value]) => field(h, label, value))),
+      ),
+    h.div
+      .class("pc-gate")
+      .attr("data-skipped", report.denied ? "true" : undefined)
+      .children(
+        h.h4(h.span("Gate 2"), "Provider mount"),
+        report.denied ? h.span("Not reached (denied at Gate 1)") : h.code(report.mount),
+      ),
+  )
 }
 function field(h: UI, label: string, value: string): View.Content<typeof Message.Type> {
   return h.div
@@ -188,8 +228,8 @@ function choose(options: typeof Options.Type, message: string) {
 }
 
 const titles = {
-  placement: "Provider Placement & Closure Workbench",
-  claim: "Cross-Root Claimant & Unauthorized vs. Closed Gate",
+  placement: "Which provider serves CompletePrompt?",
+  claim: "Which check stops the claim?",
 }
 function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: string): Explorable {
   const title = titles[id]
@@ -259,25 +299,32 @@ function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: s
               .class("pc-read")
               .attr("role", "status")
               .children(
-                "placement" in options && tree(h, options),
-                h.dl.children(report?.rows.map(([label, value]) => field(h, label, value))),
+                "placement" in options
+                  ? [
+                      tree(h, options, report),
+                      h.dl.children(report?.rows.map(([label, value]) => field(h, label, value))),
+                    ]
+                  : report?.mount && gates(h, report),
               ),
             h.div.class("pc-action").children(
               h.button
                 .attrs({ type: "button", "data-command": "run" })
                 .disabled(!!invalid)
                 .on("click", "run")
-                .children(id === "placement" ? "Try client.start() on Memory Engine" : "Run claim"),
+                .children(id === "placement" ? "Run client.start()" : "Run claim"),
               h.div
                 .attrs({ "data-tone": tone, role: "status" })
                 .children(
                   h.span(
-                    invalid ? "Statechart.make" : report?.details ? "client.start()" : "CompletePrompt",
+                    invalid
+                      ? "Statechart.make"
+                      : report?.outcome === "ResourceRequirementsNotClosed"
+                        ? "client.start()"
+                        : "CompletePrompt",
                   ),
                   h.strong(report?.outcome ?? "Running…"),
                 ),
             ),
-            report?.details && h.details.children(h.summary("requirements"), h.code(report.details)),
           )
       },
     }),
@@ -289,7 +336,7 @@ function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: s
 export const placementLab = panel(
   "placement",
   { placement: "Ancestor", target: "Primary", local: true, ancestor: false },
-  "Motive checks which providers are guaranteed active whenever an Activity or child state machine needs one, fails assembly if two guaranteed providers compete, lets open requirements bubble up until a parent or cross-root slot closes them, and blocks starting a root until every requirement has a route.",
+  "Only a guaranteed provider can close the requirement. Bind a slot to choose between two guaranteed providers.",
 )
 export const claimLab = panel(
   "claim",

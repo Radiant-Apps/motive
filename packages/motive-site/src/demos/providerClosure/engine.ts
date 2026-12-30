@@ -14,7 +14,7 @@ import { Effect, Option, Result, Schema, Stream } from "effect"
 const ModelPool = Resource.make("ModelPool", { key: Schema.String, resource: Schema.String })
 const Primary = ModelPool.as("Primary")
 const Fallback = ModelPool.as("Fallback")
-const ExclusiveSibling = ModelPool.as("ExclusiveSibling")
+const Backup = ModelPool.as("Backup")
 const WorkerCompletion = ModelPool.slot("WorkerCompletion")
 const Completion = ModelPool.slot("Completion")
 const CompletePrompt = Activity.make("CompletePrompt", {
@@ -52,7 +52,7 @@ export const placements = [
   "Two providers",
   "Explicit binding",
 ] as const
-export const targets = ["Primary", "Fallback", "ExclusiveSibling"] as const
+export const targets = ["Primary", "Fallback", "Backup"] as const
 export const Placement = Schema.Struct({
   placement: Schema.Literals(placements),
   target: Schema.Literals(targets),
@@ -96,7 +96,7 @@ function service({ placement, ancestor }: Placement) {
   class Standby extends State.Atomic<Standby>()("Standby") {
     static rules = rules(this, ({ provide, on }) => [
       on(Resume, Working),
-      ...(placement === "Exclusive sibling" ? [provide(Fallback)] : []),
+      ...(placement === "Exclusive sibling" || placement === "Ancestor" ? [provide(Fallback)] : []),
     ])
   }
   const chart = Statechart.make(Service, { accepts: [Suspend, Resume] })
@@ -149,14 +149,14 @@ function host(target: Placement["target"]) {
   }
   class Working extends State.Atomic<Working>()("Working") {
     static rules = rules(this, ({ spawn }) => [
-      target === "ExclusiveSibling"
+      target === "Backup"
         ? // Let the runtime validate this deliberately invalid binding.
-          (spawn(RelayChart).bind(RelayChart.Completion, ExclusiveSibling) as never)
+          (spawn(RelayChart).bind(RelayChart.Completion, Backup) as never)
         : spawn(RelayChart).bind(RelayChart.Completion, target === "Primary" ? Primary : Fallback),
     ])
   }
   class Standby extends State.Atomic<Standby>()("Standby") {
-    static rules = rules(this, ({ provide }) => [provide(ExclusiveSibling)])
+    static rules = rules(this, ({ provide }) => [provide(Backup)])
   }
   return Statechart.make(Host, { accepts: [Suspend] })
 }

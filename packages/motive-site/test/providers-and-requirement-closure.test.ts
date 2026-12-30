@@ -57,7 +57,7 @@ it("reports assembly violations before any registration", () => {
     assembly: "AmbiguousResourceProvider",
     context: [{ path: "Working", detail: "Primary, Fallback" }],
   })
-  expect(prepare("Explicit binding", { target: "ExclusiveSibling" })).toMatchObject({
+  expect(prepare("Explicit binding", { target: "Backup" })).toMatchObject({
     assembly: "BoundProviderMustBeActive",
     context: [{ path: "Working", detail: "Completion" }],
   })
