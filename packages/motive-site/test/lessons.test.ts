@@ -2006,8 +2006,10 @@ it("keeps Advance live after reset and compares a crash and a fork from one rese
   )
   const seat = (command: string, expected: string) => act("hold-lifetime", command, expected)
   const race = (command: string, expected: string) => act("cutoff-race", command, expected)
+  expect(host.querySelector(".ht-outcome")).toBeNull()
   await seat("reserve", "Held (ord-402)")
   await seat("reset", "Available")
+  expect(host.querySelector(".ht-outcome")).toBeNull()
   expect(get("#checkout #beat-1").textContent).toContain("setTimeout")
   expect(get("#state-lifetime #beat-2").textContent).toContain("arm(HoldExpiry)")
   expect(get("#state-lifetime #beat-3").textContent).toContain("arm HoldExpiry")
@@ -2016,7 +2018,7 @@ it("keeps Advance live after reset and compares a crash and a fork from one rese
   expect(host.querySelector(".ht-source")).toBeNull()
   await seat("reserve", "Deadline 18:30:00Z (15m left)")
   expect(get(".ht-outcome").textContent).toBe("Step")
-  expect(get(".ht-outcome + div").textContent).toContain("armed HoldExpiry")
+  expect(get(".ht-trace").textContent).toContain("armed HoldExpiry")
   await seat("5", "10m left")
   expect(get(".ht-node[aria-current]").textContent).toContain("10m left")
   expect(get(".ht-outcome").textContent).toBe("Noop")
@@ -2044,13 +2046,24 @@ it("keeps Advance live after reset and compares a crash and a fork from one rese
   expect(host.querySelector(".ht-source")).toBeNull()
   await seat("expiry", "Expired (ord-402)")
   expect(get(".ht-source").textContent).toContain("{ lastOrderId: state.orderId }")
-  await race("reserve", "19:05:00Z")
-  await race("5", "18:55:00Z")
+  const ready = () => {
+    const panel = get('[data-explorable="cutoff-race"]')
+    expect(panel.querySelector(".ht-status strong")?.textContent).toBe("Held")
+    expect(panel.querySelector(".ht-status code")?.textContent).toBe("18:55:00Z")
+    expect(panel.querySelector(".ht-table")?.textContent).toContain("19:05:00Z")
+    expect(panel.querySelector(".ht-table")?.textContent).toContain("19:00:00Z")
+    for (const command of ["crash", "fork"]) {
+      const button = panel.querySelector<HTMLButtonElement>('[data-command="' + command + '"]')
+      expect(button?.disabled).toBe(false)
+    }
+  }
+  ready()
   await race("fork", "19:10:00Z")
   await race("crash", "19:05:00Z")
   await race("next", "window-cutoff")
   expect(get('[data-explorable="cutoff-race"] .ht-status').textContent).toContain("Timers: 0")
-  await race("reset", "Available")
+  await race("reset", "18:55:00Z")
+  ready()
 })
 
 it("defaults to six reads and retains the rest in Evidence", async () => {

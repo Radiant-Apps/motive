@@ -93,7 +93,10 @@ interface Race {
 }
 
 export function startRace(): Race {
-  return { run: Effect.runSync(Simulator.make(box.HoldWithCutoffChart, { startAt, timers })) }
+  const available = Effect.runSync(Simulator.make(box.HoldWithCutoffChart, { startAt, timers }))
+  const held = Result.getOrThrow(available.send(box.Reserve.make({ orderId: "ord-402" })))
+  const checkpoint = Result.getOrThrow(held.advance(Duration.minutes(5)))
+  return { run: checkpoint, checkpoint }
 }
 
 export function stepRace(state: Race, command: string): Race {
@@ -101,12 +104,6 @@ export function stepRace(state: Race, command: string): Race {
   switch (command) {
     case "reset":
       return startRace()
-    case "reserve":
-      return { run: Result.getOrThrow(run.send(box.Reserve.make({ orderId: "ord-402" }))) }
-    case "5": {
-      const saved = Result.getOrThrow(run.advance(Duration.minutes(5)))
-      return { run: saved, checkpoint: saved }
-    }
     // Both choices start from the same branch, even when toggling back from a fork.
     case "crash":
     case "fork":

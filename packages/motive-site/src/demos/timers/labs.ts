@@ -148,7 +148,6 @@ function holdHint({ last, active, order, live }: ReturnType<typeof describeHold>
 function holdOutcome({ last, active }: ReturnType<typeof describeHold>) {
   if (last.outcome === "Stale") return "The ref check stopped this wake before any rule ran."
   if (last.outcome === "Noop") return "No deadline was due. No rule ran."
-  if (last.op === "make") return ""
   if (active === "Held") return "Entering Held armed HoldExpiry."
   if (active === "Expired") return "HoldExpiry fired."
   return "Leaving Held cancelled HoldExpiry."
@@ -202,18 +201,18 @@ export const holdLab = lab(
               h.span("seq " + run.snapshot.seq),
             ),
           h.div.class("ht-hint").children(holdHint(hold)),
-          h.div.class("ht-trace").children(
-            h.div.children(
+          last.op !== "make" &&
+            h.div.class("ht-trace").children(
               h.strong
                 .class("ht-outcome")
                 .attr("data-outcome", last.outcome)
                 .children(last.outcome + (last.reason ? " · " + last.reason : "")),
-              h.div(holdOutcome(hold)),
+              " ",
+              holdOutcome(hold),
             ),
-            h.dl
-              .class("ht-fields")
-              .children(field(h, "Live ref", ref(h, live)), field(h, "Retired ref", ref(h, previous))),
-          ),
+          h.dl
+            .class("ht-fields")
+            .children(field(h, "Live ref", ref(h, live)), field(h, "Retired ref", ref(h, previous))),
           rules.length > 0 &&
             h.div.class("ht-source").children(
               h.span("holdChart.ts"),
@@ -260,11 +259,11 @@ function ruler(h: UI, { now, rows }: ReturnType<typeof describeRace>) {
               .class("ht-pin")
               .style(position(deadline))
               .attr("data-kind", kind)
-              .children(h.span(tag + " · " + short(deadline))),
+              .children(h.span(tag, h.span(short(deadline)))),
           ),
           h.div
             .class("ht-pin")
-            .attrs({ "data-kind": "now", "data-start": String(now === start) })
+            .attr("data-kind", "now")
             .style(position(now))
             .children(h.span("Now", h.span(short(now)))),
         ),
@@ -275,7 +274,7 @@ function ruler(h: UI, { now, rows }: ReturnType<typeof describeRace>) {
     )
 }
 
-const cutoff = DateTime.formatIso(timers.WindowCutoff).replace(".000Z", "Z")
+const cutoff = short(DateTime.toEpochMillis(timers.WindowCutoff))
 
 export const cutoffLab = lab(
   "cutoff-race",
@@ -299,17 +298,12 @@ export const cutoffLab = lab(
         ? "The fork starts a full hold at " + short(now) + ". The box office still closes at the same time."
         : branch === "crash"
           ? "Recovery kept both committed deadlines."
-          : checkpoint
-            ? "Compare a crash and a fork from this same checkpoint."
-            : ready
-              ? "Advance five minutes to compare recovery with a fork."
-              : "Reserve the seat to arm both timers."
+          : "Compare a crash and a fork from this same checkpoint."
     return h.div.children(
       h.div
         .class("ht-bindings")
         .children(
-          h.code("HoldExpiry: Duration.minutes(" + Duration.toMinutes(timers.HoldExpiry) + ")"),
-          h.code("WindowCutoff: ", h.span("DateTime.makeUnsafe(", h.span('"' + cutoff + '")'))),
+          "HoldExpiry: +" + Duration.toMinutes(timers.HoldExpiry) + " min · WindowCutoff: " + cutoff,
         ),
       ruler(h, race),
       h.div
@@ -318,15 +312,9 @@ export const cutoffLab = lab(
           h.div
             .class("ht-buttons")
             .children(
-              button(h, "reserve", "Reserve at " + short(start), active === "Available"),
-              button(h, "5", "Advance +5 min", ready && !checkpoint),
-              button(h, "next", "Advance to next deadline", ready),
-            ),
-          h.div
-            .class("ht-buttons")
-            .children(
               button(h, "crash", "Simulate crash & recover", !!checkpoint, branch === "crash"),
               button(h, "fork", "Fork with fromSnapshot", !!checkpoint, branch === "fork"),
+              button(h, "next", "Advance to next deadline", ready),
             ),
         ),
       h.div

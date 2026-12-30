@@ -54,7 +54,8 @@ export const styles = `@layer site-components {
   .ht-lab:is(:has([data-active=Confirmed]),:not(:has(.ht-actions button:enabled))) .ht-header button,
   .ht-lab button[data-command=reserve]:enabled,
   .ht-lab button[aria-pressed=true] {background:var(--ms-accent);color:var(--ms-on-accent);border-color:var(--ms-accent)}
-  .ht-buttons button[aria-pressed] {display:flex;align-items:center;justify-content:center;gap:6px;flex:1;text-wrap:balance}
+  .ht-buttons button:is([aria-pressed],[data-command=next]) {flex:1;align-self:stretch;text-wrap:balance}
+  .ht-buttons button[aria-pressed] {display:flex;align-items:center;justify-content:center;gap:6px}
   .ht-buttons button[aria-pressed=true]::before {content:"✓" / ""}
   .ht-lab :focus-visible {outline:2px solid var(--ms-accent);outline-offset:3px}
   .ht-map {
@@ -80,15 +81,11 @@ export const styles = `@layer site-components {
   .ht-hint,.ht-source,.ht-message {font-size:14px;text-wrap:pretty;color:var(--ms-ink-muted)}
   .ht-evidence {background:var(--ms-well);border-block-start:1px solid var(--ms-hairline)}
   .ht-evidence:last-child {border-radius:0 0 var(--ms-radius) var(--ms-radius)}
-  .ht-trace {display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px}
-  .ht-outcome {
-    display:inline-block;padding:3px 9px;border:1px solid currentColor;border-radius:var(--ms-key);
-    color:var(--ms-accent);background:var(--ms-accent-subtle);font:650 14px/1.5 var(--ms-mono);
-  }
-  .ht-outcome[data-outcome=Noop] {color:var(--ms-ink-muted);background:var(--ms-surface)}
-  .ht-outcome[data-outcome=Stale] {color:var(--ms-warn);background:color-mix(in srgb,currentColor 9%,var(--ms-well))}
-  .ht-outcome + div {margin-block-start:6px;min-block-size:1lh}
-  .ht-fields {display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:baseline}
+  .ht-trace {font-size:14px;text-wrap:pretty}
+  .ht-outcome {color:var(--ms-accent);font:650 14px/1.5 var(--ms-mono);margin-inline-end:.3em}
+  .ht-outcome[data-outcome=Noop] {color:var(--ms-ink-muted)}
+  .ht-outcome[data-outcome=Stale] {color:var(--ms-warn)}
+  .ht-fields {display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:baseline;inline-size:fit-content}
   .ht-fields dt {font-size:13px;color:var(--ms-ink-muted)}
   .ht-fields dd {font-size:14px;font-weight:600;margin-block-start:2px}
   .ht-fields code,.ht-status code {font-size:13px}
@@ -104,8 +101,7 @@ export const styles = `@layer site-components {
   .ht-buttons button,.ht-presets button {flex:auto}
   .ht-presets strong {flex-basis:100%}
   .ht-presets button {border-radius:2rem;padding:6px 12px;font-size:13px;min-block-size:34px}
-  .ht-bindings {display:grid;gap:4px;padding:0 var(--pad) 16px;font-size:13px}
-  .ht-bindings span {display:inline-block;max-inline-size:100%}
+  .ht-bindings {padding:0 var(--pad) 16px;font-size:14px;text-wrap:balance}
   .ht-ruler {background:var(--ms-well);border-block:1px solid var(--ms-hairline);padding:18px calc(var(--pad) + 2ch)}
   .ht-track {font:550 13px/1.5 var(--ms-mono);font-variant-numeric:tabular-nums lining-nums}
   .ht-pins {position:relative;block-size:7.5em;border-block-end:2px solid var(--ms-ink-muted)}
@@ -118,13 +114,12 @@ export const styles = `@layer site-components {
     content:"";position:absolute;inset-block-end:-6px;inset-inline-start:-4px;
     inline-size:10px;block-size:10px;border-radius:50%;background:currentColor;
   }
-  .ht-pin > span {position:absolute;white-space:nowrap;background:var(--ms-well);padding-inline:5px;inset-inline-end:0}
+  .ht-pin > span {position:absolute;white-space:nowrap;padding-inline:5px;inset-inline-end:0}
   .ht-pin[data-kind=absolute] {color:var(--ms-warn);inset-block-start:2.25em}
   .ht-pin[data-kind=absolute]::before {border-inline-start-style:dashed}
   .ht-pin[data-kind=absolute]::after {border-radius:1px;transform:rotate(45deg)}
   .ht-pin[data-kind=now] {color:var(--ms-ink);inset-block-start:4.5em}
-  .ht-pin[data-kind=now][data-start=true] > span {inset-inline:0 auto}
-  .ht-pin[data-kind=now] span span::before {content:" · "}
+  .ht-pin span span::before {content:" · "}
   .ht-pin[data-kind=now]::after {border-radius:1px}
   .ht-axis {display:flex;justify-content:space-between;margin-inline:-3ch;color:var(--ms-ink-muted);font-size:12px}
   .ht-axis span::before {content:"";display:block;inline-size:1px;block-size:7px;margin:0 auto 6px;background:currentColor}
@@ -160,19 +155,19 @@ export const styles = `@layer site-components {
     [data-explorable=hold-lifetime] .ht-status {display:grid;grid-template-columns:auto auto}
     .ht-status > :nth-child(even) {text-align:end}
     .ht-fields {gap:10px;width:100%}
-    .ht-bindings {font-size:12px}
+    .ht-bindings {font-size:clamp(12px,4.1cqi,14px)}
     .ht-fields code,.ht-source code,.ht-fields dt {font-size:12px}
     .ht-presets button {padding-inline:10px}
     .ht-track {font-size:12px}
     .ht-ruler {padding-inline:26px}
     .ht-axis span::before {background:var(--ms-ink-muted)}
     .ht-axis {font-size:11px}
-    .ht-pins {block-size:8.5em}
-    .ht-pin[data-kind=now]::before {inset-block-start:3em}
-    .ht-pin[data-kind=absolute] > span {transform:translateX(calc(20cqi - 18px))}
-    .ht-pin[data-kind=now] span span {display:block}
-    .ht-pin[data-kind=now] span span::before {content:none}
-    .ht-pin[data-kind=now] > span {text-align:end}
+    .ht-pins {block-size:10em}
+    .ht-pin[data-kind=now] {inset-block-start:6em}
+    .ht-pin:not([data-kind=relative])::before {inset-block-start:3em}
+    .ht-pin:not([data-kind=relative]) > span {text-align:end}
+    .ht-pin:not([data-kind=relative]) span span {display:block}
+    .ht-pin:not([data-kind=relative]) span span::before {content:none}
     .ms-prose .ht-table {font-size:13px}
     .ht-table thead {position:absolute;clip-path:inset(50%);inline-size:1px;block-size:1px;overflow:hidden}
     .ht-table tbody {display:block}
@@ -185,11 +180,7 @@ export const styles = `@layer site-components {
     .ht-buttons button[aria-pressed] span {max-inline-size:7.25em}
   }
   @container hold (width < 350px) {
-    .ht-bindings span span {display:block;padding-inline-start:2ch}
     .ht-status {display:grid;grid-template-columns:auto auto}
-  }
-  @container hold (width < 310px) {
-    .ht-pin[data-kind=absolute] > span {transform:translateX(calc(20cqi - 8px))}
   }
   @media (width < 560px) {
     .ms-lesson-prose .ms-inline-code {padding-inline:.15em;box-decoration-break:slice}

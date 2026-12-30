@@ -8808,6 +8808,36 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, rings, borders, links }
   },
+  async timers({ ui, chrome }) {
+    await ui.viewport(320, 800, "dark")
+    await chrome.navigate("/docs/time/timers-and-arm")
+    await ui.evaluate("document.fonts.ready.then(() => true)")
+    const race = "[data-explorable=cutoff-race]"
+    assert.equal(await read(ui, race + " .ht-status code"), "18:55:00Z")
+    assert.equal(await ui.evaluate(all(race + " [aria-pressed=false]:enabled") + ".length"), 2)
+    const stem = await ui.evaluate(get(".ht-pin[data-kind=relative]") + ".getBoundingClientRect().left")
+    const cutoff = await ui.rect(".ht-pin[data-kind=absolute] > span")
+    assert(cutoff.right < stem, "WindowCutoff covers the HoldExpiry stem")
+    await ui.evaluate(all(".ms-source-fold summary") + ".forEach(el => el.click())")
+    const frames = await ui.evaluate(
+      all(".ms-lesson-prose figure .ms-code-scroll") +
+        `.map(el => {
+          const box = el.getBoundingClientRect()
+          const number = el.querySelector(".ms-line-number")
+          const gutter = number.getBoundingClientRect()
+          return { file: el.ariaLabel, scroll: el.scrollLeft, first: number.textContent,
+            visible: gutter.width > 0 && gutter.left >= box.left && gutter.right <= box.right }
+        })`,
+    )
+    assert.equal(frames.length, 6)
+    for (const frame of frames)
+      assert.deepEqual([frame.scroll, frame.first, frame.visible], [0, "1", true], frame.file)
+    await ui.click(race + " [data-command=fork]")
+    await ui.wait(get(race + " .ht-table") + '.textContent.includes("19:10:00Z")')
+    await ui.click(race + " [data-command=crash]")
+    await ui.wait(get(race + " .ht-table") + '.textContent.includes("19:05:00Z")')
+    return { frames }
+  },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'
     const timing = '[data-explorable="entry-timing"]'

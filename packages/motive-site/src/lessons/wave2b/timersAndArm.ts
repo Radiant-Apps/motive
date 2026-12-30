@@ -216,7 +216,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Reserve at `18:50Z` and advance five minutes. Why does recovery keep `HoldExpiry` at `19:05Z` while a snapshot fork moves it to `19:10Z`? Watch `WindowCutoff` stay at `19:00Z` in both runs.",
+          text: "Five minutes into the `18:50Z` hold, recovery keeps `HoldExpiry` at `19:05Z`. A snapshot fork moves it to `19:10Z`. `WindowCutoff` stays at `19:00Z` in both runs.",
         },
         cutoffLab,
       ],

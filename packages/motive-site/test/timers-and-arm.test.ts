@@ -91,16 +91,17 @@ it("fences retired refs without committing or displacing a new hold", () => {
 })
 
 it("compares both branches at the same instant and spends the cutoff in a single commit", () => {
-  const held = stepRace(startRace(), "reserve")
-  const saved = stepRace(held, "5")
-  expect(saved.run.snapshot.timers).toEqual(held.run.snapshot.timers)
+  const saved = startRace()
+  expect(saved.checkpoint).toBe(saved.run)
+  expect(saved.run.trace.at(-1)).toMatchObject({ op: "advance", outcome: "Noop", to: time("18:55") })
   const fork = stepRace(saved, "fork")
   expect(fork.run.trace).toEqual([])
   const recovered = stepRace(fork, "crash")
   expect(recovered.run.snapshot).toBe(saved.run.snapshot)
   expect(recovered.run.trace.at(-1)?.op).toBe("crash")
-  for (const state of [fork, recovered]) {
+  for (const state of [saved, fork, recovered]) {
     expect(describeRace(state)).toMatchObject({
+      active: "Held",
       now: time("18:55"),
       rows: [
         {
@@ -120,5 +121,6 @@ it("compares both branches at the same instant and spends the cutoff in a single
       rows: [],
     })
     expect(settled.run.snapshot.seq).toBe(saved.run.snapshot.seq + 1)
+    expect(describeRace(stepRace(settled, "reset"))).toEqual(describeRace(saved))
   }
 })
