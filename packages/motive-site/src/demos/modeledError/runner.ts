@@ -110,14 +110,19 @@ function supervised(listener: typeof Listener.Type) {
         invoke(ReviewOrder, () => ({ orderId: "ORD-42" })),
         on(ReviewOrder.Error, NeedsManualReview),
       ] as const
-      return listener === "exact" ? ([...mounts, on(ReviewOrder.Defect, Halted)] as const) : mounts
+      return listener === "exact"
+        ? ([
+            ...mounts,
+            on(ReviewOrder.Defect, Halted, ({ event }) => ({ origin: event.incident.origin })),
+          ] as const)
+        : mounts
     })
   }
   class Approved extends State.Atomic<Approved>()("Approved") {}
   class NeedsManualReview extends State.Atomic<NeedsManualReview>()("NeedsManualReview") {}
-  class Halted extends State.Atomic<Halted>()("Halted") {}
+  class Halted extends State.Atomic<Halted>()("Halted", { origin: Schema.String }) {}
   class Degraded extends State.Atomic<Degraded>()("Degraded", { origin: Schema.String }) {}
-  return { chart: Statechart.make(OrderReview), Degraded }
+  return { chart: Statechart.make(OrderReview), Halted, Degraded }
 }
 
 const variants = {
@@ -136,7 +141,7 @@ const saved = Schema.decodeUnknownSync(
 
 export function triggerDefect(listener: typeof Listener.Type) {
   return Effect.gen(function* () {
-    const { chart, Degraded } = variants[listener]
+    const { chart, Halted, Degraded } = variants[listener]
     const ops = yield* StatechartEngine.StatechartOps
     yield* chart.register({ activities: { ReviewOrder: ReviewOrder.of(crash) } })
     const client = (yield* chart.client)(instance())
@@ -151,8 +156,11 @@ export function triggerDefect(listener: typeof Listener.Type) {
       }),
     )
     const parked = yield* ops.listParked("OrderReview")
-    const last = (yield* client.timeline()).entries.at(-1)!
+    const { entries } = yield* client.timeline()
+    const first = entries[0]!
+    const last = entries.at(-1)!
     return {
+      start: { state: saved(first.snapshot).configuration.at(-1)!, seq: first.seq },
       state: saved(last.snapshot).configuration.at(-1)!,
       seq: last.seq,
       snapshot: snapshot._tag,
@@ -161,7 +169,8 @@ export function triggerDefect(listener: typeof Listener.Type) {
       origin:
         snapshot._tag === "InstanceParked"
           ? undefined
-          : Option.getOrUndefined(snapshot.at(Degraded))?.origin,
+          : (Option.getOrUndefined(snapshot.at(Halted))?.origin ??
+            Option.getOrUndefined(snapshot.at(Degraded))?.origin),
       parked,
     }
   }).pipe(Effect.timeout("5 seconds"))

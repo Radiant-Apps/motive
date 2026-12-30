@@ -7,7 +7,7 @@ export const modeledErrorAndDefect = defineLesson({
   title: "Modeled Error and Defect",
   pageLayout: "reference",
   examplePrefix: "modeled-error-and-defect",
-  deck: "Motive splits every failed Effect into three outcomes: expected failures go to Error, unexpected crashes and self-interrupts go to Defect, and leaving the mounting state cancels work silently.",
+  deck: "A risk service can return the same message through `Effect.fail` and `Effect.die`. The review policy retries the modeled failure and sends the defect straight to a supervisor.",
   summary:
     "Learn how Motive classifies Effect Causes across Cause.fail, Cause.die, mixed causes, and unexpected self-interruption, what fields arrive on Error vs. Defect events, how retries interact with each channel, and when a listener is required vs. optional.",
   keywords: [
@@ -41,6 +41,7 @@ export const modeledErrorAndDefect = defineLesson({
     "ActivityInterruptedWithoutCancellation",
     "ChildInterruptedWithoutCancellation",
     "UndeclaredActivityFailure",
+    "ActivityHandlerDefect",
     "InstanceParked",
   ],
   beats: [],
@@ -52,53 +53,45 @@ export const modeledErrorAndDefect = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'When you write an Activity handler in Motive, you return an `Effect.Effect<A, E, R>`. When that Effect does not succeed, Motive does not inspect error message strings or try to guess whether a failure was "serious". It looks straight at the Effect `Cause` and splits non-success outcomes into three buckets:',
+          text: "An Activity handler returns an `Effect.Effect<A, E, R>`. If it stops without a result, Motive checks whether the owner still wants the work and what the `Cause` contains.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "Expected domain failure (`Error`).",
+              lead: "Modeled failure (`Error`).",
               detail:
-                "The `Cause` has at least one `Fail` reason and zero `Die` reasons. This covers a plain `Effect.fail(...)`, a multi-reason `Fail` cause, and even a `Fail` paired with an `Interrupt` reason. If you attached a `Retry` policy to the mount, Motive runs that policy first. Only once retries stop or exhaust does Motive dispatch `Activity.Error` (or `Child.Error` / `Family.MemberError`).",
+                "The `Cause` contains at least one declared `Fail` and no `Die`. Other failures or an `Interrupt` can accompany it. If the mount has a retry policy, Motive tries it before dispatching `Error`.",
             },
             {
-              lead: "Unexpected crash (`Defect`).",
+              lead: "Unexpected failure (`Defect`).",
               detail:
-                "Either the `Cause` contains at least one `Die` reason anywhere (whether pure `Cause.die` or a mixed `Fail` + `Die` in any order), or the fiber terminated with an interrupt-only `Cause` while its mounting state was still active. Both paths bypass `Retry` completely and route to `Activity.Defect` (or `Child.Defect` / `Family.MemberDefect` / `State.defect(scope)`).",
+                "Any `Die` bypasses retry, even alongside a retryable `Fail`. An interrupt-only exit also goes to `Defect` if the Activity stops while its owner is still waiting.",
             },
             {
-              lead: "Owner-driven cancellation (silent).",
+              lead: "Owner cancellation.",
               detail:
-                "Your state machine transitions out of the mounting state (or removes a key from an `.each` family) while the Activity is running or waiting to retry. Motive interrupts the fiber, drops any in-flight outcome, and fires nothing at all: no `Done`, no `Error`, and no `Defect`.",
+                "Leaving the mounting state or removing an `.each` key stops the Activity or its retry wait. Motive discards any late result. No `Done`, `Error` or `Defect` fires.",
             },
           ],
           ordered: true,
-        },
-        {
-          _tag: "Paragraph",
-          text: 'That third bucket is worth keeping sharply separate from the second. Exiting the state is the machine saying "I no longer want this work." A handler calling `Effect.interrupt` on itself while the state is still waiting for an answer is a bug in the handler, not a cancellation. Motive turns an unexpected interrupt-only exit into a synthetic `Die` tagged `ActivityInterruptedWithoutCancellation` (or `ChildInterruptedWithoutCancellation` when a spawned child terminates as `Interrupted` without its parent cancelling it) and routes it to `Defect`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "One subtlety catches almost everyone who reads Effect code quickly: Motive classifies the **entire `Cause` before squashing it**. The exact runtime rule is `hasFail && !Cause.hasDies(cause)`. If a fiber fails with a typed domain error and also dies during cleanup (or dies first and carries a `Fail` second), `Cause.hasDies(cause)` is `true`. That outcome always bypasses retry and always lands on `Defect`, never on `Error`.",
         },
       ],
     },
     {
       id: "bound-handlers",
-      heading: "Connecting Effect.fail, Effect.die, mixed Causes, and cancellation",
+      heading: "Binding the review handler",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Here is a single risk-screening Activity on an order state machine, with a retry policy attached and handlers bound through `Statechart.toLayer`. Notice that `ReviewUnavailable` is the only error declared on `ReviewOrder`, so `Statechart.make` knows what belongs on `ReviewOrder.Error`.",
+          text: "`Checking` invokes `ReviewOrder`, which declares one error, `ReviewUnavailable`. The policy allows two retries, 20 ms apart. Switch handlers to see which rule runs next.",
         },
-        outcomesLab,
         {
           _tag: "Code",
           filename: "orderReview.ts",
           language: "ts",
           expand: false,
+          foldLabel: "Full chart and rules",
           code: `import { Activity, Query, Retry, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -177,65 +170,56 @@ export const OrderReviewChart = Statechart.make(OrderReview, {
 })`,
         },
         {
-          _tag: "Paragraph",
-          text: 'Now look at how five different Effect implementations of `ReviewOrder` behave against that exact same state machine and `ReviewBackoff` policy (`{ times: 2, schedule: Schedule.spaced("100 millis") }`):',
-        },
-        {
           _tag: "Code",
           filename: "reviewHandlers.ts",
           language: "ts",
-          expand: false,
-          code: `import { Cause, Effect } from "effect"
-import { ReviewOrder, ReviewUnavailable } from "./orderReview.js"
+          expand: true,
+          code: `import { Cause, Effect, Schedule } from "effect"
+import { OrderReviewChart, ReviewOrder, ReviewUnavailable } from "./orderReview.js"
 
-// 1. Expected domain failure: runs attempts 1, 2, 3, then fires ReviewOrder.Error -> NeedsManualReview.
-const expectedFailure = ReviewOrder.of(({ input }) =>
-  Effect.fail(
-    new ReviewUnavailable({
-      code: "UPSTREAM_503",
-      message: \`Risk service unavailable for \${input.orderId}\`,
-    }),
-  ),
+const message = "Risk service unavailable"
+export const expectedFailure = ReviewOrder.of(() =>
+  Effect.fail(new ReviewUnavailable({ code: "UPSTREAM_503", message })),
 )
+export const unexpectedDie = ReviewOrder.of(() => Effect.die(new Error(message)))
 
-// 2. Unexpected defect (even with the exact same message text): skips retries on attempt 1,
-//    fires ReviewOrder.Defect -> Halted.
-const unexpectedDie = ReviewOrder.of(({ input }) =>
-  Effect.die(new Error(\`Risk service unavailable for \${input.orderId}\`)),
-)
-
-// 3. Mixed Fail + Die (in either order): Cause.hasDies is true, so it skips retries on attempt 1
-//    and fires ReviewOrder.Defect -> Halted.
-const mixedFailureAndDie = ReviewOrder.of(({ input }) =>
-  Effect.failCause(
+export const mixedFailureAndDie = ReviewOrder.of(({ input }) => {
+  const timeout = new ReviewUnavailable({
+    code: "TIMEOUT",
+    message: "Timed out screening " + input.orderId,
+  })
+  const cleanup = new TypeError("Failed to close HTTP response body")
+  return Effect.failCause(
     Cause.fromReasons([
-      Cause.makeFailReason(
-        new ReviewUnavailable({
-          code: "TIMEOUT",
-          message: \`Timed out screening \${input.orderId}\`,
-        }),
-      ),
-      Cause.makeDieReason(new TypeError("Failed to close HTTP response body")),
+      Cause.makeFailReason(timeout),
+      Cause.makeDieReason(cleanup),
     ]),
-  ),
-)
+  )
+})
 
-// 4. Unexpected self-interruption while Checking is still active: skips retries, wraps the interrupt
-//    in Cause.die({ _tag: "ActivityInterruptedWithoutCancellation", ... }), fires ReviewOrder.Defect.
-const selfInterrupt = ReviewOrder.of(() => Effect.interrupt)
+export const selfInterrupt = ReviewOrder.of(() => Effect.interrupt)
+export const suspended = ReviewOrder.of(() => Effect.never)
 
-// 5. Owner-driven cancellation: if the handler is suspended (e.g. Effect.never or awaiting HTTP)
-//    and the caller sends CancelReview, Checking exits to Cancelled, the fiber is interrupted,
-//    and neither ReviewOrder.Error nor ReviewOrder.Defect fires.
-const suspended = ReviewOrder.of(() => Effect.never)`,
+export const retries = {
+  ReviewBackoff: () => ({ times: 2, schedule: Schedule.spaced("20 millis") }),
+}
+export const live = OrderReviewChart.toLayer({
+  activities: { ReviewOrder: expectedFailure },
+  retries,
+})`,
+        },
+        outcomesLab,
+        {
+          _tag: "Paragraph",
+          text: "Compare `Effect.interrupt` with `Effect.never` followed by `CancelReview()`. The first stops while `Checking` still expects an answer. Motive wraps the interruption in a `Die` tagged `ActivityInterruptedWithoutCancellation`. A child that unexpectedly ends as `Interrupted` gets `ChildInterruptedWithoutCancellation`. Cancelling the suspended review exits `Checking`, so the timeline ends with the command itself.",
         },
         {
           _tag: "Paragraph",
-          text: 'You bind whichever implementation you need (alongside the retry schedule) at registration time with `OrderReviewChart.toLayer({ activities: { ReviewOrder: ... }, retries: { ReviewBackoff: () => ({ times: 2, schedule: Schedule.spaced("100 millis") }) } })`. The chart itself stays pure declarative topology; the Effect `Cause` produced by the bound handler decides the channel at runtime.',
+          text: "Reverse the reasons in the mixed case. Motive classifies the **entire Cause before squashing it**. In either order, `Cause.hasDies(cause)` is true, so the review goes straight to `Halted` even though `event.defect` shows `ReviewUnavailable`.",
         },
         {
           _tag: "Paragraph",
-          text: 'One more boundary case to know: if an Activity omits `error` (or sets `error: Schema.Never`) and somehow still produces a `Fail` at runtime through an unsafe cast, Motive refuses to treat it as a modeled error. The runtime converts it into `Cause.die({ _tag: "UndeclaredActivityFailure" })` and routes it to `Defect`.',
+          text: 'If an Activity omits `error` and its handler still returns a `Fail` at runtime, Motive produces `Cause.die({ _tag: "UndeclaredActivityFailure" })`. Declaring `error: Schema.Never` instead makes the value fail schema validation, producing `ActivityHandlerDefect`. Both reach `Defect`.',
         },
       ],
     },
@@ -245,11 +229,12 @@ const suspended = ReviewOrder.of(() => Effect.never)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Because `Error` is for domain recovery and `Defect` is for operational supervision, they carry different event shapes:",
+          text: "An `Error` listener gets the modeled failure directly. A `Defect` listener gets a representative value and the incident that explains it.",
         },
         {
           _tag: "Table",
-          renderCode: (h, code) => h.code.class("ms-inline-code").children(breakIdentifier(h, code, true)),
+          renderCode: (h, code) =>
+            h.code.class("ms-inline-code").children(breakIdentifier(h, code, code.includes("."))),
           headers: [
             "Event",
             "Primary payload",
@@ -272,16 +257,12 @@ const suspended = ReviewOrder.of(() => Effect.never)`,
           ],
         },
         {
-          _tag: "Paragraph",
-          text: "Two details here save real debugging time:",
-        },
-        {
           _tag: "List",
           items: [
             {
               lead: "Do not assume `event.defect` is always the `Die` reason.",
               detail:
-                "Effect's `Cause.squash` picks the first `Fail` reason ahead of any `Die` reason, regardless of order. On a mixed cause like `[Fail(ReviewUnavailable), Die(TypeError)]` or `[Die(TypeError), Fail(ReviewUnavailable)]`, Motive routes to `Defect` because `Cause.hasDies(cause)` is `true`, yet `event.defect` holds `ReviewUnavailable`. When you need the actual `Die` reason (or all reasons in order), read `event.incident.cause.reasons`.",
+                "Effect's `Cause.squash` picks the first `Fail` ahead of any `Die`, even when the `Die` comes first. Read `event.incident.cause.reasons` to find the cleanup error or inspect all reasons in order.",
             },
             {
               lead: "Use `Schema.Defect()` when storing defects or mixed causes in durable state.",
@@ -292,7 +273,7 @@ const suspended = ReviewOrder.of(() => Effect.never)`,
         },
         {
           _tag: "Paragraph",
-          text: "If you need to forward an incoming `Cause` upward to a parent without collapsing multiple reasons into a single `State.Error` value, use `.escalate()` on an `Error`, `Defect`, `MemberError`, `MemberDefect`, or `State.error(S)` rule. For the full escalation walk across parent and child machines, see [Child.Defect](/docs/supervision/child-defect) and [Causes and Defect Channels](/docs/supervision/causes-and-defect-channels).",
+          text: "Use `.escalate()` on any failure or defect rule to forward the full `Cause` to a parent. For the full escalation walk across parent and child machines, see [Child.Defect](/docs/supervision/child-defect) and [Causes and Defect Channels](/docs/supervision/causes-and-defect-channels).",
         },
       ],
     },
@@ -302,11 +283,11 @@ const suspended = ReviewOrder.of(() => Effect.never)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "The rule of thumb is simple: **modeled failures must be handled; unexpected defects are always optional.**",
+          text: "Every possible modeled failure needs a disposition. A fixed batch can collect failures in `Batch.Done`. Defect listeners are optional.",
         },
         {
           _tag: "Paragraph",
-          text: 'At `Statechart.make`, Motive checks every reachable configuration where a required outcome can arrive. If any configuration lacks an unconditional ("total") listener on the mounting state, an ancestor, or a guaranteed parallel peer, assembly fails immediately with `WorkOutcomeNeedsHandler` (or `StateCompletionNeedsHandler` for a nested `State.error(S)`). A guarded `.when(...)` alone is never enough; close conditional branches with `.orElse(...)` or an exhaustive `match`.',
+          text: "At `Statechart.make`, Motive checks that a total listener covers every configuration where a required outcome can arrive. It can sit on the mounting state, an ancestor, a guaranteed active descendant or a guaranteed parallel peer. A guard alone leaves a gap. Close it with `.orElse(...)` or an exhaustive `match`. Missing coverage raises `WorkOutcomeNeedsHandler` or, for nested state completion, `StateCompletionNeedsHandler`.",
         },
         {
           _tag: "Table",
@@ -346,33 +327,29 @@ const suspended = ReviewOrder.of(() => Effect.never)`,
           ],
         },
         {
-          _tag: "Paragraph",
-          text: "Why are `Defect` listeners optional? Because Motive has a deterministic supervision fallback when nobody catches a defect:",
-        },
-        {
           _tag: "List",
           items: [
             {
-              lead: "Exact listener first, then `State.defect(scope)`.",
+              lead: "Listener order.",
               detail:
-                "If you do want to supervise crashes in the state machine, Motive checks exact listeners (`on(ReviewOrder.Defect, ...)` or `on(Child.Defect, ...)`) walking up from active leaves before falling back to a scope listener (`on(State.defect(scope), ...)`). A `State.defect(scope)` listener catches defects from any `Activity` or `Child` mounted inside `scope`; `scope` must be at or below the listening state and contain at least one Activity or Child (otherwise assembly fails with `DefectScopeNeedsProducer`), and you can only declare one defect rule per trigger on a given state (otherwise `DuplicateDefectListener`; combine conditions inside one `match`).",
+                "Motive walks up from each active leaf. At each state it tries an exact listener such as `on(ReviewOrder.Defect, ...)`, then matching `State.defect(scope)` listeners, before moving to the parent. A nearer scope listener can therefore beat an ancestor’s exact listener. The scope covers Activities and children mounted in its subtree. See [Required Outcomes and Optional Supervision](/docs/supervision/required-and-optional-defect-dispositions) for the assembly checks.",
             },
             {
-              lead: "Unhandled defect in a child state machine:",
+              lead: "Unhandled defect in a child.",
               detail:
                 "The child runs its exit actions inside out, cancels sibling work it owns, and commits a terminal `Escalated` snapshot with the `cause`. Its parent then receives `Child.Defect` (or `Family.MemberDefect`) and gets the next chance to supervise it.",
             },
             {
-              lead: "Unhandled defect in a root state machine:",
+              lead: "Unhandled defect at the root.",
               detail:
-                "A root has no parent to escalate to. On the Memory and Cluster engines, the engine intercepts the unhandled die-bearing escalation instead of committing a terminal snapshot: the root stays at its last committed `Running` snapshot, running root Activities are interrupted, and the instance is **parked** with an incident record. Ordinary commands and snapshot reads fail with `InstanceParked` until an operator inspects and redrives or interrupts it through `StatechartOps`. (In the pure `Simulator`, which has no engine parking layer, an unhandled root defect commits terminal `Escalated` directly on the simulated snapshot.)",
+                "Memory and Cluster park the root at its last committed `Running` snapshot and interrupt its Activities. Commands and snapshot reads fail with `InstanceParked` until an operator redrives or interrupts the instance through `StatechartOps`. The `Simulator` has no parking layer and commits `Escalated` directly.",
             },
           ],
         },
         listenersLab,
         {
           _tag: "Paragraph",
-          text: "From here, [Activity.Defect](/docs/supervision/activity-defect) walks through handling defects in place vs. bubbling to an ancestor and contrasts handler defects with transition producer throws, [Retry Policies and Exhaustion](/docs/supervision/retry-policies-and-exhaustion) covers durable retry journals and deadlines, and [Required Outcomes and Optional Supervision](/docs/supervision/required-and-optional-defect-dispositions) is the full coverage and diagnostics reference.",
+          text: "See [Activity.Defect](/docs/supervision/activity-defect) for the difference between handler defects and throws in transition producers. [Retry Policies and Exhaustion](/docs/supervision/retry-policies-and-exhaustion) covers retry journals and deadlines.",
         },
       ],
     },

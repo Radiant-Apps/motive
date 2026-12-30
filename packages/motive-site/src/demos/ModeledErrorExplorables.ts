@@ -134,7 +134,7 @@ function reviewResult(h: UI, { attempts, state, failure, halted, timeline, activ
       reasons &&
         h.div.class("me-payload").children(
           h.div.children(
-            field(h, failure ? "event.error" : "event.defect", describe(payload)),
+            field(h, failure ? "event.error" : "event.defect (Cause.squash)", describe(payload)),
             failure && h.code(failure.error.code),
             payload instanceof Error && h.div.class("me-message").children(payload.message),
           ),
@@ -165,45 +165,63 @@ function reviewResult(h: UI, { attempts, state, failure, halted, timeline, activ
           .class("me-strip")
           .children(
             field(h, "snapshot.activities.length", activities),
-            state === "Checking" && button(h, "cancel", "CancelReview()"),
+            state === "Checking"
+              ? button(h, "cancel", "CancelReview()")
+              : button(h, "restart", "Run again"),
           ),
     )
 }
 
-function supervisionResult(h: UI, run: SupervisionReading) {
+function supervisionResult(h: UI, run?: SupervisionReading) {
+  const parked = run?.snapshot === "InstanceParked"
+  const state = parked ? "Parked" : run?.state
   return h.div
     .class("me-result")
-    .attr("data-state", run.incidentId ? "Parked" : run.state)
+    .attr("data-state", state ?? "Ready")
     .children(
+      h.div
+        .class("me-transition")
+        .children(
+          run
+            ? [
+                h.code(run.start.state + " (#" + run.start.seq + ")"),
+                " → ",
+                h.code(state + " (#" + run.seq + ")"),
+              ]
+            : "Waiting for Effect.die",
+        ),
       h.div
         .class("me-summary")
         .children(
-          field(h, "Sequence", run.seq),
-          field(h, "client.snapshot", run.snapshot),
-          field(h, "Last committed state", run.state),
+          field(h, "Last committed state", run?.state ?? "—"),
+          field(h, "client.snapshot", run?.snapshot ?? "—"),
+          field(h, "snapshot.activities.length", run?.activities ?? "—"),
         ),
       h.div
         .class("me-payload")
         .children(
-          run.incidentId
+          run?.incidentId
             ? field(h, "InstanceParked.incidentId", run.incidentId)
-            : field(h, "snapshot.activities.length", run.activities!),
-          field(h, 'ops.listParked("OrderReview")', run.parked[0]?.incidentId ?? "[]"),
-          run.origin && field(h, "event.incident.origin", run.origin),
+            : field(h, "event.incident.origin", run?.origin ?? "—"),
+          field(
+            h,
+            'ops.listParked("OrderReview") · incident IDs',
+            run ? JSON.stringify(run.parked.map((item) => item.incidentId)) : "—",
+          ),
         ),
     )
 }
 
 const rules = {
-  exact: "on(ReviewOrder.Defect, Halted)",
-  scope: "on(State.defect(OrderReview), Degraded)",
-  unhandled: "No defect listener",
+  exact: "on(ReviewOrder.Defect, Halted, ({ event }) => ({ origin: event.incident.origin }))",
+  scope: "on(State.defect(OrderReview), Degraded, ({ event }) => ({ origin: event.incident.origin }))",
+  unhandled: "// no Defect or State.defect listener attached",
 }
 function controls(h: UI, { choice }: Session) {
   if (Schema.is(Listener)(choice))
     return [
       h.div
-        .class("me-choices")
+        .class("me-choices", "me-modes")
         .children(
           button(h, "exact", "Exact listener", choice === "exact"),
           button(h, "scope", "Scope listener", choice === "scope"),
@@ -279,8 +297,8 @@ function instrument(id: string, title: string, initial: "fail" | "exact", outcom
               .attrs({ role: "status", "aria-atomic": "true" })
               .children(
                 session.review && reviewResult(h, session.review),
-                session.supervision && supervisionResult(h, session.supervision),
-                busy && h.div.class("me-wait").children("Running…"),
+                initial === "exact" && supervisionResult(h, session.supervision),
+                busy && initial === "fail" && h.div.class("me-wait").children("Running…"),
               ),
             session.error && h.div.attr("role", "alert").children(session.error),
           )
@@ -299,13 +317,13 @@ function instrument(id: string, title: string, initial: "fail" | "exact", outcom
 
 export const outcomesLab = instrument(
   "review-outcomes",
-  "Same Activity, Five Outcomes",
+  "ReviewOrder across Effect outcomes",
   "fail",
   "3 attempts for Effect.fail vs 1 for Effect.die, mixed Fail + Die, Effect.interrupt, and CancelReview.",
 )
 export const listenersLab = instrument(
   "review-listeners",
-  "Optional Supervision Fallout",
+  "Who handles the defect?",
   "exact",
   "Exact listener: Halted. Scope listener: Degraded. No defect listener: InstanceParked.",
 )

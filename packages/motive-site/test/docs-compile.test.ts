@@ -524,18 +524,13 @@ import { requireMember } from "./policy.ts"
 Motive.expose(DeskSurface, { authorize: requireMember })`
     write("deploy-auth-check.ts", validAuth)
     const review = files.get("orderReview.ts")!
-    const handlers = files.get("reviewHandlers.ts")!
     write(
-      "reviewHandlers.ts",
-      handlers +
-        `
-import { Schedule } from "effect"
-import { OrderReviewChart } from "./orderReview.js"
+      "review-bindings.ts",
+      `import { OrderReviewChart } from "./orderReview.js"
+import { expectedFailure, unexpectedDie, mixedFailureAndDie, selfInterrupt, suspended, retries } from "./reviewHandlers.js"
+
 for (const ReviewOrder of [expectedFailure, unexpectedDie, mixedFailureAndDie, selfInterrupt, suspended]) {
-  OrderReviewChart.toLayer({
-    activities: { ReviewOrder },
-    retries: { ReviewBackoff: () => ({ times: 2, schedule: Schedule.spaced("100 millis") }) },
-  })
+  OrderReviewChart.toLayer({ activities: { ReviewOrder }, retries })
 }`,
     )
     expect(compile()).toEqual({ status: 0, diagnostics: "" })

@@ -8107,8 +8107,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       [1440, 900],
       [390, 844],
     ] as const) {
-      for (const theme of ["dark", "light"] as const) {
-        await ui.viewport(width, height, theme)
+      for (const theme of ["dark", "light", "forced"] as const) {
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: polarity },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
         await chrome.navigate("/docs/supervision/modeled-error-and-defect")
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         const name = "review-" + width + "-" + theme + "-"
@@ -8141,7 +8150,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ready(outcomes, "NeedsManualReview")
         assert.equal(
           await ui.evaluate(get("main[data-page-layout=reference]") + ".dataset.polarity"),
-          theme,
+          polarity,
         )
         assert.equal(
           await ui.evaluate(
@@ -8163,6 +8172,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: fullHeight,
           scale: 1,
         })
+        if (theme === "forced") {
+          assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), true)
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(document.querySelector('.me-lab button')).transitionDuration",
+            ),
+            "0s",
+          )
+        }
+        if (width === 390)
+          assert.equal(
+            await ui.evaluate(
+              'getComputedStyle(document.querySelector(".me-entries div:nth-child(3) span"), "::after").display',
+            ),
+            "none",
+          )
+        await capture("#bound-handlers > figure", "handlers")
         await capture(outcomes, "fail")
         for (const [action, reason] of [
           ["die", "Risk service unavailable"],
@@ -8177,7 +8203,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.doesNotMatch(text, /WaitRetry/u)
           assert(text.includes(reason), text)
           if (action === "mixed" || action === "reverse")
-            assert(text.includes("event.defectReviewUnavailable"))
+            assert(text.includes("event.defect (Cause.squash)ReviewUnavailable"))
           await capture(outcomes, action)
         }
         await choose(outcomes, "never")
@@ -8191,43 +8217,51 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
         assert.equal(await ui.evaluate(all(outcomes + ' [data-event="Outcome"]') + ".length"), 0)
         await capture(outcomes, "cancelled")
+        await choose(outcomes, "restart")
+        await ready(outcomes, "Checking")
+        await choose(outcomes, "cancel")
+        await ready(outcomes, "Cancelled")
         await capture("#payload .ms-table-scroll", "payload")
         await capture("#listeners .ms-table-scroll", "coverage")
+        const heightOfLab = () => ui.evaluate(get(listeners) + ".offsetHeight")
+        const initialHeight = await heightOfLab()
         for (const [action, state] of [
           ["exact", "Halted"],
           ["scope", "Degraded"],
           ["unhandled", "Parked"],
         ] as const) {
           await choose(listeners, action)
+          assert.equal(await heightOfLab(), initialHeight, action + " before trigger")
+          const rule = await read(ui, listeners + " .me-rule")
+          assert(
+            rule.includes(
+              action === "unhandled"
+                ? "// no Defect or State.defect listener attached"
+                : "origin: event.incident.origin",
+            ),
+          )
           await choose(listeners, "trigger")
           await ready(listeners, state)
           const text = await read(ui, listeners)
+          assert.equal(await heightOfLab(), initialHeight, action + " after trigger")
+          assert(
+            text.includes("Checking (#1) → " + state + (action === "unhandled" ? " (#1)" : " (#2)")),
+            text,
+          )
           if (action === "unhandled") {
-            assert.match(text, /Sequence1.*InstanceParked.*Checking/su)
+            assert.match(text, /Last committed stateChecking.*InstanceParked/su)
             const ids = text.match(/incident-[\da-f-]+/gu)
             assert.equal(ids?.length, 2)
             assert.equal(ids?.[0], ids?.[1])
+            assert(text.includes(JSON.stringify([ids?.[0]])))
           } else {
             assert.match(text, /Running.*snapshot.activities.length0/su)
-            if (action === "scope") assert(text.includes("event.incident.originActivity"))
+            assert(text.includes("event.incident.originActivity"))
           }
           await capture(listeners, action)
         }
       }
     }
-    await ui.send("Emulation.setEmulatedMedia", {
-      features: [
-        { name: "forced-colors", value: "active" },
-        { name: "prefers-reduced-motion", value: "reduce" },
-      ],
-    })
-    await press(ui, outcomes + ' [data-command="fail"]')
-    await ui.wait(get(outcomes + ' [data-state="NeedsManualReview"]') + " != null")
-    assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), true)
-    assert.equal(
-      await ui.evaluate("getComputedStyle(document.querySelector('.me-lab button')).transitionDuration"),
-      "0s",
-    )
     return { exceptions: chrome.exceptions }
   },
   async childDefect({ ui, chrome }) {

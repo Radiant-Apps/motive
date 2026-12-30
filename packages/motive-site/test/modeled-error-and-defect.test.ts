@@ -36,6 +36,8 @@ it("publishes the real order state machine, both labs and the payload link", () 
   ).toEqual(["bound-handlers", "listeners"])
   const snippets = lesson.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
   expect(snippets).toHaveLength(2)
+  expect(snippets[1]).toMatchObject({ filename: "reviewHandlers.ts", expand: true })
+  expect(snippets[1]?.code).toContain('Schedule.spaced("20 millis")')
   for (const { filename, code } of snippets) expect(analyzeChartStyleSource(filename!, code)).toEqual([])
   expect(snippets[0]?.code).toBe(
     readFileSync(new URL("../src/demos/modeledError/orderReview.ts", import.meta.url), "utf8").trimEnd(),
@@ -122,7 +124,8 @@ it.each(["exact", "scope"] as const)("handles a defect with the %s listener", as
   expect(r).toMatchObject({
     snapshot: "Running",
     state: listener === "scope" ? "Degraded" : "Halted",
-    origin: listener === "scope" ? "Activity" : undefined,
+    origin: "Activity",
+    start: { state: "Checking", seq: 1 },
     seq: 2,
     activities: 0,
     parked: [],
