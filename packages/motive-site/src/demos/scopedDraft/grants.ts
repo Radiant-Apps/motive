@@ -8,7 +8,6 @@ import { request } from "../../lessons/wave2d/lab.js"
 export class Grants {
   run = Effect.runSync(Simulator.make(DraftReviewChart))
   readonly claim = request(this.run.snapshot)
-  readonly requirements = DraftReviewChart.resourceRequirements.length
   readonly files = new Map([["draft-42", "Confidential copy"]])
   readonly provider = makeDraftProvider(this.files)
   readonly trace: string[] = []
@@ -81,11 +80,10 @@ export class Grants {
       const deliver = () => Effect.runSync(hooks.releaseGrant({ ...claim, disposition, commit }))
       deliver()
       this.trace.push(`releaseGrant (${disposition}, #${commit.seq}.${index})`)
-      if (this.lost)
-        this.replay = () => {
-          deliver()
-          if (this.provider.replays === 1) this.trace.push("duplicate ignored")
-        }
+      this.replay = () => {
+        deliver()
+        if (this.provider.replays === 1) this.trace.push("duplicate ignored")
+      }
     }
     if (fiber.pollUnsafe()) this.finish("missing")
   }

@@ -9,26 +9,40 @@ import { Desk } from "./desk.js"
 import { styles } from "./styles.js"
 
 type UI = SiteView<string>
-function lane(h: UI, title: string, rows: [string, string | number][]) {
+type Tone = "ok" | "warn"
+type Row = [string, string | number, (Tone | undefined)?]
+function lane(h: UI, title: string, rows: Row[]) {
   return h.div
     .class("sd-lane")
     .children(
       h.h4(title),
-      h.dl(rows.map(([name, value]) => h.div.children(h.dt(name), h.dd(String(value))))),
+      h.dl(
+        rows.map(([name, value, tone]) =>
+          h.div.children(
+            h.dt(/^[a-z]/u.test(name) ? h.code(name) : name),
+            h.dd.attr("data-tone", tone).children(String(value)),
+          ),
+        ),
+      ),
     )
 }
 
-// Match the actual lines in the copyable modules, including after formatting.
-function lines(h: UI, file: keyof typeof sources, needles: [string, boolean][]) {
+// Keep line numbers tied to the listing. Label callbacks by their parameters
+// and omit the bodies of multi-line calls.
+function lines(h: UI, file: keyof typeof sources, needles: [string, boolean, string?][]) {
   const source = sources[file].split("\n")
   return h.div.class("sd-file").children(
     h.strong(file + ".ts"),
-    needles.map(([needle, active]) => {
+    needles.map(([needle, active, label]) => {
       const index = source.findIndex((line) => line.includes(needle))
       if (index < 0) throw new Error("Missing source line for " + needle)
+      const marker = label ?? source[index]!.trim().replace(/ =>$|,$/u, "")
       return h.div
         .attr("data-active", String(active))
-        .children(h.span(String(index + 1)), h.code(source[index]!.trim()))
+        .children(
+          h.span(String(index + 1)),
+          h.code.children(marker.split(/(?<=[.(])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))),
+        )
     }),
   )
 }
@@ -39,6 +53,20 @@ function button(h: UI, id: string, label: string, enabled = true) {
     .on("click", id)
     .children(label)
 }
+function grantTone(disposition: string): Tone {
+  return disposition === "Succeeded" ? "ok" : "warn"
+}
+
+function status(lab: Grants | Desk): [string, Tone?] {
+  if (lab instanceof Grants) {
+    if (lab.release) return [lab.release.disposition, grantTone(lab.release.disposition)]
+    return lab.provider.handles.size ? ["Acquired", "ok"] : ["Admitted"]
+  }
+  if (lab.blocked) return ["Rejected", "warn"]
+  if (lab.desk.latestKey) return ["Acknowledged", "ok"]
+  return ["Publishing"]
+}
+
 function evidence(h: UI, lab: Grants | Desk) {
   if (lab instanceof Grants) {
     const { provider, claim, release, lost } = lab
@@ -50,21 +78,25 @@ function evidence(h: UI, lab: Grants | Desk) {
         [
           "Handle",
           lost ? "Lost on crash" : handle ? "Acquired · " + handle : local ? "Released" : "Absent",
+          lost ? "warn" : handle || local ? "ok" : undefined,
         ],
-        ["release calls", provider.exits.length],
-        ["Release exit", local ?? "None"],
-        ["Open requirements", lab.requirements],
+        ["Release calls", provider.exits.length],
+        ["Release exit", local ?? "None", local ? (local === "Success" ? "ok" : "warn") : undefined],
       ]),
       lane(h, "Durable grant", [
         ["Key", claim.key],
-        ["Grant", release ? "Closed" : "Open"],
+        ["Grant", release ? "Closed" : "Open", release ? "ok" : undefined],
         ["Commit", release ? "#" + release.commit.seq + "." + release.commit.actionIndex : "Pending"],
-        ["Disposition", release?.disposition ?? "Pending"],
+        ["Disposition", release?.disposition ?? "Pending", release && grantTone(release.disposition)],
         ["Replays ignored", provider.replays],
       ]),
       h.div
         .class("sd-id")
-        .children(h.span("Attempt " + grant.attempt), h.span("grant.id "), h.code(grant.id)),
+        .children(
+          h.span("Attempt " + grant.attempt),
+          h.code("grant.id"),
+          h.code.attr("title", grant.id).children(grant.id.slice(0, 8) + "…" + grant.id.slice(-7)),
+        ),
     ]
   }
   const { provider, desk, blocked } = lab
@@ -73,16 +105,20 @@ function evidence(h: UI, lab: Grants | Desk) {
     lane(h, "Revision store", [
       ["Staged entries", provider.staged.size],
       ["Published cells", provider.cells.size],
-      ["rev-1", cell ? cell._tag + " · order " + cell.order : "None"],
+      [
+        "rev-1",
+        cell ? (blocked ? "Rejected" : "Published") + " · order " + cell.order : "None",
+        cell ? (blocked ? "warn" : "ok") : undefined,
+      ],
       ["Stale replays ignored", provider.ignored],
     ]),
     lane(h, "Draft store", [
-      ...Array.from(["draft-42", "draft-43"], (key): [string, string] => [
-        key,
-        lab.drafts.has(key) ? "Present" : "Erased by Acknowledge",
-      ]),
+      ...Array.from(["draft-42", "draft-43"], (key): Row =>
+        lab.drafts.has(key) ? [key, "Present"] : [key, "Erased by Acknowledge", "ok"],
+      ),
       ["headRevision", desk.headRevision],
-      [blocked ? "rejectionKey" : "latestKey", blocked?.rejectionKey ?? desk.latestKey ?? "None"],
+      ["latestKey", desk.latestKey ?? "None"],
+      ["rejectionKey", blocked?.rejectionKey ?? "None"],
     ]),
   ]
 }
@@ -109,12 +145,12 @@ function source(h: UI, lab: Grants | Desk) {
       ["prepare:", !!lastAction && lastAction !== "stale"],
       ["abandon:", lastAction === "stage"],
       ["settle: (operation)", settled],
-      ["Resource.orderedSettlement", settled],
+      ["Resource.orderedSettlement", settled, "Resource.orderedSettlement(current, operation, …)"],
     ]),
     lines(h, "acknowledgeDraftStep", [
       ["on(PublishDraft.Done", lastAction === "publish"],
-      [".acknowledge(", lastAction === "publish"],
-      ["on(PublishDraft.Error", lastAction === "reject"],
+      [".acknowledge(", lastAction === "publish", ".acknowledge(DraftFiles, …)"],
+      ["on(PublishDraft.Error", lastAction === "reject", "on(PublishDraft.Error, Blocked, …)"],
     ]),
   ]
 }
@@ -151,9 +187,13 @@ function instrument(name: string, title: string, outcome: string, start: () => G
       const lab = cursor.current
       const frame = lab.run.snapshot
       const path = frame.active.map((i) => frame.program.nodes[i]!.tag).join(" → ")
+      const [label, tone] = status(lab)
+      const finished = !lab.actions.some(
+        ([key, , enabled]) => enabled && key !== "replay" && key !== "stale",
+      )
       return h.section
         .class("sd-lab")
-        .attrs({ "data-explorable": name, "aria-label": title })
+        .attrs({ "data-explorable": name, "aria-label": title, "data-finished": String(finished) })
         .onMount(Lifetime({ cursor }))
         .children(
           h.div.class("sd-header").children(h.h3(title), button(h, "reset", "Reset")),
@@ -164,7 +204,12 @@ function instrument(name: string, title: string, outcome: string, start: () => G
             .class("sd-result")
             .attr("role", "status")
             .children(
-              h.div.class("sd-path").children(h.strong(path), h.span(frame._tag + " · #" + frame.seq)),
+              h.div
+                .class("sd-path")
+                .children(
+                  h.strong(path),
+                  h.span.attr("data-tone", tone).children(label + " · #" + frame.seq),
+                ),
               h.div.class("sd-lanes").children(evidence(h, lab)),
               h.div
                 .class("sd-trace")
@@ -177,8 +222,14 @@ function instrument(name: string, title: string, outcome: string, start: () => G
             ),
           h.div
             .class("sd-source")
-            .attrs({ role: "region", tabindex: "0", "aria-label": "Source lines for " + title })
+            .attrs({ role: "region", "aria-label": "Source lines for " + title })
             .children(source(h, lab)),
+          lab instanceof Grants &&
+            h.footer
+              .class("sd-note")
+              .children(
+                "This lab simulates a crash by skipping local release and interrupting the recovered machine.",
+              ),
         )
     },
   })

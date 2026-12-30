@@ -13,6 +13,7 @@ const code = (filename: string, code: string, foldLabel: string): DocBlock => ({
   filename,
   code,
   foldLabel,
+  expand: filename === "draftReview.ts",
 })
 const list = (items: [string, string][], ordered = false): DocBlock => ({
   _tag: "List",
@@ -53,9 +54,6 @@ const article = defineLesson({
     "Resource.consumeOnSuccess",
     "Resource.eraseOnAcknowledged",
     "Resource.orderedSettlement",
-    "Resource.ServiceClass",
-    "Resource.Discipline",
-    "Resource.Capacity",
     "DraftFile.Input",
     "PublishedRevision.Output",
     "provide",
@@ -76,9 +74,6 @@ const article = defineLesson({
     "ResourceMarkerWrongDirection",
     "EraseOnAcknowledgedRequired",
     "ActionRequiresAncestorMount",
-    "ResourceProviderDisciplineRequired",
-    "ChildInputMustBeAttenuated",
-    "ResourceScopeMustNarrow",
   ],
   beats: [],
   exercises: [],
@@ -89,7 +84,7 @@ const article = defineLesson({
       heading: "Request a draft by key",
       blocks: [
         paragraph(
-          "If you’ve used `Effect.acquireRelease`, you already know how to tie an open file to a `Scope`. When the scope closes, its finalizer runs even if the fiber failed or was interrupted.",
+          "`Effect.acquireRelease` ties an open file to a `Scope`. When the scope closes, its finalizer runs even if the fiber failed or was interrupted.",
         ),
         paragraph(
           "What if the process vanishes halfway through the check? No finalizer runs. Meanwhile, the durable checkpoint still says the attempt has access to the file. Another worker may be waiting for that slot.",
@@ -123,9 +118,6 @@ const article = defineLesson({
           "Acquire the draft, then cancel mid-check. Compare the exit that `release` sees with the disposition that `releaseGrant` receives. Reset and try a process crash. Which hook still runs?",
         ),
         grants,
-        paragraph(
-          "The simulator commits the state machine’s decisions. The lab runs the provider hooks and pauses a real Effect fiber inside the check. To simulate process loss it drops the handle, skips the local hook and interrupts the recovered state machine.",
-        ),
         table(
           ["Lifetime", "What the provider receives", "After a crash"],
           [
@@ -142,27 +134,9 @@ const article = defineLesson({
           ],
         ),
         paragraph(
-          "Use `DraftFile.of` to type the hooks and `DraftFile.toLayer` to supply them beneath `DraftReviewChart.toLayer`. Supply all three input hooks together. Both release hooks have error type `never`. The maps below stand in for storage. In production, persist the deduplication record and the cleanup in one transaction.",
+          "Use `DraftFile.of` to type the hooks and `DraftFile.toLayer` to supply them beneath `DraftReviewChart.toLayer`. Supply all three input hooks together. Both release hooks have error type `never`. `draftProvider.ts` keeps its records in memory. In production, persist the deduplication record and the cleanup in one transaction.",
         ),
         code("draftProvider.ts", sources.draftProvider, "Bind the provider and handler"),
-        list([
-          [
-            "Complete the check.",
-            "The handler counts the characters. The scope closes with `Success`, then the state machine commits `Checked` and releases the grant as `Succeeded`.",
-          ],
-          [
-            "Try a missing draft.",
-            "The grant already exists when `acquire` fails. There’s no value to release and the handler never runs. `CheckDraft.Error` leads to `Unavailable` and the grant closes as `Failed`.",
-          ],
-          [
-            "Cancel mid-check.",
-            "Leaving `Checking` for `Closed` cancels the attempt. The fiber sees an interruption. The grant records `Cancelled`.",
-          ],
-          [
-            "Simulate a process crash.",
-            "The checkpoint still owns the grant. Here recovery interrupts the root. Replay the release and watch the duplicate count rise while the commit stays the same.",
-          ],
-        ]),
         paragraph(
           "If one Activity needs several inputs, Motive acquires distinct claims in canonical order by provider and key ID inside one scope. If a later acquisition fails, the scope releases the values it already acquired and skips the handler.",
         ),
@@ -173,7 +147,7 @@ const article = defineLesson({
             ["`Succeeded`", "The Activity succeeded, including when its output still needs publication."],
             [
               "`Failed`",
-              "The attempt failed, including acquisition or preparation failure, a defect or a failure that schedules a retry.",
+              "The state machine committed a failure during acquisition, execution or preparation, even if a retry follows. A defect counts here when a listener handles it and the outcome commits.",
             ],
             [
               "`Cancelled`",
@@ -182,6 +156,9 @@ const article = defineLesson({
             ["`Interrupted`", "You interrupted the root state machine."],
             ["`Superseded`", "You restarted an open Activity member with `.restart(...)`."],
           ],
+        ),
+        paragraph(
+          "`DraftReview` has no defect listener. If `CheckDraft` dies with an unhandled defect, the engine parks the root before committing the release. The grant stays open until an operator intervenes. Redriving the attempt can reacquire the same grant.",
         ),
         paragraph(
           "A waiter that leaves the queue before admission has no grant to release. Motive removes that request without calling `releaseGrant`.",
@@ -206,7 +183,7 @@ const article = defineLesson({
           ],
           [
             "Account for a late worker.",
-            "The ledger can admit a waiter when a release commits. For exclusive or finite capacity, the runtime checks for outstanding cleanup before starting the next handler. A paused worker can still wake up mid-call. Fence or deduplicate at the external service using the grant identity.",
+            "A paused worker can wake up after its successor resumes the same attempt. Both have the same `grant.id`. On takeover, install the new runner’s `CurrentGrant` with `ProviderFence`. At the provider, check the runner’s `(epoch, start_id)` and perform the write in one transaction. Deduplicate repeated calls by their full operation identity.",
           ],
         ]),
       ],
@@ -304,37 +281,22 @@ const article = defineLesson({
       heading: "Retrying delivery of a published draft bundle",
       blocks: [
         paragraph(
-          "Suppose you want to render the bundle once and keep it until delivery succeeds. Once publication confirms, `BuildBundle.Done` hands the key to `Delivering`. Its Activity waits for exclusive access and uses a `RetryDelivery` policy.",
+          "If delivery fails with `Offline`, the grant ends as `Failed`. A retry opens the same bundle under a fresh grant without rebuilding it. With `Resource.consumeOnSuccess`, successful delivery authorizes deletion. See [Resource Settlement and Retention](/docs/capacity-and-settlement/resource-settlement-and-retention).",
         ),
         code("draftDelivery.ts", sources.draftDelivery, "Keep the bundle across retries"),
-        paragraph(
-          "If attempt 1 fails with `Offline` and the policy schedules a retry, the scope closes and the grant ends as `Failed`. The bundle stays put. At the deadline, attempt 2 acquires the same key under a fresh grant without running `BuildBundle` again.",
-        ),
-        paragraph(
-          "With `Resource.consumeOnSuccess`, success commits a `Succeeded` release and a `Consume` settlement. If deletion depends on a separate receipt, use `Resource.eraseOnAcknowledged` instead. See [Resource Settlement and Retention](/docs/capacity-and-settlement/resource-settlement-and-retention).",
-        ),
       ],
     },
     {
       id: "admission-fairness-and-attenuation",
-      heading: "Capacity limits, scheduling policies, and narrowed child scopes",
+      heading: "Who gets the next grant?",
       blocks: [
         paragraph(
-          "Set `capacity` and `exclusive` on `provide`. The default `FailFast` reports `Busy` when permits are occupied or `ExceedsCapacity` for a request above a positive limit. Mark the field with `DraftFile.Input.pipe(Resource.wait)` to queue. At zero capacity waiters pause. A permit limit bounds concurrent holders. Use a separate limiter for starts per second.",
+          "Set `capacity` on the provider and use `Resource.wait` to queue a claim when permits run out. [Contention and Weighted Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity) explains how the provider picks the next waiter.",
         ),
         paragraph(
-          'Classify the Resource with `DraftFile.classify(Resource.ServiceClass.make(["Urgent", "Routine"]))`. Each claim now needs a `serviceClass`. Pick a `Resource.Discipline` for the provider from `fifo`, `strictPriority`, `boundedPriority` or `weightedFair`. See [Contention and Weighted Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity).',
-        ),
-        paragraph(
-          "A child can also have a narrower scope. The policy on `DraftFile` checks each key with `allows` and compares a child’s prefix with its parent’s using `narrows`.",
+          "Limit each reader to its own prefix with [Delegating Resource Authority with Attenuation](/docs/resource-boundaries/delegating-resource-authority-with-attenuation). The legal reader can open `desk-42/legal/draft-42`. A request for an editorial draft fails with `Unauthorized` before admission.",
         ),
         code("draftReaders.ts", sources.draftReaders, "Give each reader its own prefix"),
-        paragraph(
-          'The legal reader can request `desk-42/legal/draft-42`. Asking for `desk-42/editorial/draft-42` gives `Unauthorized` before admission. For a named pool, declare `DraftFile.slot("EditorialPool")`, select it with `.using(EditorialPool)`, then bind and narrow the child’s slot at the spawn site.',
-        ),
-        paragraph(
-          "See [Durable Keys and Resource.Input](/docs/resource-boundaries/durable-keys-and-resource-input), [Providers and Requirement Closure](/docs/resource-boundaries/providers-and-requirement-closure) and [Delegating Resource Authority with Attenuation](/docs/resource-boundaries/delegating-resource-authority-with-attenuation).",
-        ),
         { _tag: "Subheading", text: "Where a declaration can fail" },
         table(
           ["Diagnostic", "What to check"],
@@ -348,7 +310,10 @@ const article = defineLesson({
               "Before root start or `Simulator.make`, provide the Resource or bind the open slot.",
             ],
             ["`ResourceBindingRequired`", "Supply the provider binding when installing the state machine."],
-            ["`ResourceHandlersRequired`", "An empty provider recipe has no hooks."],
+            [
+              "`ResourceHandlersRequired`",
+              "Add at least one input or output hook group to the provider recipe.",
+            ],
             [
               "`MissingResourceHooks`",
               "Include all three input hooks or all three output hooks as needed. Lifecycle policies also require `settle`.",
@@ -364,15 +329,6 @@ const article = defineLesson({
             [
               "`ActionRequiresAncestorMount`",
               "Mount the acknowledged provider on the acting state or an ancestor. A parallel peer won’t do.",
-            ],
-            [
-              "`ResourceProviderDisciplineRequired`",
-              "Choose a scheduling discipline for the classified provider.",
-            ],
-            ["`ChildInputMustBeAttenuated`", "Supply the child’s required scope with `.attenuate`."],
-            [
-              "`ResourceScopeMustNarrow`",
-              "At spawn, check that the child’s scope stays inside the parent’s.",
             ],
           ],
         ),

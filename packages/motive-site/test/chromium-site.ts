@@ -4722,12 +4722,17 @@ async function checkRead(ui: UI, chrome: Chrome) {
   ] as const) {
     await step(grant, "acquire", "Acquired")
     if (id === "cancel") await photo(ui, "resources-in-flight")
-    results[id] = await step(grant, id, expected)
+    const result = await step(grant, id, expected)
+    results[id] = result
     if (id === "cancel") await photo(ui, "resources-cancelled")
-    if (id === "crash") await step(grant, "replay", "duplicate ignored")
+    assert(!result.includes("Running"))
+    await step(grant, "replay", "duplicate ignored")
     await step(grant, "reset", "Absent")
   }
-  results.missing = await step(grant, "missing", "Unavailable")
+  const missing = await step(grant, "missing", "Unavailable")
+  assert(!missing.includes("Running"))
+  results.missing = missing
+  await step(grant, "replay", "duplicate ignored")
   results.abandon = await step(desk, "stage", "abandon")
   results.reject = await step(desk, "reject", "Blocked")
   results.publish = await step(desk, "publish", "Erased by Acknowledge")

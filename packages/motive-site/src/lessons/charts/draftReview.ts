@@ -38,7 +38,12 @@ export class Checking extends State.Atomic<Checking>()("Checking") {
   ])
 }
 
-export class Checked extends State.Done<Checked>()("Checked", Schema.Struct({ characters: Schema.Int })) {}
+export class Checked extends State.Done<Checked>()(
+  "Checked",
+  Schema.Struct({
+    characters: Schema.Int,
+  }),
+) {}
 export class Closed extends State.Atomic<Closed>()("Closed") {}
 export class Unavailable extends State.Atomic<Unavailable>()("Unavailable") {}
 

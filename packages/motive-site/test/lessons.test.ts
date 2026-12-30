@@ -899,19 +899,30 @@ it("keeps the published draft links and highlights the hooks behind each publica
     "staging-outputs-on-success-and-error #beat-3",
   ])
     expect(host.querySelectorAll("#" + id)).toHaveLength(1)
+  expect(get('.ms-code-scroll[aria-label="draftReview.ts"]').closest("details")).toBeNull()
   const lab = '[data-explorable="DraftPublication"] '
+  const labels = () => Array.from(host.querySelectorAll(lab + "dt"), (dt) => dt.textContent)
+  const initialLabels = labels()
+  expect(initialLabels).toEqual(expect.arrayContaining(["latestKey", "rejectionKey"]))
   const highlights = () =>
     Array.from(host.querySelectorAll(lab + '[data-active="true"] code'), (line) => line.textContent).join(
       " ",
     )
-  for (const [id, expected] of [
-    ["stage", /prepare:.*abandon:/u],
-    ["reject", /prepare:.*settle:.*orderedSettlement.*PublishDraft.Error/u],
-    ["publish", /prepare:.*settle:.*orderedSettlement.*PublishDraft.Done.*\.acknowledge/u],
-    ["stale", /^settle:.*orderedSettlement/u],
+  for (const [id, expected, cell] of [
+    ["stage", /prepare:.*abandon:/u, "None"],
+    ["reject", /prepare:.*settle:.*orderedSettlement.*PublishDraft.Error/u, "Rejected · order 1"],
+    [
+      "publish",
+      /prepare:.*settle:.*orderedSettlement.*PublishDraft.Done.*\.acknowledge/u,
+      "Published · order 2",
+    ],
+    ["stale", /^settle:.*orderedSettlement/u, "Published · order 2"],
   ] as const) {
     click(lab + '[data-command="' + id + '"]')
     await expect.poll(highlights).toMatch(expected)
+    expect(highlights()).not.toContain("=> ({")
+    expect(labels()).toEqual(initialLabels)
+    expect(get(lab + ".sd-result").textContent).toContain(cell)
   }
 })
 
