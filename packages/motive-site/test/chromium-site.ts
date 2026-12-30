@@ -8816,6 +8816,127 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async providerClosure({ ui, chrome }) {
+    const placement = '[data-explorable="provider-placement"]'
+    const claim = '[data-explorable="provider-claim"]'
+    const checks: { text: number; control: number; target: number[] }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const)
+      for (const theme of themes) {
+        const name = "providers-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/resource-boundaries/providers-and-requirement-closure")
+        const verify = async (selector: string, expected: string) => {
+          await ui.wait(get(selector) + "?.getAttribute('aria-busy') === 'false'")
+          assert.equal(await read(ui, selector + " .pc-action strong"), expected)
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll(".pc-lab, .pc-field, .ms-table-scroll, .ms-code-scroll, .pc-select > div, .pc-action")].filter(el=>el.scrollWidth>el.clientWidth).map(el=>el.className)`,
+            ),
+            [],
+            name,
+          )
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+          )
+          const stats: ReturnType<typeof measure> = await ui.evaluate(
+            "(" + measure.toString() + ")(" + contrastRatio.toString() + ",'.ms-lesson-article')",
+          )
+          assert.equal(stats.polarity, theme)
+          assert.deepEqual([stats.small, stats.faint, stats.faintControls], [[], [], []], name)
+          checks.push({
+            text: stats.textContrast,
+            control: stats.controlContrast,
+            target: stats.minTarget,
+          })
+        }
+        const choose = async (selector: string, value: string, expected: string) => {
+          await press(ui, selector + ' [data-command="' + value + '"]')
+          await verify(selector, expected)
+        }
+        const capture = async (selector: string, state: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          await ui.capture(name + "-" + state, width, height)
+        }
+        const primary = "Done (served by Primary)"
+        const denied = "ResourceUnavailable · Unauthorized"
+        const closed = "ResourceUnavailable · Closed"
+        const success = 'Done ("ready")'
+        await verify(placement, primary)
+        await verify(claim, denied)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await ui.evaluate("document.querySelectorAll('.ms-source-fold').forEach(el => el.open = true)")
+        await choose(placement, "Same state", primary)
+        await choose(placement, "No provider", "ResourceRequirementsNotClosed")
+        await choose(placement, "Parallel peer", primary)
+        await choose(placement, "Exclusive sibling", "ResourceRequirementsNotClosed")
+        await choose(placement, "run", "ResourceRequirementsNotClosed")
+        assert.match(await read(ui, placement), /Working.CompletePrompt.*Unresolved.*registerSucceeded/su)
+        await capture(placement, "unresolved")
+        await choose(placement, "Also provide Primary on Service", primary)
+        await choose(placement, "Two providers", "AmbiguousResourceProvider")
+        assert.match(await read(ui, placement), /Primary, Fallback/u)
+        await choose(placement, "Explicit binding", primary)
+        await choose(placement, "Fallback", "Done (served by Fallback)")
+        assert.match(await read(ui, placement), /WorkerCompletion → Completion → Fallback/u)
+        await capture(placement, "binding")
+        await choose(placement, "ExclusiveSibling", "BoundProviderMustBeActive")
+        assert(await ui.evaluate(get(placement + " [data-command=run]") + ".disabled"))
+        await choose(claim, "run", denied)
+        assert.match(
+          await read(ui, claim),
+          /Pool.Draining \(closed\).*consumerRootJobclaimantSandboxkey"small"permits1Policy returnedfalse/su,
+        )
+        await capture(claim, "unauthorized")
+        await choose(claim, "Job", closed)
+        await capture(claim, "closed")
+        await choose(claim, "Open", success)
+        await choose(claim, "Sandbox", denied)
+        await choose(claim, "Allow both", success)
+        await choose(claim, "Not started", closed)
+        await choose(claim, "Omit input policy", denied)
+        assert.match(await read(ui, claim), /CalledNoPolicy returnedOmitted → deny/u)
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    await ui.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ],
+    })
+    await press(ui, placement + ' [data-command="Primary"]')
+    await ui.wait(get(placement) + "?.getAttribute('aria-busy') === 'false'")
+    assert.equal(await read(ui, placement + " .pc-action strong"), "Done (served by Primary)")
+    assert.equal(
+      await ui.evaluate(
+        "matchMedia('(forced-colors: active) and (prefers-reduced-motion: reduce)').matches",
+      ),
+      true,
+    )
+    assert.equal(
+      await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+      0,
+    )
+    assert.deepEqual(chrome.exceptions, [])
+    await ui.send("Emulation.setEmulatedMedia", { features: [] })
+    return {
+      states: checks.length,
+      minimumText: Math.min(...checks.map((s) => s.text)),
+      minimumControl: Math.min(...checks.map((s) => s.control)),
+      minimumTarget: Math.min(...checks.flatMap((s) => s.target)),
+    }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

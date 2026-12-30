@@ -25,6 +25,8 @@ import { listenerRules } from "../src/demos/ModeledErrorExplorables.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
 
+import { completeProviderExcerpts } from "./providerExcerpts.js"
+
 const catalog = createSiteCatalog()
 it("shows complete TypeScript declarations around every lesson focus", () => {
   for (const lesson of catalog.lessons)
@@ -323,6 +325,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             ui.set(filename, code)
             continue
           }
+          // These three excerpts continue the same declarations in the provider lesson.
+          if (["prompt-worker.ts", "provider-relay.ts", "pool-access.ts"].includes(filename)) continue
           // Keep relative imports confined to the files readers can copy from this lesson.
           if (lesson.id === "versioning-and-migrations/migrations") {
             write("migrations/" + filename, code)
@@ -364,6 +368,9 @@ if (p.isPresent(snapshot)) {
       expect(readFileSync(join(dir, name), "utf8")).toBe(source)
       expect(analyzeChartStyleSource(name, source)).toEqual([])
     }
+    completeProviderExcerpts(files)
+    for (const filename of ["prompt-worker.ts", "provider-relay.ts", "pool-access.ts"])
+      write(filename, files.get(filename)!)
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
     const programs = new Set<string>()
@@ -643,6 +650,15 @@ export const fromRoot = PackingListChart.at(PackingList).select(summary)
       .replace("error: event.error", "error: event.defect")
       .replace("defect: event.defect", "defect: event.error")
     write("orderReview.ts", swapped)
+    const closure = files.get("provider-relay.ts")!
+    const unbound = closure
+      .replace(".bind(PromptWorkerChart.WorkerCompletion, RelayCompletion)", "")
+      .split("const hostRules")[0]!
+    const duplicate = closure
+      .replace(".using(WorkerCompletion)", ".using(WorkerCompletion).using(WorkerCompletion)")
+      .split("const RelayCompletion")[0]!
+    write("unbound.ts", unbound)
+    write("duplicate-slot.ts", duplicate)
     // Keep the invalid rows isolated so they cannot poison type inference for
     // the valid event listeners or their producers.
     write(
@@ -785,7 +801,7 @@ Statechart.make(Interlocking)`,
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
     expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(
-      17 + atomicFailures.length + witnesses.length + names.length,
+      19 + atomicFailures.length + witnesses.length + names.length,
     )
     for (const [index, [, , diagnostic]] of witnesses.entries()) {
       expectFailure(
@@ -840,6 +856,18 @@ Statechart.make(Interlocking)`,
       )
       expect(error).toContain(`Problem<"InvalidOccurrenceName", "${name}">`)
     }
+    expectFailure(
+      invalid.diagnostics,
+      "unbound.ts",
+      unbound.split("\n").findIndex((line) => line.includes("spawn(PromptWorkerChart)")) + 1,
+      /ChildResourceSlotMustBeBound/u,
+    )
+    expectFailure(
+      invalid.diagnostics,
+      "duplicate-slot.ts",
+      duplicate.split("\n").findIndex((line) => line.includes(".using(WorkerCompletion)")) + 1,
+      /ActivitySlotAlreadySelected/u,
+    )
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

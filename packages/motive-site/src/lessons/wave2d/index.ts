@@ -1,3 +1,4 @@
+import { providersAndRequirementClosure } from "./providersAndRequirementClosure.js"
 import { depthAndRecursionQueries } from "./depthAndRecursionQueries.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
@@ -309,58 +310,7 @@ export type Local = Activity.ActivityInputOf<typeof Read>`,
       },
     ],
   }),
-  page({
-    id: "resource-boundaries/providers-and-requirement-closure",
-    title: "Providers and Requirement Closure",
-    deck: "Close every chart.resourceRequirements entry with a dominating ancestor provider, an explicit .bind() slot, or an authorized cross-root pool.",
-    summary:
-      "Start an unclosed leaf chart, disambiguate two providers with .bind(), and inspect cross-root claimant authorization.",
-    keywords: ["provider", "dominance", "named slot", "ModelPool", "authorization"],
-    symbols: ["chart.resourceRequirements", "ModelPool.slot", ".using", ".bind", "Pools.authorize"],
-    diagnostics: ["ResourceRequirementsNotClosed", "AmbiguousResourceProvider"],
-    proseSections: [
-      {
-        id: "provider-boundary",
-        heading: "How open resource requirements resolve",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "An unresolved entry in `chart.resourceRequirements` bubbles up the child tree until a single active ancestor provider or an explicit `.bind(...)` slot closes it. The child pins that provider route when spawned. For cross-root providers, `Pools.authorize` checks both `consumerRoot` and the requesting `claimant` on every admission.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "provider01",
-        title: "Unclosed requirements fail at startup",
-        body: "Inspect `chart.resourceRequirements` to see the open `source`, `direction`, and `mount`. Starting the leaf directly as a root fails immediately with `ResourceRequirementsNotClosed`.",
-        focus: ["chart.resourceRequirements", "invoke(CompletePrompt"],
-        prompt: "Try starting the open leaf as a root chart.",
-        expected: "`Start` fails with `ResourceRequirementsNotClosed`.",
-        check: shows({ Start: "ResourceRequirementsNotClosed" }),
-      },
-      {
-        program: "provider02",
-        title: "Disambiguate multiple providers with .bind()",
-        body: "An exclusive sibling cannot satisfy `Working`, and two active ancestor providers are `Ambiguous`. Use `.bind(...)` through `Relay` to wire `WorkerCompletion` to an explicit provider slot.",
-        focus: [".using(WorkerCompletion)", ".bind("],
-        prompt: "Use `.bind()` when two providers are available.",
-        expected: "`Implicit or named` is `bind` and `Resolution` is `Closed`.",
-        check: shows({ "Implicit or named": "bind", Resolution: "Closed" }),
-      },
-      {
-        program: "provider03",
-        title: "Authorize by actual claimant across roots",
-        body: '`Application` provides `ModelPool` locally. When `Job` binds to a separate `PoolChart`, both `Job` and its `Sandbox` child share `consumerRoot: "Job"`, yet `Pools.authorize` inspects `claimant` and denies `Sandbox`.',
-        focus: ["Pools.authorize", "Pools.instance"],
-        prompt: "Request the model as `Sandbox`.",
-        expected:
-          "`consumerRoot` is `Job`, `claimant` is `Sandbox`, and `Authorization` is `Unauthorized`.",
-        check: shows({ consumerRoot: "Job", claimant: "Sandbox", Authorization: "Unauthorized" }),
-      },
-    ],
-  }),
+  providersAndRequirementClosure,
   page({
     id: "resource-boundaries/delegating-resource-authority-with-attenuation",
     title: "Delegating Resource Authority with Attenuation",

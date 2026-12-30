@@ -19,8 +19,6 @@ import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
 import * as docs from "../src/lessons/wave2d/charts/input02.js"
 import * as evidence from "../src/lessons/wave2d/charts/output03.js"
-import * as pool from "../src/lessons/wave2d/charts/provider03.js"
-import * as leaf from "../src/lessons/wave2d/charts/provider01.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
 import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
@@ -41,6 +39,7 @@ import * as reviewers from "../src/lessons/wave2d/charts/factory03.js"
 import * as versions from "../src/lessons/wave2d/charts/identity03.js"
 import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
+import { completeProviderExcerpts } from "./providerExcerpts.js"
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
 const sources = { overview01, ...otherSources }
@@ -129,9 +128,6 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "durable-publication-with-resource-output-01",
     "durable-publication-with-resource-output-02",
     "durable-publication-with-resource-output-03",
-    "providers-and-requirement-closure-01",
-    "providers-and-requirement-closure-02",
-    "providers-and-requirement-closure-03",
     "delegating-resource-authority-with-attenuation-01",
     "delegating-resource-authority-with-attenuation-02",
     "delegating-resource-authority-with-attenuation-03",
@@ -251,6 +247,7 @@ it.each(["typescript-ts6", "typescript"])(
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
+    completeProviderExcerpts(files)
     expect(files.size).toBeGreaterThanOrEqual(52)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     writeFileSync(
@@ -346,25 +343,6 @@ it("abandons uncommitted stages and confirms distinct paths before delivering ei
     "Last reply": "Stale",
     "Provider calls": "prepare → prepare → Publish evidence-1 → Publish evidence-1",
   })
-})
-it("distinguishes implicit dominance, explicit binding and foreign admission", () => {
-  expect(leaf.chart.resourceRequirements).toMatchObject([
-    {
-      source: leaf.ModelPool.source,
-      direction: "Input",
-      mount: 0,
-      path: "CompletePrompt",
-      reason: "Unresolved",
-    },
-  ])
-  expect(inspect("provider02").Resolution).toBe("Unresolved")
-  expect(inspect("provider02", "double").Resolution).toBe("AmbiguousResourceProvider")
-  expect(inspect("provider02", "single").Requirements).toBe("[]")
-  expect(inspect("provider02", "bind")["Pinned provider"]).toContain("ModelPools")
-  expect(pool.chart.resourceRequirements).toEqual([])
-  expect(inspect("provider03", "job").Authorization).toBe("Granted")
-  expect(inspect("provider03", "other").Authorization).toBe("Unauthorized")
-  expect(inspect("provider03", "sandbox").Authorization).toBe("Unauthorized")
 })
 it("guards every narrowing dimension at birth and models invalid claims as errors", () => {
   expect(inspect("scope02", "narrow")["Middle boot"]).toBe("Accepted")
@@ -615,34 +593,6 @@ it("keeps a live modeled error behind both equal-key publication confirmations",
       expect(Option.getOrThrow(done.at(evidence.Issuing)).result).toBe("Error · evidence-1")
       expect(paths.sort()).toEqual(["cause.0.audit", "cause.0.rejection"])
       expect(store.visible.size).toBe(2)
-    }),
-  )
-})
-
-it("fails an open root and checks the requesting descendant against a live foreign pool", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      yield* leaf.chart.register({ activities: { CompletePrompt: () => Effect.never } })
-      expect((yield* Effect.flip(engine.start(leaf.chart.name, "open")))._tag).toBe(
-        "ResourceRequirementsNotClosed",
-      )
-      yield* pool.registerPool
-      yield* pool.sandboxChart.register(pool.bindings)
-      yield* pool.registerJob
-      yield* engine.start(pool.PoolChart.name, "pool")
-      const job = (yield* pool.jobChart.client)(Statechart.id("live"))
-      yield* job.start()
-      const sandbox = yield* job.child(pool.sandboxChart)
-      const done = yield* waitFor(engine, pool.jobChart.name, (f) => !f.activities.length)
-      const refused = yield* waitFor(
-        engine,
-        pool.sandboxChart.name,
-        (f) => !f.activities.length,
-        sandbox.id,
-      )
-      expect(Option.getOrThrow(done.at(pool.Job)).result).toBe("ready")
-      expect(Option.getOrThrow(refused.at(pool.Sandbox)).result).toBe("Unauthorized")
     }),
   )
 })
