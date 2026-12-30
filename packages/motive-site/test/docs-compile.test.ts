@@ -380,6 +380,12 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           const { filename, code } = block
           // The Guards excerpts are checked in their enclosing module above.
           if (!filename && lesson.id === "events-and-transitions/guards") continue
+          if (block.excerpt) {
+            // Only the surrounding indentation changes in the standalone module.
+            const unindent = (source: string) => source.replace(/^ +/gmu, "")
+            if (!unindent(code).includes(unindent(block.excerpt)))
+              throw new Error(`Displayed rule missing from ${filename}`)
+          }
           if (filename === "packing-queries.ts" && lesson.id === "data-and-queries/queries") {
             // Preserve the reading order of the four excerpts from the query module.
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
@@ -438,7 +444,18 @@ if (p.isPresent(snapshot)) {
 }
 `,
     )
-    for (const name of ["payment-gateway.ts", "split-order.ts", "live-gateway.ts"]) {
+    for (const name of [
+      "payment-gateway.ts",
+      "split-order.ts",
+      "live-gateway.ts",
+      "update-explicit.ts",
+      "update-timer.ts",
+      "update-order.ts",
+      "update-ancestor.ts",
+      "update-exit.ts",
+      "update-guard.ts",
+      "update-severity.ts",
+    ]) {
       const source = files.get(name)!
       expect(readFileSync(join(dir, name), "utf8")).toBe(source)
       expect(analyzeChartStyleSource(name, source)).toEqual([])
@@ -760,6 +777,25 @@ export class Working extends State.Atomic<Working>()("Working", { round: Schema.
     const collision = files.get("waiting-collision.ts")!
     const signal = files.get("signal-aspects.ts")!
     const atomicFailures: Array<[string, string, string, RegExp]> = [
+      [
+        "exiting-patch.ts",
+        files
+          .get("update-exit.ts")!
+          .replace("// on(Escalate", "on(Escalate")
+          .replace("//   .update(Mitigating", "  .update(Mitigating"),
+        'runbook: "closed"',
+        /UpdateTargetMustRemainActive/u,
+      ],
+      [
+        "guarded-patch.ts",
+        files
+          .get("update-guard.ts")!
+          .replace("// on(LogNote)", "on(LogNote)")
+          .replace("//   .when", "  .when")
+          .replace("//   .update", "  .update"),
+        "runbook: event.text",
+        /UpdateTargetMustBeActive/u,
+      ],
       [
         "missing-self.ts",
         root.split("export const")[0]!.replace("<Signal>", ""),

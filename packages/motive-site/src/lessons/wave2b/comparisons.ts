@@ -10,7 +10,6 @@ import {
   StartStream,
   Streaming,
 } from "./charts/targetlessOn02.js"
-import { ChangeMessage } from "./charts/update03.js"
 import { send, start, type Run } from "./trials.js"
 
 // Each control runs an independent program. Keep its declarations local so
@@ -54,24 +53,6 @@ export function cycle() {
   const chart = Statechart.make(Checkout, { accepts: Begin })
   const result = start(chart).send(Begin.make({}))
   return Result.isFailure(result) ? result.failure.message : "Settled"
-}
-
-export function foldFirst(message: string) {
-  const rules = Rules.of<typeof Sign>()
-  class Sign extends State.Atomic<Sign>()("Sign", {
-    message: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Welcome"))),
-    revision: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-    foldedMessage: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
-  }) {
-    static rules = rules(this, ({ on }) => [
-      on(ChangeMessage)
-        .update(Sign, ({ target }) => ({ foldedMessage: target.message, revision: target.revision + 1 }))
-        .update(Sign, ({ event }) => ({ message: event.message })),
-    ])
-  }
-  const chart = Statechart.make(Sign, { accepts: ChangeMessage })
-  const run = send(start(chart), ChangeMessage.make({ message }))
-  return Option.getOrThrow(run.snapshot.at(Sign)).foldedMessage
 }
 
 export function otherQueue(

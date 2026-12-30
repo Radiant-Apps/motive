@@ -43,6 +43,7 @@ const references = [
   "match",
   "internal-descendant-transitions",
   "entry",
+  "update",
   "activity-done",
   "activity-error",
   "timer-done",
@@ -50,7 +51,7 @@ const references = [
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
-  if (references.includes(slug)) return []
+  if (references.includes(slug) && slug !== "update") return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -85,30 +86,32 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   for (const { lesson, examples: programs } of wave2bLessons) {
     const count = references.includes(lesson.slug) ? 0 : triples.includes(lesson.slug) ? 3 : 2
     expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
-    expect(programs).toHaveLength(count)
+    expect(programs).toHaveLength(lesson.slug === "update" ? 3 : count)
     expect(lesson.beats).toHaveLength(count)
-    for (const [index, beat] of lesson.beats.entries()) {
-      const id = lesson.slug + "-0" + (index + 1)
-      const key = id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
+    for (const program of programs) {
+      const key = program.id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
       const source = readFileSync(join(root, "charts", key + ".ts"), "utf8").trimEnd()
       expect(sources).toHaveProperty(key, source)
-      expect(beat.playgroundExampleId).toBe(id)
-      expect(beat.sourceCode).toBe(source)
-      const program = programs[index]!
-      expect(program.id).toBe(id)
-      expect(program.mode).toBe("browser")
       expect(program.sourceCode).toBe(source)
+      expect(program.mode).toBe("browser")
+      expect(program.lessonId).toBe(lesson.id)
+      expect(Statechart.isStatechart(program.chart)).toBe(true)
+      expect(issues(program.chart!)).toEqual([])
+      expect(source).toMatch(/^import /u)
+    }
+    for (const [index, beat] of lesson.beats.entries()) {
+      const id = lesson.slug + "-0" + (index + 1)
+      const program = programs[index]!
+      expect(beat.playgroundExampleId).toBe(id)
+      expect(program.id).toBe(id)
+      expect(beat.sourceCode).toBe(program.sourceCode)
       expect(program.chart).toBe(beat.chart)
       expect(program.beatId).toBe(beat.id)
-      expect(program.lessonId).toBe(lesson.id)
-      expect(source).toMatch(/^import /u)
-      expect(Statechart.isStatechart(beat.chart)).toBe(true)
-      expect(issues(beat.chart!)).toEqual([])
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)
       expect(end).toBeGreaterThanOrEqual(focus)
-      const excerpt = source.split("\n").slice(start, end).join("\n")
+      const excerpt = beat.sourceCode.split("\n").slice(start, end).join("\n")
       expect(ts.transpileModule(excerpt, { reportDiagnostics: true }).diagnostics).toEqual([])
     }
   }
@@ -196,7 +199,6 @@ it("proves each exercise through its controls and forgets the result on reset", 
   // Single-action exercises need a different, valid attempt to prove failure.
   const alternatives: Record<string, string> = {
     always: "cycle",
-    update: "platform",
     raise: "reverse",
   }
   for (const { lesson } of wave2bLessons) {
@@ -305,19 +307,6 @@ it("saves the local note on either departure", () => {
     expect(valueOf(outside, "Museum.lastNote")).toBe('"Blue vase"')
     expect(valueOf(outside, "Gallery exits")).toBe("1")
   }
-})
-
-it("patches only selected fields and folds against the preceding update", () => {
-  const bare = play("update-01", "platform")
-  expect(bare.trace.at(-1)?.outcome).toBe("Handled")
-  expect(valueOf(bare, "Sign.message")).toBe("Welcome")
-  const patch = play("update-02", "platform")
-  expect(valueOf(patch, "Sign.message")).toBe("Platform 4")
-  expect(valueOf(patch, "Sign.revision")).toBe("0")
-  expect(valueOf(patch, "Sign.foldedMessage")).toBe('""')
-  const fold = play("update-03", "platform", "boarding")
-  expect(valueOf(fold, "Sign.foldedMessage")).toBe('"Now boarding"')
-  expect(valueOf(fold, "Sign.revision")).toBe("2")
 })
 
 it("drains raised events in order against the new configuration", () => {
