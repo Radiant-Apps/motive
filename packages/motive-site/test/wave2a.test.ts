@@ -11,7 +11,7 @@ import {
   Violation,
   issues,
 } from "@radiantops/motive"
-import { checkSource, completeAtomicExcerpt } from "./checkLessonSource.js"
+import { checkSource } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
@@ -540,11 +540,10 @@ it.each([
       for (const section of lesson.proseSections)
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename: name } = block
+          const { filename: name, code } = block
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
             throw new Error("Invalid or duplicate prose filename " + name)
           files.add(name)
-          const code = completeAtomicExcerpt(name, block.code)
           expect(code).toMatch(/^import /u)
           expect(code).toMatch(/^export /mu)
           checkSource(name, code)

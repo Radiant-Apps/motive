@@ -143,7 +143,7 @@ export const SignalChart = Statechart.make(Signal, {
         },
         {
           _tag: "Paragraph",
-          text: "Suppose a clearance should automatically drop back to `Stop` if the train has not cleared the block within 30 seconds. Mount that timer directly on `Proceed` and supply its duration when registering the chart:",
+          text: "Suppose a clearance should automatically drop back to `Stop` if the train has not cleared the block within 30 seconds. Mount that timer directly on `Proceed` and supply its duration when registering the state machine:",
         },
         {
           _tag: "Code",
@@ -242,7 +242,10 @@ export const SignalLive = SignalChart.toLayer({
           filename: "signal-leaves.ts",
           language: "ts",
           expand: true,
-          code: `export class ManualHold extends State.Atomic<ManualHold>()("ManualHold", {
+          code: `import { State } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export class ManualHold extends State.Atomic<ManualHold>()("ManualHold", {
   note: Schema.NonEmptyString,
 }) {}
 
@@ -297,10 +300,12 @@ export class SignalFault extends State.Error<SignalFault>()(
           filename: "waiting-collision.ts",
           language: "ts",
           expand: true,
-          code: `// Fails at Statechart.make with StateMountsAtMostOnce:
+          code: `import { State } from "@radiantops/motive"
+
+// Fails at Statechart.make with StateMountsAtMostOnce:
 // "Interlocking.Northbound.Waiting" and "Interlocking.Southbound.Waiting" collide.
-class NorthboundWaiting extends State.Atomic<NorthboundWaiting>()("Waiting") {}
-class SouthboundWaiting extends State.Atomic<SouthboundWaiting>()("Waiting") {}`,
+export class NorthboundWaiting extends State.Atomic<NorthboundWaiting>()("Waiting") {}
+export class SouthboundWaiting extends State.Atomic<SouthboundWaiting>()("Waiting") {}`,
         },
         {
           _tag: "Paragraph",

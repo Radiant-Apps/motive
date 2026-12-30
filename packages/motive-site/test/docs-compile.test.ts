@@ -1,4 +1,3 @@
-import { completeAtomicExcerpt } from "./checkLessonSource.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { application } from "@radiantops/motive-lint/config"
 import { execFileSync, spawnSync } from "node:child_process"
@@ -324,9 +323,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           }
           write(
             filename,
-            filename === "acknowledge-step.ts"
-              ? sendingRule(code)
-              : entrySnippet(filename, completeAtomicExcerpt(filename, code)),
+            filename === "acknowledge-step.ts" ? sendingRule(code) : entrySnippet(filename, code),
           )
         }
       }
@@ -573,8 +570,7 @@ export class Working extends State.Atomic<Working>()("Working", { round: Schema.
       ],
       [
         "inert.ts",
-        `import { State, States, Rules } from "@radiantops/motive"
-import { Schema } from "effect"
+        `import { Rules, States } from "@radiantops/motive"
 const rules = Rules.of<typeof Signal>()
 class Signal extends State.Compound<Signal>()("Signal") {
   static states = States.make(() => [ManualHold, Decommissioned, SignalFault])
@@ -585,7 +581,7 @@ ${leaves.replace(") {}\n\nexport class SignalFault", ") {\n  static rules = rule
       ],
       [
         "siblings.ts",
-        `import { State, States } from "@radiantops/motive"
+        `import { States } from "@radiantops/motive"
 ${collision}
 States.make(() => [NorthboundWaiting, SouthboundWaiting])`,
         "States.make",
@@ -593,7 +589,7 @@ States.make(() => [NorthboundWaiting, SouthboundWaiting])`,
       ],
       [
         "cousins.ts",
-        `import { State, States, Statechart } from "@radiantops/motive"
+        `import { Statechart, States } from "@radiantops/motive"
 class Interlocking extends State.Parallel<Interlocking>()("Interlocking") {
   static states = States.make(() => [Northbound, Southbound])
 }

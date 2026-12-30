@@ -7,15 +7,3 @@ export function checkSource(name: string, source: string) {
   )
   expect(analyzeChartStyleSource(name, source)).toEqual([])
 }
-
-export function completeAtomicExcerpt(filename: string, text: string) {
-  if (filename === "signal-leaves.ts")
-    return 'import { State } from "@radiantops/motive"\nimport { Schema } from "effect"\n' + text
-  if (filename === "waiting-collision.ts")
-    return (
-      'import { State } from "@radiantops/motive"\n' +
-      text +
-      "\nexport { NorthboundWaiting, SouthboundWaiting }"
-    )
-  return text
-}
