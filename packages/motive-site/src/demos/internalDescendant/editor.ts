@@ -11,7 +11,7 @@ const AutosaveSync = Activity.make("AutosaveSync", { success: Schema.Never })
 function editor(placement: "sibling" | "internal" | "reenter" | "priority") {
   const rules = Rules.of<typeof Editor>()
   class Editor extends State.Compound<Editor>()("Editor", {
-    entries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+    workspaceEntries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
   }) {
     static states = States.make(() => [Workspace])
   }
@@ -26,7 +26,7 @@ function editor(placement: "sibling" | "internal" | "reenter" | "priority") {
     )
     static rules = rules(this, ({ arm, entry, invoke, on }) => {
       const shared = [
-        entry().update(Editor, ({ target }) => ({ entries: target.entries + 1 })),
+        entry().update(Editor, ({ target }) => ({ workspaceEntries: target.workspaceEntries + 1 })),
         arm(DraftTimer),
         on(DraftTimer.Done),
         invoke(AutosaveSync),
@@ -102,6 +102,11 @@ function cursor(model: Model, run: Run): EditorRun {
 }
 
 export function startEditors(lab: "comparison" | "priority"): EditorRun[] {
+  const saved = savedEditors(lab)
+  return lab === "comparison" ? saved.map((frame) => frame.send("SelectProfile")) : saved
+}
+
+export function savedEditors(lab: "comparison" | "priority"): EditorRun[] {
   return (lab === "priority" ? [priority] : [sibling, internal, reenter]).map((model) =>
     cursor(model, model.start()),
   )
@@ -121,7 +126,7 @@ function inspectEditor(model: Model, { trace, snapshot }: Run) {
   // Compare fields and occurrence refs with the common post-SaveDraft snapshot.
   const initial = trace[1]!.step!.snapshot
   const draft = Option.getOrThrow(snapshot.at(model.Workspace)).draft
-  const count = Option.getOrThrow(snapshot.at(model.Editor)).entries
+  const count = Option.getOrThrow(snapshot.at(model.Editor)).workspaceEntries
   const { nodes } = snapshot.program
   const tag = (index: number) => nodes[index]!.tag
   const micro = step.trace?.[0]
@@ -146,7 +151,7 @@ function inspectEditor(model: Model, { trace, snapshot }: Run) {
     draft,
     count,
     draftChanged: draft !== Option.getOrThrow(initial.at(model.Workspace)).draft,
-    countChanged: count !== Option.getOrThrow(initial.at(model.Editor)).entries,
+    countChanged: count !== Option.getOrThrow(initial.at(model.Editor)).workspaceEntries,
     timer: occurrence(snapshot.timers[0]!, initial.timers[0]!.ref),
     activity: occurrence(snapshot.activities[0]!, initial.activities[0]!.ref),
   }

@@ -42,7 +42,7 @@ export const internalDescendantTransitions = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: '"Internal" in Motive is about which states exit, not whether an event is public or private. Every transition computes a **domain**: the highest ancestor that stays active through the step. Everything strictly below that domain exits inside out, and everything strictly below it along the target path enters outside in. The domain itself never exits, never runs `exit()` or `entry()`, and never tears down its mounted work.',
+          text: '"Internal" in Motive is about which states exit, not whether an event is public or private. Every transition computes a **domain**: the retained boundary (the lowest surviving ancestor) below which states exit. Everything strictly below that domain exits inside out, and everything strictly below it along the target path enters outside in. The domain itself never exits, never runs `exit()` or `entry()`, and never tears down its mounted work.',
         },
         {
           _tag: "Paragraph",
@@ -87,7 +87,7 @@ export const AutosaveSync = Activity.make("AutosaveSync", {
 const rules = Rules.of<typeof Editor>()
 
 export class Editor extends State.Compound<Editor>()("Editor", {
-  entries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+  workspaceEntries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 }) {
   static states = States.make(() => [Workspace])
 }
@@ -97,17 +97,19 @@ export class Workspace extends State.Compound<Workspace>()("Workspace", {
 }) {
   static states = States.make(() => [Overview, Profile])
   static rules = rules(this, ({ arm, entry, invoke, on }) => [
-    entry().update(Editor, ({ target }) => ({ entries: target.entries + 1 })),
+    entry().update(Editor, ({ target }) => ({
+      workspaceEntries: target.workspaceEntries + 1,
+    })),
     arm(DraftTimer),
     on(DraftTimer.Done),
     invoke(AutosaveSync),
-    // Targetless: domain is none. Neither Workspace nor the active tab exits.
+    // Targetless: no domain. Nothing exits.
     on(SaveDraft).update(Workspace, ({ event }) => ({ draft: event.draft })),
-    // Compound -> descendant: internal by default. Workspace stays active; only the tab changes.
+    // Compound -> descendant: keep Workspace and switch tabs.
     on(SelectProfile, Profile),
-    // Compound -> self: internal by default. Workspace stays active; active tab resets to Overview.
+    // Compound -> self: keep Workspace and reset to Overview.
     on(ResetTabs, Workspace),
-    // Explicit re-entry: domain climbs to Editor. Workspace exits, resets draft, and restarts work.
+    // Explicit re-entry: exit and restart Workspace under Editor.
     on(ResetWorkspace, Profile).reenter(),
   ])
 }
@@ -128,7 +130,7 @@ export const EditorChart = Statechart.make(Editor, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Three closely related rules on `Workspace` have three distinct exit sets:",
+          text: "Compare three closely related internal rules and what exits under each:",
         },
         {
           _tag: "List",
@@ -145,15 +147,15 @@ export const EditorChart = Statechart.make(Editor, {
                 "sets the domain to `Workspace`. `Workspace` stays active with its `draft`, `DraftTimer`, and `AutosaveSync` intact, while its active child exits and `Workspace` enters its initial path (`Overview`).",
             },
             {
-              lead: "Internal self-target on an atomic state (`on(Ping, Profile)`)",
+              lead: "Internal self-target on an atomic state (`on(Ping, Profile)` declared on `Profile`)",
               detail:
-                "sets the domain to `Profile`. Because an atomic state has no children below it, nothing exits and nothing enters. That is why passing a constructor producer to an atomic self-target without `.reenter()` is rejected with `TransitionPropsTargetMustBeEntered`: `Profile` is never re-entered, so a producer for `Profile` would never run. Use `.update(Profile, ...)` to patch fields in place, or add `.reenter()` to rebuild the state fresh.",
+                "sets the domain to `Profile`. Because an atomic state has no children below it, its exit set is also empty: nothing exits and nothing enters. Use `.update(Profile, ...)` to patch fields in place, or add `.reenter()` to exit and rebuild `Profile` fresh.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "One nuance trips people up when they introduce `State.Parallel`: a parallel state is **never** chosen as a least common compound ancestor, and a parallel state targeting one of its own descendants (rather than itself) is **not** internal to the parallel state. On a `State.Parallel` source, `on(ResetLeft, Left.Idle)` climbs past the parallel state to the nearest enclosing `State.Compound` ancestor, exiting every sibling region and re-entering the whole parallel state. If you want to reset only one region without disturbing its peers, put the rule inside that region (or target a state inside a `State.Compound` region from that region). A bare self-target on the parallel state itself (`on(ResetAll, Reviewing)`) does keep `Reviewing` active while exiting and re-entering all of its regions.",
+          text: "One nuance trips people up when they introduce `State.Parallel`: a parallel state is **never** chosen as a least common compound ancestor, and a parallel state targeting one of its own descendants (rather than itself) is **not** internal to the parallel state. Suppose a `Reviewing` parallel state has a `Left` region containing `Left.Idle`. Putting `on(ResetLeft, Left.Idle)` on `Reviewing` climbs past `Reviewing` to the nearest enclosing `State.Compound` ancestor, exiting every sibling region and re-entering the whole parallel state. To reset only one region without disturbing its peers, put the rule inside that region. A bare self-target on the parallel state itself (`on(ResetAll, Reviewing)`) does keep `Reviewing` active while exiting and re-entering all of its regions.",
         },
       ],
     },
@@ -163,37 +165,15 @@ export const EditorChart = Statechart.make(Editor, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Add `.reenter()` when you deliberately want the source state to tear down and start a new lifetime: clearing its fields back to defaults or fresh producer input, re-running `exit()` and `entry()`, cancelling and re-arming its timers with new deadlines and occurrence refs, interrupting and restarting its activities, and cancelling any child state machines it spawned.",
+          text: "Add `.reenter()` when you deliberately want the source state to exit and start a new lifetime: re-running `exit()` and `entry()`, cancelling and re-arming its timers with new deadlines and occurrence refs, interrupting and restarting its activities, and cancelling any child state machines it spawned. On an ordinary reset like `ResetWorkspace`, that also resets fields back to defaults or fresh producer input (whereas targeting a source's own Deep History child still exits and re-enters the source while restoring its saved fields).",
         },
         {
           _tag: "Paragraph",
-          text: 'With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, Motive skips the internal-domain shortcut and walks up from `Workspace`\'s parent (`Editor`) to find the nearest strict `State.Compound` ancestor. Here that ancestor is `Editor` (if `Workspace` were the root state itself, the domain sits above the root, so the root exits and re-enters). Because `Workspace` is strictly below `Editor`, Motive exits `Overview` or `Profile`, then exits `Workspace`, then re-enters `Workspace` and `Profile` outside in. You see `Editor.entries` climb from `1` to `2`, `Workspace.draft` reset to `""`, and both `DraftTimer` and `AutosaveSync` get brand-new occurrence refs.',
+          text: 'With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, Motive skips the internal-domain shortcut and walks up from `Workspace`\'s parent (`Editor`) to find the nearest strict `State.Compound` ancestor. Here that ancestor is `Editor` (if `Workspace` were the root state itself, the domain sits above the root, so the root exits and re-enters). Because `Workspace` is strictly below `Editor`, Motive exits `Overview` or `Profile`, then exits `Workspace`, then re-enters `Workspace` and `Profile` outside in. You see Workspace entries (`Editor.workspaceEntries`) climb from `1` to `2`, `Workspace.draft` reset to `""`, and both `DraftTimer` and `AutosaveSync` get brand-new occurrence refs.',
         },
-        { _tag: "Paragraph", text: "Motive `0.1.3` enforces four tight rules on `.reenter()`:" },
         {
-          _tag: "List",
-          items: [
-            {
-              lead: "It requires a target.",
-              detail:
-                "Calling `.reenter()` on a targetless `on(E)` fails TypeScript with `ReentryNeedsTarget`.",
-            },
-            {
-              lead: "Every target must be the source or a descendant of the source",
-              detail:
-                "(including a History child owned by the source). Calling `.reenter()` on a sibling or outside target fails both TypeScript and compilation with `ReentryMustTargetSourceOrDescendant`, because external transitions already exit the source.",
-            },
-            {
-              lead: "A fielded source needs fresh input.",
-              detail:
-                "If the re-entered source has required fields without defaults, omitting its producer fails TypeScript with `ReentryNeedsProducer` (and assembly with `TargetOfFieldedStateNeedsProducer`). Supply a direct producer on a self-target (`on(Reset, Workspace, makeWorkspace).reenter()`) or a producer pair list on a descendant target (`on(Reset, Profile, [[Workspace, makeWorkspace]]).reenter()`).",
-            },
-            {
-              lead: "You can chain `.reenter()` only once, and you cannot `.update()` the source on the same edge.",
-              detail:
-                "Chaining it twice fails TypeScript with `ReenterOnce`. Combining `.update(Workspace, ...)` with `.reenter()` in either order fails with `UpdateTargetMustRemainActive`, because `Workspace` is exiting. (For the full `.reenter()` walkthrough, see [.reenter](/docs/events-and-transitions/reenter).)",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "Keep three constraints in mind: `.reenter()` requires a target that is the source or a descendant (including a History child), cannot be combined with `.update()` on the exiting source, and requires fresh producer input when the re-entered source has required fields without defaults (a direct producer on a self-target, or a const pair list like `on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()` on a descendant target). For the full `.reenter()` walkthrough, see [.reenter](/docs/events-and-transitions/reenter).",
         },
       ],
     },
@@ -230,11 +210,11 @@ export const EditorChart = Statechart.make(Editor, {
             },
           ],
         },
+        priority,
         {
           _tag: "Paragraph",
-          text: "When parallel regions are active, Motive runs that bottom-up search from every active leaf. Two selected rules from different regions can both run in the same microstep unless their exit domains overlap (meaning one domain is nested inside the other, and neither rule is targetless or a retained leaf). If they do overlap, a rule owned by a descendant beats a rule owned by its ancestor, regardless of region order; if neither source is inside the other, the earlier region in document order wins. A targetless rule has an empty exit set, so it never conflicts with a peer's transition.",
+          text: "When parallel regions are active, Motive runs that same bottom-up lookup from every active leaf. Two rules from different regions can both run in one microstep unless their exit domains overlap (neither being targetless or a retained leaf); when they do overlap, a descendant rule beats an ancestor rule regardless of region order, and otherwise the earlier region in document order wins.",
         },
-        priority,
       ],
     },
   ],

@@ -1,14 +1,16 @@
 import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { Explorable } from "../../contracts.js"
-import { startEditors } from "./editor.js"
+import { savedEditors, startEditors } from "./editor.js"
 import { styles } from "./styles.js"
 
 function instrument(lab: "comparison" | "priority", title: string, outcome: string): Explorable {
   const compare = lab === "comparison"
-  const columns = compare
-    ? ["Sibling rule", "Internal descendant", "Re-entering descendant"]
-    : ["Leaf rule vs. ancestor rule"]
+  const columns = [
+    ["Sibling rule", "Overview", ""],
+    ["Internal descendant", "Workspace", ""],
+    ["Re-entering descendant", "Workspace", ".reenter()"],
+  ] as const
   class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>("EditorCursor/" + lab)({}) {
     current = startEditors(lab)
   }
@@ -22,7 +24,7 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
     init: () => ({ cursor: new Cursor(), revision: 0 }),
     update: ({ model: { cursor, revision } }, command) => {
       cursor.current =
-        command === "Reset" ? startEditors(lab) : cursor.current.map((editor) => editor.send(command))
+        command === "Reset" ? savedEditors(lab) : cursor.current.map((editor) => editor.send(command))
       return { cursor, revision: revision + 1 }
     },
     head: () => (compare ? [HtmlHead.style(styles)] : []),
@@ -42,7 +44,9 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
           .key(label)
           .attr("data-field", label)
           .children(
-            h.th.attr("scope", "row").children(label),
+            h.th
+              .attr("scope", "row")
+              .children(label === "Workspace.draft" ? ["Workspace.", h.wbr, "draft"] : label),
             frames.map((frame) => h.td(cell(frame))),
           )
       }
@@ -60,11 +64,15 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
                 })
                 .disabled(first.locked === undefined)
                 .on("click", "ToggleLock")
-                .children("Toggle Overview lock"),
+                .children("Overview lock: " + (lock ? "On" : "Off")),
             h.button
               .attrs({ type: "button", "data-command": "SelectProfile" })
               .on("click", "SelectProfile")
-              .children("Send SelectProfile"),
+              .children(
+                compare && first.event === "SelectProfile"
+                  ? "Send SelectProfile again"
+                  : "Send SelectProfile",
+              ),
             h.button
               .attrs({ type: "button", "data-command": "Reset" })
               .on("click", "Reset")
@@ -75,32 +83,43 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
               .class("ed-path")
               .children(
                 h.code(first.active.join(" → ")),
-                !compare && h.span(lock === undefined ? "Overview inactive" : lock ? "Locked" : "Unlocked"),
+                h.span
+                  .class("ed-event")
+                  .children(
+                    "Event: ",
+                    h.code(first.event),
+                    !compare && first.owner && [" · Rule: ", h.code(first.owner)],
+                  ),
               ),
             h.table.attr("aria-label", title).children(
-              h.thead(
-                h.tr(
-                  h.th.attr("scope", "col").children(first.event),
-                  columns.map((name) => h.th.attr("scope", "col").children(name)),
-                ),
-              ),
-              h.tbody(
-                row("Outcome & seq", (f) =>
-                  h.span
-                    .class("ed-result")
-                    .children(
-                      h.strong.attr("data-outcome", f.outcome).children(f.outcome),
-                      h.code(f.before + " → " + f.after),
+              compare &&
+                h.thead(
+                  h.tr(
+                    h.th.attr("scope", "col").children("Rule"),
+                    columns.map(([name, owner, suffix]) =>
+                      h.th
+                        .attr("scope", "col")
+                        .children(
+                          h.span(name),
+                          h.code
+                            .class("ed-rule")
+                            .children(owner + ": on(", h.wbr, "SelectProfile, Profile)", h.wbr, suffix),
+                        ),
                     ),
+                  ),
                 ),
+              h.tbody(
+                row("Outcome", (f) => h.span.attr("data-outcome", f.outcome).children(f.outcome)),
                 row("Winning rule owner", (f) => f.owner ?? "none"),
-                row("Retained domain", (f) => f.domain ?? "none"),
+                row("Retained domain", (f) =>
+                  h.span.attr("data-domain", f.domain ?? "none").children(f.domain ?? "none"),
+                ),
                 row("Exited", (f) => f.exits.join(" → ") || "none"),
                 row("Entered", (f) => f.entries.join(" → ") || "none"),
                 row("Workspace.draft", (f) =>
                   h.span.attr("data-changed", String(f.draftChanged)).children(JSON.stringify(f.draft)),
                 ),
-                row("Editor.entries", (f) =>
+                row("Workspace entries", (f) =>
                   h.span.attr("data-changed", String(f.countChanged)).children(String(f.count)),
                 ),
                 row("DraftTimer", (f) => work(f.timer)),

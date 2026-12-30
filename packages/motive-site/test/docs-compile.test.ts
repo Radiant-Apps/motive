@@ -520,6 +520,29 @@ export const modal = Sandbox.modal({
     const { dir, write, files, compile, ui } = consumer()
     const editor = files.get("editor-workspace.ts")!
     expect(editor).toContain("on(ResetWorkspace, Profile).reenter()")
+    const pairRule = "on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()"
+    const reentry = catalog
+      .getLesson("events-and-transitions/internal-descendant-transitions")!
+      .proseSections.find((section) => section.id === "when-reenter-runs")!
+    expect(
+      reentry.blocks.some((block) => block._tag === "Paragraph" && block.text.includes(pairRule)),
+    ).toBe(true)
+    // Unlike the main exhibit, this Workspace requires fresh input on re-entry.
+    write(
+      "editor-required.ts",
+      `import { Rules, State, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const Reset = Schema.TaggedStruct("Reset", {})
+const makeWorkspace = () => ({ draft: "" })
+const rules = Rules.of<typeof Workspace>()
+
+class Profile extends State.Atomic<Profile>()("Profile") {}
+export class Workspace extends State.Compound<Workspace>()("Workspace", { draft: Schema.String }) {
+  static states = States.make(() => [Profile])
+  static rules = rules(this, ({ on }) => [${pairRule}])
+}`,
+    )
     const validAuth = `import * as Motive from "@radiantops/motive-alchemy"
 import { DeskSurface } from "./desk-surface.ts"
 import { requireMember } from "./policy.ts"

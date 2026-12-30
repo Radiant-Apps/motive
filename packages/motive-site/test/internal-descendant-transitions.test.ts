@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { startEditors } from "../src/demos/internalDescendant/editor.js"
+import { savedEditors, startEditors } from "../src/demos/internalDescendant/editor.js"
 import { internalDescendantTransitions } from "../src/lessons/wave2b/internalDescendantTransitions.js"
 
 it("keeps the four section anchors and embeds both labs without legacy beats", () => {
@@ -18,7 +18,7 @@ it("keeps the four section anchors and embeds both labs without legacy beats", (
 })
 
 it("compares two consecutive selects from identical saved drafts, including the refusal", () => {
-  const initial = startEditors("comparison")
+  const initial = savedEditors("comparison")
   expect(initial).toHaveLength(3)
   for (const frame of initial) {
     expect(frame).toMatchObject({
@@ -35,7 +35,14 @@ it("compares two consecutive selects from identical saved drafts, including the 
       activity: { lifetime: "Original", revision: 1 },
     })
   }
-  const first = initial.map((f) => f.send("SelectProfile"))
+  const first = startEditors("comparison")
+  for (const frame of first) {
+    expect(frame).toMatchObject({
+      event: "SelectProfile",
+      outcome: "Handled",
+      active: ["Editor", "Workspace", "Profile"],
+    })
+  }
   const second = first.map((f) => f.send("SelectProfile"))
   expect(first.map((f) => [f.owner, f.domain, f.exits, f.entries])).toEqual([
     ["Overview", "Workspace", ["Overview"], ["Profile"]],
