@@ -215,6 +215,12 @@ export function sourceFiles(catalog: SiteCatalog) {
         if (!source.includes(beat.sourceCode)) throw new Error("Missing source excerpt in " + name)
         rows.push('  "' + name + '": "' + encodeSource(source, keys) + '",')
       }
+      for (const example of catalog.playgroundExamples) {
+        if (example.lessonId !== lesson.id || !example.lessonAnchor) continue
+        if (!lesson.proseSections.some((section) => section.id === example.lessonAnchor))
+          throw new Error("Missing lesson anchor for " + example.id)
+        rows.push('  "' + example.id + '": "' + encodeSource(example.sourceCode, keys) + '",')
+      }
     }
     if (!rows.length) continue
     files.set(id, header + "export default {\n" + rows.join("\n") + "\n}\n")

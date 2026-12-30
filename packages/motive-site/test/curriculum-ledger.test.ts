@@ -194,6 +194,9 @@ const programIds = [
   "providers-and-requirement-closure-01",
   "providers-and-requirement-closure-02",
   "providers-and-requirement-closure-03",
+  "resource-settlement-and-retention-01",
+  "resource-settlement-and-retention-02",
+  "resource-settlement-and-retention-03",
   "engines-01",
   "engines-02",
   "engines-03",
@@ -244,7 +247,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(183)
+  expect(programIds).toHaveLength(186)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(createBrowserCatalog().catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)

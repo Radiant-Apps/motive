@@ -18,6 +18,7 @@ import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
 import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
+import { settlement } from "../src/lessons/wave2d/settlement.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
@@ -47,6 +48,7 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest]
+const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
 const programs = wave2dLessons.flatMap(({ lesson, examples }, i) => {
@@ -89,7 +91,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...programs.map((p) => p.key + ".ts"),
+      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
     ].sort(),
   )
   const header = "// Generated from charts by wave2d.test.ts --update.\n"
@@ -118,6 +120,10 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
+  for (const { key, example } of vouchers) {
+    expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
+    expect(issues(example.chart!)).toEqual([])
+  }
   for (const { key, example, beat } of programs) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(beat.sourceCode).toBe(example.sourceCode)
@@ -183,6 +189,9 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "delegating-resource-authority-with-attenuation-01",
     "delegating-resource-authority-with-attenuation-02",
     "delegating-resource-authority-with-attenuation-03",
+    "resource-settlement-and-retention-01",
+    "resource-settlement-and-retention-02",
+    "resource-settlement-and-retention-03",
     "expiration-and-acknowledgement-01",
     "expiration-and-acknowledgement-02",
     "expiration-and-acknowledgement-03",
@@ -590,6 +599,50 @@ it("commits consumption alongside a live receipt and withholds Done until settle
     }),
   )
 })
+
+it.each(["Failed", "Cancelled"] as const)(
+  "closes the voucher locally before preparation ends with %s",
+  (disposition) =>
+    inMemory(
+      Effect.gen(function* () {
+        const wallet = makeWallet()
+        const preparing = yield* Deferred.make<void>()
+        const outcome = yield* Deferred.make<never, { readonly _tag: "ReceiptUnavailable" }>()
+        const released = yield* Deferred.make<string>()
+        const abandoned = yield* Deferred.make<void>()
+        const local: string[] = []
+        const vouchers = Voucher.toLayer({
+          ...wallet.hooks,
+          release: ({ exit }) =>
+            Effect.sync(() => {
+              local.push(exit._tag)
+            }),
+          releaseGrant: ({ disposition }) => Deferred.succeed(released, disposition).pipe(Effect.asVoid),
+        })
+        const receipts = Receipt.toLayer({
+          prepare: () => Effect.andThen(Deferred.succeed(preparing, undefined), Deferred.await(outcome)),
+          abandon: () => Deferred.succeed(abandoned, undefined).pipe(Effect.asVoid),
+          settle: () => Effect.die("No receipt to publish"),
+        })
+        yield* CheckoutChart.register({
+          activities: { Redeem: ({ input }) => Effect.succeed({ ...input.voucher, receipt: "proof" }) },
+        }).pipe(Effect.provide(Layer.merge(receipts, vouchers)))
+        const client = (yield* CheckoutChart.client)(Statechart.id("live"))
+        yield* client.start()
+        yield* Deferred.await(preparing)
+        expect(local).toEqual(["Success"])
+        expect((yield* client.snapshot).activities[0]?.status).toBe("Running")
+        if (disposition === "Cancelled") yield* client.send.Cancel()
+        else yield* Deferred.fail(outcome, { _tag: "ReceiptUnavailable" } as const)
+        expect(yield* Deferred.await(released)).toBe(disposition)
+        yield* Deferred.await(abandoned)
+        const frame = yield* client.snapshot
+        expect(frame.configuration).toContain(disposition)
+        expect(wallet.credits.get("voucher-1")).toBe(25)
+        expect(wallet.calls.callbacks).toBe(0)
+      }),
+    ),
+)
 
 it("opens only the allowed document through two live delegations", async () => {
   await inMemory(

@@ -598,10 +598,11 @@ function installEditorHost() {
 
 function lessonLink(catalog: SiteCatalog, example: SectionExample) {
   const lesson = example.lessonId && catalog.getLesson(example.lessonId)
+  const anchor = example.beatId ?? example.lessonAnchor
   if (lesson)
     return (
       SiteRoute.DocsLesson.href({ params: { section: lesson.sectionId, slug: lesson.slug } }) +
-      (example.beatId ? "#" + encodeURIComponent(example.beatId) : "")
+      (anchor ? "#" + encodeURIComponent(anchor) : "")
     )
 }
 

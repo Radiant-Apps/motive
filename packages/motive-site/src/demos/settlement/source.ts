@@ -25,6 +25,7 @@ export const RedemptionFailed = Schema.TaggedStruct("RedemptionFailed", {
 export const Receipt = Resource.make("Receipt", {
   key: Schema.String,
   resource: Schema.String,
+  preparationError: Schema.TaggedStruct("ReceiptUnavailable", {}),
 })
 
 const Redeem = Activity.make("Redeem", {

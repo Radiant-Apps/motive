@@ -8035,6 +8035,44 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async settlement({ ui, chrome, manifest }) {
+    const path = "/docs/capacity-and-settlement/resource-settlement-and-retention"
+    await ui.viewport(1440, 900, "light")
+    await chrome.navigate(path + "#voucher-boundary")
+    for (const anchor of ["voucher-boundary", "beat-1", "beat-2", "beat-3"])
+      assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+    const redeem = '[data-explorable="voucher-redemption"]'
+    const cell = '[data-explorable="settlement-cell"]'
+    const command = (panel: string, id: string) => press(ui, panel + ' [data-command="' + id + '"]')
+    await command(redeem, "redeem")
+    await command(redeem, "replay")
+    await ui.soon(async () => {
+      assert.deepEqual(await ui.evaluate(all(redeem + " .vs-counts dd") + ".map(n=>n.textContent)"), [
+        "1",
+        "2",
+        "1",
+      ])
+    })
+    await command(redeem, "confirm")
+    await ui.wait(get(redeem + ' [data-receipt="Published"]') + " !== null")
+    for (const order of ["2", "7", "5"]) await command(cell, order)
+    await ui.soon(async () => {
+      assert.deepEqual(await ui.evaluate(all(cell + " .vs-balance strong") + ".map(n=>n.textContent)"), [
+        "Empty",
+        "40 credits",
+      ])
+    })
+    const examples = ["1", "2", "3"].map((n) => "resource-settlement-and-retention-0" + n)
+    for (const id of examples)
+      assert(await ui.evaluate(get('a[href="/playground?example=' + id + '"]') + " !== null"))
+    for (const id of examples) {
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      await ui.wait(get('a[href="' + path + "#beat-" + id.at(-1) + '"]') + " !== null")
+    }
+    const pages = await crawl(ui, chrome, manifest, [path])
+    return { pages, examples }
+  },
   async provenance({ ui, chrome }) {
     const path = "/docs/observability/provenance-causation-and-tracing"
     const chain = '[data-explorable="capture-trace"]'

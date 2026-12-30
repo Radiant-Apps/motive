@@ -269,6 +269,8 @@ export interface PlaygroundExample {
   readonly chart?: Statechart.AnyStatechart
   readonly lessonId?: string
   readonly beatId?: string
+  /** Return target for a standalone program on a prose page. */
+  readonly lessonAnchor?: string
 }
 
 export interface SiteCatalog {

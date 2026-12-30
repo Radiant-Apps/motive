@@ -31,7 +31,7 @@ export class Redemption {
   private readonly grant: ReturnType<typeof request>
   private pending?: { operation: Settlement; member: Frame["activities"][number] } | undefined
 
-  constructor(readonly policy: Policy = "retain") {
+  constructor(readonly policy: Policy = "consumeOnSuccess") {
     this.run = new Run(policy === "retain" ? RetainedCheckout : CheckoutChart)
     this.grant = request(this.run.snapshot)
   }
@@ -116,28 +116,19 @@ export const queue = [
 
 type Cell = Resource.SettlementCell<{ credit: number }>
 export class Deliveries {
-  readonly commits = new Set<string>()
+  private readonly commits = new Set<string>()
   readonly delivered = new Set<number>()
   naive: number | undefined
   cell: Cell | undefined
-  callbacks = 0
-  mutations = 0
-  held = false
   last = ""
   dispatch(command: string) {
-    if (command === "hold" && !this.delivered.has(5)) {
-      this.held = true
-      this.last = "Consume 5 is in transit."
-      return
-    }
     const delivery = queue.find((entry) => String(entry.order) === command)
     if (!delivery) return
     const { order } = delivery
-    if (order === 5) this.held = false
     const commit = ResourceProtocol.commit({ chartName: "Wallet", instanceId: "demo" }, order, 0)
+    const replay = this.commits.has(commit.id)
     this.delivered.add(order)
-    this.callbacks++
-    if (!this.commits.has(commit.id)) {
+    if (!replay) {
       this.commits.add(commit.id)
       this.naive = delivery._tag === "Publish" ? delivery.credit : undefined
     }
@@ -151,15 +142,13 @@ export class Deliveries {
       },
       (cell) => {
         this.cell = cell
-        this.mutations++
       },
     )
     const label = delivery._tag + " " + order
-    this.last =
-      next === current
-        ? label +
-          (order === current.order ? " replayed" : " arrived late") +
-          ". Same cell (next === current)."
-        : label + " saved a new cell."
+    this.last = replay
+      ? label + " replayed. Neither balance changed."
+      : next === current
+        ? label + " arrived late. The ordered cell ignored it."
+        : label + " applied to both stores."
   }
 }

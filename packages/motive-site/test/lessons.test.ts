@@ -101,9 +101,10 @@ it("keeps the browser outline in sync without bundling programs or prose", async
       return [example.id, beat.title, example.filename, example.mode]
     }),
   }))
-  const extras = extraExamples.map(({ id, lessonId, title, filename, mode }) => ({
+  const extras = extraExamples.map(({ id, lessonId, lessonAnchor, title, filename, mode }) => ({
     id,
     lessonId,
+    lessonAnchor,
     title,
     filename,
     mode,

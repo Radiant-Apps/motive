@@ -1,12 +1,17 @@
 import { cellLab, redemptionLab } from "../../demos/SettlementExplorables.js"
 import { cell, checkout, voucher, wallet } from "../../demos/settlement/source.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { chart as retain } from "./charts/voucher01.js"
+import { chart as consume } from "./charts/voucher02.js"
+import { chart as reject } from "./charts/voucher03.js"
+import { sources } from "./sources.js"
 
-export const settlement = defineLesson({
+const prefix = "resource-settlement-and-retention"
+const { lesson } = defineLesson({
   id: "capacity-and-settlement/resource-settlement-and-retention",
   title: "Resource Settlement and Retention",
   pageLayout: "reference",
-  examplePrefix: "resource-settlement-and-retention",
+  examplePrefix: prefix,
   deck: "Separate releasing an Activity's grant from spending a voucher. Use `Resource.retain` or `Resource.consumeOnSuccess` to choose what happens on success, then keep `settle` safe to repeat.",
   summary:
     "Follow one checkout voucher through a delayed receipt, failure, cancellation and replay. Use Resource.orderedSettlement when a key can be issued again.",
@@ -30,13 +35,7 @@ export const settlement = defineLesson({
     "releaseGrant",
     "settle",
   ],
-  diagnostics: [
-    "MissingResourceHooks",
-    "InvalidSettlementOrder",
-    "ResourceBindingRequired",
-    "ResourceHandlersRequired",
-    "MigrationResourceProviderMismatch",
-  ],
+  diagnostics: ["MissingResourceHooks", "MigrationResourceProviderMismatch"],
   beats: [],
   exercises: [],
   opening: [
@@ -120,7 +119,7 @@ export const settlement = defineLesson({
             {
               lead: "Stage the receipt.",
               detail:
-                "`Receipt`'s `prepare` hook stages the text privately and returns `receipt-1`. If preparation fails, `abandon` cleans up the staging and the voucher stays intact.",
+                "`Receipt`'s `prepare` hook stages the text privately and returns `receipt-1`. If `prepare` returns the declared `ReceiptUnavailable` error, `abandon` cleans up the staging and the voucher stays intact.",
             },
             {
               lead: "Commit the publication manifest.",
@@ -141,9 +140,13 @@ export const settlement = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try both policies below. Switching starts a fresh checkout. With `Resource.consumeOnSuccess`, replay `Consume` while the receipt is pending. Which count changes?",
+          text: "Redeem the voucher, then replay `Consume` before confirming the receipt. Switching policies starts a fresh checkout.",
         },
         redemptionLab,
+        {
+          _tag: "Paragraph",
+          text: "Open the smaller Playground examples for [retention](/playground?example=resource-settlement-and-retention-01), [consumption with a receipt](/playground?example=resource-settlement-and-retention-02) or [failure and cancellation](/playground?example=resource-settlement-and-retention-03).",
+        },
       ],
     },
     { id: "beat-3", heading: "", blocks: [] },
@@ -153,7 +156,7 @@ export const settlement = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Cancel while `Redeem` is still `Running` and the voucher stays intact. Cancel after the publication commit and it's too late to take the redemption back. Here's how those paths compare for `voucher-1`.",
+          text: "Only a committed `Succeeded` release can consume the voucher. Once Motive commits publication, cancelling stops Checkout from receiving `Redeem.Done`. The provider still owes the receipt.",
         },
         {
           _tag: "Table",
@@ -161,23 +164,19 @@ export const settlement = defineLesson({
           rows: [
             ["Success with `retain`", "Success", "`Succeeded`", "Intact"],
             ["Success with `consumeOnSuccess`", "Success", "`Succeeded`", "`Consume` committed"],
-            ["`RedemptionFailed`", "Failure", "`Failed`", "Intact"],
-            ["Retry (`WaitRetry`)", "Failure", "`Failed`", "Intact, fresh grant on retry"],
-            ["Receipt preparation fails", "Success", "`Failed`", "Intact"],
-            ["Cancel while running", "Interrupted", "`Cancelled`", "Intact"],
-            ["Cancel while queued", "No acquisition", "No grant", "Intact"],
-            ["Interrupt the running root", "Interrupted", "`Interrupted`", "Intact"],
-            ["Replace a running member", "Interrupted", "`Superseded`", "Intact"],
+            ["Handler returns `RedemptionFailed`", "Failure", "`Failed`", "Intact"],
+            ["`prepare` returns `ReceiptUnavailable`", "Success", "`Failed`", "Intact"],
+            ["Cancel interrupts the handler", "Interrupted", "`Cancelled`", "Intact"],
             ["Cancel during `Publishing`", "Already ran", "Already released", "Prior decision stands"],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "The running rows assume the handle was acquired and the process lives long enough to close it. A handler defect or unexpected self-interruption can also produce a failed exit. Only a committed `Succeeded` release can trigger `Consume`.",
+          text: "The handler’s scope closes before receipt preparation. During preparation, the Activity is still `Running`, but `release` has already seen success. Cancel here and the grant closes as `Cancelled` with the voucher intact.",
         },
         {
           _tag: "Paragraph",
-          text: "The queued case needs a waiting claim, for example `Voucher.Input.pipe(Resource.wait)` against a busy provider. Exiting withdraws the waiter. It never held a grant, so there's nothing for `releaseGrant` to release.",
+          text: "The `preparationError` schema on `Receipt` makes `ReceiptUnavailable` a modeled failure. An undeclared failure can park the root before a `Failed` release commits. If you configure a retry for either modeled failure, the next attempt gets a fresh grant.",
         },
       ],
     },
@@ -187,25 +186,7 @@ export const settlement = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Suppose the store deletes `voucher-1` and the runner crashes before it records the reply. A retry can call `settle` again with the same `commit.id` and `order`. The receipt can still be waiting for confirmation.",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "Committed Consume intents",
-              detail: "count distinct `commit.id` values. One redemption committed one intent.",
-            },
-            {
-              lead: "`settle()` callbacks",
-              detail: "count every delivery, including the ones that repeat that intent.",
-            },
-            {
-              lead: "Voucher store mutations",
-              detail:
-                "count actual changes to the voucher. Even after three deliveries, you want one debit.",
-            },
-          ],
+          text: "Suppose the store deletes `voucher-1` and the runner crashes before it records the reply. A retry can call `settle` again with the same `commit.id` and `order`, even while the receipt awaits confirmation.",
         },
         { _tag: "Subheading", text: "Deduplicating a single-use voucher by `commit.id`" },
         {
@@ -250,9 +231,9 @@ export const settlement = defineLesson({
                 "The counter restarts at 1. If you reuse an ID, give the store a fresh namespace and carry it in the Resource `profile`.",
             },
             {
-              lead: "Reclaim stale staged material separately.",
+              lead: "Clean up skipped publications.",
               detail:
-                "An ignored `Publish` never loads its bytes. Use the preparation identity, including `grant.id` and `path`, to clean them up.",
+                "If `prepare` saved a private copy for order 3, the ordered cell skips it after order 5. Use the original preparation identity to remove just that copy. Its `grant.id` identifies the attempt’s grant and its `path` locates the output field within that attempt.",
             },
           ],
         },
@@ -269,14 +250,6 @@ export const settlement = defineLesson({
             [
               "Missing `settle`",
               "`Resource.Lifecycle` adds `settle` for consumption. TypeScript checks `Voucher.toLayer` and the service required by `CheckoutChart.toLayer`. An incomplete dynamic input binding raises `MissingResourceHooks` with `Voucher.settle`.",
-            ],
-            [
-              "Invalid hook map",
-              "A primitive such as a string raises `ResourceBindingRequired`. An empty map on a plain retained Resource raises `ResourceHandlersRequired`.",
-            ],
-            [
-              "Invalid `order`",
-              "TypeScript accepts a number. `Resource.orderedSettlement` throws `InvalidSettlementOrder` unless it's a positive safe integer.",
             ],
             [
               "Migrating a provider",
@@ -306,3 +279,37 @@ export const settlement = defineLesson({
     },
   ],
 })
+
+// The published programs still link back to their original sections. The two
+// inline labs replace the exercise panels, so these examples stand alone.
+export const settlement: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      title: "Retain on success (default)",
+      summary: "Resolve Redeem with 25 credits and inspect the credit on Redeeming.",
+      chart: retain,
+      sourceCode: sources.voucher01,
+    },
+    {
+      title: "Consume on success before Done delivers",
+      summary: "Inspect the receipt output on Redeem and the credit update on Done.",
+      chart: consume,
+      sourceCode: sources.voucher02,
+    },
+    {
+      title: "Keep the voucher on failure or cancellation",
+      summary: "Send Cancel while Redeem is running. Restart and reject it with RedemptionFailed.",
+      chart: reject,
+      sourceCode: sources.voucher03,
+    },
+  ].map((example, index) => ({
+    ...example,
+    id: prefix + "-0" + (index + 1),
+    lessonId: lesson.id,
+    lessonAnchor: "beat-" + (index + 1),
+    title: lesson.title + " · " + example.title,
+    filename: prefix + ".ts",
+    mode: "browser",
+  })),
+}

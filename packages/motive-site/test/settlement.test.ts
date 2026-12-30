@@ -22,6 +22,11 @@ it("publishes both labs and their actual TypeScript modules without legacy exerc
     "diagnostics-and-contracts",
     "related-pages",
   ])
+  expect(settlement.examples.map(({ id, lessonAnchor }) => [id, lessonAnchor])).toEqual([
+    ["resource-settlement-and-retention-01", "beat-1"],
+    ["resource-settlement-and-retention-02", "beat-2"],
+    ["resource-settlement-and-retention-03", "beat-3"],
+  ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
   const modules = blocks.filter((b) => b._tag === "Code")
@@ -69,7 +74,7 @@ it.each(["cancel", "reject"])("keeps the voucher on %s before success", (command
 })
 
 it("finishes both duties after cancellation without delivering Done or releasing twice", () => {
-  const s = new Redemption("consumeOnSuccess")
+  const s = new Redemption()
   s.dispatch("redeem")
   expect(s.consume).toMatchObject({
     _tag: "Consume",
@@ -93,8 +98,7 @@ it("finishes both duties after cancellation without delivering Done or releasing
 it("distinguishes an unseen stale consume from a duplicate after reissue", () => {
   const s = new Deliveries()
   s.dispatch("2")
-  s.dispatch("hold")
-  expect(s.callbacks).toBe(1)
+  expect([...s.delivered]).toEqual([2])
   s.dispatch("7")
   const cell = s.cell
   expect(cell).toEqual({ _tag: "Published", order: 7, value: { credit: 40 } })
@@ -105,7 +109,7 @@ it("distinguishes an unseen stale consume from a duplicate after reissue", () =>
   s.dispatch("3")
   expect(s.naive).toBe(10)
   expect(s.cell).toBe(cell)
-  expect([s.commits.size, s.callbacks, s.mutations]).toEqual([4, 5, 2])
+  expect([...s.delivered]).toEqual([2, 7, 5, 3])
 })
 
 it("keeps the tombstone through replay and delayed publication", () => {
@@ -118,7 +122,7 @@ it("keeps the tombstone through replay and delayed publication", () => {
   s.dispatch("3")
   expect(s.cell).toBe(tombstone)
   expect(s.naive).toBe(10)
-  expect([s.commits.size, s.callbacks, s.mutations]).toEqual([3, 4, 2])
+  expect([...s.delivered]).toEqual([2, 5, 3])
 })
 
 it("checks the documented diagnostics at the public API", () => {
