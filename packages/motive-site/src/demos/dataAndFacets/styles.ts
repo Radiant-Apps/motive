@@ -51,9 +51,6 @@ export const styles = `@layer site-components {
   .df-lab .df-faults button[aria-pressed=true] {
     background:var(--ms-error); color:var(--ms-surface); border-color:var(--ms-error);
   }
-  .df-buttons:has(button:focus-visible) button:is([aria-pressed=true],[data-command=StartRollout]:enabled):not(:focus-visible) {
-    background:var(--ms-ink); color:var(--ms-surface); border-color:var(--ms-ink);
-  }
   .df-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
   .df-trace,.df-feedback:not(:empty) {
     background:var(--ms-well); color:var(--ms-accent); padding:10px var(--pad);
@@ -81,13 +78,15 @@ export const styles = `@layer site-components {
   [data-change=""] dt { color:var(--ms-ink-muted); }
   [data-change="Survived"] .df-change { color:var(--ms-ok); }
   [data-change="Exited → None"] .df-change { color:var(--ms-warn); }
-  .df-set { display:flex; flex-wrap:wrap; gap:12px 28px; padding:var(--pad); }
-  .df-set .df-buttons { padding:0; gap:6px; }
-  .df-set strong { flex-basis:100%; }
+  .df-set { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; padding:var(--pad); }
+  .df-set .df-buttons { grid-column:1/-1; padding:0; gap:6px; }
+  .df-faults { margin-block-start:6px; }
+  .df-faults strong { flex-basis:100%; }
   .df-set button,.df-window button { min-block-size:36px; padding:5px 10px; }
   .df-tuple { padding:10px var(--pad); gap:4px 12px; background:var(--ms-well); border-block:1px solid var(--ms-hairline); }
   .df-tuple [data-fault=true],.df-feedback[data-rejected=true] { color:var(--ms-error); }
   .df-feedback { display:flex; flex-wrap:wrap; gap:4px 12px; }
+  .df-window + .df-feedback { gap:8px 24px; }
   .df-compare,.df-shapes { display:grid; grid-template-columns:minmax(300px,1fr) minmax(0,2fr); }
   .df-compare > div,.df-shapes > div { min-width:0; padding:12px var(--pad); }
   .df-compare > div + div,.df-shapes > div + div { border-inline-start:1px solid var(--ms-hairline); }
@@ -116,9 +115,8 @@ export const styles = `@layer site-components {
   }
   @container df (width < 600px) {
     .df-buttons { gap:6px; }
-    .df-buttons button,.df-trace button { font-size:12px; padding:5px 6px; min-block-size:34px; }
+    .df-buttons button,.df-set button,.df-trace button { font-size:12px; padding:5px 6px; min-block-size:34px; }
     .df-lab > .df-buttons:not(.df-window) button { flex:1 0 auto; }
-    .df-set { display:grid; }
     .df-faults { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items:stretch; }
     .df-faults strong { grid-column:1/-1; }
     .df-window strong { margin-inline-end:0; }

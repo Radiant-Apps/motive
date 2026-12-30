@@ -601,7 +601,9 @@ export const dataAndFacets: PublishedLesson = {
       title: "Data & Facets · Inspect state-scoped fields",
       summary: "Inspect the default order ID on PackingList and the items on Collecting.",
       chart: PackingListChart,
-      sourceCode: excerpt(sources.facets, "import", "export const finish"),
+      sourceCode: excerpt(sources.facets, "import", "export const finish")
+        .replace("Simulator, ", "")
+        .replace("Result, ", ""),
     },
     {
       ...program,

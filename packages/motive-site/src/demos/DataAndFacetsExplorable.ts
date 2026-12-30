@@ -179,11 +179,12 @@ const StartupPanel = Html.component({
       })
       .children(
         h.div.class("df-set").children(
+          h.strong("Boot preset"),
+          button("Reset"),
           h.div
             .class("df-buttons")
             .attrs({ role: "group", "aria-label": "Boot preset" })
             .children(
-              h.strong("Boot preset"),
               button("api-v42", preset === "api-v42"),
               button("billing-v19", preset === "billing-v19"),
             ),
@@ -193,7 +194,6 @@ const StartupPanel = Html.component({
             .children(
               h.strong("Break init"),
               startup.faults.map((name) => button(name, fault === name)),
-              button("Reset"),
             ),
         ),
         h.div.class("df-tuple").children(
