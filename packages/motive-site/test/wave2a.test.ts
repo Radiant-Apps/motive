@@ -11,7 +11,7 @@ import {
   Violation,
   issues,
 } from "@radiantops/motive"
-import { checkSource } from "./checkLessonSource.js"
+import { checkSource, completeAtomicExcerpt } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
@@ -125,6 +125,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
     expect(solutions.length === 0).toBe(
       id === "state-modeling/chart-and-instance" ||
+        id === "state-modeling/atomic-states" ||
         id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
         id === "data-and-queries/composing-queries",
@@ -539,10 +540,11 @@ it.each([
       for (const section of lesson.proseSections)
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename: name, code } = block
+          const { filename: name } = block
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
             throw new Error("Invalid or duplicate prose filename " + name)
           files.add(name)
+          const code = completeAtomicExcerpt(name, block.code)
           expect(code).toMatch(/^import /u)
           expect(code).toMatch(/^export /mu)
           checkSource(name, code)
@@ -585,7 +587,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(14)
+    expect(files.size).toBe(20)
     expect(witnesses).toHaveLength(8)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)

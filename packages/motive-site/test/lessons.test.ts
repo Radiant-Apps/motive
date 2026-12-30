@@ -545,19 +545,10 @@ it("uses the registered Checkout payment logic and compares retained data with r
 })
 
 it("shows the difference between an atomic leaf and a terminal outcome", () => {
-  expect(atomic.beats).toHaveLength(4)
-  expect(runtime(atomic, 1).snapshot().activePaths).toEqual([""])
-  expect(runtime(atomic, 2).snapshot().activePaths).toEqual(["", "Stop"])
-  expect(
-    runtime(atomic, 3)
-      .snapshot()
-      .actions.map((a) => a.id),
-  ).toEqual(["ClearSignal"])
-  const signal = runtime(atomic, 4)
-  expect(signal.dispatch("ClearSignal").activePaths).toEqual(["", "Proceed"])
-  const stopped = signal.dispatch("StopSignal")
-  expect(stopped.activePaths).toEqual(["", "Stop"])
-  expect(read(stopped, "Status")).toBe("Running")
+  expect(atomic).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  expect(atomic.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Explorable")).toHaveLength(
+    2,
+  )
 })
 
 it("distinguishes a well-formed EnterCode from permission, with both guard styles", () => {
@@ -756,7 +747,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
       ],
     ],
     [checkout, [["reenter"], ["501"]]],
-    [atomic, [["ClearSignal", "StopSignal"]]],
     [guards, [["0000", "1234"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],

@@ -1,7 +1,6 @@
 import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
 import { call } from "./call.js"
 import { checkout } from "./checkout.js"
-import { atomic } from "./atomic.js"
 import { queries } from "./queries.js"
 import { guards } from "./guards.js"
 import { activities, activityExamples } from "./activities.js"
@@ -34,7 +33,6 @@ import { wave2fLessons } from "./wave2f/index.js"
 const publications = [
   call,
   checkout,
-  atomic,
   queries,
   guards,
   activities,

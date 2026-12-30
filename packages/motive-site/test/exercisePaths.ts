@@ -4,6 +4,7 @@ export const edits = ["Resume", "EditWorkspace", "BeginEditing", "RenameDraft", 
 const resume = [...edits, "Pause", "Resume"]
 export const inventory = [
   ["I002", "state-modeling/chart-and-instance", "State Machines & Instances", 0, []],
+  ["I003", "state-modeling/atomic-states", "Atomic States", 0, []],
   [
     "I004",
     "state-modeling/compound-states",

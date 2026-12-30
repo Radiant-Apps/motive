@@ -1,0 +1,18 @@
+import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+import { Stop, Proceed, Enter, accepts, input } from "./signal.js"
+
+const rules = Rules.of<typeof Signal>()
+class Signal extends State.Compound<Signal>()("Signal", input) {
+  static states = States.make(() => [Stop, Proceed, Decommissioned])
+  static rules = rules(this, ({ on }) => [on(Enter, Decommissioned, () => ({ retiredBy: "Dispatch" }))])
+}
+class Decommissioned extends State.Done<Decommissioned>()(
+  "Decommissioned",
+  Schema.Struct({ retiredBy: Schema.NonEmptyString }),
+) {}
+export const SignalChart = Statechart.make(Signal, {
+  input,
+  accepts,
+  init: ({ input }) => [new Signal(input)],
+})
