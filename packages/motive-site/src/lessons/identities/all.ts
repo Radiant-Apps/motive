@@ -16,8 +16,7 @@ import section13 from "./recursive-systems.js"
 import section14 from "./components.js"
 import section15 from "./run-and-observe.js"
 import section16 from "./observability.js"
-import section17 from "./versioning-and-migrations.js"
-import section18 from "./understand.js"
+import section17 from "./understand.js"
 
 export const identities: Record<string, string> = {
   ...section0,
@@ -38,5 +37,4 @@ export const identities: Record<string, string> = {
   ...section15,
   ...section16,
   ...section17,
-  ...section18,
 }

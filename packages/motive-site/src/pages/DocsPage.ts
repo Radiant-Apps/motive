@@ -47,6 +47,7 @@ function blockView<Msg>(
       )
     if (
       lessonId === "operations/overview" ||
+      lessonId === "versioning-and-migrations/overview" ||
       lessonId === "views-and-rpc/overview" ||
       lessonId === "run-and-observe/engines" ||
       lessonId === "state-modeling/chart-and-instance" ||
@@ -93,7 +94,7 @@ function blockView<Msg>(
                     h.code(block.filename),
                   )
               : h.code(block.filename),
-            h.span(lines + " lines"),
+            h.span(block.foldLabel ?? lines + " lines"),
           ),
           figure,
         )

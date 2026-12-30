@@ -28,7 +28,6 @@ import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/all.js
 import { sources } from "../src/lessons/wave2e/sources.js"
 import { AccountV1, AccountV2, Ledger, upgrade } from "../src/lessons/charts/account.js"
 import * as Capture from "../src/lessons/wave2e/charts/capture.js"
-import * as Releases from "../src/lessons/wave2e/charts/releases.js"
 import * as Ticket from "../src/lessons/wave2e/charts/ticket.js"
 import * as Coordinator from "../src/lessons/wave2e/charts/coordinator.js"
 
@@ -39,9 +38,7 @@ import { wave2ePaths as paths } from "./exercisePaths.js"
 
 it("covers the remaining Wave 2E pages in curriculum order", () => {
   const pages = curriculum
-    .filter((s) =>
-      ["run-and-observe", "observability", "operations", "versioning-and-migrations"].includes(s.id),
-    )
+    .filter((s) => ["run-and-observe", "observability", "operations"].includes(s.id))
     .flatMap((s) =>
       s.pages.filter(
         (p) =>
@@ -56,7 +53,7 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 3, 0, 3, 0, 1])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 3, 0, 3, 0])
   expect(examples.map((e) => e.id)).toEqual([
     "engines-01",
     "engines-02",
@@ -83,8 +80,8 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(27)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(21)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(26)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(20)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -483,17 +480,6 @@ it("keeps the last coherent frame through a race and a same-name artifact mismat
   expect(wrong.activePaths).toContain("Assigned")
   expect(run.dispatch("Original").activePaths).toContain("Resolved")
   expect(run.snapshot().seq).toBe(4)
-})
-
-it("compares real state identities and directional message contracts", () => {
-  for (const variant of Object.values(Releases.variants)) expect(issues(variant)).toEqual([])
-  const rename = Releases.compare("Rename")
-  expect(rename).toMatchObject({ same: false, forward: true, rollback: false })
-  expect(rename.after.states[1]).toMatchObject({ id: "parcel", path: "Boxed" })
-  expect(Releases.compare("Unmarked").after.states[1]!.id).not.toBe("parcel")
-  const field = Releases.compare("Field").after
-  expect(field.states[1]!.fields).toEqual(["count"])
-  expect(Releases.compare("Topology").after.states[1]!.kind).toBe("Compound")
 })
 
 it("boots every Wave 2E browser program in the Playground sandbox", () => {

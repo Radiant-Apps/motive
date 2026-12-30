@@ -1,3 +1,4 @@
+import { migrationExampleId } from "../../playground/PlaygroundExamples.js"
 import type { PlaygroundExample } from "../../contracts.js"
 import { explorables } from "../../demos/RunAndObserveHubExplorables.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
@@ -14,7 +15,6 @@ import { tickets } from "./tickets.js"
 import { migrationCommit } from "./durable.js"
 import { page, shows, paragraph, snippet } from "./page.js"
 import { inspection, tracing } from "./observability.js"
-import { administration } from "./administration.js"
 
 const ticket = { source: sources.ticket }
 const door = { source: sources.door, createRuntime: doors }
@@ -774,7 +774,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
 ]
 
 export const beforeInspection = [...runAndObserve, ...inspection]
-export const afterInspection = [...tracing, ...administration]
+export const afterInspection = tracing
 export const runtimeLessons = [...beforeInspection, ...afterInspection]
 
 export const wave2eExtraExamples: readonly PlaygroundExample[] = [
@@ -789,10 +789,10 @@ export const wave2eExtraExamples: readonly PlaygroundExample[] = [
     sourceCode: readiness,
   },
   {
-    id: "migration-commit-01",
+    id: migrationExampleId,
     mode: "host",
     lessonId: "versioning-and-migrations/migrations",
-    filename: "migration-commit-01.ts",
+    filename: migrationExampleId + ".ts",
     title: "Commit the Account upgrade",
     summary:
       "Trace the SQLite migration from Account to a USD ledger. Copy the checks for the retained Review deadline and the receipt returned on retry.",

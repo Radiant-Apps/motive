@@ -11,7 +11,7 @@ import {
   Violation,
   issues,
 } from "@radiantops/motive"
-import { analyzeChartStyleSource } from "@radiantops/motive-lint"
+import { checkSource } from "./checkLessonSource.js"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
@@ -60,13 +60,6 @@ it("derives the browser exhibits verbatim from all compiled modules", async () =
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2a/sources.ts")
 })
-
-function checkSource(name: string, source: string) {
-  expect(source).not.toMatch(
-    /["'`]node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
-  )
-  expect(analyzeChartStyleSource(name, source)).toEqual([])
-}
 
 it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((file) => file.isFile())

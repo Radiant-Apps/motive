@@ -149,7 +149,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "operations/overview": async () => (await import("../lessons/operations/overview.js")).operationsOverview,
   "operations/incidents-and-parking": async () =>
     (await import("../lessons/operations/incidentsAndParking.js")).incidentsAndParking,
-  "versioning-and-migrations/overview": runtime,
+  "versioning-and-migrations/overview": async () =>
+    (await import("../lessons/versioningOverview.js")).versioningOverview,
   "understand/concepts": async () => (await import("../lessons/wave2f/concepts.js")).concepts,
   "understand/introduction": platform,
   "understand/honest-comparison": async () =>

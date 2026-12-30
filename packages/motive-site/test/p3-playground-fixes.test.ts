@@ -306,6 +306,15 @@ export const simulation = Simulator.make(chart, {
 })
 
 describe("Playground presentation", () => {
+  it("keeps the SQLite migration in the picker after retiring the overview exercise", () => {
+    expect(examples.filter((e) => e.section === "Versioning & Migrations").map((e) => e.id)).toEqual([
+      "migration-commit-01",
+      "account-01",
+      "account-02",
+      "account-03",
+    ])
+  })
+
   it("publishes the same actionable instructions in the picker, search and page head", async () => {
     const { records } = buildSearchIndex(catalog)
     expect(JSON.stringify(records)).not.toMatch(/w2[a-f]-[\w.-]+\.ts/u)
