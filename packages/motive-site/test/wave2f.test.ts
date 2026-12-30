@@ -624,7 +624,7 @@ it("executes the introduction, comparison and diagnostic listings against instal
       first: "Started",
       repeat: "AlreadyStarted",
       sameObject: false,
-      savedBilling: { seq: 1, mode: "open" },
+      saved: { seq: 1, mode: "open" },
       billingNow: { seq: 2, mode: "frozen" },
       searchNow: { seq: 1, mode: "open" },
     },

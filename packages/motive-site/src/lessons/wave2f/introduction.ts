@@ -10,9 +10,6 @@ export const introduction = defineLesson({
   deck: "Build one compiled state machine definition, run two independent instances on one engine, read typed state data with `snapshot.at(...)`, and compare immutable snapshots side by side.",
   summary:
     "Start with a minimal `DeployGate` state machine to see how compiled definitions, independent engine instances (`Started` vs. `AlreadyStarted`), state-owned Effect schemas, `.update()`, and immutable snapshots fit together.",
-  opening: [
-    "Before you add nested states, typestate queries, or durable activities, it helps to see the smallest working Motive state machine end to end. Everything in the library builds on four pieces: one compiled definition, independently addressed instances on an engine, typed fields owned by states, and immutable snapshots returned on every commit.",
-  ],
   keywords: ["DeployGate", "SetMode", "instance", "snapshot", "StartAck", "update"],
   symbols: [
     "State.Atomic",
@@ -30,7 +27,7 @@ export const introduction = defineLesson({
   proseSections: [
     {
       id: "one-definition",
-      heading: "One compiled definition, zero running state",
+      heading: "Define the state machine once",
       blocks: [
         {
           _tag: "Paragraph",
@@ -47,7 +44,7 @@ export const introduction = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Two small details in those twenty lines carry through every Motive state machine:",
+          text: "Two details in `deploy-gate.ts` carry through every Motive state machine:",
         },
         {
           _tag: "List",
@@ -55,7 +52,7 @@ export const introduction = defineLesson({
             {
               lead: "State-owned Effect schemas:",
               detail:
-                "`mode` and `reason` live on `DeployGate`, not on an untyped context bag. Giving both fields `Schema.withConstructorDefault` lets `start()` create an instance with no arguments; drop a default and `Statechart.make` requires an `input` schema and `init` tuple at compile time.",
+                "`mode` and `reason` live on `DeployGate`, not on an untyped context bag. Giving both fields `Schema.withConstructorDefault` lets `start()` create an instance with no arguments; drop a default and `Statechart.make` requires an `input` schema and an `init` function returning a tuple at compile time.",
             },
             {
               lead: "Explicit public commands (`accepts`):",
@@ -66,7 +63,7 @@ export const introduction = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The rule `on(SetMode).update(DeployGate, ...)` is targetless: it stays inside `DeployGate` without exiting and re-entering it. If you wrote `on(SetMode)` without `.update(...)`, the engine would still accept `SetMode` and advance the sequence number while leaving `mode` and `reason` untouched. Adding `.update(DeployGate, ...)` patches only the returned fields and validates the merged state against `DeployGate`'s schema before committing.",
+          text: "The rule `on(SetMode).update(DeployGate, ...)` is targetless: it stays inside `DeployGate` without exiting and re-entering it. If you wrote `on(SetMode)` without `.update(...)`, the engine would still accept `SetMode` and advance the sequence number while leaving `mode` and `reason` untouched. Adding `.update(DeployGate, ...)` patches only the returned fields and validates the merged state against the `DeployGate` schema before committing.",
         },
       ],
     },
@@ -76,12 +73,12 @@ export const introduction = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Registering `DeployGateChart.toLayer()` on `StatechartEngine.layerMemory` installs the compiled definition once. From `yield* DeployGateChart.client`, you bind addressed handles for `"billing"` and `"search"` and call `start()` on each. Below, both services are running on one real memory engine, and `Saved billing` pins the exact snapshot returned when `"billing"` started at `#1`.',
+          text: 'Registering `DeployGateChart.toLayer()` on `StatechartEngine.layerMemory` installs the compiled definition once. From `yield* DeployGateChart.client`, you bind addressed handles for `"billing"` and `"search"` and call `start()` on each. Below, both services are running on one real memory engine, and `Saved billing` pins the first snapshot read from `"billing"` after startup at `#1`.',
         },
         deployGateExplorable,
         {
           _tag: "Paragraph",
-          text: "Try clicking `Start billing again`, then `Freeze billing`, then `Start billing again` once more. Four runtime guarantees show up directly in the three panels:",
+          text: "Try clicking `Start billing again`, then `Freeze (#412)`, then `Start billing again` once more. Four behaviors show up directly in the panels above:",
         },
         {
           _tag: "List",
@@ -89,7 +86,7 @@ export const introduction = defineLesson({
             {
               lead: "Idempotent `start()`:",
               detail:
-                'The first `billing.start()` commits `#1` and returns `{ outcome: "Started", position }`. Repeating `billing.start()` returns `{ outcome: "AlreadyStarted", position }` at `"billing"`\'s current sequence number without resetting `mode`, `reason`, or `seq`, even after `"billing"` has moved to `#2` or `#3`. Retries and concurrent startup calls are safe by default.',
+                'The first `billing.start()` commits `#1` and returns `outcome: "Started"` with the committed position. Repeating `billing.start()` returns `outcome: "AlreadyStarted"` at the current sequence number of `"billing"` without resetting `mode`, `reason`, or `seq`, even after `"billing"` has moved to `#2` or `#3`. Retries and concurrent startup calls are safe by default.',
             },
             {
               lead: "Independent instances on one engine:",
@@ -99,12 +96,12 @@ export const introduction = defineLesson({
             {
               lead: "Typed reads with `snapshot.at(DeployGate)`:",
               detail:
-                "Every snapshot exposes `snapshot.at(StateClass)`, returning `Option.some(state)` when that state is active and `Option.none()` when it is not. Reading `snapshot.at(DeployGate)` gives you the decoded `DeployGate` instance (`mode` and `reason`) directly, with no casts and no separate read model.",
+                "Every snapshot exposes `snapshot.at(StateClass)` for states belonging to the chart, returning `Option.some(state)` when active and `Option.none()` when inactive. Reading `snapshot.at(DeployGate)` gives you the decoded `DeployGate` instance (`mode` and `reason`) directly, with no casts and no separate read model.",
             },
             {
               lead: "Immutable snapshots:",
               detail:
-                "Each committed step produces a new frozen `Snapshot` value. Keeping a reference to `savedBilling` from `#1` lets you compare `#1` against `billing` at `#2` (`savedBilling !== currentBilling`) and against `search` at `#1` without cloning anything.",
+                "Each committed step produces a new frozen `Snapshot` value. Holding a reference to `saved` from `#1` lets you compare `#1` against `billingNow` at `#2` (`saved !== billingNow`) and against `searchNow` at `#1` without cloning anything.",
             },
           ],
         },
@@ -126,19 +123,19 @@ export const program = Effect.gen(function* () {
   const repeat = yield* billing.start() // { outcome: "AlreadyStarted", position: { ..., seq: 1 } }
   yield* search.start()
 
-  const savedBilling = yield* billing.snapshot
+  const saved = yield* billing.snapshot
   yield* billing.send.SetMode({ mode: "frozen", reason: "Incident #412" })
 
   const billingNow = yield* billing.snapshot
   const searchNow = yield* search.snapshot
 
-  const read = (snapshot: typeof savedBilling) => Option.getOrThrow(snapshot.at(DeployGate))
+  const read = (snapshot: typeof saved) => Option.getOrThrow(snapshot.at(DeployGate))
 
   return {
     first: first.outcome,
     repeat: repeat.outcome,
-    sameObject: savedBilling === billingNow, // false
-    savedBilling: { seq: savedBilling.seq, mode: read(savedBilling).mode },
+    sameObject: saved === billingNow, // false
+    saved: { seq: saved.seq, mode: read(saved).mode },
     billingNow: { seq: billingNow.seq, mode: read(billingNow).mode },
     searchNow: { seq: searchNow.seq, mode: read(searchNow).mode },
   }
@@ -150,7 +147,7 @@ export const program = Effect.gen(function* () {
           _tag: "Callout",
           tone: "note",
           title: "Pure synchronous tests with Simulator",
-          text: "When you only want to test transition logic and state updates without wiring an engine layer or a `Scope`, use `Simulator.make`. Each `send(...)` returns a new `Simulator` value while leaving the previous simulator and its `snapshot` untouched, so you can branch or compare commits synchronously.",
+          text: "When you only want to test transition logic and state updates without wiring an engine layer or a `Scope`, use `Simulator.make`. Each `send(...)` returns a `Result` whose success carries a new `Simulator` value while leaving the previous simulator and its `snapshot` untouched, so you can branch or compare commits synchronously.",
         },
         {
           _tag: "Code",
@@ -195,18 +192,21 @@ export const simulate = Effect.gen(function* () {
           _tag: "Table",
           headers: ["Status", "Meaning"],
           rows: [
-            ["`Running`", "Active and accepting events."],
+            ["`Running`", "Unsettled instance (active unless parked by a host after an unhandled defect)."],
             [
               "`Done`",
-              "Settled through a `State.Done` root or direct child of a compound root; carries `snapshot.value`.",
+              "Settled through a `State.Done` root, a direct `State.Done` child of a compound root, or a parallel root once every region settles (carrying a record of regional `Exit` values, including modeled failures); exposes `snapshot.value`.",
             ],
             ["`Error`", "Settled through a `State.Error` modeled failure; carries `snapshot.cause`."],
             [
               "`Escalated`",
-              "Terminated by an `.escalate()` rule or an unhandled activity or child defect; carries `snapshot.cause`.",
+              "Terminated with a committed propagated cause from an `.escalate()` rule or a child defect that escalated out of a nested state machine; carries `snapshot.cause`.",
             ],
             ["`Interrupted`", "Stopped externally via `client.interrupt`."],
-            ["`Cancelled`", "Stopped because an enclosing parent state machine exited its spawn site."],
+            [
+              "`Cancelled`",
+              "Stopped because an enclosing parent exited its spawn site or removed its dynamic family key.",
+            ],
           ],
         },
         {

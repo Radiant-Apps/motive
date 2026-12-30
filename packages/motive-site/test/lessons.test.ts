@@ -908,6 +908,11 @@ it("hydrates the Introduction, reports real receipts and closes the active engin
   expect(host.querySelectorAll("article details.ms-source-fold:not([open])")).toHaveLength(2)
   const panel = '[data-explorable="deployGate"]'
   const status = () => get(panel + ' [role="status"]').textContent
+  const freeze = '[data-command="billing:frozen"]'
+  expect(get(freeze).textContent).toBe("Freeze (#412)")
+  expect(get(freeze).dataset.suggested).toBe("true")
+  expect(get('[data-gate="saved"] .dg-cue').textContent).toBe("yield* billing.snapshot")
+  expect(host.querySelectorAll(".dg-summary-item")).toHaveLength(3)
   const pin = '[data-command="billing:pin"]'
   expect(get(pin).hasAttribute("disabled")).toBe(true)
   expect(get(panel).textContent?.match(/snapshot\.at\(DeployGate\) → Some/gu)).toHaveLength(3)
@@ -917,10 +922,14 @@ it("hydrates the Introduction, reports real receipts and closes the active engin
   await expect.poll(status).toContain("AlreadyStarted")
   expect(status()).toContain('"seq": 1')
   expect(get(".dg-check").textContent).toBe("saved === billingNow → true")
-  click('[data-command="billing:frozen"]')
+  click(freeze)
   await expect.poll(status).toContain("Saved #1 (open) · Billing #2 (frozen) · Search #1 (open)")
   expect(status()).toContain('billing.send.SetMode({ mode: "frozen", reason: "Incident #412" })')
-  expect(status()).toContain('"_tag": "Handled"')
+  expect(status()).toContain(
+    '{ "outcome": "Handled", "position": { "chart": "DeployGate", "instance": "billing", "seq": 2}}',
+  )
+  expect(status()).not.toContain("_tag")
+  expect(get(freeze).dataset.suggested).toBeUndefined()
   expect(get(".dg-check").textContent).toBe("saved === billingNow → false")
   expect(get(pin).hasAttribute("disabled")).toBe(false)
   click(start)
@@ -934,6 +943,10 @@ it("hydrates the Introduction, reports real receipts and closes the active engin
   expect(get(pin).hasAttribute("disabled")).toBe(true)
   click('[data-command="billing:open"]')
   await expect.poll(status).toContain("Saved #2 (frozen) · Billing #3 (open) · Search #2 (canary)")
+  expect(get(freeze).dataset.suggested).toBe("true")
+  click('[data-command="billing:canary"]')
+  await expect.poll(status).toContain("Billing #4 (canary)")
+  expect(get(freeze).dataset.suggested).toBeUndefined()
   click('[data-command="reset"]')
   await expect.poll(status).toContain("Saved #1 (open) · Billing #1 (open) · Search #1 (open)")
   dispose.mockClear()
