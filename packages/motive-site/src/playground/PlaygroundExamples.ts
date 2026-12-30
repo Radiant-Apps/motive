@@ -401,8 +401,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
     return "Send SubmitOrder with a positive total, then resolve the payment or reject it with a reason."
   if (/^account-\d+$/u.test(item.id))
     return "Prepare v2 at 10:12 UTC or later. The review stays due at 10:30. Advance the clock to reach the deadline, or fire it early."
-  if (/^approval-\d+$/u.test(item.id))
-    return "Send Approve to inspect the proposed state. Open the lesson to compare recovery before and after commit."
   if (item.id === "draft-03")
     return "Resolve Publish with a document key or reject it with a rejection key. Publication confirms automatically."
   if (item.id.startsWith("draft-"))

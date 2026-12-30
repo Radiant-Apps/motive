@@ -404,6 +404,16 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             )
           )
             continue
+          if (!filename && lesson.id === "run-and-observe/persistence-and-recovery") {
+            // Each inline fragment is checked in its actual module below.
+            if (
+              !lesson.proseSections.some((section) =>
+                section.blocks.some((b) => b._tag === "Code" && b.filename && b.code.includes(code)),
+              )
+            )
+              throw new Error("Missing persistence excerpt in runnable source: " + code)
+            continue
+          }
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&
@@ -529,6 +539,16 @@ if (p.isPresent(snapshot)) {
           ui.set(beat.playgroundExampleId, sourceCode)
         else write("program-" + beat.playgroundExampleId + ".ts", sourceCode)
       }
+    }
+    for (const name of [
+      "order.ts",
+      "crash-boundary.ts",
+      "receiver-fence.ts",
+      "storage-and-recovery.ts",
+      "order-rpc.ts",
+      "worker.ts",
+    ]) {
+      expect(readFileSync(join(dir, name), "utf8")).toBe(files.get(name))
     }
     expect(files.get("worker.ts")).toContain("locks: navigator.locks")
     // The invariant pane of the plan explorer displays this module.
