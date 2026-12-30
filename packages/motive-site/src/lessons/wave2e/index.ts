@@ -5,11 +5,11 @@ import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { observed, valueOf } from "../runtime.js"
 import { TicketChart } from "./charts/ticket.js"
 import { DoorChart } from "./charts/door.js"
-import { ServiceWindowChart } from "./charts/serviceWindow.js"
+import { virtualTime } from "./virtualTime.js"
 import { CoordinatorChart } from "./charts/coordinator.js"
 import { engines } from "./engines.js"
 import { readiness } from "./hostPrograms.js"
-import { doors, outcomes, windows } from "./simulations.js"
+import { doors, outcomes } from "./simulations.js"
 import { sources } from "./sources.js"
 import { tickets } from "./tickets.js"
 import { migrationCommit } from "./durable.js"
@@ -18,7 +18,6 @@ import { inspection, tracing } from "./observability.js"
 
 const ticket = { source: sources.ticket }
 const door = { source: sources.door, createRuntime: doors }
-const clock = { source: sources.serviceWindow, createRuntime: windows }
 const work = { source: sources.coordinator, createRuntime: outcomes }
 
 const runAndObserve: readonly PublishedLesson[] = [
@@ -608,97 +607,7 @@ export const ownerCases = {
       },
     ],
   }),
-  page({
-    slug: "virtual-time",
-    title: "Virtual Time",
-    chart: ServiceWindowChart,
-    deck: "Drive deterministic timer schedules in tests using Simulator.advance, advanceTo, and targeted fireTimer calls.",
-    summary:
-      "Compare deadline inheritance on fork, drain tied deadlines in mount order, and fire a single timer ref without advancing the clock.",
-    keywords: ["deadline", "UTC", "mount", "ordinal", "superseded"],
-    symbols: ["Timer.relative", "Timer.absolute", ".as", "advanceTo", "fireTimer"],
-    diagnostics: [
-      "CannotReverseClock",
-      "CascadeLimitExceeded",
-      "MicrostepLimitExceeded",
-      "AmbiguousInjection",
-      "UnresolvedReference",
-    ],
-    steps: [
-      {
-        ...clock,
-        title: "Virtual deadlines across a fork",
-        body: "`LeftDeadline` and `RightDeadline` share the `Deadline` binding. Advance 4 seconds and compare a fork: the original timers have 1 second left (`+5s`), while `Simulator.fromSnapshot` recomputes fresh 5-second deadlines (`+9s`).",
-        focus: ["Deadline.as", "const startAt", "const timers"],
-        prompt: "Advance 4 seconds and compare the original deadlines with a fork.",
-        expected: "`Left due` and `Right due` are `+5s`, while `Fork · Left / Right` is `+9s / +9s`.",
-        check: shows({ "Left due": "+5s", "Right due": "+5s", "Fork · Left / Right": "+9s / +9s" }),
-      },
-      {
-        ...clock,
-        title: "Deterministic firing order at tied deadlines",
-        body: "Advance 4 seconds (`Noop`), then advance to `09:00:05 UTC`. Tied deadlines fire deterministically in compiled mount order (`LeftDeadline → RightDeadline`).",
-        focus: ['sim.advance("4 seconds")', 'sim.advance("5 seconds")', "early.advanceTo"],
-        prompt: "Advance 4 seconds (`Noop`), then advance to `09:00:05 UTC`.",
-        expected: "`Firing order` is `LeftDeadline → RightDeadline` at `2026-01-01T09:00:05.000Z`.",
-        check: (s) =>
-          observed(s, "advance", "Noop") &&
-          shows({ "Firing order": "LeftDeadline → RightDeadline", Clock: "2026-01-01T09:00:05.000Z" })(s),
-      },
-      {
-        ...clock,
-        title: "Fire a specific timer ref and fence superseded refs",
-        body: "Restart `Right`, try firing the old ref (`Stale · Superseded`), then call `fireTimer` on the active `RightDeadline` at `09:00:00 UTC` while leaving `Left` armed.",
-        focus: ["fireTimer(RightDeadline", "restart(RightDeadline)"],
-        prompt: "Fire the superseded ref, then fire the active `RightDeadline` at `09:00:00 UTC`.",
-        expected: "`Stale` is recorded, `Right due` is `Expired`, and `Left due` stays `+5s`.",
-        check: (s) =>
-          observed(s, "fireTimer", "Stale") &&
-          shows({ "Right due": "Expired", "Left due": "+5s", Clock: "2026-01-01T09:00:00.000Z" })(s),
-      },
-    ],
-    proseSections: [
-      {
-        id: "binding",
-        heading: "Binding relative durations and absolute instants",
-        blocks: [
-          paragraph(
-            "`Simulator.make(chart, { startAt, timers })` starts at the Unix epoch when `startAt` is omitted. Bind `Timer.relative` to a duration and `Timer.absolute` to a UTC `DateTime`; `.as(...)` aliases share the base timer's binding key.",
-          ),
-          snippet(
-            "absolute",
-            `import { Rules, Simulator, State, Statechart, Timer } from "@radiantops/motive"
-import { DateTime } from "effect"
-
-const Cutoff = Timer.absolute("Cutoff")
-const rules = Rules.of<typeof Desk>()
-class Desk extends State.Atomic<Desk>()("Desk") {
-  static rules = rules(this, ({ arm, on }) => [arm(Cutoff), on(Cutoff.Done)])
-}
-export const desk = Simulator.make(Statechart.make(Desk), {
-  startAt: DateTime.makeUnsafe("2026-01-01T09:00:00Z"),
-  timers: { Cutoff: DateTime.makeUnsafe("2026-01-01T17:00:00Z") },
-})`,
-          ),
-        ],
-      },
-      {
-        id: "bounds",
-        heading: "Clock bounds, tie-breaking, and manual firing",
-        blocks: [
-          paragraph(
-            "`advance` adds a duration and `advanceTo` jumps to a UTC instant, firing due timers in timestamp order with ties broken by mount index and member ordinal. Calling `advanceTo` with an earlier instant returns a failed `Result` with `CannotReverseClock`.",
-          ),
-          paragraph(
-            "More than 256 timer firings in a single advance triggers `CascadeLimitExceeded` (separate from the kernel's 256-microstep `MicrostepLimitExceeded` bound).",
-          ),
-          paragraph(
-            "`fireTimer(site, { key, ref })` targets a single timer without moving the clock. Ambiguous candidates fail with `AmbiguousInjection`, unknown sites with `UnresolvedReference`, and obsolete refs return `Stale · Superseded`. Durable recovery preserves committed wall-clock deadlines rather than restarting durations.",
-          ),
-        ],
-      },
-    ],
-  }),
+  virtualTime,
   page({
     slug: "activity-and-child-outcomes",
     title: "Activity & Child Outcomes",

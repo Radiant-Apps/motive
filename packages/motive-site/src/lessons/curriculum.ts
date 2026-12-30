@@ -14,7 +14,8 @@ function section<const Id extends string>(
 export const inLessonOrder = (example: { readonly lessonId?: string; readonly beatId?: string }) =>
   !!example.beatId ||
   example.lessonId === "data-and-queries/data-and-facets" ||
-  example.lessonId === "time/timers-and-arm"
+  example.lessonId === "time/timers-and-arm" ||
+  example.lessonId === "run-and-observe/virtual-time"
 
 export const curriculum = [
   section("core", "start", "Start", [

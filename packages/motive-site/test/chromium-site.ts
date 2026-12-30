@@ -8041,6 +8041,103 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async virtualTime({ ui, chrome }) {
+    const samples = []
+    const lab = ".vt-lab"
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const)
+      for (const mode of ["dark", "light", "forced"]) {
+        const prefix = ["virtual-time", width + "x" + height, mode, ""].join("-")
+        await ui.viewport(width, height, mode === "light" ? "light" : "dark")
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/run-and-observe/virtual-time")
+        await ui.rect(".vt-panel")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate("document.documentElement.dataset.polarity"), mode)
+        for (const id of ["binding", "bounds", "beat-1", "beat-2", "beat-3"]) await ui.rect("#" + id)
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow, .ms-lesson-stage") + ".length"), 0)
+        await ui.capture(prefix + "opening", width, height)
+        const page = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(prefix + "full", width, page, captureDir, {
+          x: 0,
+          y: 0,
+          width,
+          height: page,
+          scale: 1,
+        })
+        const audits = [await activeAudit(ui, ".ms-lesson-article")]
+        const capture = async (name: string, selector = lab) => {
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const box = await ui.rect(selector)
+          const extent = Math.ceil(box.height) + 16
+          await ui.capture(prefix + name, width, extent, captureDir, {
+            x: 0,
+            y: Math.floor(box.top) - 8,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        }
+        const step = async (action: string, expected: string, name = action) => {
+          if (action) await press(ui, lab + ' [data-command="' + action + '"]')
+          await ui.wait(get(".vt-panel") + "?.textContent.includes(" + JSON.stringify(expected) + ")")
+          await ui.frames()
+          await ui.wait(get(lab) + ".getAnimations({subtree:true}).every(a=>a.playState!=='running')")
+          audits.push(await activeAudit(ui, lab))
+          await capture(name)
+        }
+        await step("", "5.0s left", "start")
+        await step("four", "1.0s left")
+        await step("reverse", "CannotReverseClock")
+        assert.equal(await ui.evaluate(all(".vt-trace > div") + ".length"), 2)
+        await step("compare", "trace: []")
+        await step("all", "4.0s left", "advance-all")
+        assert.equal(await ui.evaluate(all('.vt-branch [data-phase="past"]') + ".length"), 2)
+        await step("compare", "Expired #3", "close")
+        await step("reset", "5.0s left")
+        await step("four", "1.0s left", "before-restart")
+        await step("restart", "due +9s")
+        await step("old", "Stale · Superseded", "superseded")
+        await step("fire", "RightExpired")
+        await step("old", "Stale · NotArmed", "not-armed")
+        await step("one", "LeftExpired")
+        await step("reset", "5.0s left", "before-tie")
+        await step("until", "Expired #3", "tie")
+        assert.match(await read(ui, ".vt-trace"), /LeftDeadline #2.*RightDeadline #3/u)
+        await step("heartbeat", "100ms left")
+        await step("pulse", "90ms left", "cascade")
+        await step("immediate", "0ms left")
+        await step("pulse", "CascadeLimitExceeded", "limit")
+        assert.equal(await ui.evaluate(all(".vt-trace > div") + ".length"), 1)
+        await step("regular", "100ms left")
+        await step("window", "5.0s left")
+        for (const id of ["binding", "bounds", "targeted-firing", "fork-vs-recovery"])
+          await capture(id, "#" + id)
+        for (const file of ["serviceWindow", "heartbeat"]) {
+          const fold = '.ms-source-fold:has([aria-label="' + file + '.ts"])'
+          await press(ui, fold + " summary")
+          await ui.wait(get(fold) + ".open")
+          audits.push(await activeAudit(ui, fold))
+          await capture(file + "-source", fold)
+          await press(ui, fold + " summary")
+        }
+        samples.push({ width, height, mode, audits })
+      }
+    return { samples }
+  },
   async persistence({ ui, chrome }) {
     const path = "/docs/run-and-observe/persistence-and-recovery"
     const samples = []
