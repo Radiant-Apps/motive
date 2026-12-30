@@ -97,6 +97,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         (doc.id === "time/timers-and-arm" && section.id === "checkout") ||
         (doc.id === "data-and-queries/data-and-facets" && section.id === "state-scoped-data") ||
         (doc.id === "data-and-queries/queries" && section.id === "query-perspective-selection") ||
+        (doc.id === "observability/provenance-causation-and-tracing" && section.id === "channels") ||
         (doc.id === "supervision/required-and-optional-defect-dispositions" &&
           section.id === "supervise-a-release")
       expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)
