@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest"
 import { diagnose } from "../scripts/type-checks.ts"
 import { channels, wells } from "../src/components/ModelCheckBeat.js"
 import { exploreOrder } from "../src/data/orderGraph.js"
+import { inspectSlot } from "../src/demos/OpenSlotWitnessExplorable.js"
+import { experiment } from "../src/lessons/charts/openSlot.js"
+import { valueOf } from "../src/lessons/runtime.js"
 import * as Broken from "../src/lessons/charts/order01.js"
 import * as Refunded from "../src/lessons/charts/order02.js"
 import * as Cancellable from "../src/lessons/charts/order03.js"
@@ -291,18 +294,128 @@ export const kept = ModelCheck.explore(PageChart, {
     expect(end.now).toBe(first.now)
   })
 
-  it("documents wrapping an open-slot chart in a parent provider for ModelCheck", () => {
+  it("checks and replays both sides of the displayed open-slot example in the Playground", () => {
     const snippet = modelChecking.lesson.proseSections
       .flatMap((section) => section.blocks)
       .find((block) => block._tag === "Code" && block.filename === "modelcheck-open-slot.ts")
     if (snippet?._tag !== "Code") throw new Error("Missing modelcheck-open-slot.ts snippet")
     expect(analyzeChartStyleSource("modelcheck-open-slot.ts", snippet.code)).toEqual([])
-    const { first } = load(snippet.code)
+    expect(diagnose("modelcheck-open-slot.ts", snippet.code).found).toEqual([])
+    const { first, session } = load(snippet.code)
     expect(first.error).toBeUndefined()
     expect(first).toMatchObject({
       chartName: "Harness",
       status: "Running",
-      checks: [{ name: "verifyOpenSlot", method: "verify", status: "Passed" }],
+      checks: [
+        {
+          name: "checkParent",
+          method: "explore",
+          status: "Violated",
+          violation: { kind: "Deadlock", steps: ['rejectChild CacheReader "Busy"'] },
+        },
+        {
+          name: "checkReader",
+          method: "explore",
+          status: "Violated",
+          violation: {
+            kind: "Deadlock",
+            steps: [expect.stringContaining('reject Read {"_tag":"ResourceUnavailable"')],
+          },
+        },
+        { name: "verifyReader", method: "verify", status: "Passed", unreachable: [] },
+        { name: "verifyOpenSlot", method: "verify", status: "Passed", unreachable: [] },
+      ],
+    })
+    expect(session({ type: "witness", check: 0 }).activePaths).toEqual(["", "Degraded"])
+    expect(session({ type: "witness", check: 1 }).activePaths).toEqual(["", "Failed"])
+  })
+})
+
+describe("the open Resource slot", () => {
+  it("refuses direct exploration before boot", () => {
+    const model = { mode: "open", fixed: false, both: true, replay: false } as const
+    expect(run(Effect.flip(experiment("open", false, true).search))).toMatchObject({
+      _tag: "ResourceRequirementsNotClosed",
+      detail: "CacheReader",
+      context: [{ direction: "Input", slot: "Pool", reason: "Unresolved", source: { tag: "Cache" } }],
+    })
+    expect(inspectSlot(model)).toMatchObject({
+      status: "ResourceRequirementsNotClosed",
+      summary: expect.stringContaining("0 states"),
+      detail: "Cache.Input · slot Pool · Unresolved",
     })
   })
+
+  it.each([
+    ["child", "Failed", 'reject Read {"_tag":"ResourceUnavailable"', 'Error Failed "Busy"'],
+    ["parent", "Degraded", 'rejectChild CacheReader "Busy"', "Done Unavailable"],
+  ] as const)(
+    "exposes the missing failure and replays it against both %s rules",
+    (mode, state, step, end) => {
+      const model = { mode, fixed: false, both: true, replay: true }
+      expect(inspectSlot({ ...model, both: false })).toMatchObject({
+        status: "Passed",
+        reachability: 'unreachable: ["' + state + '"]',
+      })
+      const { machine, search } = experiment(mode, false, true)
+      const report = run(search)
+      const [failure] = report.violations
+      expect(failure).toMatchObject({ kind: "Deadlock", depth: 1 })
+      const detail = ModelCheck.formatCounterexample(failure!)
+      expect(detail).toContain("1. " + step)
+      expect(detail).toContain("Running " + state)
+      expect(run(ModelCheck.replay(machine, failure!.trace)).snapshot.configuration).toEqual(["", state])
+      expect(inspectSlot(model)).toMatchObject({
+        status: "Violated",
+        detail,
+        replay: "Replay → Running " + state + " · Can happen next: Nothing",
+      })
+      expect(run(experiment(mode, true, true).search)).toMatchObject({
+        status: "Passed",
+        exhaustive: true,
+        states: 3,
+        transitions: 2,
+        reachability: { unreachable: [] },
+      })
+      expect(inspectSlot({ ...model, fixed: true })).toMatchObject({
+        status: "Passed",
+        replay: "Replay → " + end,
+      })
+    },
+  )
+})
+
+it("confirms the deadlock when the reader finds it by hand", () => {
+  const session = modelChecking.lesson.beats[0]!.createRuntime!()
+  session.dispatch("Charge.Done")
+  const found = session.dispatch("Reserve.Error")
+  expect(valueOf(found, "Result")).toBe("Violated")
+  expect(valueOf(found, "Witness")).toBe('resolve Charge, reject Reserve "SoldOut"')
+})
+
+it("shows the test outcome in Evidence and only counts visits for the refund loop", () => {
+  for (const [index, beat] of modelChecking.lesson.beats.entries()) {
+    const session = beat.createRuntime!()
+    expect(beat.primaryReadouts).toHaveLength(3)
+    expect(valueOf(session.snapshot(), "Times in this state") !== undefined).toBe(index === 3)
+    const snapshot = session.dispatch("Check")
+    expect(valueOf(snapshot, "ModelCheck.verify")).toBe(
+      index === 1 || index === 4 ? "Succeeded" : "ModelCheckFailure",
+    )
+  }
+})
+
+it("keeps the saved comparison while moving the depth bound", () => {
+  const session = modelChecking.lesson.beats[4]!.createRuntime!()
+  const saved = valueOf(session.dispatch("Glance"), "Two steps deep")
+  for (const depth of [2, 4, 5, 64, 4]) {
+    const report = run(ModelCheck.explore(Capped.OrderChart, { ...Capped.model, maxDepth: depth }))
+    const snapshot = session.dispatch("Depth" + depth)
+    expect(valueOf(snapshot, "Result")).toBe(depth < 5 ? "Partial, stopped at maxDepth" : "Passed")
+    expect(valueOf(snapshot, "Searched")).toBe(
+      report.states + " states · " + report.transitions + " transitions",
+    )
+    expect(valueOf(snapshot, "Two steps deep")).toBe(saved)
+    expect(valueOf(snapshot, "Exhaustive")).toBe(String(report.exhaustive))
+  }
 })

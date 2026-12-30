@@ -6862,6 +6862,211 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
   ui: UI
   reopen: () => Promise<Site>
 }
+async function checkModelChecking(ui: UI, chrome: Chrome) {
+  const path = "/docs/run-and-observe/model-checking"
+  const results = []
+  const lab = "[data-explorable=open-slot-witness]"
+  const stage = ".ms-lesson-stage"
+  const panel = ".ms-lesson-panel"
+  for (const [width, height] of [
+    [320, 800],
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    for (const theme of ["forced", "dark", "light"]) {
+      const polarity = theme === "forced" ? "light" : theme
+      await ui.viewport(width, height, polarity)
+      await ui.send("Emulation.setEmulatedMedia", {
+        features: [
+          { name: "prefers-color-scheme", value: polarity },
+          { name: "prefers-reduced-motion", value: "reduce" },
+          { name: "forced-colors", value: theme === "forced" ? "active" : "none" },
+        ],
+      })
+      await chrome.navigate(path)
+      await ui.wait(get(lab) + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      const prefix = "model-checking-" + width + "x" + height + "-" + theme + "-"
+      const audits: (ReturnType<typeof measure> & { keyboard?: ReturnType<typeof focusProof> })[] = []
+      async function tabTo(from: string, to: string, scope: string) {
+        await ui.evaluate(get(from) + ".focus({preventScroll:true})")
+        await ui.key("Tab")
+        await ui.wait("document.activeElement === " + get(to))
+        const keyboard: ReturnType<typeof focusProof> = await ui.evaluate(
+          "(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")",
+        )
+        assert(keyboard.visible && keyboard.contrast >= 3, JSON.stringify(keyboard))
+        audits.push({ ...(await activeAudit(ui, scope)), keyboard })
+      }
+      async function shot(name: string, scope = "article") {
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        if (theme === "forced") {
+          const filled =
+            "[data-action=Check], .ms-lesson-actions [aria-pressed=true], .ms-slot [data-command=run]"
+          assert(
+            await ui.evaluate(all(filled) + '.every(el=>getComputedStyle(el).forcedColorAdjust==="none")'),
+          )
+        }
+        await ui.capture(prefix + name, width, height)
+        audits.push(await activeAudit(ui, scope))
+      }
+      await shot("opening")
+      const click = (id: string) => ui.click('[data-action="' + id + '"]')
+      const values = () => ui.evaluate(all(".ms-lesson-configuration dd") + ".map(el=>el.textContent)")
+      const showReads = async (name: string) => {
+        await ui.evaluate(
+          get(".ms-lesson-configuration .ms-lesson-readouts") +
+            '.scrollIntoView({block:"nearest",behavior:"instant"})',
+        )
+        await shot(name, stage)
+      }
+      for (let beat = 1; beat <= 5; beat++) {
+        if (beat > 1) await ui.click(".ms-lesson [data-next]")
+        await ui.wait(get(".ms-lesson") + '.dataset.beat === "beat-' + beat + '"')
+        await ui.wait(
+          get(".ms-lesson-playground") +
+            '.getAttribute("href") === "/playground?example=model-checking-0' +
+            beat +
+            '"',
+        )
+        await ui.evaluate(get(panel) + ".scrollTop=0")
+        await shot("beat-" + beat, stage)
+        assert.equal((await values()).length, 3)
+        if (beat === 1) {
+          await click("Charge.Done")
+          await shot("paid", stage)
+          await click("Reserve.Error")
+          await showReads("stranded")
+          assert.deepEqual(await values(), [
+            "Violated",
+            "Nothing",
+            'resolve Charge, reject Reserve "SoldOut"',
+          ])
+          await ui.click(".ms-lesson-status .ms-reset")
+        }
+        if (beat === 2) {
+          await click("Replay")
+          await showReads("saved")
+          assert.equal((await values())[1], "Refunding")
+        }
+        await click("Check")
+        await ui.evaluate(get(panel) + ".scrollTop=0")
+        await shot("beat-" + beat + "-checked", stage)
+        const result = await ui.rect(".ms-lesson-configuration dd")
+        const viewport = await ui.rect(panel)
+        assert(result.top >= viewport.top && result.bottom <= viewport.bottom, prefix + beat + " verdict")
+        await showReads("beat-" + beat + "-reads")
+        assert.equal((await values())[0], beat === 2 || beat === 5 ? "Passed" : "Violated")
+        if (beat === 4) {
+          await click("Refund.Error")
+          await showReads("loop")
+          assert.equal((await values())[1], "2")
+        }
+        if (beat === 5) {
+          await tabTo("[data-action=Glance]", "[data-action=Depth2]", stage)
+          await click("Glance")
+          await showReads("glance")
+          assert.match((await values())[1], /^Partial, stopped at maxDepth/u)
+          for (const depth of [2, 4, 5, 64]) {
+            await click("Depth" + depth)
+            await showReads("depth-" + depth)
+            assert.equal((await values())[0], depth < 5 ? "Partial, stopped at maxDepth" : "Passed")
+          }
+        }
+        for (const [tab, index] of [
+          ["Evidence", 3],
+          ["Source", 2],
+          ["Topology", 1],
+        ] as const) {
+          await ui.click(".ms-lesson-tabs button:nth-child(" + index + ")")
+          await ui.wait(get(panel) + '.dataset.panel === "' + tab + '"')
+          if (tab !== "Topology") await shot("beat-" + beat + "-" + tab, stage)
+        }
+      }
+      const position = async (selector: string) => {
+        await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
+        await ui.frames()
+      }
+      for (const anchor of [
+        "the-three-answers",
+        "choose-a-check",
+        "what-it-covers",
+        "when-two-states-are-the-same",
+        "open-resource-slots",
+      ]) {
+        await position("#" + anchor)
+        await shot(anchor)
+      }
+      const choose = (id: string) => ui.click(lab + ' [data-command="' + id + '"]')
+      const slot = async (name: string, text: string) => {
+        await position(lab)
+        await shot(name, lab)
+        assert.deepEqual(
+          await ui.evaluate(
+            all(lab + " *") +
+              ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
+          ),
+          [],
+        )
+        assert((await read(ui, lab + " .slot-result")).includes(text), name + " " + (await read(ui, lab)))
+        if ((await ui.rect(lab)).bottom > height) {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"end",behavior:"instant"})')
+          await shot(name + "-result", lab)
+        }
+      }
+      await position(lab)
+      await tabTo(lab + " [data-command=open]", lab + " [data-command=child]", lab)
+      await choose("run")
+      await slot("open", "ResourceRequirementsNotClosed")
+      for (const mode of ["child", "parent"]) {
+        await choose(mode)
+        await choose("success")
+        await slot(mode + "-omitted", mode === "child" ? '["Failed"]' : '["Degraded"]')
+        await choose("both")
+        await choose("run")
+        await slot(
+          mode + "-failed",
+          mode === "child" ? "1. reject Read {" : '1. rejectChild CacheReader "Busy"',
+        )
+        await choose("replay")
+        await slot(
+          mode + "-replayed",
+          mode === "child"
+            ? "Running Failed · Can happen next: Nothing"
+            : "Running Degraded · Can happen next: Nothing",
+        )
+        await choose("fix")
+        await choose("run")
+        await slot(mode + "-fixed", mode === "child" ? 'Error Failed "Busy"' : "Done Unavailable")
+        await choose("success")
+        await slot(mode + "-fixed-success", "Passed")
+      }
+      for (const anchor of ["the-three-answers", "open-resource-slots"]) {
+        const fold = "#" + anchor + " .ms-source-fold"
+        await press(ui, fold + " summary")
+        await ui.wait(get(fold) + ".open")
+        await position(fold)
+        await shot(anchor + "-source")
+        await ui.click(fold + " summary")
+      }
+      await chrome.navigate(path)
+      await ui.wait(get(lab) + "?.checkVisibility()")
+      await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+      await ui.frames()
+      await ui.capture(prefix + "full", undefined, undefined, screenshots, {
+        x: 0,
+        y: 0,
+        width,
+        height: await ui.evaluate("document.documentElement.scrollHeight"),
+        scale: 1,
+      })
+      results.push({ width, height, theme, wcag: accessibility(audits) })
+    }
+  }
+  return { path, results }
+}
+
 async function checkEventSchemas(ui: UI, chrome: Chrome) {
   const path = "/docs/events-and-transitions/event-schemas"
   const admission = "[data-explorable=event-admission]"
@@ -11797,6 +12002,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path }
   },
+  modelChecking: ({ ui, chrome }) => checkModelChecking(ui, chrome),
   eventSchemas: ({ ui, chrome }) => checkEventSchemas(ui, chrome),
   dataAndFacets: ({ ui, chrome }) => checkDataAndFacets(ui, chrome),
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
