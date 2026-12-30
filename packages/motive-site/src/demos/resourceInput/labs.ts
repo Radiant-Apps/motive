@@ -82,16 +82,14 @@ function panel(h: Inspector, title: string, helper: string, value: unknown, high
       ? h.pre.children(
           JSON.stringify(value, null, 2)
             .split("\n")
-            .map((line) =>
-              h.span
-                .attr(
-                  "data-mark",
-                  highlight.some((name) => line.trimStart().startsWith('"' + name + '":'))
-                    ? "true"
-                    : undefined,
-                )
-                .children(line + "\n"),
-            ),
+            .map((line) => {
+              const text = line.trimStart()
+              if (!highlight.some((name) => text.startsWith('"' + name + '":'))) {
+                return h.span(line + "\n")
+              }
+              const indent = line.slice(0, line.length - text.length)
+              return h.span.attr("data-mark", "true").children(indent, h.span(text), "\n")
+            }),
         )
       : h.div.class("ri-wait").children("Waiting for provider ", h.code("acquire()")),
   )
@@ -258,7 +256,7 @@ function editor(h: UI, which: "primary" | "source", config: Comparison, reading:
       choices("Class", ["breaking", "standard"], "serviceClass"),
       h.div.class("ri-order").children(h.span("JSON key"), ref && button(h, "swap", "Swap order")),
       h.code(JSON.stringify(key)),
-      h.span("Canonical keyId · $ prefixes the JSON"),
+      h.span(ref ? "Canonical keyId" : "Canonical keyId · $ prefixes the JSON"),
       h.code.class("ri-id").children(keyId),
     )
 }

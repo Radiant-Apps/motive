@@ -15,11 +15,13 @@ export const styles = `@layer site-components {
   .ms-table-scroll td .ms-inline-code {padding:0;background:none;font-size:.94em}
   .ms-table-scroll td:first-child {font-weight:620}
   #input-boundary th:first-child {width:16%}
-  #input-boundary th:last-child {width:36%}
+  #input-boundary th:last-child {width:39%}
+  #input-boundary td:last-child {text-wrap:balance}
   #input-boundary td:nth-child(2) .ms-inline-code {display:block;overflow-wrap:normal}
   #input-boundary td:nth-child(2) code+code {margin-block-start:5px}
   #authoring-diagnostics-and-error-channels th:first-child {width:34%}
   #authoring-diagnostics-and-error-channels th:nth-child(2) {width:19%}
+  #authoring-diagnostics-and-error-channels td:last-child {word-spacing:.1em}
   .ms-lesson-prose .ms-source-fold {max-inline-size:100%}
   @media (width < 560px) {
     .ms-lesson-intro h1 {font-size:clamp(25px,8vw,34px)}
@@ -73,8 +75,8 @@ export const styles = `@layer site-components {
   .ri-notice[data-error=true] strong {color:var(--ms-error);font-family:var(--ms-mono)}
   .ri-panels,.ri-editors,.ri-results {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   [data-explorable="manuscript-projections"] .ri-notice {display:grid;align-items:center;grid-template-columns:1.1fr 1fr 1.3fr}
-  .ri-panels[data-stale=true] {background:var(--ms-well)}
-  .ri-panels[data-stale=true] pre {color:var(--ms-ink-muted)}
+  .ri-panels[data-stale=true] {background:var(--ms-well);color:var(--ms-ink-muted)}
+  .ri-panels[data-stale=true] [data-mark] {color:inherit;background:color-mix(in srgb,currentColor 8%,transparent)}
   .ri-panels {grid-template-columns:repeat(3,minmax(0,1fr))}
   .ri-panel,.ri-editor,.ri-results>div {padding:var(--pad)}
   .ri-panel+.ri-panel,.ri-editor+.ri-editor,.ri-results>div+div {border-inline-start:1px solid var(--ms-border)}
@@ -82,7 +84,7 @@ export const styles = `@layer site-components {
   .ri-panel>code,.ri-wait,.ri-editor>span,.ri-results span,.ri-results dt {color:var(--ms-ink-muted)}
   .ri-panel>code {font-size:12.5px}
   .ri-panel pre,.ri-wait,.ri-results pre {margin:16px 0 0}
-  .ri-panel pre span {display:block;padding-inline-start:6ch;text-indent:-6ch}
+  .ri-panel pre>span {display:block;padding-inline-start:6ch;text-indent:-6ch}
   .ri-panel [data-mark] {color:var(--ms-accent);background:var(--ms-accent-subtle);font-weight:650}
   .ri-presets button {border-radius:2em;font-size:13px}
   .ri-editors {border-block-start:1px solid var(--ms-border);background:var(--ms-well)}
@@ -132,7 +134,6 @@ export const styles = `@layer site-components {
   @container claims (width < 360px) {
     .ri-lab button {padding-inline:8px}
     .ri-head h3 {font-size:18px;flex:1}
-    .ri-results dl>div {grid-template-columns:1fr}
     .ri-option {align-items:first baseline}
     .ri-tools {gap:12px}
     .ri-action,.ri-action button {inline-size:100%}
@@ -141,9 +142,10 @@ export const styles = `@layer site-components {
     .ri-lab button {transition:background-color 120ms ease-out,border-color 120ms ease-out}
   }
   @media (forced-colors:active) {
+    .ri-action button:enabled {forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
     .ri-lab button[aria-pressed=true] {outline:2px solid Highlight;outline-offset:-4px}
     .ri-lab button:focus-visible {outline:2px solid CanvasText;outline-offset:2px}
-    .ri-panel [data-mark] {text-decoration:underline}
+    .ri-panel [data-mark]>span {text-decoration:underline}
     .ri-option[data-conflict] button[aria-pressed=true] {border-style:dashed;outline-style:double}
     .ri-notice[data-error=true] {border-block-style:dashed}
   }
