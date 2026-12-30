@@ -26,7 +26,7 @@ function card(h: UI, entry: Release["cards"][number]) {
         h.dd
           .class("no-wide")
           .attr("data-ref", entry.ref)
-          .children(address.statePath + "." + site + " · armed #" + entry.revision),
+          .children(address.statePath + "." + site + " · armed #" + entry.arming),
         h.dt("attempt"),
         h.dd.attr("data-attempt", String(attempt)).children(attempt + " / " + limit),
         h.dt(field),
@@ -67,11 +67,18 @@ function renderRelease(h: UI, release?: Release) {
             [
               release.phase,
               ...release.cards.map(
-                (entry) => entry.site + " " + entry.status + " · attempt " + entry.attempt,
+                (entry) =>
+                  entry.site +
+                  " " +
+                  entry.status +
+                  " · armed #" +
+                  entry.arming +
+                  " · attempt " +
+                  entry.attempt,
               ),
             ].join(" · "),
         ),
-      calls.map(({ address, input, attempt }, index) =>
+      calls.map(({ address, input, arming, attempt }, index) =>
         h.div
           .class("no-call")
           .key(String(index))
@@ -79,7 +86,7 @@ function renderRelease(h: UI, release?: Release) {
             h.small("#" + (index + 1)),
             h.span(address.statePath + "." + address.occurrence),
             h.span(describe(input)),
-            h.span("attempt " + attempt),
+            h.span("armed #" + arming + " · attempt " + attempt),
           ),
       ),
     ),

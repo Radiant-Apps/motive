@@ -80,7 +80,7 @@ interface Invocation {
   readonly address: { readonly statePath: string; readonly occurrence: string }
   readonly input: typeof RenderAsset.spec.input.Type
   readonly ref: string
-  readonly revision: number
+  readonly arming: number
   readonly attempt: number
   readonly limit: number
 }
@@ -95,11 +95,14 @@ export const openRelease = Effect.gen(function* () {
     activities: {
       RenderAsset: RenderAsset.of(({ address, input, subject }) =>
         Effect.gen(function* () {
-          const { ref, revision, attempt } = subject
+          const { ref, attempt } = subject
+          // Number distinct work refs per occurrence. A retry can advance the chart sequence.
+          const previous = calls.findLast((call) => call.address.occurrence === address.occurrence)
+          const arming = previous?.ref === ref ? previous.arming : (previous?.arming ?? 0) + 1
           const { maxRetries } = yield* Schema.decodeUnknownEffect(RetryRender.spec.input)(
             subject.retryInput,
           ).pipe(Effect.orDie)
-          const call = { address, input, ref, revision, attempt, limit: maxRetries + 1 }
+          const call = { address, input, ref, arming, attempt, limit: maxRetries + 1 }
           const gate = yield* Deferred.make<string, typeof RenderFailed.Type>()
           calls.push(call)
           yield* Queue.offer(pending, { ...call, gate })

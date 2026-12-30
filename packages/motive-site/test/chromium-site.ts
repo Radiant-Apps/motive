@@ -7410,6 +7410,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       await ready()
     }
     const refs = () => ui.evaluate(all(dual + " [data-ref]") + ".map(el => el.textContent)")
+    const disclosure = "#namespaces-and-diagnostics details"
+    const callsInLog = () =>
+      ui.evaluate(all(dual + " .no-call") + ".map(el => el.lastElementChild.textContent)")
+    const assertFits = async () => {
+      assert.equal(
+        await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+        0,
+      )
+      assert.equal(
+        await ui.evaluate(
+          all(".ms-table-scroll, .no-call, .no-actions button") +
+            ".every(el => el.clientWidth <= 768 && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.closest('section').getBoundingClientRect().right + 1)",
+        ),
+        true,
+      )
+    }
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -7447,17 +7463,33 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ),
           true,
         )
+        await assertFits()
+        assert.equal(await ui.evaluate(get(disclosure) + ".open"), false)
+        assert.equal(await ui.evaluate(all(disclosure + " tbody tr") + ".length"), 12)
+        assert.equal(await read(ui, disclosure + " summary"), "Naming and assembly diagnostics · 12 codes")
         assert.equal(
-          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
-          0,
-        )
-        assert.equal(
-          await ui.evaluate(
-            all(".ms-table-scroll") +
-              ".every(el => el.clientWidth <= 768 && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.closest('section').getBoundingClientRect().right + 1)",
-          ),
+          await ui.evaluate(all("#site-identity li code") + '.some(el => el.textContent === "provide")'),
           true,
         )
+        if (theme === "forced") {
+          assert.equal(
+            await ui.evaluate(
+              all("article .ms-inline-code") +
+                '.every(el => getComputedStyle(el).borderTopStyle === "solid")',
+            ),
+            true,
+          )
+        }
+        if (width === 390) {
+          assert.equal(
+            await ui.evaluate(
+              "parseFloat(getComputedStyle(" +
+                get(dual + ' [data-command="Fail:Thumbnail"]') +
+                ").paddingInlineStart) >= 8",
+            ),
+            true,
+          )
+        }
         assert.equal(
           await ui.evaluate(
             all(".no-instrument button") + ".every(el => el.offsetHeight >= 24 && el.offsetWidth >= 24)",
@@ -7480,6 +7512,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(before, ["Rendering.Hero · armed #1", "Rendering.Thumbnail · armed #1"])
         await fire("Fail:Thumbnail")
         assert.deepEqual(await refs(), before)
+        assert.deepEqual(await callsInLog(), [
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 2",
+        ])
         assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] [data-attempt]'), "2 / 2")
         assert.equal(await read(ui, dual + ' [data-site="Hero"] [data-attempt]'), "1 / 3")
         await fire("Fail:Thumbnail")
@@ -7490,11 +7527,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await read(ui, dual + " [data-phase]"), "Ready")
         await fire("Reset")
         await fire("Fail:Hero")
-        const old = await refs()
         await fire("Reenter")
-        const fresh = await refs()
-        assert.notEqual(fresh[0], old[0])
-        assert.notEqual(fresh[1], old[1])
+        assert.deepEqual(await refs(), ["Rendering.Hero · armed #2", "Rendering.Thumbnail · armed #2"])
+        assert.deepEqual(await callsInLog(), [
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 2",
+          "armed #2 · attempt 1",
+          "armed #2 · attempt 1",
+        ])
+        await assertFits()
+        await picture("reentry", dual + " .no-log")
         assert.equal(await read(ui, dual + ' [data-site="Hero"] [data-attempt]'), "1 / 3")
         await fire("Resolve:Thumbnail")
         await fire("Fail:Hero")
@@ -7512,6 +7555,29 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               }).map(el => el.textContent)`,
           ),
           ["invoke(RenderAsset, ...)", "invoke(Thumbnail, ...)"],
+        )
+        await picture("closed", disclosure)
+        await ui.click(disclosure + " summary")
+        await ui.wait(get(disclosure) + ".open")
+        await assertFits()
+        assert.equal(
+          await ui.evaluate(all(disclosure + " tbody tr") + ".filter(el => el.offsetHeight > 0).length"),
+          12,
+        )
+        await picture("open", disclosure + " summary")
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article .ms-inline-code") +
+              `.filter(el => ['RenderAsset.as("RenderAsset")', 'spawn(Child).bind(Child.Slot, Fast)', '.bind(Child.Slot, Fast)', 'mount:<stateId>/<space>/<occurrenceName>'].includes(el.textContent))
+                .filter(el => el.offsetHeight < 2 * parseFloat(getComputedStyle(el).lineHeight))
+                .map(el => el.textContent)`,
+          ),
+          [
+            "spawn(Child).bind(Child.Slot, Fast)",
+            "mount:<stateId>/<space>/<occurrenceName>",
+            'RenderAsset.as("RenderAsset")',
+            ".bind(Child.Slot, Fast)",
+          ],
         )
         assert.deepEqual(
           await ui.evaluate(

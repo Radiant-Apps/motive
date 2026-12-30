@@ -305,12 +305,12 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "TypeScript checks literal names and chart rules. At runtime, `.as()` validates names and `Statechart.make` checks the assembled mounts.",
+          text: "Choose a nonempty alias with no dots that differs from the definition name (or `Pool.tag` for a Resource). TypeScript checks Activity, child, and Timer literals at compile time, and `.as()` checks dynamic strings and all Resource aliases at runtime.",
         },
         { _tag: "Subheading", text: "Namespaces on a single state" },
         {
           _tag: "Paragraph",
-          text: "Every mount gets a compiled identity of `mount:<stateId>/<space>/<occurrenceName>`. On a single state:",
+          text: "Motive identifies each mount by `mount:<stateId>/<space>/<occurrenceName>`.",
         },
         {
           _tag: "List",
@@ -334,15 +334,15 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
         },
         {
           _tag: "Paragraph",
-          text: 'Two states can each call `.as("Check")`. They get distinct handles with the same name at different paths. Mount the same alias object twice in one scope and `on(Alias.Done)` fails first with `AmbiguousInjection`. Without an ambiguous listener, assembly reports `OccurrenceMountsAtMostOnce`.',
+          text: 'Call `.as("Check")` separately for each state. If you reuse the same handle in one scope, `on(Alias.Done)` can match both mounts and assembly reports `AmbiguousInjection`. Without an ambiguous listener, you get `OccurrenceMountsAtMostOnce`.',
         },
         {
           _tag: "Paragraph",
           text: "Each Component placement has its own mounts. From outside, use a qualified handle like `Left.activities.Render` to pick the placement.",
         },
-        { _tag: "Subheading", text: "Complete diagnostic reference" },
         {
           _tag: "Table",
+          foldLabel: "Naming and assembly diagnostics · 12 codes",
           renderCode,
           headers: ["Diagnostic", "Stage", "Trigger", "How to fix it"],
           rows: [
@@ -367,7 +367,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
             [
               "`InvalidResourceName`",
               "Runtime",
-              '`Pool.as("")` or `Pool.as("fast.pool")`',
+              'A Resource alias is empty, as in `Pool.as("")`, or contains a dot, as in `Pool.as("fast.pool")`.',
               "Use a nonempty, dot-free provider name.",
             ],
             [

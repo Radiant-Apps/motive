@@ -8,7 +8,7 @@ export const styles = `
     .ms-lesson-article .ms-lesson-prose .ms-table-scroll { max-inline-size: 100%; }
     .ms-lesson-prose .ms-table-scroll table { table-layout: fixed; inline-size: 100%; }
     .ms-lesson-prose .ms-table-scroll :is(th,td) { min-inline-size: 0; overflow-wrap: anywhere; text-wrap: pretty; }
-    #two-mounts-one-handler > p .ms-inline-code, .ms-table-scroll td .ms-inline-code:not(:has(wbr)) {
+    .ms-lesson-prose .ms-prose :is(p,li,td) .ms-inline-code {
       display: inline-block; inline-size: max-content; max-inline-size: 100%; padding-block: 0;
     }
     @media (width < 560px) {
@@ -25,8 +25,9 @@ export const styles = `
       #site-identity th:nth-child(2) { inline-size: 31%; }
       #site-identity td:first-child { font-weight: 560; }
       #namespaces-and-diagnostics th:first-child { inline-size: 30%; }
-      #namespaces-and-diagnostics th:nth-child(2) { inline-size: 14%; }
-      #namespaces-and-diagnostics th:nth-child(3) { inline-size: 25%; }
+      #namespaces-and-diagnostics th:nth-child(2) { inline-size: 12%; }
+      #namespaces-and-diagnostics th:nth-child(3) { inline-size: 32%; }
+      #namespaces-and-diagnostics td .ms-inline-code { font-size: 12px; }
     }
     #namespaces-and-diagnostics .ms-table-scroll { container: diagnostics / inline-size; }
     #namespaces-and-diagnostics td { font-weight: 430; }
@@ -84,19 +85,27 @@ export const styles = `
     .no-card dd { text-align: end; }
     .no-card .no-wide { grid-column: 1/-1; text-align: start; margin-block-start: -5px; }
     .no-card [data-ref] { font-size: 12px; }
-    .no-actions { margin-block-start: auto; grid-template-columns: .85fr 1.15fr; }
-    .no-actions button { padding-inline: 4px; }
+    .no-actions { margin-block-start: auto; grid-template-columns: .87fr 1.13fr; }
+    .no-actions button { padding-inline: 8px; }
     .no-actions button:first-child:enabled {
       background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
     }
     .no-actions button:first-child:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
     .no-log { border-end-start-radius: var(--ms-radius); border-end-end-radius: var(--ms-radius); }
-    .no-call { display: grid; grid-template-columns: 3ch 1fr 1.5fr auto; gap: 8px; align-items: baseline; font-size: 12px; margin-block-start: 8px; }
+    .no-call { display: grid; grid-template-columns: 3ch 1fr 1.65fr auto; gap: 8px; align-items: baseline; font-size: 12px; margin-block-start: 8px; }
     @container occurrence (width < 660px) {
       .no-cards { grid-template-columns: minmax(0,1fr); }
       .no-call { grid-template-columns: 3ch 1fr auto; gap: 2px 6px; }
       .no-call span:nth-child(3) { grid-column: 2/-1; grid-row: 2; }
       .no-card dl { gap: 5px; }
+    }
+    @container occurrence (width < 380px) {
+      .no-actions button { font-size: 12px; }
+      .no-call { grid-template-columns: 3ch 1fr; }
+      .no-call span:last-child { grid-column: 2; }
+    }
+    @container occurrence (width < 350px) {
+      .no-actions { grid-template-columns: 1fr; }
     }
     @container occurrence (width < 360px) {
       .no-heading h3 { font-size: 16px; }
@@ -105,6 +114,8 @@ export const styles = `
     @media (prefers-reduced-motion: reduce) { .no-instrument button { transition: none; } }
     @media (forced-colors: active) {
       .ms-lesson-article { --ms-accent: CanvasText; }
+      .ms-lesson-article .ms-inline-code { border: 1px solid CanvasText; }
+      #namespaces-and-diagnostics td[data-column="Diagnostic"] .ms-inline-code { padding-inline: 2px; }
       :scope .ms-lesson-article a[href], :scope .ms-doc-section a[href], :scope .ms-outline a[href] {
         color: LinkText; background: Canvas; forced-color-adjust: none;
       }

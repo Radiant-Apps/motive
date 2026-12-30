@@ -122,7 +122,7 @@ function blockView<Msg>(
           block.text.split("\n\n").map((text) => h.p(inline(text))),
         )
     case "Table":
-      return h.div
+      const table = h.div
         .class("ms-table-scroll")
         .attrs({
           role: "region",
@@ -159,6 +159,9 @@ function blockView<Msg>(
             ),
           ),
         )
+      return block.foldLabel
+        ? h.details.class("ms-source-fold").key(key).children(h.summary(block.foldLabel), table)
+        : table
     case "List":
       return (block.ordered ? h.ol : h.ul).children(
         block.items.map((item) =>

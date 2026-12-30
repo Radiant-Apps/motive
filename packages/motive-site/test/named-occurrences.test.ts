@@ -15,6 +15,13 @@ it("keeps the opening syntax visible and the shared handler lab in the reference
   ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(1)
+  const diagnostics = blocks.find((b) => b._tag === "Table" && b.foldLabel)
+  if (diagnostics?._tag !== "Table") throw new Error("Missing diagnostics disclosure")
+  expect(diagnostics.foldLabel).toBe("Naming and assembly diagnostics · 12 codes")
+  expect(diagnostics.rows).toHaveLength(12)
+  expect(diagnostics.rows.map(([code]) => code)).toEqual(
+    expect.arrayContaining(lesson.diagnostics.map((code) => "`" + code + "`")),
+  )
   const sources = blocks.filter((b) => b._tag === "Code")
   expect(sources[0]).toMatchObject({ expand: true, filename: "render-aliases.ts" })
   expect(sources).toHaveLength(2)
@@ -53,7 +60,7 @@ it("retries only Thumbnail and carries its warning into Ready", async () => {
         expect(first.cards[0]!.ref).not.toBe(first.cards[1]!.ref)
         const retry = yield* dispatch("Fail:Thumbnail")
         expect(retry.cards[0]).toEqual(first.cards[0])
-        expect(retry.calls[2]).toMatchObject({ ref: first.cards[1]!.ref, attempt: 2 })
+        expect(retry.calls[2]).toMatchObject({ ref: first.cards[1]!.ref, arming: 1, attempt: 2 })
         const warned = yield* dispatch("Fail:Thumbnail")
         expect(warned.cards[0]).toEqual(first.cards[0])
         expect(warned.cards[1]).toMatchObject({
@@ -83,6 +90,8 @@ it("reenters both mounts, then exhausts Hero without retrying Thumbnail", async 
         const reset = yield* dispatch("Reenter")
         for (const [i, entry] of reset.cards.entries()) {
           expect(entry.ref).not.toBe(first.cards[i]!.ref)
+          expect(first.cards[i]!.arming).toBe(1)
+          expect(entry.arming).toBe(2)
           expect(entry.attempt).toBe(1)
         }
         yield* dispatch("Fail:Hero")
