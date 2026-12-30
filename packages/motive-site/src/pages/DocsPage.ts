@@ -2,10 +2,8 @@ import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
 import type { View } from "effect/ui"
 import { curriculumGroups, lessonHref, sectionLinks } from "../components/DocsSidebar.js"
 import { CodeFrame } from "../components/CodeFrame.js"
-import { DeployInstrument } from "../components/DeployInstrument.js"
 import { renderInline, type SiteView } from "../components/Html.js"
 import { plainText } from "../search/index.js"
-import { serverCode } from "../data/deployTargets.js"
 import {
   SiteRoute,
   type CurriculumGroupId,
@@ -37,6 +35,16 @@ function blockView<Msg>(
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   const inline = (text: string, members = false) => {
+    if (lessonId === "deployment/overview")
+      return renderInline(h, text, undefined, (view, code) =>
+        view.code
+          .class("ms-inline-code")
+          .children(
+            code
+              .split(/(--[a-z][\w-]*)/u)
+              .map((part, index) => (index % 2 ? view.span.class("ms-cli-flag").children(part) : part)),
+          ),
+      )
     if (
       lessonId === "operations/overview" ||
       lessonId === "state-modeling/chart-and-instance" ||
@@ -60,11 +68,10 @@ function blockView<Msg>(
   }
   switch (block._tag) {
     case "Subheading":
-      return h.h3(renderInline(h, block.text))
+      return h.h3.attr("id", block.id).children(renderInline(h, block.text))
     case "Paragraph":
       return h.p(inline(block.text, wrapMembers))
     case "Code":
-      if (block.code === serverCode) return DeployInstrument(h, { key, props: { home: false } })
       const figure = h.figure
         .key(key)
         .children(CodeFrame(h, { ...block, key }), block.caption && h.figcaption(inline(block.caption)))
@@ -73,7 +80,20 @@ function blockView<Msg>(
       return h.details
         .class("ms-source-fold")
         .key(key)
-        .children(h.summary(h.code(block.filename), h.span(lines + " lines")), figure)
+        .children(
+          h.summary(
+            lessonId === "deployment/overview" && block.language === "ts"
+              ? h.span
+                  .class("ms-file")
+                  .children(
+                    h.span.class("ms-file-type").attr("aria-hidden", "true").children("TS"),
+                    h.code(block.filename),
+                  )
+              : h.code(block.filename),
+            h.span(lines + " lines"),
+          ),
+          figure,
+        )
     case "Callout":
       return h.aside
         .class("ms-callout")
@@ -108,7 +128,11 @@ function blockView<Msg>(
                       .children(
                         overview && index === 0 && cell === block.rows[rowIndex - 1]?.[0]
                           ? h.span.class("ms-repeated-label").children(inline(cell, true))
-                          : inline(cell, overview),
+                          : lessonId === "deployment/overview" && block.headers[index] === "Proof status"
+                            ? h.span
+                                .attr("data-proof", cell === "Verified live" ? "live" : "preview")
+                                .children(cell)
+                            : inline(cell, overview),
                       ),
                   ),
                 ),
@@ -140,7 +164,7 @@ function workbenchLink<Msg>(h: SiteView<Msg>, scenario: WorkbenchScenarioId) {
       href: SiteRoute.Workbench.href({ search: { scenario } }),
       "aria-label": "Open " + name + " in Workbench",
     })
-    .children("Open Workbench →")
+    .children(scenario === "desk" ? "Open Desk in Workbench →" : "Open Workbench →")
 }
 
 const lessonUrl = ({ sectionId, slug }: LessonDefinition) => lessonHref(sectionId, slug)
@@ -156,6 +180,12 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
   const isAtlas = lesson.id === "understand/laws"
   const companion = lesson.companionScenario
   const workbench = companion === "migration" ? "incident" : companion
+  const workbenchSection = lesson.proseSections.find(
+    (section) => section.id === "rpc-transport-and-operations",
+  )
+  function workbenchAction<M>(view: SiteView<M>) {
+    return workbench && view.div.class("ms-doc-actions").children(workbenchLink(view, workbench))
+  }
   function renderProse<M>(view: SiteView<M>) {
     const cards = [
       ...BoundaryDiagramCards(view, lesson.boundaryCards ?? []),
@@ -181,6 +211,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 lesson.id,
               ),
             ),
+            section === workbenchSection && workbenchAction(view),
           ),
       ),
     )
@@ -212,7 +243,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 .class("ms-lesson-context")
                 .children(
                   lesson.terminology?.length ? TerminologyCard(h, lesson.terminology) : undefined,
-                  workbench && h.div.class("ms-doc-actions").children(workbenchLink(h, workbench)),
+                  !workbenchSection && workbenchAction(h),
                 ),
             ),
           InteractiveLesson(h, {

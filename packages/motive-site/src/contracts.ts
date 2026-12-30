@@ -62,7 +62,7 @@ export interface Explorable {
 
 export type DocBlock =
   | Explorable
-  | { readonly _tag: "Subheading"; readonly text: string }
+  | { readonly _tag: "Subheading"; readonly id?: string; readonly text: string }
   | { readonly _tag: "Paragraph"; readonly text: string }
   | {
       readonly _tag: "Code"

@@ -12,12 +12,7 @@ import { renderInline, type SiteView } from "../components/Html.js"
 import { SiteRoute, type SiteCatalog } from "../contracts.js"
 import type { PlaygroundDiagnostic } from "./diagnostics.js"
 import type { PlaygroundEditor } from "./PlaygroundEditor.js"
-import {
-  playgroundSiblings,
-  resolvePlaygroundExamples,
-  sqliteHostSetup,
-  type SectionExample,
-} from "./PlaygroundExamples.js"
+import { resolvePlaygroundExamples, sqliteHostSetup, type SectionExample } from "./PlaygroundExamples.js"
 import type {
   EventField,
   PlaygroundCheck,
@@ -156,7 +151,7 @@ const panel = Schema.declare<Panel>(
 )
 const tag = "motive-playground-editor"
 const changed = "motive-playground-change"
-type Binding = Pick<PlaygroundPageProps, "mounted" | "polarity" | "catalog"> & {
+type Binding = Pick<PlaygroundPageProps, "mounted" | "polarity"> & {
   readonly example: SectionExample
 }
 
@@ -300,7 +295,7 @@ function installEditorHost() {
             void this.mount(this.config, this.controller.signal)
           })
       }
-      private async mount({ example, polarity, catalog }: Binding, signal: AbortSignal) {
+      private async mount({ example, polarity }: Binding, signal: AbortSignal) {
         try {
           const host = this.querySelector<HTMLElement>("[data-pg-mount]")
           if (!host) throw new Error("The editor container is unavailable.")
@@ -327,7 +322,6 @@ function installEditorHost() {
           this.editor = await runtime.mountPlaygroundEditor(host, {
             assetBase: this.base,
             source: saved?.sourceCode ?? example.sourceCode,
-            siblings: playgroundSiblings(catalog, example),
             filename: example.filename,
             polarity,
             signal,
@@ -582,15 +576,9 @@ function installEditorHost() {
             }
             break
           case "download": {
-            const filename = target.getAttribute("data-file") ?? example.filename
-            const text =
-              filename === example.filename
-                ? source
-                : playgroundSiblings(this.config!.catalog, example)[filename]
-            if (text === undefined) return
             const link = document.createElement("a")
-            link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }))
-            link.download = filename
+            link.href = URL.createObjectURL(new Blob([source], { type: "text/plain;charset=utf-8" }))
+            link.download = example.filename
             link.click()
             window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
             break
@@ -965,38 +953,24 @@ export function PlaygroundSimulator<Msg>(
   example: SectionExample,
   view: Panel,
   polarity: ResolvedPolarity,
-  catalog: SiteCatalog,
 ) {
   if (example.mode === "host")
-    return h.section.class("pg-host").children(
-      h.h2("Host Runtime · Typecheck & Download"),
-      example.id === "alchemy-host"
-        ? h.div
-            .class("pg-companion")
-            .children(
-              h.p("Download ", example.filename, " and run the SQLite host locally."),
-              h.pre.children(h.code(sqliteHostSetup)),
-            )
-        : h.p("Download ", example.filename, " and any companion files below into your project."),
-      ...Object.entries(playgroundSiblings(catalog, example)).map(([name, code]) =>
-        h.div
-          .key(name)
-          .class("pg-companion")
-          .children(
-            h.button
-              .attrs({ type: "button", "data-pg-action": "download", "data-file": name })
-              .children("Download ", name),
-            h.details.children(h.summary("View ", name), h.pre.children(h.code(code))),
-            name.endsWith(".d.ts") &&
-              h.p(
-                "This declaration describes the private adapter. Supply its implementation in your host project.",
-              ),
-          ),
-      ),
-      h.p(
-        "The browser only typechecks this example; it does not start a Node process, open a database, or deploy infrastructure.",
-      ),
-    )
+    return h.section
+      .class("pg-host")
+      .children(
+        h.h2("Host Runtime · Typecheck & Download"),
+        example.id === "alchemy-host"
+          ? h.div
+              .class("pg-companion")
+              .children(
+                h.p("Download ", example.filename, " and run the SQLite host locally."),
+                h.pre.children(h.code(sqliteHostSetup)),
+              )
+          : h.p("Download ", example.filename, " into your project."),
+        h.p(
+          "The browser only typechecks this example; it does not start a Node process, open a database, or deploy infrastructure.",
+        ),
+      )
   const { snapshot: live, busy, dirty } = view
   const snapshot = live?.fork ?? live?.pinned ?? live
   const names = Array.from(
@@ -1320,7 +1294,7 @@ const Playground = Html.component({
       .children(
         h
           .el(tag)
-          .prop("program", { example, mounted, polarity, catalog } satisfies Binding)
+          .prop("program", { example, mounted, polarity } satisfies Binding)
           .on(changed, (event) =>
             Predicate.hasProperty(event, "detail") && Schema.is(panel)(event.detail)
               ? event.detail
@@ -1432,7 +1406,7 @@ const Playground = Html.component({
                         h.div.attr("data-pg-mount", ""),
                       ),
                   ),
-                PlaygroundSimulator(h, example, view, polarity, catalog),
+                PlaygroundSimulator(h, example, view, polarity),
                 !host && checks(h, view),
                 diagnostics(h, view, host),
               ),

@@ -313,7 +313,7 @@ describe("Playground presentation", () => {
     const picker = new Map(examples.map((item) => [item.id, item.summary]))
     const window = new Window()
     try {
-      expect(examples.filter((item) => item.mode === "host")).toHaveLength(12)
+      expect(examples.filter((item) => item.mode === "host")).toHaveLength(9)
       for (const { id, summary, mode } of catalog.playgroundExamples) {
         expect(picker.get(id)).toBe(summary)
         expect(search.get("playground:" + id)).toBe(summary)
@@ -361,7 +361,7 @@ describe("Playground presentation", () => {
       }).make({
         init: () => undefined,
         update: () => undefined,
-        view: (h) => PlaygroundSimulator(h, example, view, "light", catalog),
+        view: (h) => PlaygroundSimulator(h, example, view, "light"),
       })
       const result = await Effect.runPromise(HtmlServer.renderToHtml(page, {}))
       expect(result.failures).toEqual([])

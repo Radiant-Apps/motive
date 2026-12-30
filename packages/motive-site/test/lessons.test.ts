@@ -36,7 +36,6 @@ import { extraExamples } from "../src/lessons/registry.js"
 import { account, prepare, Ledger } from "../src/lessons/charts/account.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
-import { deployTargetIds, deployTargets } from "../src/data/deployTargets.js"
 import { DocsSidebar, lessonHref } from "../src/components/DocsSidebar.js"
 import { lessonSource } from "../src/components/InteractiveLesson.js"
 import { lessonSignals } from "../src/components/LessonDiagram.js"
@@ -228,9 +227,6 @@ it("connects every beat to exactly one checked chart, Playground program and sea
   const hosts = [
     "alchemy-host",
     "call-12",
-    "deployment-01",
-    "deployment-02",
-    "deployment-03",
     "engines-02",
     "engines-03",
     "committed-inspection-and-provenance-01",
@@ -728,22 +724,29 @@ it("hydrates the typestate lab and switches snapshots without losing the query",
   expect(host.querySelectorAll(lab + ".qo-cases small")).toHaveLength(1)
 })
 
-it("switches all seven typed deployment plans without restarting a paused Desk", () => {
-  expect(beat(deployment, 1).sourceCode).toContain("Motive.make")
-  expect(beat(deployment, 3).sourceCode).toContain("Sandbox.externalVault")
-  expect(deployment.proseSections.flatMap((section) => section.blocks)).toContainEqual(
-    expect.objectContaining({ _tag: "Code", filename: "server.ts" }),
-  )
-  const run = runtime(deployment, 2)
-  const paused = run.dispatch("Pause")
-  for (const id of deployTargetIds) {
-    const plan = run.dispatch(id)
-    expect(plan.activePaths).toContain("Suspended")
-    expect(plan.seq).toBe(paused.seq)
-    expect(read(plan, "Plan")).toBe(deployTargets[id].label)
-    expect(read(plan, "SqlClient")).toBe(deployTargets[id].guarantees.SqlClient)
-  }
-  expect(run.dispatch("Resume").activePaths).toContain("Reviewing")
+it("publishes the deployment plan and browser session trace without simulated Desk commands", () => {
+  expect(deployment.pageLayout).toBe("hub")
+  expect(deployment.beats).toEqual([])
+  expect(deployment.exercises).toEqual([])
+  const blocks = deployment.proseSections.flatMap((section) => section.blocks)
+  expect(blocks.flatMap((block) => (block._tag === "Explorable" ? [block.title] : []))).toEqual([
+    "Deployment Plan Explorer",
+    "Browser session trace",
+  ])
+  expect(JSON.stringify(blocks)).not.toContain("\u2014")
+})
+
+it("puts the plan first and folds the supporting Desk and Ticket modules", () => {
+  const sections = deployment.proseSections
+  expect(sections[0]!.blocks.slice(0, 2).map((block) => block._tag)).toEqual(["Paragraph", "Explorable"])
+  const expanded = (index: number) =>
+    sections[index]!.blocks.flatMap((block) =>
+      block._tag === "Code" && (block.expand ?? block.code.split("\n").length <= 20)
+        ? [block.filename]
+        : [],
+    )
+  expect(expanded(1)).toEqual(["standalone-node.ts"])
+  expect(expanded(3)).toEqual(["ticket-desk.live.ts", "api.ts"])
 })
 
 it("requires evidence for every exercise and clears it on reset", () => {
@@ -760,7 +763,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
     [guards, [["0000", "1234"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
-    [deployment, [["Pause", "cloudflare"]]],
     [
       lesson("run-and-observe/model-checking"),
       [["Check"], ["Replay", "Check"], ["Check"], ["Check", "Refund.Error"], ["Glance", "Check"]],
@@ -1062,8 +1064,10 @@ it("draws hierarchy, initial entry, parallel regions, actual terminal kinds and 
   expect(element(host, ".ms-lesson-facts").textContent).toContain("SubmitOrder [hasPositiveTotal]")
   expect(element(host, ".ms-lesson-facts").textContent).toContain("Checkout.Done [state.restart] ↻")
   const desk = await render(deployment)
-  expect(desk.host.querySelectorAll("[data-region]")).toHaveLength(2)
-  expect(desk.host.querySelectorAll('[data-state-path$=".Waiting"][data-active="true"]')).toHaveLength(2)
+  expect(desk.host.querySelectorAll(".ms-lesson-article [data-explorable]")).toHaveLength(2)
+  expect(desk.host.querySelector(".ms-lesson-article .ms-eyebrow")).toBeNull()
+  for (const id of ["browser-sessions", "standalone-starters", "task-role-binding", "worker-caller"])
+    expect(desk.host.querySelector("h3#" + id)).not.toBeNull()
 })
 
 it("separates lesson navigation from live dispatch, refusal, retained cursors and reset after adoption", async () => {
@@ -2133,7 +2137,15 @@ it("opens the standalone Recipes program directly and links each job to a publis
   const destinations = new Set([
     ...catalog.lessons.flatMap((target) => {
       const path = lessonHref(target.sectionId, target.slug)
-      return [path, ...target.proseSections.map(({ id }) => path + "#" + id)]
+      return [
+        path,
+        ...target.proseSections.flatMap(({ id, blocks }) => [
+          path + "#" + id,
+          ...blocks.flatMap((block) =>
+            block._tag === "Subheading" && block.id ? [path + "#" + block.id] : [],
+          ),
+        ]),
+      ]
     }),
     ...catalog.playgroundExamples
       .filter((example) => example.sourceCode)

@@ -117,23 +117,26 @@ it("publishes verified lesson companions and the complete deployment reference",
   const deployment = catalog.getLesson("deployment/overview")!
   const deploymentText = deployment.proseSections
     .flatMap((section) =>
-      section.blocks.map((block) =>
-        "text" in block ? block.text : block._tag === "Code" ? block.code : "",
+      section.blocks.flatMap((block) =>
+        block._tag === "List"
+          ? block.items.map(({ lead, detail }) => [lead, detail].join(" "))
+          : "text" in block
+            ? block.text
+            : block._tag === "Code"
+              ? block.code
+              : "",
       ),
     )
     .join("\n")
-  expect(deploymentText).toContain("ClusterStatechartEngine.layerSingle")
+  expect(deploymentText).toContain("ClusterStatechartEngine")
   expect(deploymentText).toContain("StatechartStorage")
   expect(deploymentText).toContain("SqlClient")
   expect(deployment.proseSections.map(({ id }) => id)).toEqual([
-    "standalone-starters",
     "infrastructure-as-effects",
-    "interchangeable-targets",
-    "task-role-binding",
-    "worker-caller",
-    "browser-sessions",
-    "sandbox-vault",
+    "app-descriptor-and-node-host",
     "single-sqlclient-architecture",
+    "cloud-bindings-and-browser-sessions",
+    "sandbox-vault",
     "target-operations-matrix",
     "rpc-transport-and-operations",
   ])
@@ -146,7 +149,8 @@ it("publishes verified lesson companions and the complete deployment reference",
     "Desk.make(",
     "yield* AWS.S3.PutObject(bucket)",
     "s3:PutObject",
-    "const desk = yield* Desk",
+    "TicketDesk.make(",
+    "const desk = yield* TicketDesk",
     "const client = yield* desk.connect()",
     "Browser.connect(",
     "Node.serveGateway(",
@@ -155,10 +159,16 @@ it("publishes verified lesson companions and the complete deployment reference",
     "Sandbox.modal(",
     "MultiWriterDatabase",
     "beforeServe",
-    "RemovalPolicy.protect()",
-    "/var/lib/postgresql",
-    "directConnectionString",
+    "memory: false",
+    "Restart the Node runner",
+    "local stack state with encrypted `Redacted` secrets",
     "D1 or Durable Objects",
+    "allowInsecureLoopback",
+    "Verified live",
+    "Preview means typechecked and planned offline",
+    "maxRequestSize",
+    "migrationSources",
+    "Node.purgeTree",
   ])
     expect(deploymentText).toContain(fact)
   expect(deploymentText).not.toMatch(/has yet to ship|planned Wave 3|\/var\/lib\/postgresql\/data/u)

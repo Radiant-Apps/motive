@@ -1325,7 +1325,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
       : null,
     small: controls.filter((_, i) => targets[i]!.width < 24 || targets[i]!.height < 24).map(bad),
     clipped: visible(
-      ".mw-trigger,.mw-outcome,.mw-seq,.ms-iae .ms-code-scroll,.ms-iae .ms-code-line,.ms-iae-tabs button,.ms-iae-badge,.ms-iae-fixed,.ms-iae-ledger dd,.ms-tabs button,.ms-host pre,.ms-outcomes dd,.ms-types-verdict,.ms-boundary-ledger code,.ms-engine-list code,.ms-metric-value,.ms-install > :first-child,.ms-doc-actions a,.ms-lesson-tabs button,.ms-lesson-playground,.ms-sidebar-link,.pg-tools button",
+      ".mw-trigger,.mw-outcome,.mw-seq,.ms-iae .ms-code-line,.ms-iae-tabs button,.ms-iae-badge,.ms-iae-fixed,.ms-iae-ledger dd,.ms-tabs button,.ms-host pre,.ms-outcomes dd,.ms-types-verdict,.ms-boundary-ledger code,.ms-engine-list code,.ms-metric-value,.ms-install > :first-child,.ms-doc-actions a,.ms-lesson-tabs button,.ms-lesson-playground,.ms-sidebar-link,.pg-tools button",
     )
       .filter((node) => {
         // display: contents removes the action wrapper's box on small screens.
@@ -1395,13 +1395,11 @@ async function visual(
   }
   if (chart) await checkDiagramFit(ui, ".site-workbench")
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
+  else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
-  if (
-    width >= 1280 &&
-    ["docs-deployment", "docs-crash-course", "docs-resources"].includes(capturePrefix ?? "")
-  ) {
+  if (width >= 1280 && ["docs-crash-course", "docs-resources"].includes(capturePrefix ?? "")) {
     await ui.soon(async () => {
       const zoom = await ui.evaluate(get(".ms-lesson-drawing [data-camera]") + ".getScreenCTM().a")
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
@@ -1471,7 +1469,7 @@ async function visual(
     assert(stats.codeFrames >= 18, "Visible deployment code frames " + stats.codeFrames)
     if (width === 1440 || width === 320) {
       for (const section of ["task-role-binding", "worker-caller", "browser-sessions", "sandbox-vault"]) {
-        const heading = "#" + section + " h2"
+        const heading = "#" + section + (section === "sandbox-vault" ? " h2" : "")
         const offset = (await ui.rect(heading)).top - (await ui.rect(".ms-header")).bottom - 22
         await ui.evaluate("window.scrollBy({top:" + offset + ",behavior:'instant'})")
         await ui.frames()
@@ -1755,7 +1753,8 @@ async function checkCodeWidth(ui: UI, selector = ".ms-code-scroll"): Promise<num
     all(selector) +
       `.filter(el=>el.checkVisibility()).map(el=>({
       client: el.clientWidth, scroll: el.scrollWidth, overflow: getComputedStyle(el).overflowX,
-      lines: el.closest(".ms-lesson-source") ? [...el.querySelectorAll(".ms-code-line")].map(row=>row.clientHeight) : null,
+      plan: !!el.closest(".ms-iae"),
+      lines: el.closest('.ms-lesson-source, [data-lesson="deployment/overview"] .ms-prose') ? [...el.querySelectorAll(".ms-code-line")].map(row=>row.clientHeight) : null,
       preview: !!el.closest(".ms-lesson-preview"),
       lesson: el.closest("[data-lesson]")?.dataset.lesson,
       window: el.hasAttribute("data-long-preview") ? {
@@ -1766,11 +1765,13 @@ async function checkCodeWidth(ui: UI, selector = ".ms-code-scroll"): Promise<num
       } : null
     }))`,
   )
-  for (const { client, scroll, overflow, lines, preview, lesson, window } of frames) {
+  for (const { client, scroll, overflow, lines, plan, preview, lesson, window } of frames) {
     assert(client > 0, JSON.stringify(frames))
     if (lines) {
       assert.match(overflow, /^(auto|scroll)$/)
-      assert.equal(new Set(lines).size, 1, "Lesson source must keep one row per line")
+      if (plan) assert(scroll <= client, JSON.stringify(frames))
+      if (!plan || client > 460)
+        assert.equal(new Set(lines).size, 1, "Lesson source must keep one row per line")
       if (preview) {
         if (window) {
           assert(!flagships.has("/docs/" + lesson), lesson)
@@ -1797,6 +1798,13 @@ async function checkWorkbenchLink(ui: UI, path: string) {
       ["versioning-and-migrations/overview", "incident"],
       ["deployment/overview", "desk"],
     ])
+    if (lesson === "deployment/overview")
+      assert.equal(
+        await ui.evaluate(
+          all('#rpc-transport-and-operations a[href="/workbench?scenario=desk"]') + ".length",
+        ),
+        1,
+      )
     const expected = path === "/404" ? [""] : docs.has(lesson) ? [docs.get(lesson)] : []
     const links = await ui.evaluate(
       all('main a[href^="/workbench"]') +
@@ -1832,7 +1840,7 @@ async function checkWorkbenchLink(ui: UI, path: string) {
             : lesson === "recipes/overview"
               ? [["Live Workbench", "/workbench?scenario=ticket", null]]
               : expected.map((id) => [
-                  "Open Workbench →",
+                  id === "desk" ? "Open Desk in Workbench →" : "Open Workbench →",
                   id ? "/workbench?scenario=" + id : "/workbench",
                   id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
                 ]),
@@ -1849,6 +1857,8 @@ function readPlan() {
   const tab = root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!
   const strip = root.querySelector('[role="tablist"]')!.getBoundingClientRect()
   const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"]')]
+  const box = tab.getBoundingClientRect()
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
   const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
   const stack = rect("[data-iae-target]")
   const server = rect("[data-iae-invariant]")
@@ -1860,17 +1870,15 @@ function readPlan() {
       panel.id === tab.getAttribute("aria-controls") && panel.getAttribute("aria-labelledby") === tab.id,
     selected: tab.dataset.iaeTab,
     focused: document.activeElement === tab,
-    inView: tabs.every((button) => {
-      const box = button.getBoundingClientRect()
-      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
-      return box.left >= strip.left - 1 && box.right <= strip.right + 1 && button.contains(hit)
-    }),
+    inView: box.left >= strip.left - 1 && box.right <= strip.right + 1 && tab.contains(hit),
     rows: new Set(tabs.map((button) => button.offsetTop)).size,
-    stackFirst:
-      Math.abs(stack.top - strip.bottom) < 1 &&
+    codeInView:
+      strip.bottom <= ledger.top &&
+      rect(".ms-iae-head").top <= strip.bottom &&
+      Math.abs(server.top - rect(".ms-iae-head").bottom) < 1 &&
       rect("[data-iae-target] [data-highlight]").bottom <= innerHeight,
     serverVisible: root.querySelector("[data-iae-invariant] .ms-code-scroll")!.checkVisibility(),
-    serverLast: server.top >= ledger.bottom - 1,
+    serverFirst: Math.abs(server.bottom - stack.top) < 1 && stack.bottom <= ledger.top + 1,
     sideBySide: server.left < stack.left && server.top === stack.top,
     rowsAligned: [...root.querySelectorAll(".ms-iae-resources li")].every((row, index) => {
       const entry = guarantees[index]!.getBoundingClientRect()
@@ -1916,6 +1924,7 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
     const top = document.querySelector("#infrastructure-as-effects").getBoundingClientRect().top
     return top >= document.querySelector(".ms-header").getBoundingClientRect().bottom && top < innerHeight
   })()`)
+  await checkWorkbenchLink(ui, path)
   const invariant = await ui.soon(async () => {
     const { invariant } = await readCurrent()
     for (const symbol of ["make", "expose", "inspect"]) assert(invariant.includes("Motive." + symbol + "("))
@@ -1923,7 +1932,7 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
     assert.doesNotMatch(invariant, /@alchemy\.run|@radiantops\/motive-alchemy\/|from "alchemy"/)
     assert(invariant.split("\n").every((line) => line.length <= 54))
     assert.equal((await readCurrent()).target, "docker")
-    assert.equal(await read(ui, ".ms-iae-fixed"), "0 lines changed in server.ts")
+    assert.equal(await read(ui, ".ms-code-head .ms-iae-fixed"), "0 lines changed in server.ts")
     assert.equal(await ui.evaluate(all(".ms-iae .ms-copy") + ".length"), 2)
     assert.deepEqual(
       await ui.evaluate(all('.ms-iae [role="tablist"] [role="tab"]') + ".map(tab => tab.textContent)"),
@@ -1934,15 +1943,20 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
   for (const [width, height] of viewports) {
     for (const theme of themes) {
       await ui.viewport(width, height, theme)
+      await chrome.navigate(path)
       await ui.wait('document.documentElement.dataset.motiveTheme === "' + theme + '"')
+      await ui.soon(async () => {
+        if (width >= 390) assert((await ui.rect("[data-iae-target] .ms-code-head")).bottom <= height)
+      })
       await ui.evaluate(get(".ms-iae") + '.scrollIntoView({block:"start",behavior:"instant"})')
       await ui.frames()
       // Check before click() can scroll a hidden target into the viewport.
       const stacked = await ui.soon(async () => {
         const stacked = (await ui.rect(".ms-iae")).width <= 862
         const initial = await readCurrent()
+        assert.equal(initial.selected, "docker")
         assert(initial.inView, `Hidden target on ${path} at ${width}px`)
-        assert.equal(initial.rows, stacked ? 2 : 1)
+        assert.equal(initial.rows, width < 640 ? 2 : 1)
         return stacked
       })
       for (const [id, label, option, resource, storage] of plans) {
@@ -1956,10 +1970,10 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
             [id, id, [label], true],
             detail,
           )
-          assert.deepEqual(plan.files, ["alchemy.run.ts", "server.ts"])
-          assert(plan.inView && plan.stackFirst, detail)
+          assert.deepEqual(plan.files, ["server.ts", "alchemy.run.ts"])
+          assert(plan.inView && plan.codeInView, detail)
           assert.equal(plan.serverVisible, !stacked, detail)
-          assert(stacked ? plan.serverLast : plan.sideBySide && plan.rowsAligned, detail)
+          assert(stacked ? plan.serverFirst : plan.sideBySide && plan.rowsAligned, detail)
           assert.equal(plan.invariant, invariant, detail)
           assert.match(plan.source, /Alchemy\.Stack\("Desk",/)
           assert(plan.source.includes("DeskLive.pipe(Layer.provide(host))"), detail)
@@ -1980,7 +1994,21 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
             "Fencing",
             "Wake",
             "Transport & Auth",
+            "Secrets",
           ])
+          assert(plan.guarantees.Secrets, detail)
+          assert.equal(
+            await read(ui, ".ms-iae-head [data-proof]"),
+            ["local", "docker"].includes(id) ? "Verified live" : "Preview",
+          )
+          assert(!(await read(ui, ".ms-iae")).includes("Stays in Your Infrastructure"))
+          if (width === 1440) {
+            const explorer = await ui.rect(".ms-iae")
+            assert(
+              explorer.top >= (await ui.rect(".ms-header")).bottom && explorer.bottom <= height,
+              detail + " " + JSON.stringify(explorer),
+            )
+          }
           assert(plan.resources.includes(resource), detail)
           assert(plan.guarantees.Storage!.includes(storage), detail)
           const sqlite = id === "local" || id === "sandbox"
@@ -2009,7 +2037,7 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
               : id === "local"
                 ? "While the dev process runs"
                 : sqlite
-                  ? "Manual resume after pause"
+                  ? "Restart Node after resume"
                   : "SQL deadlines while runners are up",
           )
           assert.match(plan.guarantees.Fencing!, edge ? /SQL checks at the origin/ : /ownership checks/)
@@ -2072,7 +2100,7 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
         })
         const name = "plan-" + id + "-" + width + "x" + height + "-" + theme
         await ui.capture(name, width, height)
-        await ui.evaluate(get(".ms-iae-ledger") + '.scrollIntoView({block:"end",behavior:"instant"})')
+        await ui.evaluate(get(".ms-iae-guarantees") + '.scrollIntoView({block:"end",behavior:"instant"})')
         await ui.frames()
         await ui.soon(async () => {
           const first = await ui.rect(".ms-iae-resources strong")
@@ -2103,16 +2131,16 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
         })
       }
       await ui.key("Tab")
-      const firstPane = stacked ? "[data-iae-target]" : "[data-iae-invariant]"
+      const firstControl = stacked ? "[data-iae-invariant] > summary" : "[data-iae-invariant] .ms-copy"
       await ui.soon(async () => {
         assert(
-          await ui.evaluate(`document.activeElement.matches("${firstPane} .ms-copy")`),
+          await ui.evaluate(`document.activeElement.matches("${firstControl}")`),
           "Tab leaves target strip",
         )
       })
       if (stacked) {
         const summary = "[data-iae-invariant] > summary"
-        await ui.click(summary)
+        await ui.key("Enter")
         await ui.soon(async () => {
           assert((await readCurrent()).serverVisible)
           assert.equal(await checkCodeWidth(ui, ".ms-iae .ms-code-scroll"), 2)
@@ -2125,6 +2153,63 @@ async function checkDeployInstrument(ui: UI, chrome: Chrome) {
         await ui.soon(async () => {
           assert(!(await readCurrent()).serverVisible)
         })
+      }
+      if (width === 390 || width === 1440) {
+        const trace = '[data-explorable="gateway-boundary"]'
+        assert.equal(await ui.evaluate(all(trace + " button") + ".length"), 5)
+        assert.doesNotMatch(await read(ui, ".ms-lesson-prose"), /Offline simulation|Local loopback/)
+        await ui.click(trace + ' [data-scenario="oversized"]')
+        await ui.wait(get(trace + ' [data-hop="2"][data-stop]') + " !== null")
+        assert.equal(await read(ui, trace + ' [data-hop="1"] code'), "Browser.connect")
+        assert.equal(
+          await read(ui, trace + ' [data-hop="1"] > div:first-of-type'),
+          "5 MiB RPC send on open socket",
+        )
+        assert.equal(await ui.evaluate(all(trace + ' [data-reached="false"]') + ".length"), 3)
+        const badges = all(".ms-source-fold summary .ms-file-type")
+        const visible = badges + '.every(el => el.textContent === "TS" && el.checkVisibility())'
+        assert.equal(
+          await ui.evaluate(badges + ".length"),
+          await ui.evaluate(all(".ms-source-fold") + ".length"),
+        )
+        assert(await ui.evaluate(visible))
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(fold => { fold.open = true })")
+        await ui.frames()
+        assert(await ui.evaluate(visible))
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        assert.equal(await checkCodeWidth(ui, ".ms-prose .ms-code-scroll"), stacked ? 20 : 21)
+        const tokens = await ui.evaluate(
+          all(".ms-inline-code, .ms-cli-flag") +
+            `.filter(el => ["--fail", "MOTIVE_DOCKER_SECRET_ROOT", "shardingConfig.shardLockExpiration"].includes(el.textContent))
+            .filter(el => el.getClientRects().length === 1 && getComputedStyle(el).overflowWrap === "break-word")
+            .map(el => el.textContent)`,
+        )
+        assert.deepEqual(tokens, [
+          "shardingConfig.shardLockExpiration",
+          "MOTIVE_DOCKER_SECRET_ROOT",
+          "--fail",
+        ])
+        if (width === 390) {
+          const overflowing = await ui.evaluate(
+            all(".ms-prose figure .ms-code-scroll") +
+              `.filter(el => el.scrollWidth > el.clientWidth)
+                .map(el => getComputedStyle(el.querySelector("pre"), "::after").content)`,
+          )
+          assert(overflowing.length > 0)
+          assert(overflowing.every((content: string) => content !== "none"))
+          const scroller =
+            all(".ms-prose figure .ms-code-scroll") + ".find(el => el.scrollWidth > el.clientWidth)"
+          await ui.evaluate(`{ const el = ${scroller}; el.scrollLeft = el.scrollWidth }`)
+          await ui.soon(async () => {
+            const fades = await ui.evaluate(
+              `["::before", "::after"].map(side => getComputedStyle(${scroller}.querySelector("pre"), side).content !== "none")`,
+            )
+            assert.deepEqual(fades, [true, false])
+          })
+        }
       }
     }
   }
@@ -2748,7 +2833,7 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
   ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
   ["/docs/data-and-queries/query-option", ["queries", 0]],
-  ["/docs/deployment/overview", ["deployment", 3]],
+  ["/docs/deployment/overview", ["deployment", 0]],
 ])
 
 async function photo(ui: UI, name: string, width = 1440, height = 900, theme = "dark", pane?: string) {
@@ -3193,7 +3278,7 @@ async function checkEditor(ui: UI, chrome: Chrome) {
   await ui.click('[data-pg-action="code"]')
   await ui.viewport(1440, 900, "dark")
   const migrations = await checkMigrations(ui)
-  const hosts = ["alchemy-host", "call-12", "deployment-01", "deployment-02", "deployment-03"]
+  const hosts = ["alchemy-host", "call-12"]
   for (const id of hosts) {
     await selectExample(ui, id, false)
     await ui.soon(async () => {
@@ -4415,7 +4500,8 @@ async function checkMobileEvidence(
   const visible = await ui.evaluate(
     all(".ms-lesson-configuration .ms-lesson-readouts dt") + ".map(el => el.textContent)",
   )
-  assert.equal(visible.length, name === "deployment" ? 5 : 6)
+  assert.equal(visible.length, 6)
+  assert.equal(extra, 4)
   const file = name + "-" + width + "x" + height
   const capture = async (when: string) => {
     if (input !== "tap") return
@@ -4792,6 +4878,11 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         scroll: await ui.evaluate(get(".ms-lesson-sidebar") + ".scrollTop"),
       }
     }
+    if (name === "deployment") {
+      await cover(ui, name)
+      await ui.rect('[data-explorable="gateway-boundary"]')
+      continue
+    }
     if (name === "queries") {
       const lab = '[data-explorable="absence-lab"]'
       assert((await ui.rect(lab)).bottom <= 900)
@@ -4831,22 +4922,6 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       assert.equal(visible, await ui.evaluate(all(".ms-lesson-preview .ms-code-line") + ".length"), path)
     })
 
-    if (name === "deployment") {
-      assert(zoom[name]! >= 0.58, "Desk zoom " + zoom[name])
-      const region = (name: string) =>
-        ui.rect('.ms-lesson-drawing [data-state="state:Reviewing.' + name + '"]')
-      await ui.soon(async () => {
-        const legal = await region("Legal")
-        const editorial = await region("Editorial")
-        assert(Math.abs(legal.top - editorial.top) < 3)
-        assert(legal.right < editorial.left || editorial.right < legal.left)
-        const badge = await ui.rect(
-          '.ms-lesson-drawing [data-edge-label^="transition:Reviewing.LastReview"]',
-        )
-        assert(legal.top - badge.bottom >= 5)
-        assert((await ui.rect(".ms-lesson-preview .ms-code-line:last-child")).bottom < 900)
-      })
-    }
     if (name === "persistence") {
       for (const theme of themes) {
         await ui.viewport(1440, 900, theme)
@@ -4857,7 +4932,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       await ui.viewport(1440, 900, "dark")
     }
     await cover(ui, name)
-    if (name === "deployment") {
+    if (name === "resources") {
       for (const [width, height] of [
         [390, 844],
         [320, 700],

@@ -24,7 +24,7 @@ import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
 import { referenceDocLinks } from "../src/demos/referenceDocLinks.js"
 import { hostSource } from "../src/lessons/wave2f/views-and-rpc.js"
-import { deployment, deploymentSections } from "../src/lessons/deployment.js"
+import { deployment } from "../src/lessons/deployment.js"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
@@ -1064,17 +1064,37 @@ it("rejects a positioned read for the wrong ticket", () => {
   expect(valueOf(runtime("views-and-rpc-01").dispatch("wrong"), "Positioned read")).toBe("PositionMismatch")
 })
 
-it("publishes starter and host comparisons alongside the original deployment programs", () => {
-  expect(deploymentSections.map((section) => section.id)).toEqual([
-    "standalone-starters",
-    "target-operations-matrix",
-  ])
+it("keeps the starter walkthrough with a single eight-topology proof matrix", () => {
   const blocks = deployment.lesson.proseSections.flatMap((section) => section.blocks)
   expect(blocks.filter((block) => block._tag === "Code")).toHaveLength(19)
-  for (const section of deploymentSections) {
-    expect(deployment.lesson.proseSections).toContainEqual(section)
-    for (const block of section.blocks.slice(1)) expect(blocks).toContainEqual(block)
-  }
+  const tables = blocks.filter((block) => block._tag === "Table")
+  expect(tables).toHaveLength(1)
+  expect(tables[0]!.headers).toHaveLength(6)
+  expect(tables[0]!.rows.map((row) => row.length)).toEqual(Array(8).fill(6))
+  expect(tables[0]!.rows.map(([target, proof]) => [target, proof])).toEqual([
+    ["Local SQLite `/local · /database`", "Verified live"],
+    ["Docker SQLite `/docker`", "Verified live"],
+    ["Docker PostgreSQL 18.4 `/docker`", "Verified live"],
+    ["AWS Fargate + RDS `/aws`", "Preview"],
+    ["Fly + Fly Postgres `/fly`", "Preview"],
+    ["Fly + Neon `/fly · /neon`", "Preview"],
+    ["E2B / Daytona / Modal `/sandbox`", "Preview"],
+    ["Cloudflare Gateway `/cloudflare · /aws`", "Preview"],
+  ])
+  expect(blocks).toContainEqual(expect.objectContaining({ _tag: "Subheading", id: "standalone-starters" }))
+  const binding = blocks.find(
+    (block) => block._tag === "Paragraph" && block.text.includes("ArchiveAssignment"),
+  )
+  expect(binding).toMatchObject({ text: expect.stringContaining("Ticket example below") })
+  const probes = blocks.findIndex((block) => block._tag === "Subheading" && block.text === "Startup probes")
+  expect(blocks[probes + 1]).toMatchObject({
+    _tag: "List",
+    items: [
+      { lead: "`GET /healthz`" },
+      { lead: "`GET /readyz`", detail: expect.stringContaining("RecoveryReadiness.awaitReady") },
+      { lead: "`/rpc`", detail: expect.stringMatching(/^and Workbench routes .*426 WebSocketRequired/u) },
+    ],
+  })
 })
 
 it("shows exact identifiers and authoritative destinations in the full palette", async () => {

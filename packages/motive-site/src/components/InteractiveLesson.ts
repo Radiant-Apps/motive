@@ -1137,6 +1137,21 @@ function stage(
     )
 }
 
+// The router can finish its fragment scroll before a lazy lesson mounts.
+function restoreProseAnchor(lesson: LessonDefinition, anchor: string) {
+  if (!anchor || typeof window === "undefined") return
+  if (
+    lesson.proseSections.some(
+      ({ id, blocks }) =>
+        id === anchor || blocks.some((block) => block._tag === "Subheading" && block.id === anchor),
+    )
+  )
+    window.requestAnimationFrame(() => {
+      if (window.location.hash.slice(1) === anchor)
+        document.getElementById(anchor)?.scrollIntoView({ block: "start" })
+    })
+}
+
 function initialTab(beat: LessonBeat | undefined): typeof Tab.Type {
   return beat?.chart || beat?.relatedCharts?.length || beat?.createRuntime ? "Topology" : "Source"
 }
@@ -1178,7 +1193,11 @@ export const InteractiveLesson = Component.provide(
       const { model, props } = $
       const { beats } = props.lesson
       const beat = beats[model.index]
-      if (!beat) return model
+      if (!beat) {
+        if (action._tag === "Live" && typeof window !== "undefined")
+          restoreProseAnchor(props.lesson, window.location.hash.slice(1))
+        return model
+      }
       switch (action._tag) {
         case "Live": {
           // Hydration decodes the model separately from init commands. Attach
@@ -1208,16 +1227,7 @@ export const InteractiveLesson = Component.provide(
               : action.index
           const next = beats[index]
           if (!next) {
-            // The router can finish its fragment scroll before a lazy lesson
-            // has mounted. Restore a known prose target without changing beats.
-            if (
-              typeof window !== "undefined" &&
-              action._tag === "Anchor" &&
-              props.lesson.proseSections.some(({ id }) => id === action.id)
-            )
-              window.requestAnimationFrame(() =>
-                document.getElementById(action.id)?.scrollIntoView({ block: "start" }),
-              )
+            if (action._tag === "Anchor") restoreProseAnchor(props.lesson, action.id)
             return model
           }
           // A same-route href also emits on changes. Do not reveal our own selection twice.

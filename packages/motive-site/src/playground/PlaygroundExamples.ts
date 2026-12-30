@@ -322,36 +322,6 @@ export const builtInPlaygroundExamples = [
   },
 ] as const satisfies readonly PlaygroundExample[]
 
-// Compile host imports in a separate virtual directory per editor. The files
-// come from the same published exhibits as the standalone compiler proofs.
-export function playgroundSiblings(
-  catalog: SiteCatalog,
-  example: PlaygroundExample,
-): Readonly<Record<string, string>> {
-  if (example.mode !== "host" || example.lessonId !== "deployment/overview" || !example.beatId) return {}
-  const lesson = catalog.getLesson(example.lessonId)
-  const available = new Map<string, string>([["deskChart.ts", exhibits.desk]])
-  for (const section of lesson?.proseSections ?? []) {
-    for (const block of section.blocks) {
-      if (block._tag !== "Code" || block.language !== "ts" || !block.filename) continue
-      available.set(block.filename, block.code)
-    }
-  }
-  const files = new Map<string, string>()
-  function include(text: string) {
-    for (const [, ref] of text.matchAll(/from "\.\/([\w.-]+)"/gu)) {
-      const name = ref!.replace(/\.js$/u, ".d.ts")
-      if (name === example.filename || files.has(name)) continue
-      const code = available.get(name)
-      if (!code) throw new Error("Missing host project file " + name)
-      files.set(name, code)
-      include(code)
-    }
-  }
-  include(example.sourceCode)
-  return Object.fromEntries(files)
-}
-
 // Keep the Playground instructions specific to the actions available in the
 // virtual host. The simulator does not run provider hooks.
 const guides: Readonly<Record<string, string>> = {
@@ -410,12 +380,6 @@ const guides: Readonly<Record<string, string>> = {
 const hostGuides: Readonly<Record<string, string>> = {
   "call-12":
     "Trace the voice call from registration to NodeRuntime.runMain. Change the instance ID and typecheck the program.",
-  "deployment-01":
-    "Inspect the separate member and operator policies in server.ts. Download the desk chart alongside the server.",
-  "deployment-02":
-    "Inspect how the Docker host connects the review desk to PostgreSQL. Edit the replica count and typecheck the stack.",
-  "deployment-03":
-    "Trace how externalVault delegates to a private adapter. Download the vault module and its adapter declaration.",
   "engines-02":
     "Inspect how a Cluster runner publishes a document and handles IndexRequested. Edit the SQLite filename and typecheck the host.",
   "engines-03":

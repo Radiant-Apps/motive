@@ -20,5 +20,4 @@ export const load = {
   "versioning-and-migrations": () => import("./versioning-and-migrations.js"),
   understand: () => import("./understand.js"),
   "views-and-rpc": () => import("./views-and-rpc.js"),
-  deployment: () => import("./deployment.js"),
 }
