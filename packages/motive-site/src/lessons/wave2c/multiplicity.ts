@@ -4,8 +4,6 @@ import { Cause, Exit, Option, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, control, Run, type Chart } from "./lab.js"
-import * as named01 from "./charts/named01.js"
-import * as named02 from "./charts/named02.js"
 import * as identity01 from "./charts/identity01.js"
 import * as identity02 from "./charts/identity02.js"
 import * as identity03 from "./charts/identity03.js"
@@ -25,57 +23,6 @@ function roster(members: readonly OccurrenceMember[]) {
 }
 function outstanding(run: Run) {
   return run.frame.activities.filter((member) => member.status === "Running")
-}
-
-function artwork(m: typeof named01 | typeof named02) {
-  return demonstration(
-    m.ArtworkChart,
-    lab(m.ArtworkChart, (run) => {
-      const binding =
-        "Thumbnail" in m
-          ? named02.ArtworkChart.registration(m.bindings)
-          : named01.ArtworkChart.registration(m.bindings)
-      return () => {
-        const at = (name: string) =>
-          run.frame.activities.find((member) => run.frame.program.mounts[member.mount]!.name === name)
-        const hero = at(m.RenderAsset.name)
-        const thumbnail = "Thumbnail" in m ? at(m.Thumbnail.name) : undefined
-        return {
-          rows: [
-            readout("Implementation", "activities." + m.RenderAsset.tag),
-            readout("Hero", Option.getOrThrow(run.frame.at(m.Hero)).file || "Running"),
-            readout("Hero ref", hero?.ref ?? "—"),
-            ...("Thumbnail" in m
-              ? [
-                  readout("Thumbnail", Option.getOrThrow(run.frame.at(m.Preview)).file || "Running"),
-                  readout("Thumbnail ref", thumbnail?.ref ?? "—"),
-                ]
-              : []),
-          ],
-          controls: [
-            control("hero", "Render hero", !!hero, () => run.execute(hero!, binding), "resolve"),
-            control("restartHero", "Restart hero", true, () =>
-              run.accept(run.sim.send(m.RestartHero.make({}))),
-            ),
-            ...("Thumbnail" in m
-              ? [
-                  control(
-                    "thumbnail",
-                    "Render thumbnail",
-                    !!thumbnail,
-                    () => run.execute(thumbnail!, binding),
-                    "resolve",
-                  ),
-                  control("restartThumbnail", "Restart thumbnail", true, () =>
-                    run.accept(run.sim.send(m.RestartThumbnail.make({}))),
-                  ),
-                ]
-              : []),
-          ],
-        }
-      }
-    }),
-  )
 }
 
 function identity(m: typeof identity01 | typeof identity02 | typeof identity03) {
@@ -394,8 +341,6 @@ function views(m: typeof views01 | typeof views02) {
 }
 
 export const multiplicity = {
-  named01: artwork(named01),
-  named02: artwork(named02),
   identity01: identity(identity01),
   identity02: identity(identity02),
   identity03: identity(identity03),

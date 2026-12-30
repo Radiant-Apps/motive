@@ -79,9 +79,11 @@ it("separates membership and running counts, alias diagnostics and retained refs
   expect(prose(id)).toContain(
     "Only mounted member removed after already settling `MemberRemoved`, then `Empty`",
   )
-  expect(prose("multiplicity/named-occurrences")).toMatch(
-    /InvalidOccurrenceName.*compile time.*OccurrenceNameReserved.*runtime/u,
-  )
+  const named = prose("multiplicity/named-occurrences")
+  expect(named).toContain("Activities and child state machines share one namespace")
+  expect(named).toMatch(/ResourceNameReserved.*Pool.tag/u)
+  expect(named).toMatch(/OccurrenceMountsAtMostOnce.*Assembly.*same occurrence object/u)
+  expect(named).toMatch(/OccurrenceNameReserved.*Runtime.*InvalidOccurrenceName.*compile time/u)
   expect(prose("recursive-systems/depth-and-recursion-queries")).toMatch(
     /MemberDefect.*retained member row.*`ref`/u,
   )

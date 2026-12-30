@@ -7401,6 +7401,212 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async namedOccurrences({ ui, chrome }) {
+    const dual = '[data-explorable="dualOccurrenceLab"]'
+    const ready = () =>
+      ui.wait(get(dual + ' [aria-busy="false"]') + " && " + get(dual + " [data-site]") + " !== null")
+    const fire = async (command: string) => {
+      await ui.click(dual + ' [data-command="' + command + '"]')
+      await ready()
+    }
+    const refs = () => ui.evaluate(all(dual + " [data-ref]") + ".map(el => el.textContent)")
+    const disclosure = "#namespaces-and-diagnostics details"
+    const callsInLog = () =>
+      ui.evaluate(all(dual + " .no-call") + ".map(el => el.lastElementChild.textContent)")
+    const assertFits = async () => {
+      assert.equal(
+        await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+        0,
+      )
+      assert.equal(
+        await ui.evaluate(
+          all(".ms-table-scroll, .no-call, .no-actions button") +
+            ".every(el => el.clientWidth <= 768 && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.closest('section').getBoundingClientRect().right + 1)",
+        ),
+        true,
+      )
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        if (theme === "forced") {
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: polarity },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+          assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), true)
+        }
+        await chrome.navigate("/docs/multiplicity/named-occurrences")
+        await ready()
+        await ui.evaluate("document.fonts.ready.then(() => true)")
+        const prefix = "named-" + width + "-" + theme + "-"
+        const picture = async (name: string, selector: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center", behavior:"instant"})')
+          await ui.frames()
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.capture(prefix + name, width, height)
+        }
+        assert.equal(
+          await ui.evaluate(get('[data-lesson="multiplicity/named-occurrences"]') + ".dataset.polarity"),
+          polarity,
+        )
+        assert.equal(
+          await ui.evaluate(
+            get("#two-mounts-one-handler figure") + ".getBoundingClientRect().bottom < innerHeight",
+          ),
+          true,
+        )
+        await assertFits()
+        assert.equal(await ui.evaluate(get(disclosure) + ".open"), false)
+        assert.equal(await ui.evaluate(all(disclosure + " tbody tr") + ".length"), 12)
+        assert.equal(await read(ui, disclosure + " summary"), "Naming and assembly diagnostics · 12 codes")
+        assert.equal(
+          await ui.evaluate(all("#site-identity li code") + '.some(el => el.textContent === "provide")'),
+          true,
+        )
+        if (theme === "forced") {
+          assert.equal(
+            await ui.evaluate(
+              all("article .ms-inline-code") +
+                '.every(el => getComputedStyle(el).borderTopStyle === "solid")',
+            ),
+            true,
+          )
+        }
+        if (width === 390) {
+          assert.equal(
+            await ui.evaluate(
+              "parseFloat(getComputedStyle(" +
+                get(dual + ' [data-command="Fail:Thumbnail"]') +
+                ").paddingInlineStart) >= 8",
+            ),
+            true,
+          )
+        }
+        assert.equal(
+          await ui.evaluate(
+            all(".no-instrument button") + ".every(el => el.offsetHeight >= 24 && el.offsetWidth >= 24)",
+          ),
+          true,
+        )
+        const hero = await ui.rect(dual + ' [data-site="Hero"]')
+        const thumbnail = await ui.rect(dual + ' [data-site="Thumbnail"]')
+        if (width === 1440) assert.equal(hero.top, thumbnail.top)
+        else assert(hero.bottom <= thumbnail.top)
+        await ui.capture(prefix + "full", undefined, undefined, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: await ui.evaluate("document.documentElement.scrollHeight"),
+          scale: 1,
+        })
+        await ui.capture(prefix + "opening", width, height)
+        const before = await refs()
+        assert.deepEqual(before, ["Rendering.Hero · armed #1", "Rendering.Thumbnail · armed #1"])
+        await fire("Fail:Thumbnail")
+        assert.deepEqual(await refs(), before)
+        assert.deepEqual(await callsInLog(), [
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 2",
+        ])
+        assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] [data-attempt]'), "2 / 2")
+        assert.equal(await read(ui, dual + ' [data-site="Hero"] [data-attempt]'), "1 / 3")
+        await fire("Fail:Thumbnail")
+        assert.match(await read(ui, dual), /thumbnailWarning.*thumbnail unavailable/su)
+        assert.equal(await read(ui, dual + " .no-count"), "3 invocations")
+        await picture("warning", width === 390 ? dual + " .no-cards" : dual)
+        await fire("Resolve:Hero")
+        assert.equal(await read(ui, dual + " [data-phase]"), "Ready")
+        await fire("Reset")
+        await fire("Fail:Hero")
+        await fire("Reenter")
+        assert.deepEqual(await refs(), ["Rendering.Hero · armed #2", "Rendering.Thumbnail · armed #2"])
+        assert.deepEqual(await callsInLog(), [
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 1",
+          "armed #1 · attempt 2",
+          "armed #2 · attempt 1",
+          "armed #2 · attempt 1",
+        ])
+        await assertFits()
+        await picture("reentry", dual + " .no-log")
+        assert.equal(await read(ui, dual + ' [data-site="Hero"] [data-attempt]'), "1 / 3")
+        await fire("Resolve:Thumbnail")
+        await fire("Fail:Hero")
+        await fire("Fail:Hero")
+        await fire("Fail:Hero")
+        assert.equal(await read(ui, dual + " [data-phase]"), "Failed")
+        assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] .no-status'), "Done")
+        const calls = "#two-mounts-one-handler > p:last-child"
+        assert.deepEqual(
+          await ui.evaluate(
+            all(calls + " > code.ms-inline-code") +
+              `.filter(el => {
+                const style = getComputedStyle(el)
+                return style.fontStyle === "normal" && style.fontFamily.includes("monospace")
+              }).map(el => el.textContent)`,
+          ),
+          ["invoke(RenderAsset, ...)", "invoke(Thumbnail, ...)"],
+        )
+        await picture("closed", disclosure)
+        await ui.click(disclosure + " summary")
+        await ui.wait(get(disclosure) + ".open")
+        await assertFits()
+        assert.equal(
+          await ui.evaluate(all(disclosure + " tbody tr") + ".filter(el => el.offsetHeight > 0).length"),
+          12,
+        )
+        await picture("open", disclosure + " summary")
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article .ms-inline-code") +
+              `.filter(el => ['RenderAsset.as("RenderAsset")', 'spawn(Child).bind(Child.Slot, Fast)', '.bind(Child.Slot, Fast)', 'mount:<stateId>/<space>/<occurrenceName>'].includes(el.textContent))
+                .filter(el => el.offsetHeight < 2 * parseFloat(getComputedStyle(el).lineHeight))
+                .map(el => el.textContent)`,
+          ),
+          [
+            "spawn(Child).bind(Child.Slot, Fast)",
+            "mount:<stateId>/<space>/<occurrenceName>",
+            'RenderAsset.as("RenderAsset")',
+            ".bind(Child.Slot, Fast)",
+          ],
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            all("#namespaces-and-diagnostics td code") +
+              `.filter(el => ['Pool.as("fast.pool")', '{ ...Hero }', '{ ...Fast }'].includes(el.textContent))
+                .filter(el => el.offsetHeight < 2 * parseFloat(getComputedStyle(el).lineHeight))
+                .map(el => el.textContent)`,
+          ),
+          ['Pool.as("fast.pool")', "{ ...Hero }", "{ ...Fast }"],
+        )
+        await picture("calls", calls)
+        await picture("names", "#namespaces-and-diagnostics tbody tr:nth-child(4)")
+        await picture("diagnostics", "#namespaces-and-diagnostics tbody tr:nth-child(7)")
+        await picture(
+          "bindings",
+          width === 390 ? "#site-identity tbody tr:nth-child(2)" : "#site-identity table",
+        )
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    await ui.evaluate(get(dual + ' [data-command="Reset"]') + ".focus()")
+    await ui.key("Enter")
+    await ready()
+    await ui.key("Tab")
+    assert.equal(await ui.evaluate("document.activeElement.dataset.command"), "Reenter")
+    assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid")
+    assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).transitionDuration"), "0s")
+    return { exceptions: chrome.exceptions }
+  },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'
     const timing = '[data-explorable="entry-timing"]'

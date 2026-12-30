@@ -774,6 +774,10 @@ Statechart.make(Interlocking)`,
     const invalidEditor =
       editor + "\n" + witnesses.map(([owner, rule]) => `rules(${owner}, ({ on }) => [${rule}])`).join("\n")
     write("editor-workspace.ts", invalidEditor)
+    const aliases = files.get("render-aliases.ts")!
+    write("asset-release.ts", files.get("asset-release.ts")! + '\nexport const valid: "Hero" = Hero.name')
+    const names = ["RenderAsset", "", "hero.v2"]
+    write("render-aliases.ts", [aliases, ...names.map((name) => `RenderAsset.as("${name}")`)].join("\n"))
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
     for (const [file, source, needle, pattern] of atomicFailures) {
@@ -781,7 +785,7 @@ Statechart.make(Interlocking)`,
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
     expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(
-      17 + atomicFailures.length + witnesses.length,
+      17 + atomicFailures.length + witnesses.length + names.length,
     )
     for (const [index, [, , diagnostic]] of witnesses.entries()) {
       expectFailure(
@@ -826,6 +830,15 @@ Statechart.make(Interlocking)`,
         row,
         new RegExp("Property '" + key + "' does not exist", "u"),
       )
+    }
+    for (const [i, name] of names.entries()) {
+      const error = expectFailure(
+        invalid.diagnostics,
+        "render-aliases.ts",
+        aliases.split("\n").length + i + 1,
+        /InvalidOccurrenceName/u,
+      )
+      expect(error).toContain(`Problem<"InvalidOccurrenceName", "${name}">`)
     }
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
