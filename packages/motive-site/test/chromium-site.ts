@@ -8069,7 +8069,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
         await chrome.navigate("/docs")
         await chrome.navigate(path)
-        await ui.wait(get("#beat-3") + '.ariaPressed === "true"')
+        await ui.wait(get("#beat-2") + '.ariaPressed === "true"')
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         await ui.frames()
         assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
@@ -8129,6 +8129,26 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(proof) + ")")
           await ui.frames()
         }
+        const unpublished = async (panel: string, index: number) => {
+          await act(panel, "step-" + index, "Inside m" + index)
+          assert.equal(await read(ui, panel + " .rq-observer code"), "seq 1 · Checkout → Editing")
+          assert.equal(await read(ui, panel + " .rq-ids"), "recordedIds = []")
+          assert.equal(await read(ui, panel + " .rq-observer small"), "waiting for commit")
+        }
+        const committed = async (panel: string, ids: string) => {
+          await act(panel, "step-0", "Commit · seq 2")
+          assert.equal(await read(ui, panel + " .rq-observer code"), "seq 2 · Checkout → Submitted")
+          assert.equal(await read(ui, panel + " .rq-ids"), "recordedIds = " + ids)
+          assert.equal(await ui.evaluate(get(panel + " [data-command=submit]") + ".disabled"), true)
+          assert.equal(await ui.evaluate(get(panel + " .rq-observer small") + " === null"), true)
+        }
+        assert.equal(await ui.evaluate(all(queue + " .rq-options") + ".length"), 0)
+        const observer = await ui.rect(queue + " .rq-observer")
+        assert(observer.bottom <= height, JSON.stringify(observer))
+        assert.deepEqual(
+          await ui.evaluate(all(tracks + " .rq-read > code:first-of-type") + ".map(e=>e.textContent)"),
+          ["[]", "[]"],
+        )
         await audit("opening", "article")
         await ui.capture(prefix + "opening", width, height)
         await ui.capture(prefix + "full", undefined, undefined, screenshots, {
@@ -8138,8 +8158,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: await ui.evaluate("document.documentElement.scrollHeight"),
           scale: 1,
         })
+        await act(queue, "submit", "2 microsteps")
+        await unpublished(queue, 1)
+        await unpublished(queue, 2)
+        await committed(queue, '["order-123"]')
+        await act(queue, "reset", "seq 1")
+        assert.equal(await ui.evaluate(get(queue + " [data-command=submit]") + ".disabled"), false)
+        await act(queue, "beat-3", "Queue order")
         await act(queue, "submit", "3 microsteps")
-        await capture("committed", queue)
         const reset = get(queue + " [data-command=reset]")
         await ui.evaluate(reset + ".scrollIntoView({block:'center',behavior:'instant'})")
         await ui.evaluate(reset + ".focus()")
@@ -8155,13 +8181,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           [2, 1],
           [3, 0],
         ] as const) {
-          await act(queue, "step-" + index, "Inside m" + index)
+          await unpublished(queue, index)
           assert.equal(await ui.evaluate(all(queue + " [data-state=waiting]") + ".length"), count)
-          assert.equal(await read(ui, queue + " .rq-ids"), 'recordedIds = ["order-123", "audit:order-123"]')
           await capture("m" + index, queue)
         }
+        await committed(queue, '["order-123", "audit:order-123"]')
+        await capture("committed", queue)
         await act(queue, "audit", 'recordedIds = ["audit:order-123", "order-123"]')
-        assert.match(await read(ui, queue + " .rq-line[data-change]"), /"audit:"/u)
+        assert.match(await read(ui, queue + " .rq-source code"), /orderId: "audit:" .*?\.raise\(/u)
         await capture("reversed", queue)
         await act(queue, "guarded", "guard false")
         assert.equal(await read(ui, queue + " .rq-ids"), 'recordedIds = ["order-123"]')
@@ -8174,23 +8201,35 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all(queue + " .rq-source strong") + ".length"), 1)
         await capture("departed", queue)
         await act(queue, "beat-1", "RecordSubmission")
-        await act(queue, "submit", "Caller disconnected here")
+        await act(queue, "submit", "Half-finished commit")
+        assert.match(await read(ui, queue + " .rq-observer .rq-warn"), /disconnects/u)
         await capture("disconnected", queue)
         await act(queue, "record", "seq 3")
+        await act(queue, "step-1", "Inside m1")
+        assert.equal(await read(ui, queue + " .rq-observer code"), "seq 2 · Checkout → Submitted")
+        assert.equal(await read(ui, queue + " .rq-ids"), "recordedIds = []")
+        await act(queue, "step-0", "Commit · seq 3")
+        assert.equal(await read(ui, queue + " .rq-ids"), 'recordedIds = ["order-123"]')
+        assert.equal(await ui.evaluate(all(queue + " .rq-warn") + ".length"), 0)
         await capture("second-send", queue)
         await act(queue, "beat-2", "Try external")
         await act(queue, "submit", "2 microsteps")
         await act(queue, "probe", "EventTagMustBelongToChartAlphabet")
         await capture("rejected", queue)
         await act(priority, "submit", "3 microsteps")
-        await act(priority, "step-2", "Queue waits")
+        await unpublished(priority, 1)
+        await unpublished(priority, 2)
+        assert.match(await read(ui, priority + " .rq-flow"), /Queue waits for always/u)
         await capture("always", priority)
+        await unpublished(priority, 3)
+        await committed(priority, '["order-123"]')
         await act(priority, "Validating", "Validating inactive")
         await capture("missed", priority)
         await act(priority, "loop", "MicrostepLimitExceeded")
         assert.equal(await read(ui, priority + " .rq-observer code"), "seq 1 · Checkout → Editing")
         await capture("rollback", priority)
         await act(tracks, "submit", "Ran · microstep 2")
+        assert.equal(await read(ui, tracks + " .rq-read code"), "RecordSubmission · drained in m2")
         await capture("local", tracks)
         await act(tracks, "emit", "Not triggered")
         assert.match(await read(ui, tracks + " .rq-inside"), /"statePath": "Editing"/u)
@@ -8198,6 +8237,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("outbound", tracks)
         await ui.evaluate(all("article .ms-source-fold") + ".forEach(e=>e.open=true)")
         await audit("expanded", "article")
+        if (width === 1440)
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article .ms-source-fold .ms-code-line") +
+                ".filter(e=>e.clientHeight>1.5*parseFloat(getComputedStyle(e).lineHeight)).map(e=>e.textContent)",
+            ),
+            [],
+          )
         for (const section of [
           "#fifo-queue",
           "#private-events",

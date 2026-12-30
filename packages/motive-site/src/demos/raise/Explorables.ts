@@ -10,13 +10,17 @@ import { styles } from "./styles.js"
 type UI = SiteView<string>
 const modes = ["Two public sends", "Single .raise()", "Chained FIFO raises"]
 const anchors = modes.map((_, i) => "beat-" + (i + 1))
-const fifo: Variant = { mode: "fifo", reverse: false, listener: "active" }
-const variants: readonly Variant[] = [{ mode: "public" }, { mode: "single" }, fifo]
+const single: Variant = { mode: "single" }
+const variants: readonly Variant[] = [
+  { mode: "public" },
+  single,
+  { mode: "fifo", reverse: false, listener: "active" },
+]
 
 class Session {
   readonly machine: ReturnType<typeof checkout>
   result?: CheckoutRun
-  probe = ""
+  probe?: CheckoutRun["error"]
   focus = 0
   constructor(readonly variant: Variant) {
     this.machine = checkout(variant)
@@ -30,12 +34,13 @@ class Session {
       return this
     }
     if (command === "probe") {
-      this.probe = this.machine.record(this.result?.run).error?.message ?? ""
+      this.focus = 0
+      this.probe = this.machine.record(this.result?.run).error
       return this
     }
     if (command === "submit" || command === "record") {
       this.focus = 0
-      this.probe = ""
+      this.probe = undefined
       this.result =
         command === "record" && this.result ? this.machine.record(this.result.run) : this.machine.submit()
       return this
@@ -163,28 +168,34 @@ function sendBar(h: UI, s: Session, split: boolean) {
   return h.div
     .class("rq-send")
     .children(
-      button(h, "submit", "Submit order-123"),
+      button(h, "submit", "Submit order-123", undefined, !!s.result?.decision),
       v.mode === "public" && button(h, "record", "RecordSubmission", undefined, !waiting),
-      v.mode === "single" && !split && button(h, "probe", "Try external RecordSubmission"),
       button(h, "reset", "Reset"),
+      v.mode === "single" && !split && button(h, "probe", "Try external RecordSubmission"),
       !split &&
         h.div.children(
           h.code("accepts: " + s.machine.accepts.join(", ")),
           h.small.class("rq-ok").children("✓ Statechart.make: OK"),
         ),
-      waiting && h.strong.class("rq-warn").children("Caller disconnected here"),
     )
 }
 
 const ids = (values: readonly string[]) => JSON.stringify(values).replaceAll('","', '", "')
 function observer(h: UI, s: Session) {
-  const snapshot = s.result?.snapshot ?? s.machine.initial
+  const snapshot = (s.focus ? s.result?.before : s.result?.snapshot) ?? s.machine.initial
+  const incomplete =
+    s.variant.mode === "public" && snapshot.active.includes("Submitted") && !snapshot.ids.length
   return h.div
     .class("rq-observer")
     .children(
       h.strong("External observer"),
+      s.focus !== 0 && h.small("waiting for commit"),
       h.code("seq " + snapshot.seq + " · " + snapshot.active.join(" → ")),
       h.code.class("rq-ids").children("recordedIds = " + ids(snapshot.ids)),
+      incomplete &&
+        h.strong
+          .class("rq-warn")
+          .children("Half-finished commit. If the caller disconnects now, recordedIds stays empty."),
     )
 }
 
@@ -199,7 +210,7 @@ function frame(h: UI, s: Session) {
       h.div
         .class("rq-title")
         .children(
-          h.strong("Commit · seq " + snapshot.seq),
+          h.strong(row ? "Before commit" : "Commit · seq " + snapshot.seq),
           h.span(
             d.step.outcome +
               " · " +
@@ -285,11 +296,12 @@ function frame(h: UI, s: Session) {
             h.span("Microstep " + (context.limit + 1) + " aborted. No commit."),
         ),
     observer(h, s),
-    s.probe &&
+    !row &&
+      s.probe &&
       h.div
         .class("rq-error")
         .children(
-          h.strong(breakIdentifier(h, s.probe, true)),
+          h.strong(breakIdentifier(h, s.probe._tag, true), " ", h.span("(" + s.probe.detail + ")")),
           h.span("Rejected before selection · seq " + snapshot.seq),
         ),
   )
@@ -297,28 +309,29 @@ function frame(h: UI, s: Session) {
 
 function splitView(h: UI, s: Session) {
   const d = s.result?.decision
-  if (!d) return observer(h, s)
-  const matched = d.rows.find((r) => r.write)
+  const matched = d?.rows.find((r) => r.write)
   return h.div
     .class("rq-inside")
     .children(
       h.div
         .class("rq-read")
         .children(
-          h.strong("Internal FIFO queue"),
-          h.code("[" + d.slots.map(() => "RecordSubmission").join(", ") + "]"),
+          h.strong(matched ? "Internal FIFO queue (drained)" : "Internal FIFO queue"),
+          h.code(matched ? "RecordSubmission · drained in m" + matched.index : "[]"),
           h.strong("Local Submitted listener"),
           h.span(
             matched
               ? "Ran · microstep " + matched.index
-              : "Not triggered · " + d.step.microsteps + " microstep",
+              : d
+                ? "Not triggered · " + d.step.microsteps + " microstep"
+                : "Awaiting Submit",
           ),
           h.strong("Checkout.recordedIds"),
-          h.code(ids(s.result!.snapshot.ids)),
+          h.code(ids((s.result?.snapshot ?? s.machine.initial).ids)),
         ),
       h.div
         .class("rq-read")
-        .children(h.strong("Outbound decision.plan"), h.code(JSON.stringify(d.step.plan, null, 2))),
+        .children(h.strong("Outbound decision.plan"), h.code(JSON.stringify(d?.step.plan ?? [], null, 2))),
     )
 }
 
@@ -367,7 +380,7 @@ export const queue: Explorable = {
     "Compare public sends with one or two internal raises.",
     () => {
       const hash = typeof window === "undefined" ? "" : window.location.hash.slice(1)
-      return variants[anchors.indexOf(hash)] ?? fifo
+      return variants[anchors.indexOf(hash)] ?? single
     },
   ),
   anchors,

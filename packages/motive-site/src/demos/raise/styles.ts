@@ -17,6 +17,7 @@ export const styles = `
   #internal-delivery th:nth-child(2) { width: 23%; }
   #diagnostics th:first-child { width: 25%; }
   #diagnostics th:nth-child(2) { width: 18%; }
+  .ms-prose :is(figure,.ms-source-fold) { max-inline-size: 100%; }
   .ms-prose .ms-source-fold summary { min-block-size: 42px; overflow-wrap: anywhere; }
   .ms-prose figure:has(+ .ms-source-fold) { margin-block-end: 0; }
   .ms-prose figure + .ms-source-fold { margin-block-start: 4px; }
@@ -63,7 +64,7 @@ export const styles = `
   .rq-options button,.rq-rail button { font-size: 13px; padding: 7px 10px; min-block-size: 36px; }
   .rq-send > div { margin-inline-start: auto; display: grid; justify-items: end; }
   .rq-lab .rq-ok { color: var(--ms-ok); }
-  .rq-warn { padding: 5px 9px; border-inline-start: 3px solid; }
+  .rq-warn { margin-block-start: 6px; padding: 5px 9px; border-inline-start: 3px solid; }
   .rq-lab .rq-warn,.rq-slot[data-state=skipped] { color: var(--ms-warn); background: var(--ms-warn-soft); }
   .rq-frame { margin: 0 var(--pad) var(--pad); border: 1px solid var(--ms-border); border-radius: var(--ms-inner); }
   .rq-title { justify-content: space-between; padding-block-end: 0; }
@@ -84,6 +85,7 @@ export const styles = `
   .rq-inside + .rq-observer { border-block-start: 3px double var(--ms-accent); border-start-start-radius: 0; border-start-end-radius: 0; }
   .rq-observer .rq-ids { flex-basis: 100%; color: var(--ms-accent); font-weight: 620; }
   .rq-error { color: var(--ms-error); background: var(--ms-error-soft); display: grid; gap: 3px; }
+  .rq-error strong > span { display: inline-block; max-inline-size: 100%; }
   .rq-source { display: grid; gap: 14px; background: var(--ms-code-bg); border-block-start: var(--rule); border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
   .rq-source strong { display: block; color: var(--ms-ink-muted); font-size: 13px; margin-block-end: 4px; }
   .rq-source .ms-source { display: block; }
@@ -114,7 +116,7 @@ export const styles = `
     }
     .rq-lab button[aria-pressed=true] { outline: 1px solid ButtonText; outline-offset: -4px; }
     .rq-lab button[aria-pressed=true]:focus-visible { box-shadow: inset 0 0 0 2px ButtonFace, inset 0 0 0 3px ButtonText; }
-    .rq-lab button[data-command=submit] { outline: 1px solid ButtonText; }
+    .rq-lab button[data-command=submit]:enabled { outline: 1px solid ButtonText; }
     .rq-lab button:focus-visible { outline: 3px solid CanvasText; outline-offset: 3px; }
     .rq-frame,.rq-slot,.rq-error,.rq-inside + .rq-observer,.rq-line[data-change] { border-color: CanvasText; }
     .rq-slot[data-state=skipped],.rq-error { border: 2px dashed CanvasText; }

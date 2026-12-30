@@ -36,7 +36,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Picture a checkout state machine with two child states, `Editing` and `Submitted`, sitting under a `Checkout` parent that holds `recordedIds`. When a customer submits an order, `Editing` moves to `Submitted` and `Submitted` appends the order ID to `recordedIds`.",
+          text: "`Submit` moves the checkout state machine from `Editing` to `Submitted`. A single `.raise()` lets `Submitted` record the order ID on its parent, `Checkout`, before commit.",
         },
         queue,
         {
@@ -55,46 +55,18 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When an external command arrives, Motive runs a single synchronous fold (`Fold`) until the state machine reaches rest. Inside that fold lives a private FIFO queue shared by `.raise(...)` actions and non-root state completions (`State.done(...)`, `State.error(...)`).",
+          text: "Motive processes a command in one synchronous fold (`Fold`), with a private first-in, first-out queue shared by `.raise(...)` and non-root state completions (`State.done(...)`, `State.error(...)`). Each queued event runs against the states active at delivery, so later listeners can read earlier writes before the fold commits.",
         },
-        { _tag: "Paragraph", text: "Here is what happens when `Editing` runs these two actions." },
         {
           _tag: "Code",
           language: "ts",
           filename: "raise-fifo.ts",
           expand: false,
           code: fifoProgram,
-          excerpt: excerpt(fifoProgram, "export class Editing", "export class Submitted"),
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Microstep 1 handles `Submit`.",
-              detail:
-                'Motive exits `Editing`, runs the transition actions in written order, enters `Submitted`, and clears `Editing`\'s data. The two `.raise(...)` calls append `RecordSubmission.make({ orderId: "order-123" })` and `RecordSubmission.make({ orderId: "audit:order-123" })` to the back of the internal queue. Nothing has been committed yet.',
-            },
-            {
-              lead: "Microstep 2 pops the head of the queue.",
-              detail:
-                'The active configuration is now `[Checkout, Submitted]`. `Submitted` has an enabled `on(RecordSubmission)` rule, so it runs and writes `["order-123"]` to `Checkout.recordedIds` inside the fold. That intermediate value is real inside the fold (later microsteps read it), and invisible outside it.',
-            },
-            {
-              lead: "Microstep 3 pops the next item.",
-              detail:
-                '`Submitted` handles `RecordSubmission.make({ orderId: "audit:order-123" })` and writes `["order-123", "audit:order-123"]`.',
-            },
-            {
-              lead: "The queue is empty, so Motive commits once.",
-              detail:
-                '`seq` advances by 1 (from 1 to 2), the committed snapshot carries `["order-123", "audit:order-123"]`, and any `changes` subscribers see only that final settled snapshot.',
-            },
-          ],
         },
         {
           _tag: "Paragraph",
-          text: "If you chain `.raise(...)` across phases in the same microstep, the queue order follows exact microstep execution order. `exit()` raises enqueue first, then winning transition raises in written order, then `entry()` raises as target states enter from parent to child.",
+          text: "Within a microstep, `exit()` raises enqueue first, then the winning transition’s raises in written order, then `entry()` raises as states enter from parent to child.",
         },
         {
           _tag: "Paragraph",
@@ -108,7 +80,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Notice what changed in `Statechart.make` once `RecordSubmission` moved onto `.raise(...)`.",
+          text: "Only `Submit` needs to be public. Leave `RecordSubmission` out of `accepts` to keep it private.",
         },
         {
           _tag: "Code",
@@ -117,10 +89,6 @@ const { lesson } = defineLesson({
           expand: false,
           code: program({ mode: "single" }),
           excerpt: "export const CheckoutChart = Statechart.make(Checkout, { accepts: Submit })",
-        },
-        {
-          _tag: "Paragraph",
-          text: "`RecordSubmission` is no longer in `accepts`. That is deliberate, and it is one of the best reasons to use `.raise(...)` instead of exposing internal coordination events on the public API.",
         },
         {
           _tag: "Paragraph",
@@ -168,7 +136,11 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The same thing happens if a listener *is* active, its `.when(...)` guard returns `false`, and no ancestor has an enabled fallback. And watch out for `exit().raise(...)` in particular. An exit action runs while the state is leaving, and the raised event does not pop until after the transition finishes entering the new states. Unless it re-enters before delivery, a departing state will never hear its own `exit().raise(...)`, and guards on the next microstep see that departed state as inactive.",
+          text: "If a `.when(...)` guard returns `false`, a later rule on the same state can still handle the event. So can a listener on an ancestor or in another active region. Motive skips the raise only if **no enabled listener accepts it**.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "An `exit().raise(...)` queues its event before the new states enter, but delivery waits until after entry. The departing state can hear its own raise only if it re-enters before delivery.",
         },
       ],
     },
@@ -201,7 +173,6 @@ const { lesson } = defineLesson({
           text: "Flip that around and put `on(RecordSubmission)` on `Validating` instead. Now `always(Submitted)` leaves `Validating` before `RecordSubmission` is ever popped, so the raise drops silently. If a handled raise enters another transient state with an `always` rule, that new `always` chain also drains completely before the *next* queued raise gets its turn.",
         },
         priority,
-        { _tag: "Paragraph", text: "Two edge cases in the drain loop are worth knowing upfront." },
         {
           _tag: "List",
           ordered: false,
@@ -252,7 +223,7 @@ const { lesson } = defineLesson({
     },
     {
       id: "internal-delivery",
-      heading: "Choosing between .raise(), .update(), public commands, and .emit()",
+      heading: "Choosing the right follow-up tool",
       blocks: [
         {
           _tag: "Paragraph",
@@ -321,7 +292,7 @@ const { lesson } = defineLesson({
             {
               lead: "`.emit(E, p)` leaves the state machine.",
               detail:
-                'It appends an `{ _tag: "Emit", address, event, origin }` intent to `decision.plan` for post-commit at-least-once delivery (with an `idempotencyKey`) to external bindings or a parent subscribed with `on(Child.emits.E)`. Even if a state inside the same state machine declares `on(E)`, `.emit(E)` will never trigger that local listener.',
+                "It appends an `Emit` intent to `decision.plan` for delivery after commit. External emit handlers receive an `idempotencyKey` for at-least-once delivery. A parent subscribed with `on(Child.emits.E)` receives the event payload through numbered `ChildEmit` deliveries. The emitting state machine’s own `on(E)` listeners never run for that emission.",
             },
           ],
         },

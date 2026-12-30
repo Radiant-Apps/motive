@@ -1,4 +1,3 @@
-import { sources } from "../../lessons/wave2b/sources.js"
 import { listenerOf, type Variant } from "./model.js"
 
 export function submission(v: Variant) {
@@ -6,7 +5,9 @@ export function submission(v: Variant) {
   if (v.mode === "public") return submit
   const action = v.mode === "emit" ? "emit" : "raise"
   const primary = "  ." + action + "(RecordSubmission, ({ event }) => ({ orderId: event.orderId }))"
-  const audit = '  .raise(RecordSubmission, ({ event }) => ({ orderId: "audit:" + event.orderId }))'
+  const audit = `  .raise(RecordSubmission, ({ event }) => ({
+    orderId: "audit:" + event.orderId,
+  }))`
   if (v.mode !== "fifo") return [submit, primary].join("\n")
   return [submit, ...(v.reverse ? [audit, primary] : [primary, audit])].join("\n")
 }
@@ -31,7 +32,29 @@ export function listener(v: Variant) {
 
 // Use the same rule excerpts for the live diff and the compilable listings.
 export function program(v: Variant) {
-  const prelude = sources.raise03.split("export class Editing")[0]!.trimEnd()
+  const priority = v.mode === "priority"
+  const prelude = `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Submit = Schema.TaggedStruct("Submit", {
+  orderId: Schema.String,
+})
+export const RecordSubmission = Schema.TaggedStruct("RecordSubmission", {
+  orderId: Schema.String,
+})
+
+const rules = Rules.of<typeof Checkout>()
+
+export class Checkout extends State.Compound<Checkout>()("Checkout", {
+  recordedIds: Schema.Array(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+}) {
+  static states = States.make(() => [
+    Editing,
+${priority ? "    Validating,\n" : ""}    Submitted,
+  ])
+}`
   function state(name: string, edge?: string) {
     const rules = edge ? [edge] : []
     if (name === listenerOf(v)) rules.push(listener(v))
@@ -46,10 +69,9 @@ ${rules.map((rule) => rule.replace(/^/gmu, "    ") + ",").join("\n")}
 }`
     )
   }
-  const priority = v.mode === "priority"
   const accepts = v.mode === "public" ? "[Submit, RecordSubmission]" : "Submit"
   return [
-    priority ? prelude.replace("[Editing, Submitted]", "[Editing, Validating, Submitted]") : prelude,
+    prelude,
     state("Editing", submission(v)),
     ...(priority ? [state("Validating", "always(Submitted)")] : []),
     state("Submitted"),
