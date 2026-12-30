@@ -216,7 +216,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Export each schema once. Rules, `accepts` and `.raise(...)` must share the same object. Two listeners that claim the same address with separate schemas cause `EventAddressConflict`, even if every field matches.",
+          text: "Export each schema once. Rules, `accepts`, and `.raise(...)` must share the same object. Two listeners that claim the same address with separate schemas cause `EventAddressConflict`, even if every field matches.",
         },
         {
           _tag: "Paragraph",
@@ -248,57 +248,13 @@ const { lesson } = defineLesson({
             {
               lead: "Schema decode & transforms.",
               detail:
-                "Motive removes any namespace prefix and decodes the fields with the registered schema and services. Even in `Draft`, a negative payout fails here. A valid payout gives the rule a trimmed `memo`, a `DateTime.Utc` for `releaseAt` and the method `event.isLarge()`.",
+                "Motive removes any namespace prefix and decodes the fields with the registered schema and services. Even in `Draft`, a negative payout fails here. A valid payout gives the rule a trimmed `memo`, a `DateTime.Utc` for `releaseAt`, and the method `event.isLarge()`.",
             },
             {
               lead: "Receipt check, rule selection & commit.",
               detail:
-                "For a keyed command, the engine checks the key and looks for a receipt. A replay skips the rules. For a fresh command, it evaluates the active rules and guards. If none match, `Refused` leaves the sequence, timeline and observers unchanged.",
+                "For a keyed command, the engine checks the key and looks for a receipt. A replay skips the rules. For a fresh command, it evaluates the active rules and guards. If none match, `Refused` leaves the sequence, timeline, and observers unchanged.",
             },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "For `AuthorizePayout`, the primary key is `requestId`. In memory, a different `messageId` fails with `MalformedEvent` (`field: PrimaryKey.symbol`). An oversized key gives `KeyTooLong`. Reusing a retained key at the same address with a different canonical wire payload gives `Conflict`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "On Cluster, if the derived key has changed, the engine checks for a receipt under the submitted key before rejecting the mismatch. It can replay the receipt or return `Conflict` or `ReceiptExpired`.",
-        },
-        {
-          _tag: "Table",
-          headers: ["Result", "Where it stops", "`seq` changes?", "What it means"],
-          rows: [
-            [
-              "`EventTagMustBelongToChartAlphabet`",
-              "Alphabet lookup",
-              "No",
-              "`_tag` is unknown, private, or missing its namespace prefix. Decoder did not run.",
-            ],
-            [
-              "`MalformedEvent`",
-              "Envelope, decode or identity check",
-              "No",
-              "Bad envelope, invalid fields or a key mismatch. Decode errors name the address and, when known, the declared field path. They omit the rejected value, schema message and dynamic record keys.",
-            ],
-            [
-              "`Refused` (or `Unhandled` in `Simulator`, `EventRefused` in `View`)",
-              "Rule selection",
-              "No",
-              "Valid, admitted command, but no active rule matched or all guards declined.",
-            ],
-            [
-              "`Handled` (fresh send)",
-              "Commit",
-              "Yes (`+1`)",
-              "At least one rule ran and the engine committed a step.",
-            ],
-            [
-              "`Handled` (replay)",
-              "Receipt lookup",
-              "No",
-              "Repeating the same keyed command returns its original receipt while available. No rule runs again.",
-            ],
           ],
         },
         {
@@ -313,6 +269,50 @@ const { lesson } = defineLesson({
           text: "Send **Authorize payout** in `Draft`. Then **Submit for review** and send the same payout again. Compare the decoded fields and the outcome.",
         },
         admissionLab,
+        {
+          _tag: "Table",
+          headers: ["Result", "Where it stops", "`seq` changes?", "What it means"],
+          rows: [
+            [
+              "`EventTagMustBelongToChartAlphabet`",
+              "Alphabet lookup",
+              "No",
+              "`_tag` is unknown, private, or missing its namespace prefix. Decoder did not run.",
+            ],
+            [
+              "`MalformedEvent`",
+              "Envelope, decode, or identity check",
+              "No",
+              "Bad envelope, invalid fields, or a key mismatch. Decode errors name the address and, when known, the declared field path. They omit the rejected value, the schema’s error message, and record keys supplied by the sender.",
+            ],
+            [
+              "`Refused` (or `Unhandled` in `Simulator`, `EventRefused` in `View`)",
+              "Rule selection",
+              "No",
+              "Valid, admitted command, but no active rule matched or all guards declined.",
+            ],
+            [
+              "`Handled` (fresh send)",
+              "Commit",
+              "Yes (`+1`)",
+              "At least one rule ran and the engine committed a step. The simulator records `Step` in its trace.",
+            ],
+            [
+              "`Handled` (replay)",
+              "Receipt lookup",
+              "No",
+              "Repeating the same keyed command returns its original receipt while available. No rule runs again.",
+            ],
+          ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "For `AuthorizePayout`, the primary key is `requestId`. In memory, a different `messageId` fails with `MalformedEvent` (`field: PrimaryKey.symbol`). An oversized key gives `KeyTooLong`. Reusing a retained key at the same address with a different canonical wire payload gives `Conflict`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "On Cluster, if the derived key has changed, the engine checks for a receipt under the submitted key before rejecting the mismatch. It can replay the receipt or return `Conflict` or `ReceiptExpired`.",
+        },
       ],
     },
     {
@@ -337,7 +337,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "`accepts` flattens nested arrays, namespaces and unions with visible members, skipping `Schema.Never`. List each address once, using the listener’s schema. Motive also checks that each accepted event, private raise and Activity `sends` entry has a listener somewhere in the chart.",
+          text: "`accepts` flattens nested arrays, namespaces, and unions. A union must expose its schemas through `members` or `cases`. `Schema.Never` adds no events. List each address once, using the listener’s schema. Motive also checks that each accepted event, private raise, and Activity `sends` entry has a listener somewhere in the chart.",
         },
       ],
     },
@@ -354,10 +354,10 @@ const { lesson } = defineLesson({
           headers: ["Prefix", "Reserved for"],
           rows: [
             ["`motive.`", "Internal runtime signals"],
-            ["`done.`", "State, Activity, Timer and child completion"],
-            ["`error.`", "Typed state, Activity and child failures"],
-            ["`defect.`", "Activity and child defects, including `State.defect(scope)`."],
-            ["`retrying.`", "Retries. `Retrying` is a status only."],
+            ["`done.`", "State, Activity, Timer, and child completion"],
+            ["`error.`", "Typed state, Activity, and child failures"],
+            ["`defect.`", "Activity and child defects, including `State.defect(scope)`"],
+            ["`retrying.`", "Retries (`Retrying` is a status only)"],
             ["`memberadded.`", "Dynamic family member creation"],
             ["`memberremoved.`", "Dynamic family member removal"],
             ["`memberdone.`", "Individual family member completion"],
@@ -365,7 +365,7 @@ const { lesson } = defineLesson({
             ["`memberdefect.`", "Individual family member defect"],
             ["`empty.`", "Mounted member count drops to zero"],
             ["`settled.`", "Unsettled member count drops to zero"],
-            ["`emit.`", "Subscribed child emissions, such as `Child.emits.Progress`."],
+            ["`emit.`", "Subscribed child emissions, such as `Child.emits.Progress`"],
           ],
         },
         {

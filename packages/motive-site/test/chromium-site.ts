@@ -6896,7 +6896,13 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
           (await ui.rect(row + " td:last-child")).top,
         )
       }
-      const audits = [await activeAudit(ui, "article")]
+      const callout = "#decoded-values .ms-callout"
+      assert((await ui.rect(callout)).bottom <= (await ui.rect(admission)).top)
+      assert((await ui.rect(admission)).bottom <= (await ui.rect("#decoded-values table")).top)
+      const audits = [await activeAudit(ui, "article"), await activeAudit(ui, callout, false)]
+      if (theme === "forced") {
+        assert.equal(await ui.evaluate("getComputedStyle(" + get(callout) + ").borderStyle"), "solid")
+      }
       const focus: number[] = []
       await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
       await ui.frames()
@@ -6904,6 +6910,11 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
       if (width === 1440) assert((await ui.rect("#defining-events figure")).bottom <= height)
       async function capture(lab: string, state: string) {
         audits.push(await activeAudit(ui, lab))
+        if (theme === "forced" && state !== "editor") {
+          const badge = "getComputedStyle(" + get(lab + " .ev-outcome") + ")"
+          assert.equal(await ui.evaluate(badge + ".borderWidth"), "1px")
+          assert.equal(await ui.evaluate(badge + ".borderStyle"), "solid")
+        }
         assert.deepEqual(
           await ui.evaluate(
             all(lab + " *") +
@@ -6948,7 +6959,7 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
         await ui.evaluate(get(to) + ".focus({preventScroll:true})")
       }
       const send = async (id: string, expected: string[]) => {
-        if (id !== "edit") await press(ui, control(admission, id))
+        if (id !== "current") await press(ui, control(admission, id))
         await press(ui, control(admission, "send"))
         await ui.soon(async () =>
           assert.deepEqual(
@@ -6958,11 +6969,20 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
         )
       }
       await tabTo(control(admission, "private"), admission + " textarea")
+      if (theme === "forced") {
+        const editor = "getComputedStyle(document.activeElement)"
+        assert.equal(await ui.evaluate(editor + ".outlineOffset"), "2px")
+        assert.equal(await ui.evaluate(editor + ".borderWidth"), "3px")
+      }
       await capture(admission, "editor")
+      await send("current", ["Pass", "Pass", "Pass", "Refused"])
+      assert.match(await read(ui, admission + ' [data-stage="3"]'), /DateTime.Utc.*2026-05-01/u)
+      assert.match(await read(ui, admission), /No rule handles AuthorizePayout while in Draft/u)
+      await capture(admission, "refused")
       await ui.evaluate(get(admission + " textarea") + ".select()")
       await ui.send("Input.insertText", { text: "{" })
       await ui.wait(get(admission + " textarea") + '.getAttribute("aria-invalid")==="true"')
-      await send("edit", ["Fail", "Skipped", "Skipped", "Skipped"])
+      await send("current", ["Fail", "Skipped", "Skipped", "Skipped"])
       await send("missing", ["Fail", "Skipped", "Skipped", "Skipped"])
       await capture(admission, "stage1-missing-tag")
       await send("private", ["Pass", "Fail", "Skipped", "Skipped"])
@@ -6971,10 +6991,6 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
       assert.match(await read(ui, admission), /field: amountCents/u)
       assert.equal((await read(ui, admission)).match(/MalformedEvent/gu)?.length, 1)
       await capture(admission, "malformed")
-      await send("payout", ["Pass", "Pass", "Pass", "Refused"])
-      assert.match(await read(ui, admission), /DateTime.Utc.*2026-05-01/u)
-      assert.match(await read(ui, admission), /No rule handles AuthorizePayout while in Draft/u)
-      await capture(admission, "refused")
       await send("submit", ["Pass", "Pass", "Pass", "Handled"])
       assert.match(await read(ui, admission), /maya@acme.co/u)
       await send("payout", ["Pass", "Pass", "Pass", "Handled"])
@@ -6984,13 +7000,13 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
         /flaggedLarge: true.*auditCount: 0 → 1/su,
       )
       await capture(admission, "scheduled")
-      await send("edit", ["Pass", "Pass", "Pass", "Receipt"])
+      await send("current", ["Pass", "Pass", "Pass", "Receipt"])
       assert.match(await read(ui, admission), /original receipt/u)
       await ui.evaluate(get(admission + " textarea") + ".select()")
       await ui.send("Input.insertText", {
         text: await ui.evaluate(get(admission + " textarea") + '.value.replace("125000","125001")'),
       })
-      await send("edit", ["Pass", "Pass", "Pass", "Fail"])
+      await send("current", ["Pass", "Pass", "Pass", "Fail"])
       assert.match(await read(ui, admission), /Conflict.*different payload/su)
       await capture(admission, "conflict")
       await press(ui, control(admission, "reset"))
@@ -7009,6 +7025,7 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
         assert.match(await read(ui, routing + " .ev-regions"), /Pending.*Cleared by SAM/su)
         await press(ui, control(routing, "finance"))
         assert.match(await read(ui, routing + " .ev-regions"), /Cleared by ADA.*Cleared by SAM/su)
+        assert.equal(await read(ui, routing + " .ev-outcome"), mode === "wire" ? "Handled" : "Step")
         await capture(routing, mode + "-cleared")
         await press(ui, control(routing, "reset"))
         assert.match(await read(ui, routing + " .ev-regions"), /Pending.*Pending/su)

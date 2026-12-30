@@ -12,12 +12,12 @@ const payout = {
   releaseAt: "2026-05-01T14:00:00Z",
 }
 export const presets = [
+  { id: "payout", label: "Authorize payout", raw: payout },
   {
     id: "submit",
     label: "Submit for review",
     raw: { _tag: "SubmitForReview", submittedBy: "  maya@acme.co  " },
   },
-  { id: "payout", label: "Authorize payout", raw: payout },
   { id: "missing", label: "Missing _tag", raw: { submittedBy: "maya@acme.co" } },
   { id: "unknown", label: "Unknown tag", raw: { _tag: "ForcePay" } },
   {

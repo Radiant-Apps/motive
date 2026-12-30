@@ -13,7 +13,7 @@ function invoice() {
   onTestFinished(session.close)
   return session
 }
-const [submit, payout, missing, unknown, bad, spoof] = presets
+const [payout, submit, missing, unknown, bad, spoof] = presets
 const json = JSON.stringify
 
 it("publishes the live invoice and namespace declarations as independent modules", () => {

@@ -102,9 +102,9 @@ export const styles = `
   .ev-pair strong, .ev-lab dt { color: var(--ms-ink-muted); font-size: 13px; }
   .ev-mode {
     margin: 0 var(--pad) 14px; padding: 3px; gap: 2px; inline-size: fit-content;
-    border-radius: var(--ms-radius); background: var(--ms-well); border: 1px solid var(--ms-border);
+    border-radius: var(--ms-radius); background: var(--ms-well);
   }
-  .ev-mode button { flex: 1 0 auto; border-color: var(--ms-border); background: transparent; }
+  .ev-mode button { flex: 1 0 auto; border-color: transparent; background: transparent; }
   .ev-mode button:focus-visible { outline-offset: -4px; }
   .ev-mode button[aria-pressed=true] { background: var(--ms-surface-raised); box-shadow: var(--ms-shadow); }
   .ev-actions { flex-wrap: wrap; padding: 0 var(--pad) 14px; }
@@ -117,7 +117,8 @@ export const styles = `
   .ev-call, .ev-trace, .ev-regions > div { display: grid; gap: 8px; padding: 14px var(--pad); }
   .ev-call, .ev-trace { border-block-end: 1px solid var(--ms-hairline); }
   .ev-regions > div + div { border-inline-start: 1px solid var(--ms-hairline); }
-  .ev-regions dd { font-size: 15px; font-weight: 650; }
+  .ev-regions dd { font-size: 15px; color: var(--ms-ink-muted); }
+  .ev-regions .ev-cleared { color: var(--ms-ok); font-weight: 650; }
   @container events (width < 660px) {
     .ev-compose, .ev-stages { grid-template-columns: 1fr; }
     .ev-fields > div { grid-template-columns: 1fr auto; }
@@ -141,11 +142,18 @@ export const styles = `
     .ev-regions dd { font-size: 13px; }
   }
   @media (forced-colors: active) {
+    .ms-prose .ms-callout { background: Canvas; border: 1px solid CanvasText; }
+    .ms-prose .ms-callout > strong { color: CanvasText; }
+    .ev-outcome { border: 1px solid CanvasText; }
     .ev-lab { --ms-accent: CanvasText; --ms-ok: CanvasText; --ms-error: CanvasText; --ms-warn: CanvasText; --ms-accent-subtle: Canvas; }
     .ev-lab button, .ev-lab button:hover, .ev-lab button[data-command=send]:hover, .ev-lab button[data-command=send] { background: ButtonFace; color: ButtonText; border-color: ButtonText; }
     .ev-lab button[aria-pressed=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
     .ev-lab :focus-visible { outline-color: CanvasText; }
     .ev-lab textarea { background: Field; color: FieldText; border-color: FieldText; }
+    .ev-lab textarea:focus {
+      outline: 2px solid Highlight; outline-offset: 2px;
+      border-width: 3px; padding: 8px;
+    }
   }
 }
 `

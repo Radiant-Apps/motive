@@ -82,6 +82,13 @@ function pair(h: UI, name: string, value: string) {
   return h.div.children(h.dt(name), h.dd(value))
 }
 
+function region(h: UI, name: string, badge?: string) {
+  return h.div.children(
+    h.dt(name),
+    badge ? h.dd.class("ev-cleared").children("Cleared by " + badge) : h.dd("Pending"),
+  )
+}
+
 function outcome(h: UI, result: string) {
   const tone =
     result === "Handled" || result === "Step"
@@ -223,39 +230,38 @@ export const admissionLab = panel(
               h.code("Invoice.auditCount " + auditCount),
               last && outcome(h, last.outcome),
             ),
-          h.div.class("ev-stages").children(
-            stage(
-              1,
-              "Wire envelope",
-              h.span(
-                last?.stages[0] === "Fail"
-                  ? "Send a JSON object with a string _tag."
-                  : "JSON object with a string _tag",
+          h.div
+            .class("ev-stages")
+            .children(
+              stage(
+                1,
+                "Wire envelope",
+                h.span(
+                  last?.stages[0] === "Fail"
+                    ? "Send a JSON object with a string _tag."
+                    : "JSON object with a string _tag",
+                ),
               ),
-            ),
-            stage(
-              2,
-              "Public alphabet",
-              h.div.class("ev-tags").children(
-                h.code("accepts"),
-                accepts.map((tag) => h.code(tag)),
+              stage(
+                2,
+                "Public alphabet",
+                h.div.class("ev-tags").children(h.code("accepts"), h.code(accepts.join(", "))),
+                error?._tag === "EventTagMustBelongToChartAlphabet" &&
+                  error.address === "RecordAudit" &&
+                  h.span("RecordAudit is private."),
               ),
-              error?._tag === "EventTagMustBelongToChartAlphabet" &&
-                error.address === "RecordAudit" &&
-                h.span("RecordAudit is private."),
+              stage(
+                3,
+                "Schema decode & transforms",
+                last?.decoded && transforms(h, last),
+                error?._tag === "MalformedEvent" &&
+                  error.address !== undefined && [
+                    h.code("address: " + error.address + (error.field ? " · field: " + error.field : "")),
+                    h.span("The error omits the rejected value."),
+                  ],
+              ),
+              stage(4, "Receipt check, rule selection & commit", last && decision(h, last)),
             ),
-            stage(
-              3,
-              "Schema decode & transforms",
-              last?.decoded && transforms(h, last),
-              error?._tag === "MalformedEvent" &&
-                error.address !== undefined && [
-                  h.code("address: " + error.address + (error.field ? " · field: " + error.field : "")),
-                  h.span("The error omits the rejected value."),
-                ],
-            ),
-            stage(4, "Receipt check, rule selection & commit", last && decision(h, last)),
-          ),
         )
       },
     }
@@ -340,8 +346,8 @@ export const routingLab = panel(
               h.dl
                 .class("ev-regions")
                 .children(
-                  pair(h, "FinanceRegion", finance ? "Cleared by " + finance.badge : "Pending"),
-                  pair(h, "LegalRegion", legal ? "Cleared by " + legal.badge : "Pending"),
+                  region(h, "FinanceRegion", finance?.badge),
+                  region(h, "LegalRegion", legal?.badge),
                 ),
             ),
         )
