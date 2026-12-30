@@ -9169,6 +9169,179 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, links }
   },
+  async emitLab({ ui, chrome }) {
+    const path = "/docs/side-effects/emit"
+    const lab = "[data-explorable=emit-receipt]"
+    const compare = "[data-explorable=emit-raise]"
+    const click = (command: string, panel = lab) => press(ui, panel + ' [data-command="' + command + '"]')
+    const texts = (selector: string) => ui.evaluate(all(selector) + ".map(el=>el.textContent)")
+    const samples: Array<ReturnType<typeof measure> & { name: string; state: string; border: number }> = []
+    const anchors: Array<{ name: string; fragment: string; top: number }> = []
+    const programs = []
+    const edit = async (text: string) => {
+      await press(ui, lab + " input")
+      await ui.evaluate(get(lab + " input") + ".select()")
+      await ui.send("Input.insertText", { text })
+      await ui.frames()
+    }
+    function borders(ratio: typeof contrastRatio) {
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
+      return Math.min(
+        ...[...document.querySelectorAll(".em-lab :is(button,input,.em-state)")].map((el) => {
+          ctx.fillStyle = getComputedStyle(el.closest(".em-result,.em-live,.em-lab")!).backgroundColor
+          ctx.fillRect(0, 0, 2, 1)
+          ctx.fillStyle = getComputedStyle(el).borderTopColor
+          ctx.fillRect(1, 0, 1, 1)
+          const contrast = ratio(ctx.getImageData(0, 0, 2, 1).data)
+          if (contrast < 3)
+            throw new Error(
+              el.outerHTML + " border contrast " + contrast + " " + getComputedStyle(el).borderTopColor,
+            )
+          return contrast
+        }),
+      )
+    }
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const theme of ["forced", ...themes]) {
+        const name = "emit-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        const enter = async (fragment: string) => {
+          await chrome.navigate(path + fragment)
+          await ui.evaluate("document.fonts.ready.then(()=>true)")
+          await ui.rect(compare)
+          await ui.soon(async () => {
+            const { top } = await ui.rect(fragment)
+            assert(top >= 48 && top < 150, fragment + " landed at " + top)
+            assert.equal(await ui.evaluate("location.hash"), fragment)
+          })
+          anchors.push({ name, fragment, top: (await ui.rect(fragment)).top })
+          await ui.capture(name + "-" + fragment.slice(1), width, height)
+        }
+        await chrome.navigate("/docs")
+        await enter("#beat-1")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        assert.equal(await ui.evaluate(get("article") + ".textContent.includes('\\u2014')"), false)
+        assert.equal(
+          await ui.evaluate(
+            all(".ms-table-scroll tbody tr") + ".every(el=>getComputedStyle(el).display==='block')",
+          ),
+          width < 560,
+        )
+        const capture = async (state: string, panel = lab) => {
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const stats = await activeAudit(ui, panel)
+          const border = await ui.evaluate("(" + borders.toString() + ")(" + contrastRatio.toString() + ")")
+          assert(border >= 3, name + " " + state + " " + border)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".em-lab,.em-lab *,article .ms-table-scroll") +
+                ".filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
+            ),
+            [],
+          )
+          const box = await ui.rect(panel)
+          const y = panel === "article" ? 0 : Math.floor(box.top) - 16
+          const extent =
+            panel === "article"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(box.height) + 32
+          await ui.capture(name + "-" + state, width, extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+          samples.push({ name, state, border, ...stats })
+        }
+        await capture("full", "article")
+        assert.deepEqual(await texts(lab + " .em-intent strong"), ["0 Emit intents", "1 Emit intent"])
+        assert.deepEqual(await texts(lab + " .em-state"), ["Approved", "Approved"])
+        await edit("child-invalid")
+        assert.equal(await ui.evaluate(get("[data-command=approve]") + ".disabled"), true)
+        await capture("invalid")
+        await edit("order-43")
+        assert.match(await read(ui, lab + " .em-result:last-child"), /order-43/u)
+        await click("unbound")
+        await click("approve")
+        assert.match(await read(ui, ".em-live"), /Approved.*No handler ran/u)
+        await capture("unbound")
+        await click("bound")
+        await click("approve")
+        assert.match(await read(ui, ".em-live"), /ReceiptRequested.*order-43/u)
+        assert.equal(await read(ui, "[data-command=second]"), "Approve order-44")
+        await capture("edited")
+        await click("reset")
+        await click("approve")
+        const [flag, stamp, key] = await texts(".em-live dd")
+        assert.equal(flag, '"fresh"')
+        assert.equal(stamp, "{ seq: 2, actionIndex: 0 }")
+        assert.match(key, /^[0-9a-f]{64}$/u)
+        assert.deepEqual(await texts(".em-log dd"), ["1", "1"])
+        await capture("fresh")
+        await click("reclaimed")
+        assert.deepEqual(await texts(".em-log dd"), ["2", "1"])
+        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + key)
+        assert.match(await read(ui, ".em-call:last-child"), /reclaimed.*Already issued/u)
+        await capture("reclaimed")
+        await click("naive")
+        assert.deepEqual(await texts(".em-log dd"), ["2", "2"])
+        assert.equal(await read(ui, "[data-duplicate]"), "Duplicate receipt")
+        await capture("naive")
+        await click("idempotent")
+        await click("redriven")
+        assert.deepEqual(await texts(".em-log dd"), ["3", "1"])
+        assert.match(await read(ui, ".em-call:last-child"), /redriven.*Already issued/u)
+        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + key)
+        await capture("redriven")
+        await click("second")
+        assert.deepEqual(await texts(".em-log dd"), ["4", "2"])
+        assert.match(await read(ui, ".em-call:last-child"), /order-43.*fresh.*Receipt issued/u)
+        assert.notEqual(await read(ui, ".em-call:last-child .em-key"), "Fresh key · " + key)
+        await capture("second")
+        await capture("pending", compare)
+        await click("emit", compare)
+        assert.deepEqual(await texts(compare + " .em-state"), ["Approved", "Pending"])
+        await capture("emit", compare)
+        await click("raise", compare)
+        assert.deepEqual(await texts(compare + " .em-state"), ["Approved", "ReceiptLogged"])
+        assert.deepEqual(await texts(compare + " .em-intent strong"), ["1 Emit intent", "0 Emit intents"])
+        assert.match(await read(ui, compare + " .em-result:last-child"), /Approved → ReceiptLogged/u)
+        await capture("raise", compare)
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        await capture("expanded", "article")
+        for (const [id, fragment] of [
+          ["emit-01", "#beat-2"],
+          ["emit-02", "#delivery"],
+        ] as const) {
+          await chrome.navigate("/playground?example=" + id)
+          await editorReady(ui, id, width === 1440)
+          if (width < 560) await ui.click('[data-pg-action="simulator"]')
+          await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
+          const status = await read(ui, ".pg-running")
+          await ui.capture(name + "-" + id, width, height)
+          programs.push({ name, id, status })
+          await enter(fragment)
+        }
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    return { samples, anchors, programs }
+  },
   async actionsUpdate({ ui, chrome }) {
     const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
     const rings: ReturnType<typeof focusProof>[] = []

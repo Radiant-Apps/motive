@@ -5,7 +5,6 @@ export const load = {
   "completion-and-history": () => import("./completion-and-history.js"),
   "events-and-transitions": () => import("./events-and-transitions.js"),
   actions: () => import("./actions.js"),
-  "side-effects": () => import("./side-effects.js"),
   time: () => import("./time.js"),
   "child-charts": () => import("./child-charts.js"),
   supervision: () => import("./supervision.js"),
