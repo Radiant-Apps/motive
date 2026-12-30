@@ -13,6 +13,7 @@ export const styles = `
       #when-to-spawn td { padding-block: 7px; line-height: 1.4; }
     }
     @media (width < 560px) {
+      #when-to-spawn .ms-code-scroll pre { padding-block-end: 18px; }
       #when-to-spawn tbody tr + tr { border-block-start: 2px solid color-mix(in srgb, var(--ms-border), var(--ms-ink-muted) 25%); }
     }
     .ms-source-fold summary { flex-wrap: wrap; min-block-size: 44px; }
@@ -46,11 +47,11 @@ export const styles = `
     .sp-card:not([data-status]) { border-style: dashed; }
     .sp-row, .sp-empty, .sp-id, .sp-fact { color: var(--ms-ink-muted); font-size: 13px; }
     .sp-row strong, .sp-fact strong { color: var(--ms-ink); font-weight: 580; }
-    .sp-badge, .sp-state, .sp-receipt, .sp-id, .sp-fact strong { font-family: var(--ms-mono); font-variant-ligatures: none; }
+    .sp-badge, .sp-receipt, .sp-id, .sp-fact strong { font-family: var(--ms-mono); font-variant-ligatures: none; }
     .sp-badge { color: var(--ms-accent); font-size: 12px; font-weight: 600; }
     [data-status="Done"] .sp-badge { color: var(--ms-ok); }
     :is([data-status="Error"], [data-status="Cancelled"]) .sp-badge { color: var(--ms-error); }
-    .sp-state { font-size: clamp(16px, 2.4cqi, 20px); font-weight: 560; }
+    .sp-card .sp-state { font: 600 18px/24px var(--ms-mono); font-variant-ligatures: none; }
     .sp-id { font-size: 12px; white-space: nowrap; }
     .sp-empty { padding-block: 26px; text-align: center; }
     .sp-fact { align-items: baseline; gap: 2px 8px; }
