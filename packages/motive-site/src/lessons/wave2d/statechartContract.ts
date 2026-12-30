@@ -64,7 +64,7 @@ export const statechartContract = defineLesson({
             [
               "`output`",
               "Yes",
-              "Result schema delivered on `Done` / `MemberDone`. Use `Schema.Never` only when the root has no `Done` outcome: no declared direct `State.Done` child, and not a completable `Parallel` (an unreachable `State.Done` still contributes its schema, and a `Parallel` whose regions all settle with errors still completes with regional `Exit`s).",
+              "Result schema delivered on `Done` / `MemberDone`. Use `Schema.Never` only when the root has no `Done` outcome: not a `State.Done` root itself, no declared direct `State.Done` child, and not a completable `Parallel` (an unreachable `State.Done` still contributes its schema, and a `Parallel` whose regions all settle with errors still completes with regional `Exit`s).",
             ],
             [
               "`error`",

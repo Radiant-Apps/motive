@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Statechart, StatechartEngine } from "@radiantops/motive"
+import { State, Statechart, StatechartEngine } from "@radiantops/motive"
 import { Identity } from "@radiantops/motive/driver"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Effect, Exit } from "effect"
+import { Effect, Exit, Schema } from "effect"
 import { expect, it } from "vitest"
 import { ClosureRunner } from "../src/demos/contract/closure.js"
 import { DependencyAuditChart } from "../src/demos/contract/dependencyAudit.js"
@@ -44,6 +44,19 @@ it("reuses one handle after each failed probe and permanently seals it on succes
     lineage: [{ chartName: "DependencyAudit", instanceId: "audit-1" }],
   })
   expect(new ClosureRunner().handle).not.toBe(handle)
+})
+
+it("requires the declared output schema when the root itself is State.Done", () => {
+  const spec = { name: "Complete", input: Schema.Void, error: Schema.Never } as const
+  const init = () => [new Complete({ value: "ready" })] as const
+  const missing = Statechart.contract({ ...spec, output: Schema.Never })
+  const matching = Statechart.contract({ ...spec, output: Schema.String })
+  class Complete extends State.Done<Complete>()("Complete", Schema.String) {}
+  expect(() => {
+    // @ts-expect-error ContractOutputMustMatchClosure
+    missing.make(Complete, { init })
+  }).toThrow("ContractOutputMustMatchClosure")
+  expect(matching.make(Complete, { init }).output).toBe(Schema.String)
 })
 
 function descend(guard: boolean) {
