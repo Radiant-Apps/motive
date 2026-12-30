@@ -1,11 +1,10 @@
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { groups, probe } from "../src/demos/namedOccurrences/probe.js"
 import { openRelease } from "../src/demos/namedOccurrences/release.js"
 import { namedOccurrences } from "../src/lessons/wave2c/namedOccurrences.js"
 
-it("keeps the opening syntax visible and both labs in the reference", () => {
+it("keeps the opening syntax visible and the shared handler lab in the reference", () => {
   const { lesson } = namedOccurrences
   expect(lesson.pageLayout).toBe("reference")
   expect(lesson.proseSections.map((s) => s.id)).toEqual([
@@ -15,7 +14,7 @@ it("keeps the opening syntax visible and both labs in the reference", () => {
     "namespaces-and-diagnostics",
   ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
-  expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
+  expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(1)
   const sources = blocks.filter((b) => b._tag === "Code")
   expect(sources[0]).toMatchObject({ expand: true, filename: "render-aliases.ts" })
   expect(sources).toHaveLength(2)
@@ -113,43 +112,4 @@ it.each(["Hero", "Thumbnail"])("settles %s first and stores both files", async (
       }),
     ),
   )
-})
-
-it("executes every preset and reports the actual stage and violation", () => {
-  expect(groups.map((g) => g.presets.length)).toEqual([6, 3, 5])
-  for (const [id, tag] of Object.entries({
-    reserved: "OccurrenceNameReserved",
-    empty: "InvalidOccurrenceName",
-    dotted: "InvalidOccurrenceName",
-    pool: "ResourceNameReserved",
-    poolDot: "InvalidResourceName",
-    child: "DuplicateOccurrence",
-    reuse: "OccurrenceMountsAtMostOnce",
-    listener: "AmbiguousInjection",
-    spread: "InvalidOccurrence",
-    spreadPool: "ResourceSiteRequired",
-  })) {
-    expect(probe(id)).toMatchObject({
-      ok: false,
-      tag,
-      message: expect.stringContaining(tag),
-      stage: ["reserved", "empty", "dotted", "pool", "poolDot"].includes(id) ? "Runtime" : "Assembly",
-    })
-  }
-  expect(probe("reserved")).toMatchObject({ literal: true })
-  expect(probe("pool")).toMatchObject({ literal: false })
-  for (const [id, paths] of Object.entries({
-    hero: ["/Activity/Hero"],
-    timer: ["/Activity/Audit", "/Timer/Audit"],
-    resource: ["/Activity/Audit", "/Provider/Audit"],
-    distinct: ["Draft/Activity/Check", "Review/Activity/Check"],
-  })) {
-    const result = probe(id)
-    if (!result.ok) throw new Error(result.message)
-    expect(result.mounts.join(" ")).not.toContain("%2f")
-    expect(result.mounts).toHaveLength(paths.length)
-    expect(new Set(result.mounts).size).toBe(paths.length)
-    for (const path of paths)
-      expect(result.mounts.some((m) => m.startsWith("mount:state:") && m.endsWith(path))).toBe(true)
-  }
 })

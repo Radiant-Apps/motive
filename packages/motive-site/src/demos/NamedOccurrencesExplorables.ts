@@ -1,8 +1,6 @@
-import { Effect, Schema } from "effect"
-import { Html } from "effect/ui/html"
+import { Effect } from "effect"
 import type { Explorable } from "../contracts.js"
 import { button, instruments, type UI } from "./scopedInstrument.js"
-import { groups, probe } from "./namedOccurrences/probe.js"
 import { openRelease, type Release } from "./namedOccurrences/release.js"
 import { styles } from "./namedOccurrences/styles.js"
 
@@ -103,65 +101,4 @@ export const DualOccurrenceLab: Explorable = {
           Effect.map(dispatch(command), (release) => (h: UI) => renderRelease(h, release)),
       ),
   ),
-}
-
-const title = "Occurrence and namespace probe"
-
-class Reading extends Schema.Class<Reading, { readonly brand: unique symbol }>("OccurrenceReading")({
-  id: Schema.String,
-}) {
-  readonly result = probe(this.id)
-}
-const Probe = Html.component({
-  name: "OccurrenceProbeLab",
-  props: Schema.Struct({}),
-  model: Reading,
-  message: Schema.String,
-  restore: false,
-}).make({
-  init: () => new Reading({ id: "hero" }),
-  update: (_, id) => new Reading({ id }),
-  view(h, { result }) {
-    const { group, id } = result
-    return h.section
-      .class("no-instrument", "no-probe")
-      .attrs({ "aria-label": title, "data-explorable": "occurrenceProbeLab" })
-      .children(
-        h.div.class("no-heading").children(h.h3(title)),
-        h.div
-          .class("no-groups")
-          .attrs({ role: "group", "aria-label": "Preset group" })
-          .children(groups.map((item) => button(h, item.presets[0][0], item.label, true, item === group))),
-        group === groups[1] && h.strong.class("no-base").children('Working · RenderAsset.as("Audit")'),
-        h.div
-          .class("no-presets")
-          .attrs({ role: "group", "aria-label": group.label })
-          .children(group.presets.map(([key, label]) => button(h, key, label, true, id === key))),
-        h.div
-          .class("no-output")
-          .attrs({ role: "status", "aria-atomic": "true", "data-probe": id })
-          .children(
-            result.ok
-              ? [
-                  h.strong.class("no-pass").children("Pass · Statechart.make"),
-                  h.div.class("no-mounts").children(result.mounts.map((mount) => h.span(mount))),
-                ]
-              : [
-                  h.strong(result.stage + (result.stage === "Runtime" ? " · .as()" : " · Statechart.make")),
-                  h.div.class("no-error").attr("data-violation", result.tag).children(result.message),
-                  result.literal &&
-                    h.div
-                      .class("no-literal")
-                      .children("Compile time · ", h.strong("InvalidOccurrenceName")),
-                ],
-          ),
-      )
-  },
-})
-
-export const OccurrenceProbeLab: Explorable = {
-  _tag: "Explorable",
-  title,
-  outcome: "InvalidOccurrenceName at compile time and OccurrenceNameReserved at runtime",
-  render: (h, key) => Probe(h, { key, props: {} }),
 }

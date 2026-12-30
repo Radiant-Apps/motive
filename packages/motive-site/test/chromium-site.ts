@@ -7403,7 +7403,6 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 const parts: Record<string, (site: Site) => Promise<object>> = {
   async namedOccurrences({ ui, chrome }) {
     const dual = '[data-explorable="dualOccurrenceLab"]'
-    const probe = '[data-explorable="occurrenceProbeLab"]'
     const ready = () =>
       ui.wait(get(dual + ' [aria-busy="false"]') + " && " + get(dual + " [data-site]") + " !== null")
     const fire = async (command: string) => {
@@ -7411,13 +7410,6 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       await ready()
     }
     const refs = () => ui.evaluate(all(dual + " [data-ref]") + ".map(el => el.textContent)")
-    const choose = async (id: string, text: string, group = false) => {
-      const row = group ? ".no-groups" : ".no-presets"
-      await ui.click(probe + " " + row + ' [data-command="' + id + '"]')
-      await ui.wait(
-        get(probe + ' [data-probe="' + id + '"]') + "?.textContent.includes(" + JSON.stringify(text) + ")",
-      )
-    }
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -7510,43 +7502,41 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await fire("Fail:Hero")
         assert.equal(await read(ui, dual + " [data-phase]"), "Failed")
         assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] .no-status'), "Done")
-        await choose("reserved", "OccurrenceNameReserved")
-        assert.match(await read(ui, probe + " [role=status]"), /InvalidOccurrenceName/u)
-        await picture("reserved", probe)
-        await choose("empty", "InvalidOccurrenceName")
-        await choose("dotted", "InvalidOccurrenceName")
-        await choose("pool", "ResourceNameReserved")
-        await choose("poolDot", "InvalidResourceName")
-        await choose("child", "DuplicateOccurrence", true)
-        await choose("timer", "/Timer/Audit")
-        assert.match(await read(ui, probe + " [role=status]"), /\/Activity\/Audit/u)
-        const mounts = probe + " .no-mounts span"
-        const first = await ui.rect(mounts + ":first-child")
-        const second = await ui.rect(mounts + ":last-child")
-        assert.equal(first.left, second.left)
-        assert(first.bottom <= second.top)
-        assert.doesNotMatch(await read(ui, probe), /%2f/iu)
-        await picture("timer", probe)
-        await choose("resource", "/Provider/Audit")
-        await choose("reuse", "OccurrenceMountsAtMostOnce", true)
-        await choose("listener", "AmbiguousInjection")
-        await choose("distinct", "Review/Activity/Check")
-        await choose("spread", "InvalidOccurrence")
-        await choose("spreadPool", "ResourceSiteRequired")
-        assert.equal(
-          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
-          0,
+        const calls = "#two-mounts-one-handler > p:last-child"
+        assert.deepEqual(
+          await ui.evaluate(
+            all(calls + " > code.ms-inline-code") +
+              `.filter(el => {
+                const style = getComputedStyle(el)
+                return style.fontStyle === "normal" && style.fontFamily.includes("monospace")
+              }).map(el => el.textContent)`,
+          ),
+          ["invoke(RenderAsset, ...)", "invoke(Thumbnail, ...)"],
         )
+        assert.deepEqual(
+          await ui.evaluate(
+            all("#namespaces-and-diagnostics td code") +
+              `.filter(el => ['Pool.as("fast.pool")', '{ ...Hero }', '{ ...Fast }'].includes(el.textContent))
+                .filter(el => el.offsetHeight < 2 * parseFloat(getComputedStyle(el).lineHeight))
+                .map(el => el.textContent)`,
+          ),
+          ['Pool.as("fast.pool")', "{ ...Hero }", "{ ...Fast }"],
+        )
+        await picture("calls", calls)
+        await picture("names", "#namespaces-and-diagnostics tbody tr:nth-child(4)")
         await picture("diagnostics", "#namespaces-and-diagnostics tbody tr:nth-child(7)")
-        await picture("bindings", "#site-identity table")
+        await picture(
+          "bindings",
+          width === 390 ? "#site-identity tbody tr:nth-child(2)" : "#site-identity table",
+        )
         assert.deepEqual(chrome.exceptions, [])
       }
     }
-    const selected = probe + ' .no-presets [aria-pressed="true"]'
-    await ui.evaluate(get(selected) + ".focus()")
-    await ui.key("Tab", 8)
+    await ui.evaluate(get(dual + ' [data-command="Reset"]') + ".focus()")
     await ui.key("Enter")
-    await ui.wait(get(probe + ' [data-violation="InvalidOccurrence"]') + " !== null")
+    await ready()
+    await ui.key("Tab")
+    assert.equal(await ui.evaluate("document.activeElement.dataset.command"), "Reenter")
     assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid")
     assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).transitionDuration"), "0s")
     return { exceptions: chrome.exceptions }

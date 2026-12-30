@@ -1,7 +1,8 @@
 import { Activity, Resource, Rules, State, Statechart, States, Timer, Violation } from "@radiantops/motive"
 import { compile } from "@radiantops/motive/driver"
 import { Schema } from "effect"
-import { RenderAsset, Thumbnail } from "./release.js"
+import { expect, it } from "vitest"
+import { RenderAsset, Thumbnail } from "../src/demos/namedOccurrences/release.js"
 
 const AssetPool = Resource.make("AssetPool", { key: Schema.String, resource: Schema.String })
 const FastPool = AssetPool.as("Fast")
@@ -10,10 +11,7 @@ class ReviewTask extends State.Atomic<ReviewTask>()("ReviewTask") {}
 const ReviewChart = Statechart.make(ReviewTask)
 const input = () => ({ variant: "hero", width: 1600 })
 
-// Dynamically supplied strings exercise the declaration-time guards. The
-// corresponding literal calls are type-checked in docs-compile.test.ts.
-function activity(name: string, copy = false) {
-  const site = copy ? { ...Thumbnail } : RenderAsset.as(name)
+function activity(site: ReturnType<typeof RenderAsset.as>) {
   class Demo extends State.Atomic<Demo>()("Demo") {
     static rules = Rules.of<typeof Demo>()(this, ({ invoke, on }) => [
       invoke(site, input),
@@ -24,8 +22,7 @@ function activity(name: string, copy = false) {
   return Statechart.make(Demo)
 }
 
-function provider(name: string, copy = false) {
-  const site = copy ? { ...FastPool } : AssetPool.as(name)
+function provider(site: typeof FastPool) {
   class Demo extends State.Atomic<Demo>()("Demo") {
     static rules = Rules.of<typeof Demo>()(this, ({ provide }) => [provide(site)])
   }
@@ -90,68 +87,53 @@ function checks(shared: boolean) {
   return Statechart.make(Demo)
 }
 
-type Preset = readonly [string, string, () => Statechart.AnyStatechart]
-interface Group {
-  readonly label: string
-  readonly presets: readonly [Preset, ...Preset[]]
-}
-export const groups: readonly Group[] = [
-  {
-    label: "Alias Naming",
-    presets: [
-      ["hero", 'RenderAsset.as("Hero")', () => activity("Hero")],
-      ["reserved", 'RenderAsset.as("RenderAsset")', () => activity("RenderAsset")],
-      ["empty", 'RenderAsset.as("")', () => activity("")],
-      ["dotted", 'RenderAsset.as("hero.v2")', () => activity("hero.v2")],
-      ["pool", 'AssetPool.as("AssetPool")', () => provider("AssetPool")],
-      ["poolDot", 'AssetPool.as("fast.pool")', () => provider("fast.pool")],
-    ],
-  },
-  {
-    label: "Same-State Namespaces",
-    presets: [
-      ["child", '+ ReviewChart.as("Audit")', () => sameState("Child")],
-      ["timer", '+ Deadline.as("Audit")', () => sameState("Timer")],
-      ["resource", '+ AssetPool.as("Audit")', () => sameState("Resource")],
-    ],
-  },
-  {
-    label: "Object Identity & Reuse",
-    presets: [
-      ["reuse", "Draft + Review · same Thumbnail", reuseSite],
-      ["listener", "Same Check + on(Check.Done)", () => checks(true)],
-      ["distinct", 'Draft + Review · two .as("Check") calls', () => checks(false)],
-      ["spread", "{ ...Thumbnail }", () => activity(Thumbnail.name, true)],
-      ["spreadPool", "{ ...FastPool }", () => provider(FastPool.name, true)],
-    ],
-  },
-] as const
-
-// The compiler escapes the slash between chart and state when nesting a
-// state ID in a mount ID. A root has an empty state path.
-function readablePath(text: string) {
-  return text.replace(/%2f(?=\/)/gu, "").replaceAll("%2f", "/")
-}
-
-export function probe(id: string) {
-  const group = groups.find(({ presets }) => presets.some(([key]) => key === id))!
-  const [, label, assemble] = group.presets.find(([key]) => key === id)!
+function violation(run: () => unknown) {
   try {
-    const mounts = compile(assemble()).mounts.map((mount) => readablePath(mount.id))
-    return { id, group, label, ok: true, mounts } as const
+    run()
   } catch (error) {
     if (!(error instanceof Violation)) throw error
-    const stage = group === groups[0] ? "Runtime" : "Assembly"
-    const literal = error._tag === "OccurrenceNameReserved" || error._tag === "InvalidOccurrenceName"
-    return {
-      id,
-      group,
-      label,
-      ok: false,
-      stage,
-      literal,
-      tag: error._tag,
-      message: readablePath(error.message),
-    } as const
+    return error
   }
+  throw new Error("Expected a violation")
 }
+
+it("rejects reserved and invalid dynamic names at .as()", () => {
+  const alias = (name: string) => RenderAsset.as(name)
+  const pool = (name: string) => AssetPool.as(name)
+  for (const [tag, run] of [
+    ["OccurrenceNameReserved", () => alias("RenderAsset")],
+    ["InvalidOccurrenceName", () => alias("")],
+    ["InvalidOccurrenceName", () => alias("hero.v2")],
+    ["ResourceNameReserved", () => pool("AssetPool")],
+    ["InvalidResourceName", () => pool("fast.pool")],
+  ] as const) {
+    expect(violation(run)).toMatchObject({ _tag: tag, message: expect.stringContaining(tag) })
+  }
+})
+
+it("rejects namespace collisions, reused handles and spread copies at Statechart.make", () => {
+  for (const [tag, run] of [
+    ["DuplicateOccurrence", () => sameState("Child")],
+    ["OccurrenceMountsAtMostOnce", reuseSite],
+    ["AmbiguousInjection", () => checks(true)],
+    ["InvalidOccurrence", () => activity({ ...Thumbnail })],
+    ["ResourceSiteRequired", () => provider({ ...FastPool })],
+  ] as const) {
+    expect(violation(run)).toMatchObject({ _tag: tag, message: expect.stringContaining(tag) })
+  }
+})
+
+it("distinguishes mounts by state and namespace", () => {
+  for (const [chart, paths] of [
+    [activity(RenderAsset.as("Hero")), ["/Activity/Hero"]],
+    [sameState("Timer"), ["/Activity/Audit", "/Timer/Audit"]],
+    [sameState("Resource"), ["/Activity/Audit", "/Provider/Audit"]],
+    [checks(false), ["Draft/Activity/Check", "Review/Activity/Check"]],
+  ] as const) {
+    const ids = compile(chart).mounts.map((mount) => decodeURIComponent(mount.id))
+    expect(ids).toHaveLength(paths.length)
+    expect(new Set(ids).size).toBe(paths.length)
+    for (const path of paths)
+      expect(ids.some((id) => id.startsWith("mount:state:") && id.endsWith(path))).toBe(true)
+  }
+})

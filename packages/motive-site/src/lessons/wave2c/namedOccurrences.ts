@@ -1,9 +1,9 @@
 import { breakIdentifier, type SiteView } from "../../components/Html.js"
-import { DualOccurrenceLab, OccurrenceProbeLab } from "../../demos/NamedOccurrencesExplorables.js"
+import { DualOccurrenceLab } from "../../demos/NamedOccurrencesExplorables.js"
 import { defineLesson } from "../authoring.js"
 
 function renderCode<Msg>(h: SiteView<Msg>, code: string) {
-  return h.code.class("ms-inline-code").children(code.length > 14 ? breakIdentifier(h, code, true) : code)
+  return h.code.class("ms-inline-code").children(code.length > 20 ? breakIdentifier(h, code, true) : code)
 }
 
 const aliases = `const Hero = RenderAsset.as("Hero")
@@ -189,7 +189,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
         },
         {
           _tag: "Paragraph",
-          text: "A retry keeps the same work reference and advances only that render’s attempt count. If `Thumbnail` exhausts its budget, `Thumbnail.Error` records `thumbnailWarning` on `Rendering` and `Hero` keeps running.",
+          text: "A retry keeps the same work reference and advances only that render’s attempt count.",
         },
         {
           _tag: "Paragraph",
@@ -217,7 +217,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
             ],
             [
               "Child state machine",
-              "One registration for the child chart",
+              "One registration for the child chart.",
               "Each site spawns its own instance with separate input, messages, outcomes, and retries.",
             ],
             [
@@ -232,6 +232,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
             ],
           ],
         },
+        { _tag: "Subheading", text: "Syntax by primitive" },
         {
           _tag: "List",
           items: [
@@ -304,7 +305,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "TypeScript checks literal names and chart rules. At runtime, `.as()` validates names and `Statechart.make` checks the assembled mounts. The probe runs both runtime checks.",
+          text: "TypeScript checks literal names and chart rules. At runtime, `.as()` validates names and `Statechart.make` checks the assembled mounts.",
         },
         { _tag: "Subheading", text: "Namespaces on a single state" },
         {
@@ -339,7 +340,6 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
           _tag: "Paragraph",
           text: "Each Component placement has its own mounts. From outside, use a qualified handle like `Left.activities.Render` to pick the placement.",
         },
-        OccurrenceProbeLab,
         { _tag: "Subheading", text: "Complete diagnostic reference" },
         {
           _tag: "Table",
