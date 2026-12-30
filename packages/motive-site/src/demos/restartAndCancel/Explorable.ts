@@ -4,6 +4,7 @@ import type { Explorable } from "../../contracts.js"
 import { Bench, command } from "./model.js"
 import { styles } from "./styles.js"
 
+const delayLabel = "Delay (restarts)"
 const title = "Restart and cancel the Lease timer"
 const ms = (time: number) => time + " ms"
 const Panel = Html.component({
@@ -32,6 +33,7 @@ const Panel = Html.component({
         .attrs({
           type: "button",
           "data-command": key,
+          "data-primary": key === (active ? "advance" : "reset") ? "" : undefined,
           "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
         })
         .disabled(!active && key !== "reset" && key !== "fire")
@@ -51,7 +53,7 @@ const Panel = Html.component({
               .class("lease-life")
               .children(
                 h.strong(path),
-                h.span("Holding entries: " + entries + (active && entries === 1 ? " (no re-entry)" : "")),
+                h.span("Holding entries: " + entries),
                 active && (active.heartbeat || active.beats > 0) && h.span("Beats: " + active.beats),
               ),
             button("reset", "Reset"),
@@ -123,9 +125,9 @@ const Panel = Html.component({
                     button("heartbeat", "Heartbeat", active?.heartbeat ?? false),
                   ),
                 h.div
-                  .attrs({ role: "group", "aria-label": "Next delay" })
+                  .attrs({ role: "group", "aria-label": delayLabel })
                   .children(
-                    h.span("Next delay"),
+                    h.span(delayLabel),
                     button("long", "1600 ms", active?.durationMs === 1600),
                     button("short", "800 ms", active?.durationMs === 800),
                   ),
@@ -137,7 +139,7 @@ const Panel = Html.component({
           .children(
             h.div(
               h.span("Last trace"),
-              h.strong(trace + handled + (bench.alreadyUnarmed ? " (already unarmed)" : "")),
+              h.strong(trace + handled + (bench.alreadyUnarmed ? " (no-op)" : "")),
               h.span(last.step?.committed ? "Committed" : "No commit"),
             ),
             h.code("seq " + seq, h.span("+" + bench.delta)),

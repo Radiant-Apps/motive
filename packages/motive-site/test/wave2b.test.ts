@@ -168,14 +168,21 @@ it.each(["typescript-ts6", "typescript"])(
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)
       for (const [index, block] of blocks.entries()) {
-        if (block._tag === "Code" && block.language === "ts")
-          writeFileSync(
-            join(
-              dir,
-              lesson.slug === "timers-and-arm" ? block.filename! : lesson.slug + "-prose-" + index + ".ts",
-            ),
-            entrySnippet(block.filename, block.code),
-          )
+        if (block._tag !== "Code" || block.language !== "ts") continue
+        if (lesson.slug === "restart-and-cancel" && !block.filename) {
+          // The heartbeat rule compiles inside the lab's full Holding state.
+          const hold = blocks.find((b) => b._tag === "Code" && b.filename === "hold.ts")
+          if (hold?._tag !== "Code" || !hold.code.includes(block.code.replace(/^/gmu, "    ")))
+            throw new Error("Missing heartbeat rule in hold.ts")
+          continue
+        }
+        writeFileSync(
+          join(
+            dir,
+            lesson.slug === "timers-and-arm" ? block.filename! : lesson.slug + "-prose-" + index + ".ts",
+          ),
+          entrySnippet(block.filename, block.code),
+        )
       }
     }
     writeFileSync(
@@ -435,7 +442,7 @@ it("shares the Deadline binding while the two named occurrences race independent
   expect(pair.dispatch("1900").trace.at(-1)?.outcome).toBe("Noop")
 })
 
-it("keeps both stale verdicts and commits a second cancel without re-entering Holding", () => {
+it("clears probe results when Lease changes and commits a second cancel without re-entering Holding", () => {
   const bench = new Bench()
   const original = bench.read().live!
   expect(bench.read()).toMatchObject({
@@ -457,7 +464,9 @@ it("keeps both stale verdicts and commits a second cancel without re-entering Ho
     live: replacement,
     last: { op: "fireTimer", outcome: "Stale", reason: "Superseded" },
   })
+  expect(bench.retired[0]?.verdict).toBe("Stale · Superseded · seq +0")
   bench.step("cancel").step("cancel")
+  expect(bench.retired.every((row) => !row.verdict)).toBe(true)
   expect(bench.alreadyUnarmed).toBe(true)
   expect(bench.read()).toMatchObject({
     seq: 4,
@@ -467,14 +476,19 @@ it("keeps both stale verdicts and commits a second cancel without re-entering Ho
   bench.step({ ref: replacement.ref })
   expect(bench.retired).toMatchObject([
     { timer: replacement, reason: "Cancelled", verdict: "Stale · NotArmed · seq +0" },
-    { timer: original, reason: "Restarted", verdict: "Stale · Superseded · seq +0" },
+    { timer: original, reason: "Restarted" },
   ])
   bench.step("deadline")
   expect(bench.read()).toMatchObject({ clock: 2200, seq: 4, last: { outcome: "Noop" } })
+  expect(bench.retired[0]?.verdict).toBe("Stale · NotArmed · seq +0")
   bench.step("restart")
+  expect(bench.retired.every((row) => !row.verdict)).toBe(true)
   expect(bench.read()).toMatchObject({ entries: 1, seq: 5, armedAt: 2200, live: { deadline: 3800 } })
-  bench.step("deadline")
-  expect(bench.read()).toMatchObject({ path: "Hold → Expired", clock: 3800, live: undefined })
+  bench.step({ ref: original.ref }).step("short")
+  expect(bench.retired.every((row) => !row.verdict)).toBe(true)
+  bench.step({ ref: original.ref }).step("deadline")
+  expect(bench.retired.every((row) => !row.verdict)).toBe(true)
+  expect(bench.read()).toMatchObject({ path: "Hold → Expired", clock: 3000, live: undefined })
   bench.step({ ref: original.ref })
   expect(bench.read().last.reason).toBe("NotArmed")
 })
@@ -491,6 +505,7 @@ it("uses the patched timer input for subsequent heartbeats and retains four exac
       active: { beats },
       live: { deadline: 1400 + 800 * beats },
     })
+    expect(bench.retired.every((row) => !row.verdict)).toBe(true)
     expect(bench.retired[0]).toMatchObject({ timer: before, reason: "Fired" })
     bench.step({ ref: before.ref })
     expect(bench.read().last.reason).toBe("Superseded")

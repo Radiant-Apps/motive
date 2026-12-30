@@ -71,10 +71,14 @@ export class Bench extends Schema.Class<Bench, { readonly brand: unique symbol }
     this.run = next
     this.delta = next.snapshot.seq - previous.seq
     this.alreadyUnarmed = action === "cancel" && !timer && last.step?.outcome === "Handled"
-    if (timer && timer.ref !== next.snapshot.timers[0]?.ref) {
-      const reason = last.op === "advance" ? "Fired" : action === "cancel" ? "Cancelled" : "Restarted"
-      this.retired.unshift({ timer, reason })
-      this.retired.length = Math.min(this.retired.length, 4)
+    if (timer?.ref !== next.snapshot.timers[0]?.ref) {
+      // A probe describes the live occurrence (or its absence) at the time it ran.
+      this.retired = this.retired.map(({ timer, reason }) => ({ timer, reason }))
+      if (timer) {
+        const reason = last.op === "advance" ? "Fired" : action === "cancel" ? "Cancelled" : "Restarted"
+        this.retired.unshift({ timer, reason })
+        this.retired.length = Math.min(this.retired.length, 4)
+      }
     }
     if (typeof action !== "string") {
       const verdict = last.outcome + " · " + last.reason + " · seq +" + this.delta

@@ -60,25 +60,6 @@ on(SetLeaseDuration)
   .restart(Lease),
 on(PauseLease).cancel(Lease),`
 
-export const heartbeat = `import { Rules, State, Statechart, Timer } from "@radiantops/motive"
-import { Effect, Schema } from "effect"
-
-const Lease = Timer.relative("Lease")
-const rules = Rules.of<typeof Holding>()
-
-class Holding extends State.Atomic<Holding>()("Holding", {
-  beats: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-}) {
-  static rules = rules(this, ({ arm, on }) => [
-    arm(Lease),
-    on(Lease.Done)
-      .update(Holding, ({ target }) => ({ beats: target.beats + 1 }))
-      .restart(Lease),
-  ])
-}
-
-export const Heartbeat = Statechart.make(Holding)`
-
 export const monitor = `class Monitor extends State.Atomic<Monitor>()("Monitor") {
   static rules = rules(this, ({ on }) => [
     on(Lease.Done),

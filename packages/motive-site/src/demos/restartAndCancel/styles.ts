@@ -7,7 +7,6 @@ export const styles = `@layer site-components {
   .ms-prose p[id], .lease button { scroll-margin-block-start: calc(var(--ms-header) + 20px); }
   .ms-lesson-prose .ms-prose > section + section { margin-block-start: 36px; padding-block-start: 28px; }
   .ms-lesson-article .ms-inline-code { padding-inline: .15em; }
-  .ms-lesson-article h3 { font-size: 19px; margin-block: 28px 12px; }
   .ms-lesson-prose .ms-table-scroll :is(th,td) { min-width: 0; overflow-wrap: anywhere; }
   .ms-table-scroll td:first-child { font-weight: 570; }
   .ms-table-scroll .ms-inline-code { background: none; padding: 0; }
@@ -34,10 +33,10 @@ export const styles = `@layer site-components {
   .lease button:enabled:hover { background: var(--ms-accent-subtle); color: var(--ms-accent); }
   .lease button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 1; }
   .lease button:disabled { border-style: dashed; color: var(--ms-ink-muted); }
-  .lease button[data-command="advance"]:enabled {
+  .lease button[data-primary]:enabled {
     background: var(--ms-accent); border-color: var(--ms-accent); color: var(--ms-on-accent);
   }
-  .lease button:enabled:is([aria-pressed="true"],[data-command="advance"]):hover {
+  .lease button:enabled:is([aria-pressed="true"],[data-primary]):hover {
     background: var(--ms-ink); color: var(--ms-canvas); border-color: var(--ms-ink);
   }
   .lease-head, .lease-life, .lease-times, .lease-live, .lease-trace, .lease-trace > div, .lease-row > div {
@@ -90,7 +89,7 @@ export const styles = `@layer site-components {
   .lease-row + .lease-row { margin-block-start: 10px; border-top: 1px solid var(--ms-hairline); }
   .lease-row code { grid-area: 1/2; color: var(--ms-warn); }
   .lease-row button { grid-area: 1/3; }
-  .lease-row strong { border-inline-start: 2px dashed var(--ms-warn); padding-inline-start: 8px; }
+  .lease-row > div { border-inline-start: 2px dashed var(--ms-warn); padding-inline-start: 8px; }
   @container lease (width < 755px) {
     .lease-options > div { grid-template-columns: 1fr 1fr; }
     .lease-options :is(span,code) { grid-column: 1/-1; }
@@ -136,10 +135,11 @@ export const styles = `@layer site-components {
     .lease-row code { animation: lease-result 180ms ease-out; }
   }
   @media (forced-colors: active) {
+    .lease-times > div:first-child strong { color: CanvasText; }
     .lease, .lease > *, .lease-track { border-color: CanvasText; }
     .lease button { border: 1px solid ButtonText; }
     .lease button:disabled { border: 1px dashed GrayText; color: GrayText; }
-    .lease button[data-command="advance"]:enabled, .lease button[aria-pressed=true] {
+    .lease button[data-primary]:enabled, .lease button[aria-pressed=true] {
       forced-color-adjust: none; color: HighlightText; background: Highlight; border-color: Highlight;
     }
     .lease-options button[aria-pressed=true] { outline: 1px solid Canvas; outline-offset: -3px; }
@@ -147,7 +147,7 @@ export const styles = `@layer site-components {
     .lease-remaining, .lease-needle::before, .lease-flag::before, .lease-scale > span::before {
       forced-color-adjust: none; background: CanvasText;
     }
-    .lease-needle, .lease-flag, .lease-ghost, .lease-row strong { border-color: CanvasText; }
+    .lease-needle, .lease-flag, .lease-ghost, .lease-row > div { border-color: CanvasText; }
     .lease-row code { padding-inline-start: 6px; border-inline-start: 3px double CanvasText; }
     .ms-lesson-article :is(code,code *,strong) { text-decoration: none; color: CanvasText; }
   }

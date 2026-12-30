@@ -9145,6 +9145,12 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.match(await read(ui, ".lease-live"), /gen 1Armed at 0 ms1600 ms left/u)
         if (theme === "forced") {
           assert.equal(
+            await ui.evaluate("getComputedStyle(" + get(".lease-times strong") + ").color"),
+            await ui.evaluate(
+              "getComputedStyle(" + get(".lease-times > div:last-child strong") + ").color",
+            ),
+          )
+          assert.equal(
             await ui.evaluate(
               "getComputedStyle(" + get(".lease [data-command=advance]") + ").forcedColorAdjust",
             ),
@@ -9180,19 +9186,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const before = await ui.evaluate(cancelTop)
         await click("cancel", "Disarmed (in Holding)")
         assert.equal(await ui.evaluate(cancelTop), before)
-        await click("cancel", "Handled (already unarmed)")
+        await click("cancel", "Handled (no-op)")
         assert.equal(await read(ui, ".lease-trace code"), "seq 4+1")
+        assert.equal(await ui.evaluate(all(".lease-row code") + ".length"), 0)
         await capture("cancel-twice")
         await click("fire", "Stale · NotArmed · seq +0")
-        assert.match(await read(ui, ".lease-history"), /NotArmed.*Superseded/u)
+        assert.equal(await read(ui, ".lease-row code"), "Stale · NotArmed · seq +0")
         await capture("not-armed")
         await click("deadline", "2200 ms")
         assert.match(await read(ui, ".lease-times"), /2200 msLeaseDisarmed/u)
         await click("restart", "3800 ms")
         assert.match(await read(ui, ".lease-live"), /gen 5Armed at 2200 ms1600 ms left/u)
+        assert.equal(await ui.evaluate(all(".lease-row code") + ".length"), 0)
         await capture("rearmed")
         await click("short", "3000 ms")
         assert.match(await read(ui, ".lease-times"), /Due3000 ms/u)
+        assert.match(await read(ui, ".lease-live"), /gen 6Armed at 2200 ms800 ms left/u)
         await capture("short")
         await click("heartbeat", "Beats: 0")
         await click("deadline", "Beats: 1")
@@ -9202,6 +9211,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("heartbeat")
         await click("expire", "Handled")
         await click("deadline", "Hold → Expired")
+        assert.equal(await read(ui, ".lease [data-primary]"), "Reset")
         await capture("expired")
         await click("reset", "Lease · gen 1")
         assert.equal(await ui.evaluate(all(".lease-row") + ".length"), 0)
@@ -9209,7 +9219,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("cancel-and-rearm", "#beat-2")
         await capture("stale", "#stale-fencing h2")
         await capture("scope", "#owner h2")
-        await capture("families", "#owner h3")
+        await capture("families", "#families h2")
         await ui.evaluate(all("article details.ms-source-fold") + ".forEach(el=>el.open=true)")
         await capture("source", "#clock-bench details")
         await ui.evaluate("window.scrollTo(0,0)")

@@ -417,7 +417,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           // Compile each excerpt in the full manuscript module that contains it.
           if (
             !filename &&
-            lesson.id === "resource-boundaries/durable-keys-and-resource-input" &&
+            (lesson.id === "resource-boundaries/durable-keys-and-resource-input" ||
+              lesson.id === "time/restart-and-cancel") &&
             lesson.proseSections.some(({ blocks }) =>
               blocks.some(
                 (module) =>

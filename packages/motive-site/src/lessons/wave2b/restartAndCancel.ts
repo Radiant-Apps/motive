@@ -92,11 +92,8 @@ const { lesson } = defineLesson({
         {
           _tag: "Code",
           language: "ts",
-          filename: "lease-heartbeat.ts",
-          foldLabel: "Heartbeat rule in context",
-          code: programs.heartbeat,
-          expand: false,
-          excerpt: `on(Lease.Done)
+          code: `on(Lease.Done)
+  .when(({ state }) => state.heartbeat)
   .update(Holding, ({ target }) => ({ beats: target.beats + 1 }))
   .restart(Lease)`,
         },
@@ -147,14 +144,10 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Table",
-          headers: ["Before the old wake arrived", "Simulator trace", "Change to seq"],
+          headers: ["Before the old wake arrived", "Simulator trace"],
           rows: [
-            ["A restart or heartbeat replaced the timer with a newer ref.", "`Stale · Superseded`", "`+0`"],
-            [
-              "Cancellation, a silent firing or state exit left the mount empty.",
-              "`Stale · NotArmed`",
-              "`+0`",
-            ],
+            ["A restart or heartbeat replaced the timer with a newer ref.", "`Stale · Superseded`"],
+            ["Cancellation, a silent firing or state exit left the mount empty.", "`Stale · NotArmed`"],
           ],
         },
       ],
@@ -195,7 +188,12 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: "If both children or the parent need to reset or cancel the timer, put `arm(Lease)` on the shared ancestor. See [Timer.Done](/docs/time/timer-done) for listener coverage, `ListenerCannotBeActive` and `ListenerAlwaysPreempted`.",
         },
-        { _tag: "Subheading", text: "Named aliases and keyed `.each` families" },
+      ],
+    },
+    {
+      id: "families",
+      heading: "Named aliases and keyed .each families",
+      blocks: [
         {
           _tag: "Paragraph",
           text: 'If you mount `Deadline.as("Reminder")` and `Deadline.as("Expiration")`, pass the alias to `.restart(Reminder)` or `.cancel(Expiration)` to control just that occurrence without disturbing its sibling.',
