@@ -1,4 +1,5 @@
 import {
+  Activity,
   Provenance,
   Rules,
   Simulator,
@@ -8,40 +9,59 @@ import {
   States,
   Timer,
 } from "@radiantops/motive"
-import type { Engine } from "@radiantops/motive/driver"
-import { Cause, Effect, Layer, Option, Schema } from "effect"
+import type { StepMeta } from "@radiantops/motive/driver"
+import { Effect, Layer, Option, Schema } from "effect"
 
-export const Reserve = Schema.TaggedStruct("Reserve", {})
+export const Reserve = Schema.TaggedStruct("Reserve", { amountCents: Schema.Int })
+export const CheckRisk = Activity.make("CheckRisk", {
+  input: Schema.Struct({ amountCents: Schema.Int }),
+  success: Schema.Struct({ approved: Schema.Literal(true) }),
+})
 export const Hold = Timer.relative("Hold")
+
 const rules = Rules.of<typeof Capture>()
 export class Capture extends State.Compound<Capture>()("Capture") {
-  static states = States.make(() => [Open, Reserved, Expired])
+  static states = States.make(() => [Open, Authorizing, Reserved, Expired])
 }
 export class Open extends State.Atomic<Open>()("Open") {
-  static rules = rules(this, ({ on }) => [on(Reserve, Reserved)])
+  static rules = rules(this, ({ on }) => [
+    on(Reserve, Authorizing, ({ event }) => ({ amountCents: event.amountCents })),
+  ])
 }
-export class Reserved extends State.Atomic<Reserved>()("Reserved") {
+export class Authorizing extends State.Atomic<Authorizing>()("Authorizing", {
+  amountCents: Schema.Int,
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(CheckRisk, ({ state }) => ({ amountCents: state.amountCents })),
+    on(CheckRisk.Done, Reserved, ({ state }) => ({ amountCents: state.amountCents })),
+  ])
+}
+export class Reserved extends State.Atomic<Reserved>()("Reserved", {
+  amountCents: Schema.Int,
+}) {
   static rules = rules(this, ({ arm, on }) => [arm(Hold), on(Hold.Done, Expired)])
 }
 export class Expired extends State.Done<Expired>()("Expired") {}
 export const CaptureChart = Statechart.make(Capture, { accepts: Reserve })
 export const simulation = Simulator.make(CaptureChart, { name: "42", timers: { Hold: "10 seconds" } })
-export const target = { chartName: CaptureChart.name, instanceId: "42" }
 
-export function explain(origin: Engine.Provenance) {
-  if (origin._tag === "ExternalAdmission") return origin.admissionId
-  const { owner, seq, actionIndex } = origin
-  const instance = owner.chartName + "/" + owner.instanceId
-  return instance + " #" + seq + " · actionIndex " + actionIndex
-}
+const BaseContext = Schema.Struct({
+  caseId: Schema.String,
+  desk: Schema.String,
+  route: Schema.Struct({ region: Schema.String }),
+})
+const DeskOverride = Schema.Struct({
+  desk: Schema.String,
+  route: Schema.Struct({ lane: Schema.Int }),
+})
 
-export function correlate<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return effect.pipe(
-    Provenance.annotateCorrelation(Schema.Unknown, {
+export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
+  return send.pipe(
+    Provenance.annotateCorrelation(DeskOverride, {
       desk: "refunds",
       route: { lane: 2 },
     }),
-    Provenance.withCorrelation(Schema.Unknown, {
+    Provenance.withCorrelation(BaseContext, {
       caseId: "C7",
       desk: "sales",
       route: { region: "west" },
@@ -49,50 +69,53 @@ export function correlate<A, E, R>(effect: Effect.Effect<A, E, R>) {
   )
 }
 
-export const capture = Effect.gen(function* () {
-  const client = (yield* CaptureChart.client)(Statechart.id(target.instanceId))
-  yield* client.start()
-  yield* correlate(client.send.Reserve())
-  yield* client.awaitTerminal
-  const rows = (yield* client.timeline()).entries
-  const admission = rows[1]!.provenance
-  const firing = rows[2]!.provenance
-  return {
-    admission,
-    firing,
-    local: Provenance.correlationOf(firing),
-    copy: Provenance.correlationOf({ ...firing }),
-  }
-}).pipe(
-  Effect.provide(
-    CaptureChart.toLayer({ timers: { Hold: () => 10 } }).pipe(
-      Layer.provideMerge(StatechartEngine.layerMemory),
-    ),
-  ),
-  Effect.scoped,
-)
-
-export function attach(origin: Engine.Provenance) {
-  return correlate(
+export const runCaptureTrace = Effect.gen(function* () {
+  const observed: Array<{
+    stage: string
+    meta: StepMeta
+    ambient: Option.Option<Provenance.CorrelationEnvelope>
+    fromProvenance: Option.Option<Provenance.CorrelationEnvelope>
+  }> = []
+  const observe = (stage: string, meta: StepMeta, provenance: StatechartEngine.Provenance) =>
     Effect.gen(function* () {
-      const fields = yield* Provenance.CurrentCorrelation
-      return Provenance.attachCorrelation(origin, fields)
+      const ambient = yield* Provenance.CurrentCorrelation
+      const fromProvenance = Provenance.correlationOf(provenance)
+      observed.push({ stage, meta, ambient, fromProvenance })
+    })
+
+  const context = yield* CaptureChart.toLayer({
+    activities: {
+      CheckRisk: ({ meta, provenance }) =>
+        Effect.as(observe("CheckRisk", meta, provenance), { approved: true as const }),
+    },
+    timers: {
+      Hold: ({ meta, provenance }) => Effect.as(observe("Hold", meta, provenance), "20 millis" as const),
+    },
+  }).pipe(
+    Layer.provideMerge(StatechartEngine.layerMemory),
+    Layer.build,
+    Provenance.withCorrelation(BaseContext, {
+      caseId: "REG-ONLY",
+      desk: "bootstrap",
+      route: { region: "unused" },
     }),
   )
-}
-// Supply the driver's evidence projection at the host boundary.
-export function redact(
-  origin: Engine.Provenance,
-  evidence: (cause: Cause.Cause<unknown>) => Engine.Evidence,
-) {
-  const token = "synthetic-only-42"
-  const failure = evidence(Cause.die(new Error(token)))
-  const storage = JSON.stringify({ provenance: origin, failure })
-  const telemetry = JSON.stringify({ chart: target.chartName, cause: origin._tag })
-  return {
-    storage,
-    telemetry,
-    safe: !storage.includes(token) && !telemetry.includes(token),
-    omitted: Option.isNone(Provenance.correlationOf({ ...origin })),
-  }
-}
+
+  return yield* Effect.gen(function* () {
+    const client = (yield* CaptureChart.client)(Statechart.id("42"))
+    yield* client.start()
+    yield* correlate(client.send.Reserve({ amountCents: 4900 }))
+    yield* client.awaitTerminal
+    const { entries } = yield* client.timeline({ fromSeq: 1, limit: 10 })
+    const rows = entries.map((row) => ({
+      chartName: CaptureChart.name,
+      instanceId: "42",
+      seq: row.seq,
+      occurredAt: row.occurredAt,
+      event: row.event,
+      state: row.snapshot.configuration,
+      provenance: row.provenance,
+    }))
+    return { observed, rows }
+  }).pipe(Effect.provide(context))
+}).pipe(Effect.scoped)

@@ -10,8 +10,8 @@ import {
 } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
-import { issues, Provenance, StatechartEngine } from "@radiantops/motive"
-import { Engine, evidence } from "@radiantops/motive/driver"
+import { issues, StatechartEngine } from "@radiantops/motive"
+import { Engine } from "@radiantops/motive/driver"
 import { BrowserMigration, BrowserStatechartEngine, IndexedDbStorage } from "@radiantops/motive-browser"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Effect, Layer, Option, Stream } from "effect"
@@ -27,7 +27,6 @@ import { chooseAnEngine } from "../src/lessons/chooseAnEngine.js"
 import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/all.js"
 import { sources } from "../src/lessons/wave2e/sources.js"
 import { AccountV1, AccountV2, Ledger, upgrade } from "../src/lessons/charts/account.js"
-import * as Capture from "../src/lessons/wave2e/charts/capture.js"
 import * as Ticket from "../src/lessons/wave2e/charts/ticket.js"
 import * as Coordinator from "../src/lessons/wave2e/charts/coordinator.js"
 
@@ -53,12 +52,15 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 0, 0, 3, 0])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0])
   expect(examples.map((e) => e.id)).toEqual([
     "engines-01",
     "engines-02",
     "engines-03",
     ...Object.keys(paths),
+    "provenance-causation-and-tracing-01",
+    "provenance-causation-and-tracing-02",
+    "provenance-causation-and-tracing-03",
     "recovery-readiness-01",
     "migration-commit-01",
   ])
@@ -105,7 +107,12 @@ it("quotes every chart file verbatim", async () => {
   )
   for (const [key, source] of Object.entries(sources)) {
     expect(source).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
-    expect(examples.some((e) => e.sourceCode.includes(source))).toBe(true)
+    const listings = wave2eLessons.flatMap(({ lesson }) =>
+      lesson.proseSections.flatMap(({ blocks }) =>
+        blocks.flatMap((b) => (b._tag === "Code" ? [b.code] : [])),
+      ),
+    )
+    expect(examples.some((e) => e.sourceCode.includes(source)) || listings.includes(source)).toBe(true)
   }
 })
 it("keeps every file and copied program browser-safe and chart-style clean", () => {
@@ -451,22 +458,6 @@ it("commits the same Account migration and retries through the IndexedDB partici
     }).pipe(Effect.timeout("15 seconds")),
   )
 }, 20000)
-
-it("keeps correlation on the exact Memory cause while a timer inherits its admission", async () => {
-  const { admission, firing, local, copy } = await Effect.runPromise(
-    Capture.capture.pipe(Effect.timeout("3 seconds")),
-  )
-  expect(admission).toEqual({ _tag: "ExternalAdmission", admissionId: '["Capture","42",2]' })
-  expect(firing).toEqual({ _tag: "CommittedIntent", owner: Capture.target, seq: 2, actionIndex: 0 })
-  expect(local).toEqual(Option.some({ caseId: "C7", desk: "refunds", route: { lane: 2 } }))
-  expect(Provenance.correlationOf(admission)).toEqual(local)
-  expect(Object.isFrozen(Option.getOrThrow(local))).toBe(true)
-  expect(Object.isFrozen(Option.getOrThrow(local).route)).toBe(true)
-  expect(copy).toEqual(Option.none())
-  expect(Provenance.correlationOf(JSON.parse(JSON.stringify(firing)))).toEqual(Option.none())
-  expect(JSON.stringify([admission, firing])).not.toContain("C7")
-  expect(Capture.redact(admission, evidence).safe).toBe(true)
-})
 
 it("boots every Wave 2E browser program in the Playground sandbox", () => {
   for (const program of [...wave2eLessons, chooseAnEngine].flatMap((p) => p.examples)) {

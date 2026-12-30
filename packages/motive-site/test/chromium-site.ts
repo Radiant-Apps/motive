@@ -8035,6 +8035,244 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async provenance({ ui, chrome }) {
+    const path = "/docs/observability/provenance-causation-and-tracing"
+    const chain = '[data-explorable="capture-trace"]'
+    const bench = '[data-explorable="capture-bench"]'
+    const measurements: { label: string; text: number; controls: number }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 844],
+    ] as const) {
+      for (const mode of ["light", "dark", "forced"]) {
+        const name = "capture-" + width + "x" + height + "-" + mode
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.wait(all(".pt-lab[data-phase=Live]") + ".length===2")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        for (const anchor of ["cause", "beat-1", "beat-2", "reconstruct", "telemetry", "beat-3"])
+          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        assert.equal(await ui.evaluate(all(".ms-lesson-stage,.ms-exercises,.ms-eyebrow") + ".length"), 0)
+        const reveal = async (selector: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.frames()
+          assert((await ui.rect(selector)).top >= (await ui.rect(".ms-header")).bottom, selector)
+        }
+        const capture = async (panel: string, state: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.frames()
+          const label = name + "-" + state
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            label,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-table-scroll,.ms-code-scroll,.pt-lab,.pt-lab *") +
+                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            label,
+          )
+          if (mode === "forced")
+            assert.deepEqual(
+              await ui.evaluate(
+                all(panel + " button") +
+                  ".filter(el => getComputedStyle(el).textDecorationLine !== 'none').map(el => el.textContent)",
+              ),
+              [],
+              label,
+            )
+          await reveal(panel)
+          if (mode !== "forced") {
+            const stats = await activeAudit(ui, panel)
+            measurements.push({ label, text: stats.textContrast, controls: stats.controlContrast })
+          }
+          const clip = await ui.evaluate(
+            "(()=>{const r=" +
+              get(panel) +
+              ".getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y+scrollY),width:Math.ceil(r.width)+12,height:Math.ceil(r.height)+1,scale:1}})()",
+          )
+          await ui.capture(label, undefined, undefined, screenshots, clip)
+        }
+        const act = async (panel: string, command: string, proof: string) => {
+          await reveal(panel)
+          await ui.click(panel + ' [data-command="' + command + '"]')
+          await ui.wait(get(panel) + "?.textContent.includes(" + JSON.stringify(proof) + ")")
+          if (command === "4") {
+            await reveal(panel + ' [data-command="4"]')
+            assert((await ui.rect(panel + " h3")).top >= (await ui.rect(".ms-header")).bottom)
+          }
+        }
+        // Mobile pages can exceed Chromium's full-page texture height. Capture
+        // real viewports so the bottom of the article cannot wrap back to the top.
+        if (width === 1440) {
+          const full = await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(name + "-full", width, full, screenshots, {
+            x: 0,
+            y: 0,
+            width,
+            height: full,
+            scale: 1,
+          })
+        } else {
+          await ui.capture(name + "-top", width, height)
+          for (const [part, selector] of [
+            ["commits", "#cause .ms-table-scroll"],
+            ["trace", chain],
+            ["bench", bench],
+            ["sanitize", "#telemetry > h3:last-of-type"],
+            ["boundary-code", "#telemetry > figure:last-of-type"],
+            ["diagnostics", "#diagnostics"],
+            ["footer", ".ms-footer"],
+          ] as const) {
+            await reveal(selector)
+            const rect = await ui.rect(selector)
+            assert(rect.top < height, part)
+            if (part === "sanitize") assert.match(await read(ui, selector), /Sanitize raw exceptions/u)
+            if (part === "footer") assert(rect.bottom <= height + 1)
+            await ui.capture(name + "-" + part, width, height)
+          }
+        }
+        if (mode !== "forced") await activeAudit(ui, ".ms-prose")
+        assert.match(await read(ui, chain), /C7/u)
+        assert.match(await read(ui, chain), /#3 · actionIndex 1/u)
+        await capture(chain, "hold")
+        await ui.evaluate(get(chain + ' [data-command="Run"]') + ".focus()")
+        await ui.key("Tab")
+        assert.equal(
+          await ui.evaluate(
+            'document.activeElement.matches(".pt-lab button:focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+          true,
+        )
+        for (const [step, proof] of [
+          ["1", "Option.none()"],
+          ["2", '["Capture","42",2]'],
+          ["3", "Capture/42 #2 · actionIndex 0"],
+          ["4", "Capture/42 #3 · actionIndex 1"],
+        ] as const) {
+          await act(chain, step, proof)
+          assert.equal(
+            await ui.evaluate(all(chain + " [data-linked=true]") + ".length"),
+            Math.max(1, Number(step) - 1),
+          )
+          await capture(chain, "step-" + step)
+        }
+        const times = () =>
+          ui.evaluate(
+            all(chain + " .pt-steps code") + ".map(el=>Date.parse('2026-01-01T'+el.textContent+'Z'))",
+          )
+        const before: number[] = await times()
+        await act(chain, "Offset", "Clock skewed +15s · chain intact")
+        assert.equal(await ui.evaluate(all(chain + " [data-offset=true]") + ".length"), 2)
+        assert.deepEqual(
+          (await times()).map((t: number, i: number) => (t - before[i]! + 86400000) % 86400000),
+          [0, 0, 15000, 15000],
+        )
+        if (mode === "forced") {
+          const roles = chain + " button[aria-pressed=false] .pt-role"
+          assert.deepEqual(
+            await ui.evaluate(
+              all(roles) +
+                ".map(el=>[el.textContent,getComputedStyle(el).color===getComputedStyle(el.parentElement).color])",
+            ),
+            [
+              [" · Root", true],
+              [" · Ancestor", true],
+            ],
+          )
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(" + get(chain + " [aria-pressed=true] .pt-stamp") + ").backgroundColor",
+            ),
+            "rgba(0, 0, 0, 0)",
+          )
+        }
+        await capture(chain, "skew")
+        await act(chain, "Restart", "JSON copy")
+        assert.doesNotMatch(await read(ui, chain), /C7/u)
+        assert.match(
+          await read(ui, chain),
+          /#4 → #3 · actionIndex 1 → #2 · actionIndex 0 → ExternalAdmission/u,
+        )
+        await capture(chain, "restart")
+        await act(chain, "Offset", "JSON copy")
+        await capture(chain, "context")
+        await act(chain, "Offset", "Clock +15s")
+        await act(chain, "2", '["Capture","42",2]')
+        await act(chain, "Reset", "C7")
+        assert.deepEqual(await times(), before)
+        assert.deepEqual(
+          await ui.evaluate(all(chain + " [aria-pressed=true]") + ".map(el=>el.dataset.command)"),
+          ["4"],
+        )
+        assert.doesNotMatch(await read(ui, chain), /Awaiting run|JSON copy|Clock skewed/u)
+        await capture(chain, "reset")
+        await act(chain, "Run", "C7")
+        assert.match(await read(ui, bench), /Bearer tok-live-secret/u)
+        const retained = await read(ui, bench + " .pt-foot")
+        await capture(bench, "raw")
+        // Measure within the grid. A clipped CDP capture can transiently change the viewport gutter.
+        const panePositions = () =>
+          ui.evaluate(
+            all(bench + " .pt-results > div:not(.pt-spans)") +
+              ".map(el=>{const r=el.getBoundingClientRect(),grid=el.parentElement.getBoundingClientRect();return [el.className,r.left-grid.left,r.top-grid.top,r.width,r.height]})",
+          )
+        const exported = await panePositions()
+        const expanded = await ui.rect(bench + " .pt-spans")
+        await act(bench, "Drop", "no spans sent")
+        if (width === 1440) assert.deepEqual(await panePositions(), exported)
+        else assert((await ui.rect(bench + " .pt-spans")).height < expanded.height / 2)
+        assert.doesNotMatch(await read(ui, bench), /No header/u)
+        assert.doesNotMatch(await read(ui, bench), /motive.chart.name/u)
+        assert.equal(await read(ui, bench + " .pt-foot"), retained)
+        await capture(bench, "dropped")
+        await act(bench, "Safe", "Token stripped at the boundary")
+        assert.match(await read(ui, bench), /UPSTREAM_502/u)
+        assert.doesNotMatch(await read(ui, bench), /tok-live-secret/u)
+        await capture(bench, "safe-dropped")
+        await act(bench, "Export", "motive.activity.tag")
+        assert.match(await read(ui, bench), /No token or correlation/u)
+        await capture(bench, "safe")
+        await ui.click(bench + " summary")
+        assert.match(await read(ui, bench + " details code"), /"incidentId"/u)
+        await capture(bench, "incident")
+        await ui.click(bench + " summary")
+        await act(bench, "Raw", "Bearer tok-live-secret")
+        assert.match(await read(ui, bench), /A raw logger or transport sees the bearer token/u)
+        await ui.wait(get(bench) + ".dataset.phase==='Live'")
+        await ui.frames()
+        assert.equal(await ui.evaluate(all(bench + " .pt-segment [aria-pressed=true]") + ".length"), 2)
+      }
+    }
+    await ui.viewport(1440, 900, "dark")
+    for (const suffix of ["01", "02", "03"]) {
+      const id = "provenance-causation-and-tracing-" + suffix
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      assert.match(await read(ui, ".pg-topology"), /Authorizing/u)
+      assert.equal(
+        await read(ui, ".pg-diagnostics .pg-count"),
+        "0",
+        id + " " + (await read(ui, ".pg-diagnostics")),
+      )
+    }
+    return { path, measurements }
+  },
   async namedOccurrences({ ui, chrome }) {
     const dual = '[data-explorable="dualOccurrenceLab"]'
     const ready = () =>
