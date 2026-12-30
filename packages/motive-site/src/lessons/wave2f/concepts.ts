@@ -42,7 +42,7 @@ export const concepts = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "In a flat state machine, every cross-cutting feature multiplies the number of states and transitions. Adding a `Pause` event to a ticket with `Unassigned` and `Assigned` states forces two `Pause` edges and two separate paused states just to remember where to resume.",
+          text: "In a flat state machine, cross-cutting features duplicate transitions and multiply states whenever the flat state identity itself has to remember where to return. Adding a `Pause` event to a ticket with `Unassigned` and `Assigned` states requires two `Pause` edges, and two separate paused states when the flat state name alone carries which working phase to resume.",
         },
         {
           _tag: "Paragraph",
@@ -106,7 +106,7 @@ export const concepts = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "A `Done` or `Error` leaf settles its enclosing compound state. A parallel state completes once every region has settled, even if one region finished with `Error`, delivering a map of region `Exit` values to the parent. See [Parallel States](/docs/state-modeling/parallel-states) and [Completion and Terminal Lifecycle](/docs/understand/completion-and-terminal-lifecycle).",
+          text: "A `Done` or `Error` leaf settles its enclosing compound state. A parallel state completes once every region has settled, even if one region finished with `Error`, raising a completion event whose payload maps each region to its `Exit` value. See [Parallel States](/docs/state-modeling/parallel-states) and [Completion and Terminal Lifecycle](/docs/understand/completion-and-terminal-lifecycle).",
         },
         {
           _tag: "Explorable",
