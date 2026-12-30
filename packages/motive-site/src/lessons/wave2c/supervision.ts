@@ -1,115 +1,9 @@
-import { evidence as sanitize } from "@radiantops/motive/driver"
-import { Cause, Option, Predicate, Result } from "effect"
+import { Cause, Result } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, control } from "./lab.js"
 import * as activity01 from "./charts/activity01.js"
 import * as activity02 from "./charts/activity02.js"
-import * as causes01 from "./charts/causes01.js"
-import * as causes02 from "./charts/causes02.js"
-
-function describe(value: unknown) {
-  if (Predicate.hasProperty(value, "_tag")) return String(value._tag)
-  return typeof value === "string" ? value : "—"
-}
-function review(m: typeof causes01 | typeof causes02) {
-  return demonstration(
-    m.ReviewChart,
-    lab(m.ReviewChart, (run) => {
-      const message = "Review unavailable"
-      const unavailable = m.ReviewUnavailable.make({ message })
-      const fail = Cause.makeFailReason(unavailable)
-      const die = Cause.makeDieReason(message)
-      let sent: Cause.Cause<typeof unavailable> | undefined
-      const reject = (cause: Cause.Cause<typeof unavailable>) => {
-        sent = cause
-        run.accept(
-          run.sim.reject(m.ReviewOrder, cause),
-          Cause.hasDies(cause) || !Cause.hasFails(cause) ? "ReviewOrder.Defect" : "ReviewOrder.Error",
-        )
-      }
-      return () => {
-        const checking = run.frame.activities.length > 0
-        const modeled = Option.getOrUndefined(run.frame.at(m.NeedsReview))
-        const halted = "Halted" in m ? Option.getOrUndefined(run.frame.at(m.Halted)) : undefined
-        const projected = sent ? m.inspect(sent) : undefined
-        return {
-          rows: [
-            readout("Channel", modeled ? "ReviewOrder.Error" : halted ? "ReviewOrder.Defect" : "—"),
-            readout("Message", modeled?.error.message ?? describe(halted?.defect)),
-            ...("Halted" in m
-              ? [
-                  readout("Incident", halted?.incident.incidentId ?? "—"),
-                  readout("Origin", halted?.incident.origin ?? "—"),
-                  readout(
-                    "Incident cause",
-                    halted?.incident.cause.reasons.map((r) => r._tag).join(" + ") ?? "—",
-                  ),
-                  readout("Defect", describe(halted?.defect)),
-                ]
-              : []),
-            readout(
-              "Cause.findErrorOption",
-              projected ? describe(Option.getOrUndefined(projected.first)) : "—",
-            ),
-            readout("Cause.hasFails", projected ? String(projected.fails) : "—"),
-            readout("Cause.hasDies", projected ? String(projected.dies) : "—"),
-            readout(
-              "Evidence",
-              sent
-                ? sanitize(sent)
-                    .map((r) => r.index + " " + r.kind)
-                    .join(" · ")
-                : "—",
-            ),
-          ],
-          controls: [
-            control("fail", "Fail review", checking, () => reject(Cause.fail(unavailable)), "reject"),
-            ...("Halted" in m
-              ? [
-                  control(
-                    "die",
-                    "Die with same message",
-                    checking,
-                    () => reject(Cause.die(message)),
-                    "reject",
-                  ),
-                ]
-              : []),
-            ...("Cancel" in m
-              ? [
-                  control(
-                    "mixed",
-                    "Fail then die",
-                    checking,
-                    () => reject(Cause.fromReasons([fail, die])),
-                    "reject",
-                  ),
-                  control(
-                    "reverse",
-                    "Die then fail",
-                    checking,
-                    () => reject(Cause.fromReasons([die, fail])),
-                    "reject",
-                  ),
-                  control(
-                    "interrupt",
-                    "Interrupt handler",
-                    checking,
-                    () => reject(Cause.interrupt()),
-                    "reject",
-                  ),
-                  control("cancel", "Cancel through owner", checking, () =>
-                    run.accept(run.sim.send(m.Cancel.make({}))),
-                  ),
-                ]
-              : []),
-          ],
-        }
-      }
-    }),
-  )
-}
 
 function activity(m: typeof activity01 | typeof activity02) {
   return demonstration(
@@ -165,6 +59,4 @@ function activity(m: typeof activity01 | typeof activity02) {
 export const supervision = {
   activity01: activity(activity01),
   activity02: activity(activity02),
-  causes01: review(causes01),
-  causes02: review(causes02),
 }

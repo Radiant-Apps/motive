@@ -1,9 +1,10 @@
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
-import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
 import { childMailAndSend } from "./childMailAndSend.js"
 import { childEmissions } from "./childEmissions.js"
+import { causesAndDefectChannels } from "../supervision/causesAndDefectChannels.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
 import { multiplicity } from "./multiplicity.js"
@@ -260,79 +261,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "supervision/causes-and-defect-channels",
-    title: "Causes and Defect Channels",
-    deck: "Any Die reason anywhere in an Effect Cause routes the outcome to .Defect, even if the Cause also contains a modeled Fail.",
-    summary:
-      "Inspect Fail-only vs. mixed Fail+Die Causes and compare an unexpected fiber interrupt against state-exit cancellation.",
-    keywords: ["Cause", "Fail", "Die", "Interrupt", "Evidence"],
-    symbols: ["Cause.fromReasons", "Cause.hasFails", "Cause.hasDies", "Cause.findErrorOption"],
-    diagnostics: ["ActivityInterruptedWithoutCancellation"],
-    steps: [
-      {
-        program: "causes01",
-        title: "Pure Fail Cause routes to .Error",
-        body: "Fail `ReviewOrder` and check the three `Cause` predicates. `Cause.findErrorOption` extracts `ReviewUnavailable`, `Cause.hasDies` is `false`, and `ReviewOrder.Error` transitions to `NeedsReview`.",
-        focus: ["Cause.findErrorOption", "on(ReviewOrder.Error"],
-        prompt: "Fail `ReviewOrder` with a pure `Fail` Cause.",
-        expected: "`Cause.hasFails` is `true`, `Cause.hasDies` is `false`, and `State` is `NeedsReview`.",
-        check: shows({
-          "Cause.findErrorOption": "ReviewUnavailable",
-          "Cause.hasDies": "false",
-          "Cause.hasFails": "true",
-          State: "NeedsReview",
-        }),
-      },
-      {
-        program: "causes02",
-        title: "Mixed Fail and Die always select .Defect",
-        body: "Try `Fail` then `Die`, reset, and reverse the order. Regardless of order, any `Die` selects `ReviewOrder.Defect`. Also compare interrupting the handler directly against canceling via `Cancel`.",
-        focus: ["on(ReviewOrder.Defect", "on(Cancel"],
-        prompt: "Deliver a mixed `Fail` and `Die` Cause.",
-        expected:
-          "Both `hasFails` and `hasDies` are `true`, `Channel` is `ReviewOrder.Defect`, and `State` is `Halted`.",
-        check: shows({
-          "Cause.hasFails": "true",
-          "Cause.hasDies": "true",
-          Channel: "ReviewOrder.Defect",
-          State: "Halted",
-        }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "reasons",
-        heading: "Preserving Cause structure and unexpected interrupts",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A mixed `Cause` combines `Cause.makeFailReason` and `Cause.makeDieReason` via `Cause.fromReasons`. While `Cause.squash` returns one representative value, operational incident evidence preserves every reason kind and index without leaking payloads or messages.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "An interrupt-only `Cause` from still-mounted work becomes `ActivityInterruptedWithoutCancellation` (a `Die` incident). Exiting the mounting state cancels the Activity cleanly without firing a defect.",
-          },
-          {
-            _tag: "Callout",
-            tone: "note",
-            title: "Saving mixed Causes across restarts",
-            text: "`Halted` uses `Schema.Cause(Schema.Defect(), Schema.Defect())` so both `Fail` and `Die` reasons survive JSON round-tripping. Note that `Schema.Defect()` decodes error-shaped objects as `Error` instances, dropping custom `_tag` fields.",
-          },
-          {
-            _tag: "Code",
-            filename: "inspect.ts",
-            language: "ts",
-            code: [
-              excerpt(sources.causes01, "import { Cause", "export const ReviewUnavailable"),
-              excerpt(sources.causes01, "export function inspect"),
-            ].join("\n\n"),
-            caption: "Read the projections independently.",
-          },
-        ],
-      },
-    ],
-  }),
+  causesAndDefectChannels,
   page({
     id: "multiplicity/keys-and-incarnation-identity",
     title: "Keys and Incarnation Identity",
