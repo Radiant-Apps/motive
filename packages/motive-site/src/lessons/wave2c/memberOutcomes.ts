@@ -107,7 +107,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Batch member listeners are optional. A quota failure still reaches the aggregate even without a listener. Add one to record progress or react immediately. In [a live family](/docs/multiplicity/dynamic-families), modeled failures require a handler.",
+          text: "Batch member listeners are optional. A quota failure still reaches the aggregate even without a listener. Add one to record progress or react immediately.",
         },
         {
           _tag: "Paragraph",
@@ -156,7 +156,7 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
         },
         {
           _tag: "Paragraph",
-          text: 'Expand Reviewed.results as JSON after finishing one region, rejecting another and trying Fail + Die on the last. You’ll see `"deployed"` on the success, `"quota"` on the modeled failure and both reasons on the mixed failure. `Schema.Defect()` gives the defect a JSON representation for checkpoints.',
+          text: 'Expand `Reviewed.results` as JSON after finishing one region, rejecting another and trying Fail + Die on the last. You’ll see `"deployed"` on the success, `"quota"` on the modeled failure and both reasons on the mixed failure. `Schema.Defect()` gives the defect a JSON representation for checkpoints.',
         },
         {
           _tag: "Paragraph",
@@ -169,6 +169,15 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
         {
           _tag: "Paragraph",
           text: "Give `Regions.Done` unconditional coverage. In this state machine you can put it on `RollingOut` or its parent, `Rollout`. A guarded rule alone leaves a gap. Even a batch of Activities with `success: Schema.Never` can complete if you start it empty.",
+        },
+        { _tag: "Subheading", id: "live-family-barriers", text: "What changes with `.each`?" },
+        {
+          _tag: "Paragraph",
+          text: "A `.batch` fixes its roster on entry. With `.each`, [membership stays open](/docs/multiplicity/dynamic-families#channels-settled-empty), so there’s no aggregate `Done`. Handle modeled failures explicitly with `MemberError`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Suppose `eu-west` is the only key in an Activity family. Cancel its work and `Settled` fires as the running count drops to zero. The key is still there. Remove `eu-west` and `Empty` fires as the mapped count drops to zero. Neither fires just because the family starts empty.",
         },
       ],
     },
@@ -246,7 +255,7 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
             [
               "`RecursiveDepthExceeded`",
               "Arming",
-              "Check the recursive group’s `maximumDepth`. Exceeding it triggers `MemberDefect` before the child starts. Even if you handle the refusal in place, this batch can’t reach `Regions.Done`.",
+              "Check the recursive group’s [maximumDepth](/docs/recursive-systems/depth-and-recursion-queries). A refused spawn blocks `Regions.Done`.",
             ],
           ],
         },

@@ -9,6 +9,8 @@ export const styles = `
   }
   .ms-lesson-prose, .ms-pagination { max-inline-size: 960px; }
   .ms-lesson-prose .ms-prose :is(figure,.ms-source-fold,.ms-table-scroll) { max-inline-size: 100%; }
+  .ms-source-fold figure .ms-code-scroll pre { inline-size:max-content; }
+  .ms-source-fold figure .ms-code-scroll .ms-source { white-space:pre; overflow-wrap:normal; padding-inline-start:0; text-indent:0; }
   @media (width < 365px) { .ms-lesson-article .ms-lesson-intro h1 { font-size: 7.9vw; } }
   .ms-lesson-article .ms-lesson-prose:first-child { margin-block-start: 0; }
   .ms-lesson-article .ms-inline-code { white-space: normal; overflow-wrap:anywhere; }
@@ -34,6 +36,7 @@ export const styles = `
   .mo-lab button:disabled { border-color:var(--ms-border); color:var(--ms-ink-muted); box-shadow:none; }
   .mo-pick { gap: 0; padding: 2px; background:var(--ms-well); border: 1px solid var(--ms-ink-muted); border-radius:9px; }
   .mo-pick button { box-shadow: none; background:transparent; border-color: transparent; min-block-size:30px; }
+  .mo-pick button:disabled { border-style:none; }
   .mo-policy:has(button:disabled) { color:var(--ms-ink-muted); }
   .mo-pick button:enabled[aria-pressed=true] { background:var(--ms-accent); color:var(--ms-on-accent); }
   .mo-lab button:enabled:hover { border-color:var(--ms-accent); text-decoration:underline; text-underline-offset:3px; }
@@ -53,10 +56,10 @@ export const styles = `
   .mo-slot { margin-inline-start:auto; font-size:13px; font-weight:570; color:var(--ms-ink-muted); }
   [data-slot=Running] .mo-slot { color:var(--ms-accent); }
   .mo-buttons { inline-size:100%; min-block-size:34px; }
-  .mo-commands { inline-size:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+  .mo-legend, .mo-commands { inline-size:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
   .mo-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 6px; }
-  .mo-pair small { grid-column:1/-1; }
-  .mo-pair small span::after { content:" · "; }
+  .mo-legend { margin-block-start:6px; }
+  .mo-pair small { display:none; }
   .mo-pair + .mo-pair button { background:var(--ms-well); border-style:dashed; box-shadow:none; }
   .mo-buttons [data-command^=Again] { margin-inline-start:auto; flex:none; }
   .mo-buttons strong { font-size:13px; }
@@ -92,13 +95,13 @@ export const styles = `
     .mo-roster { align-self:center; }
     .mo-progress { align-self:start; }
     .mo-row, .mo-exit { align-content:center; }
-    .mo-commands { gap:12px; }
+    .mo-legend, .mo-commands { gap:12px; }
     .mo-pair button { padding-inline:4px; }
   }
   @container rollout (width < 850px) {
     .mo-policy { order:1; inline-size:100%; }
     .mo-controls { gap:8px; }
-    .mo-pair small { font-size:12px; }
+    .mo-legend, .mo-pair small { font-size:12px; }
     .mo-lab button { padding-inline:7px; }
   }
   @container rollout (width < 685px) {
@@ -114,18 +117,18 @@ export const styles = `
     .mo-actions, .mo-buttons { gap:4px; }
     .mo-actions button { flex:auto; }
     .mo-roster, .mo-warning { font-size:12px; }
-    .mo-commands { gap:12px; }
+    .mo-legend, .mo-commands { gap:12px; }
     .mo-pair { gap:4px; }
     .mo-key small, .mo-slot, .mo-progress, .mo-exit { font-size:12px; }
   }
   @container rollout (width < 335px) {
     .mo-controls > .mo-pick, .mo-actions { width:100%; }
     .mo-policy .mo-pick { flex-wrap:nowrap; }
-    .mo-commands { grid-template-columns:1fr; gap:8px; }
-    .mo-pair { grid-template-columns: 39% repeat(2,minmax(0,1fr)); }
-    .mo-pair small { grid-column:auto; align-self:center; }
-    .mo-pair small span { display:block; font-weight:600; color:var(--ms-ink); }
-    .mo-pair small span::after { content:none; }
+    .mo-legend { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; }
+    .mo-row { padding-block:9px; }
+    .mo-commands { grid-template-columns:1fr; gap:4px; }
+    .mo-pair { grid-template-columns: 5ch repeat(2,minmax(0,1fr)); }
+    .mo-pair small { display:block; align-self:center; }
     .mo-exit { grid-template-columns:1fr; gap:2px; }
     .mo-json pre { font-size:12px; }
     .mo-key { gap:5px; }

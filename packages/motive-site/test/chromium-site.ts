@@ -8028,7 +8028,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async memberOutcomes({ ui, chrome }) {
     const lab = '[data-explorable="rolloutBarrier"]'
     const path = "/docs/multiplicity/member-outcomes-and-aggregate-barriers"
-    type Disabled = Pick<CSSStyleDeclaration, "color" | "borderTopColor" | "borderTopStyle">
+    type Disabled = Pick<CSSStyleDeclaration, "color" | "borderTopColor" | "borderTopStyle"> & {
+      segmented: boolean
+    }
     const samples: Array<
       ReturnType<typeof measure> & {
         name: string
@@ -8078,7 +8080,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           const stats = await activeAudit(ui, selector === "body" ? "article" : selector, selector === lab)
           assert.deepEqual(
             await ui.evaluate(
-              all(".mo-lab,.mo-lab *:not(.mo-json pre),article .ms-table-scroll,article .ms-code-scroll") +
+              all(
+                ".mo-lab,.mo-lab *:not(.mo-json pre),article .ms-table-scroll,article .ms-code-scroll:not(.ms-source-fold *)",
+              ) +
                 ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
             ),
             [],
@@ -8099,13 +8103,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             all(".mo-lab button:disabled") +
               `.map(el => {
               const { color, borderTopColor, borderTopStyle } = getComputedStyle(el)
-              return { color, borderTopColor, borderTopStyle }
+              return { color, borderTopColor, borderTopStyle, segmented: el.matches(".mo-pick button") }
             })`,
           )
           if (state === "empty") assert.equal(disabled.length, 4)
           if (state === "reviewed") assert.equal(disabled.length, 1)
           for (const button of disabled) {
-            assert.equal(button.borderTopStyle, "solid")
+            assert.equal(button.borderTopStyle, button.segmented ? "none" : "solid")
             if (mode === "forced") {
               assert.equal(button.color, grayText)
               assert.equal(button.borderTopColor, grayText)
@@ -8137,9 +8141,25 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               "auto",
             )
           }
+          if (selector === ".ms-source-fold") {
+            const scroller = get(".ms-source-fold .ms-code-scroll")
+            assert.equal(await ui.evaluate("getComputedStyle(" + scroller + ").overflowX"), "auto")
+            assert.equal(
+              await ui.evaluate(
+                all(".ms-source-fold .ms-source") + ".every(el=>getComputedStyle(el).whiteSpace==='pre')",
+              ),
+              true,
+            )
+            if (width === 320) {
+              await ui.evaluate(scroller + ".scrollLeft = 120")
+              assert.equal(await ui.evaluate(scroller + ".scrollLeft"), 120)
+              await ui.evaluate(scroller + ".scrollLeft = 0")
+            }
+          }
           await capture(state, selector.startsWith(".mo-") ? lab : selector)
           await press(ui, selector + " summary")
         }
+        assert.match(await read(ui, "#live-family-barriers + p + p"), /Settled.*Empty/u)
         await capture("full", "body")
         await capture("waiting")
         assert.equal(await read(ui, ".mo-token"), "Cohort #1 · active")

@@ -55,7 +55,7 @@ function commands(h: UI, key: string) {
     h.div
       .class("mo-pair")
       .attrs({ role: "group", "aria-label": label + " · " + commits })
-      .children(h.small(h.span(label), commits), ...actions)
+      .children(h.small(label), ...actions)
   return h.div
     .class("mo-commands")
     .children(
@@ -83,7 +83,14 @@ function regions(h: UI, { members, progress }: Reading, diagnostic: RolloutLab["
     members.length > 0
       ? h.div
           .class("mo-roster")
-          .children("Spawned " + roster.join(", ") + " · shown in ", h.span("UTF-16 order"))
+          .children(
+            "Spawned " + roster.join(", ") + " · shown in ",
+            h.span("UTF-16 order"),
+            members.some(({ slot }) => slot === "Running") &&
+              h.div
+                .class("mo-legend")
+                .children(h.span("Mail · 2 parent commits"), h.span("Fault · 1 parent commit")),
+          )
       : h.div.class("mo-roster").children("No children to start."),
     members.map(({ key, seq, slot, channel, state }) =>
       h.div
