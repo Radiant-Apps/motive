@@ -41,8 +41,6 @@ import * as dashboard from "../src/lessons/wave2d/charts/indicator03.js"
 import { Comparison, OrderRun, manifestDigest } from "../src/demos/approval/orders.js"
 import * as factory from "../src/demos/approval/approval-factory.js"
 import * as reviewers from "../src/demos/approval/approval-runtime-data.js"
-import * as versions from "../src/lessons/wave2d/charts/identity03.js"
-import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
@@ -92,6 +90,10 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider02.ts",
       "provider03.ts",
       ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      "identity01.ts",
+      "identity02.ts",
+      "identity03.ts",
+      "identity04.ts",
     ].sort(),
   )
   const header = "// Generated from charts by wave2d.test.ts --update.\n"
@@ -320,6 +322,21 @@ it.each(["typescript-ts6", "typescript"])(
         execFileSync(process.execPath, [name], { cwd: dir, timeout: 10000 })
       }
     }
+    // Also check the calls linking the independent examples in the article.
+    writeFileSync(
+      join(dir, "use-gates.ts"),
+      `import { rollout } from "./rollout.js"
+import { activities } from "./bind-signoff.js"
+import { assembleDeployment, standardManifest } from "./release-gate-factory.js"
+import { compareRebuild } from "./deterministic-rebuild.js"
+import { stampReleases } from "./release-lineage.js"
+import { compile } from "@radiantops/motive/driver"
+
+rollout.toLayer({ activities })
+compareRebuild(assembleDeployment)
+stampReleases(standardManifest, compile(assembleDeployment("escalated")).manifest)
+`,
+    )
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({
@@ -1013,32 +1030,6 @@ it("assigns runtime reviewers without changing the live release representation",
     }),
   )
 })
-it("compares canonical manifests and declared message compatibility independently", () => {
-  const fresh = versions.assemble("standard")
-  expect(fresh.root).not.toBe(versions.chart.root)
-  expect(Migration.canonical(compile(fresh).manifest)).toBe(versions.representation)
-  expect(Migration.canonical(versions.next)).not.toBe(versions.representation)
-  expect(versions.next.states.map((s) => s.path)).toContain("OrderApproval.Escalated")
-  expect(versions.next.lineage).toMatchObject({ release: "2", build: "review" })
-  expect(Migration.readsMessages(versions.next, { release: "1", build: "standard" })).toBe(false)
-})
-it("accepts qualified repeats and separate definitions and repairs each real conflict", () => {
-  for (const kind of ["reuse", "fresh"] as const) {
-    const chart = collision.pair(kind)
-    expect(issues(chart)).toEqual([])
-    expect([...chart.paths.values()]).toEqual(expect.arrayContaining(["Left.Pending", "Right.Pending"]))
-  }
-  for (const [id, tag] of Object.entries({
-    sibling: "SiblingTagsMustBeDistinct",
-    mount: "StateMountsAtMostOnce",
-    event: "EventAddressConflict",
-    activity: "ConflictingDefinition",
-    shadow: "HostArmMustNotShadowDefinitionArm",
-  })) {
-    expect(inspect("identity04", id + " repair")).toMatchObject({ Probe: tag, Repair: "Accepted" })
-  }
-})
-
 it("continues an encoded parent and child after the original memory engine scope closes", async () => {
   const saved = await Effect.runPromise(
     Effect.gen(function* () {

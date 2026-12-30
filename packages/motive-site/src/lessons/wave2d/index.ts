@@ -14,11 +14,10 @@ import { sources } from "./sources.js"
 import { statechartContract } from "./statechartContract.js"
 import { restart } from "./restart.js"
 import { placements } from "./placements.js"
-import { factories } from "./factories.js"
+import { parameterization } from "./parameterization.js"
 const labs = {
   ...restart,
   ...placements,
-  ...factories,
   ...inputs,
   ...outputs,
   ...authority,
@@ -666,107 +665,5 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  page({
-    id: "components/parameterization-safety-and-identity",
-    title: "Parameterization Safety and Identity",
-    deck: "Check deterministic canonical manifests across factory rebuilds, record release lineage with Migration.versioned, and resolve the five placement conflicts.",
-    summary:
-      "Compare canonical manifests from fresh factory calls, track an escalated release bump, and trigger and fix each placement conflict.",
-    keywords: ["compatibility", "deterministic", "factory", "identity", "migration"],
-    symbols: ["compile", "Migration.canonical", "Migration.versioned"],
-    diagnostics: [
-      "SiblingTagsMustBeDistinct",
-      "EventAddressConflict",
-      "ConflictingDefinition",
-      "HostArmMustNotShadowDefinitionArm",
-      "StateMountsAtMostOnce",
-    ],
-    proseSections: [
-      {
-        id: "identity-boundary",
-        heading: "Canonical manifests and placement collisions",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "`Statechart.make` validates the machine. To inspect its manifest, import `compile` from `@radiantops/motive/driver`. `Migration.canonical(compile(chart).manifest)` serializes state paths, mounts, event addresses, and slots in a stable order. Two machines with identical manifests can still have different guards or transitions.",
-          },
-          {
-            _tag: "Table",
-            headers: ["Diagnostic", "Collision", "Fix"],
-            rows: [
-              [
-                "`SiblingTagsMustBeDistinct`",
-                "Two sibling states share a tag",
-                "Give each placement a distinct tag",
-              ],
-              [
-                "`StateMountsAtMostOnce`",
-                "One state class mounted twice",
-                "Place a `Component` twice via `.as(...)`",
-              ],
-              [
-                "`EventAddressConflict`",
-                "Two schemas claim the same event address",
-                "Share one schema or qualify with `namespace(...)`",
-              ],
-              [
-                "`ConflictingDefinition`",
-                "Two distinct Activity definitions share one tag",
-                "Reuse a single shared Activity definition",
-              ],
-              [
-                "`HostArmMustNotShadowDefinitionArm`",
-                "Host rule shadows a Component's own rule",
-                "Use a distinct host event or non-overlapping guard",
-              ],
-            ],
-          },
-          {
-            _tag: "Callout",
-            tone: "note",
-            title: "Equal Component root names are valid",
-            text: "Placing one Component twice, or mounting two separately constructed definitions under distinct qualified placement tags, is valid in 0.1.3. Collisions occur only when state tags, event addresses, or Activity definitions conflict.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "identity01",
-        title: "Inspect the canonical manifest",
-        body: "Decode `standard` and inspect `Migration.canonical(compile(chart).manifest)` to locate the accepted `Approve` address and approval state paths.",
-        focus: ["compile(chart).manifest", "Migration.canonical"],
-        prompt: "Reveal the canonical manifest.",
-        expected: "`Canonical` includes `OrderApproval.Pending`.",
-        check: (s) => valueOf(s, "Canonical")?.includes("OrderApproval.Pending") === true,
-      },
-      {
-        program: "identity02",
-        title: "Deterministic manifests across fresh factory calls",
-        body: "Rebuild `standard` from fresh class declarations. Keep clocks, randomness, and mutable state out of factory functions so the canonical manifest stays identical even when class references differ.",
-        focus: ["const fresh = assemble", "Migration.canonical(compile(fresh)"],
-        prompt: "Rebuild `standard` from fresh classes.",
-        expected: "`Same root` is `false` while `Same representation` is `true`.",
-        check: shows({ "Same root": "false", "Same representation": "true" }),
-      },
-      {
-        program: "identity03",
-        title: "Track release changes with Migration.versioned",
-        body: "Switch to `escalated`: `OrderApproval.Escalated` and `Confirm` enter the manifest, and `Migration.versioned` names the release and the build. List another release in `readsMessagesFrom` only if this one can read its messages.",
-        focus: ["Migration.versioned"],
-        prompt: "Switch to the `escalated` build.",
-        expected: "`Added path` is `OrderApproval.Escalated` and `Release` is `2`.",
-        check: shows({ "Added path": "OrderApproval.Escalated", Release: "2" }),
-      },
-      {
-        program: "identity04",
-        title: "Isolate and repair placement conflicts",
-        body: "Reusing `Approval` twice and mounting two separate definitions at distinct placements both succeed. Test and repair each conflict: duplicate sibling, reused class, competing event schema, duplicate `RecordVote` Activity, and shadowed host rule.",
-        focus: ["const second =", "class Right extends second"],
-        prompt: "Trigger duplicate `RecordVote` and repair it with one shared Activity.",
-        expected: "`Probe` reports `ConflictingDefinition` and `Repair` is `Accepted`.",
-        check: shows({ Probe: "ConflictingDefinition", Repair: "Accepted" }),
-      },
-    ],
-  }),
+  parameterization,
 ]

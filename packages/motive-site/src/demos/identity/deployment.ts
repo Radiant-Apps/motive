@@ -1,0 +1,113 @@
+import { Activity, Component, Migration, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
+import { Schema } from "effect"
+
+export const Approve = Schema.TaggedStruct("Approve", {})
+export const Confirm = Schema.TaggedStruct("Confirm", {})
+export const AssignApprover = Schema.TaggedStruct("AssignApprover", {
+  approver: Schema.NonEmptyString,
+})
+export const GateMode = Schema.Literals(["standard", "escalated"])
+export type GateMode = typeof GateMode.Type
+
+const RecordSignoff = Activity.make("RecordSignoff", {
+  success: Schema.Void,
+})
+
+function standardGate() {
+  return Component.make(() => {
+    const rules = Rules.of<typeof Approval>()
+    class Approval extends State.Compound<Approval>()("Approval") {
+      static states = States.make(() => [Pending, Approved])
+    }
+    class Pending extends State.Atomic<Pending>()("Pending") {
+      static rules = rules(this, ({ invoke, on }) => [
+        invoke(RecordSignoff),
+        on(RecordSignoff.Done),
+        on(Approve, Approved),
+      ])
+    }
+    class Approved extends State.Done<Approved>()("Approved") {}
+    return Approval
+  })
+}
+
+function escalatedGate() {
+  return Component.make(() => {
+    const rules = Rules.of<typeof Approval>()
+    class Approval extends State.Compound<Approval>()("Approval") {
+      static states = States.make(() => [Pending, Escalated, Approved])
+    }
+    class Pending extends State.Atomic<Pending>()("Pending") {
+      static rules = rules(this, ({ invoke, on }) => [
+        invoke(RecordSignoff),
+        on(RecordSignoff.Done),
+        on(Approve, Escalated),
+      ])
+    }
+    class Escalated extends State.Atomic<Escalated>()("Escalated") {
+      static rules = rules(this, ({ on }) => [on(Confirm, Approved)])
+    }
+    class Approved extends State.Done<Approved>()("Approved") {}
+    return Approval
+  })
+}
+
+export function signoffGate(mode: "standard"): ReturnType<typeof standardGate>
+export function signoffGate(mode: "escalated"): ReturnType<typeof escalatedGate>
+export function signoffGate(mode: GateMode) {
+  return mode === "standard" ? standardGate() : escalatedGate()
+}
+
+export const DeploymentInput = Schema.Struct({
+  changeId: Schema.NonEmptyString,
+})
+
+export function assembleDeployment(rawMode: unknown): Statechart.AnyStatechart {
+  const mode = Schema.decodeUnknownSync(GateMode)(rawMode)
+  if (mode === "standard") {
+    const Gate = signoffGate(mode)
+    const rules = Rules.of<typeof Deployment>()
+    class Deployment extends State.Compound<Deployment>()("Deployment", {
+      changeId: Schema.NonEmptyString,
+      approver: Schema.optionalKey(Schema.NonEmptyString),
+    }) {
+      static states = States.make(() => [ReleaseApproval, SignedOff])
+      static rules = rules(this, ({ on }) => [
+        on(AssignApprover).update(Deployment, ({ event }) => ({ approver: event.approver })),
+        on(State.done(ReleaseApproval), SignedOff),
+      ])
+    }
+    class ReleaseApproval extends Gate.as<ReleaseApproval>()("ReleaseApproval") {}
+    class SignedOff extends State.Done<SignedOff>()("SignedOff") {}
+    return Statechart.make(Deployment, {
+      input: DeploymentInput,
+      init: ({ input }) => [new Deployment({ changeId: input.changeId })],
+      accepts: [Approve, AssignApprover],
+    })
+  }
+
+  const Gate = signoffGate(mode)
+  const rules = Rules.of<typeof Deployment>()
+  class Deployment extends State.Compound<Deployment>()("Deployment", {
+    changeId: Schema.NonEmptyString,
+    approver: Schema.optionalKey(Schema.NonEmptyString),
+  }) {
+    static states = States.make(() => [ReleaseApproval, SignedOff])
+    static rules = rules(this, ({ on }) => [
+      on(AssignApprover).update(Deployment, ({ event }) => ({ approver: event.approver })),
+      on(State.done(ReleaseApproval), SignedOff),
+    ])
+  }
+  class ReleaseApproval extends Gate.as<ReleaseApproval>()("ReleaseApproval") {}
+  class SignedOff extends State.Done<SignedOff>()("SignedOff") {}
+  return Statechart.make(Deployment, {
+    input: DeploymentInput,
+    init: ({ input }) => [new Deployment({ changeId: input.changeId })],
+    accepts: [Approve, Confirm, AssignApprover],
+  })
+}
+
+export const standardDeployment = assembleDeployment("standard")
+export const standardManifest = compile(standardDeployment).manifest
+export const standardCanonical = Migration.canonical(standardManifest)
