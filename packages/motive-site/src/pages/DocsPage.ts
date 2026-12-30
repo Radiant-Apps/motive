@@ -56,6 +56,7 @@ function blockView<Msg>(
           ),
       )
     if (
+      lessonId === "start/crash-course" ||
       lessonId === "child-charts/child-mail-and-send" ||
       lessonId === "child-charts/child-emissions" ||
       lessonId === "recursive-systems/statechart-contract" ||
@@ -429,7 +430,7 @@ function curriculumIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog) {
         .children(
           h.span
             .class("ms-guide-label")
-            .children(label, lesson !== reference && " · " + count(lesson.beats.length, "step")),
+            .children(label, lesson.beats.length > 0 && " · " + count(lesson.beats.length, "step")),
           arrow(h),
           h.strong(lesson === reference ? "API Reference" : lesson.title),
           h.span.class("ms-guide-description").children(description),

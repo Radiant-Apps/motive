@@ -17,7 +17,7 @@ const paths = [
     "Learn the whole model by building a voice call.",
     docs("start", "getting-started"),
   ],
-  ["5-step checkout course", "Already know state machines? Start here.", docs("start", "crash-course")],
+  ["Crash Course", "Already know state machines? Start here.", docs("start", "crash-course")],
   ["Playground", "Edit and run a machine in your browser.", SiteRoute.Playground.href()],
   ["Live Workbench", "Inspect a running machine, step by step.", SiteRoute.Workbench.href()],
 ] as const

@@ -43,7 +43,7 @@ const sections = [
 // The Playground prefix defaults to the lesson slug.
 const published: readonly (readonly [string, number, string?])[] = [
   ["start/getting-started", 12, "call"],
-  ["start/crash-course", 5, "checkout"],
+  ["start/crash-course", 0, "checkout"],
   ["state-modeling/chart-and-instance", 0],
   ["state-modeling/atomic-states", 0],
   ["state-modeling/compound-states", 3],
@@ -207,7 +207,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "start/crash-course"
+            ? 5
+            : id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm"
+              ? 3
+              : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),

@@ -39,6 +39,24 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("keeps all six checkout URLs runnable independently of lesson steps", () => {
+    const simple = session(source("checkout"))
+    simple.send("Submit", { amount: 42 })
+    expect(simple.send("Confirm").activePaths).toContain("Confirmed")
+    for (const id of ["checkout-01", "checkout-02", "checkout-03", "checkout-04", "checkout-05"]) {
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item.beatId).toBeUndefined()
+      expect(item.lessonId).toBe("start/crash-course")
+      const { send, step } = session(item.sourceCode)
+      const pending = send("SubmitOrder", { total: 42 })
+      expect(pending.activePaths).toContain("Checkout.Authorizing")
+      expect(
+        step({ type: "resolve", ref: pending.runningWork[0]!.ref, payload: { receiptId: "test" } })
+          .activePaths,
+      ).toContain("Fulfilled")
+    }
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

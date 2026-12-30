@@ -1,3 +1,4 @@
+import { cases } from "../src/demos/checkout/cases.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { application } from "@radiantops/motive-lint/config"
@@ -43,7 +44,6 @@ it("shows complete TypeScript declarations around every lesson focus", () => {
 it.each([
   ["call-11", "CallChart"],
   ["call-12", "CallChart"],
-  ["checkout-05", "CheckoutChart"],
 ] as const)("includes the imports and chart behind the %s excerpt", (id, name) => {
   const example = catalog.getPlaygroundExample(id)!
   const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
@@ -209,6 +209,62 @@ function expectFailure(diagnostics: string, file: string, line: number, pattern:
 }
 
 describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s", (compiler) => {
+  it("checks the exact checkout diagnostics and every repair against the published chart", () => {
+    const dir = mkdtempSync(join(import.meta.dirname, "../.checkout-"))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    const program = catalog.getPlaygroundExample("checkout-05")!.sourceCode
+    const listings = catalog
+      .getLesson("start/crash-course")!
+      .proseSections.flatMap((s) => s.blocks)
+      .filter((b) => b._tag === "Code")
+    expect(listings.filter((b) => b.filename)).toMatchObject([{ filename: "checkout.ts", code: program }])
+    for (const listing of listings.filter((b) => !b.filename))
+      for (const declaration of listing.code.split("\n\n")) expect(program).toContain(declaration)
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          target: "ES2023",
+          module: "NodeNext",
+          types: [],
+          skipLibCheck: true,
+          noEmit: true,
+        },
+      }),
+    )
+    // Insert exactly the displayed class or query into the complete module.
+    const expected = cases.map(({ broken, error, fixes }, index) => {
+      const file = "broken-" + index + ".ts"
+      function prepare(code: string) {
+        if (index === 0)
+          return program.replace("Effect, Layer, Schema", "Effect, Layer, Option, Schema") + "\n" + code
+        const [state, assembly] = code.split("\n\n")
+        expect(program).toContain(assembly)
+        const original = fixes[0]!.code.split("\n\n")[0]!
+        expect(program).toContain(original)
+        return program.replace(original, state!)
+      }
+      for (const [i, fix] of fixes.entries())
+        writeFileSync(join(dir, "fixed-" + index + "-" + i + ".ts"), prepare(fix.code))
+      const source = prepare(broken)
+      writeFileSync(join(dir, file), source)
+      const position =
+        index === 0
+          ? source.lastIndexOf("Query.gen(")
+          : source.indexOf("Order, {", source.indexOf("Statechart.make("))
+      const before = source.slice(0, position).split("\n")
+      return file + "(" + before.length + "," + (before.at(-1)!.length + 1) + "): " + error
+    })
+    const result = spawnSync(
+      process.execPath,
+      [join(workspace, "node_modules", compiler, "bin/tsc"), "-p", ".", "--pretty", "false"],
+      { cwd: dir, encoding: "utf8", timeout: 60_000 },
+    )
+    expect([1, 2]).toContain(result.status)
+    expect(result.stdout.trim().split(/\n(?=broken-)/u)).toEqual(expected)
+  }, 90_000)
+
   it("compiles standalone Guards programs and checks the rejected rules in their source states", () => {
     const dir = mkdtempSync(join(import.meta.dirname, "../.guards-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
@@ -378,8 +434,12 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
-          // The Guards excerpts are checked in their enclosing module above.
-          if (!filename && lesson.id === "events-and-transitions/guards") continue
+          // The Guards and Checkout excerpts are checked in their enclosing modules above.
+          if (
+            !filename &&
+            (lesson.id === "events-and-transitions/guards" || lesson.id === "start/crash-course")
+          )
+            continue
           if (block.excerpt) {
             // Only the surrounding indentation changes in the standalone module.
             const unindent = (source: string) => source.replace(/^ +/gmu, "")

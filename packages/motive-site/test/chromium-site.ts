@@ -1418,11 +1418,12 @@ async function visual(
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
   else if (capturePrefix === "docs-atomic-states") await checkAtomicLabs(ui)
   else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
+  else if (capturePrefix === "docs-crash-course") await ui.rect(".co-bench")
   else if (capturePrefix === "docs-guards") await checkGuardLabs(ui)
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
-  if (width >= 1280 && ["docs-crash-course", "docs-resources"].includes(capturePrefix ?? "")) {
+  if (width >= 1280 && capturePrefix === "docs-resources") {
     await ui.soon(async () => {
       const zoom = await ui.evaluate(get(".ms-lesson-drawing [data-camera]") + ".getScreenCTM().a")
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
@@ -2845,7 +2846,7 @@ async function checkTheme(ui: UI, chrome: Chrome) {
 
 const flagships = new Map<string, [string, number]>([
   ["/docs/start/getting-started", ["getting-started", 12]],
-  ["/docs/start/crash-course", ["crash-course", 5]],
+  ["/docs/start/crash-course", ["crash-course", 0]],
   ["/docs/state-modeling/atomic-states", ["atomic-states", 0]],
   ["/docs/events-and-transitions/guards", ["guards", 0]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
@@ -3751,7 +3752,7 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
 }
 
 async function checkImportFold(ui: UI, chrome: Chrome) {
-  await chrome.navigate("/docs/start/crash-course")
+  await chrome.navigate("/docs/run-and-observe/persistence-and-recovery")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await ui.click(".ms-lesson-preview button")
   const toggle = ".ms-lesson-source .ms-import-fold"
@@ -3772,7 +3773,7 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
       value: { writeText: async value => { window.copied = value } } })
     return text
   })()`)
-  assert.match(selection, /import \{\n  Activity,/)
+  assert.match(selection, /import \{\n  Rules,/)
   await ui.click(toggle)
   await ui.wait(expanded + ' === "false"')
   await ui.click(".ms-lesson .ms-copy")
@@ -3792,7 +3793,7 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
   await scrollToBeat(ui, "#beat-1")
   await ui.settleLesson()
   const earlier = await position()
-  assert.equal(earlier.line, 10)
+  assert.equal(earlier.line, 18)
   assert(earlier.inset >= 0 && earlier.inset <= earlier.padding + 1, JSON.stringify(earlier))
   assert(later.top > earlier.top, JSON.stringify({ later, earlier }))
 }
@@ -4879,6 +4880,11 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         bottom: current.bottom,
         scroll: await ui.evaluate(get(".ms-lesson-sidebar") + ".scrollTop"),
       }
+    }
+    if (name === "crash-course") {
+      await ui.rect(".co-bench")
+      await cover(ui, name)
+      continue
     }
     if (name === "guards") {
       await checkGuardLabs(ui)
@@ -8035,6 +8041,129 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async crashCourse({ ui, chrome }) {
+    const path = "/docs/start/crash-course"
+    const samples: {
+      name: string
+      width: number
+      height: number
+      mode: string
+      extent: number
+      audit?: ReturnType<typeof measure>
+    }[] = []
+    await chrome.navigate("/docs")
+    assert.equal(await read(ui, '.ms-guide-features [href="' + path + '"] .ms-guide-label'), "Guide")
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.wait(get(".co-bench input") + "?.value === '42'")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        const prefix = width + "x" + height + "-" + mode
+        const click = (command: string) => press(ui, '.co [data-command="' + command + '"]')
+        const check = async () => {
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+            prefix,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll(".co,.co-grid,.co-panel,.co-source,.co-log,.ms-table-scroll,.ms-code-scroll")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth-el.clientWidth])`,
+            ),
+            [],
+            prefix,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll(".ms-prose :is(a,button,summary,input)")].filter(el=>el.checkVisibility() && (el.offsetWidth<24||el.offsetHeight<24)).map(el=>el.textContent)`,
+            ),
+            [],
+            prefix,
+          )
+        }
+        const capture = async (label: string, focus = ".co-bench") => {
+          const selector = label === "proof" ? ".co-proof" : ".co-bench"
+          await ui.evaluate(get(focus) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.frames()
+          await check()
+          const name = prefix + "-" + label
+          await ui.capture(name + "-viewport", width, height)
+          const rect = await ui.rect(selector)
+          const y = Math.floor(rect.top + (await ui.evaluate("scrollY"))) - 10
+          const extent = Math.ceil(rect.height) + 20
+          // Keep the sticky header above the instrument in the full-height capture.
+          await ui.evaluate(`window.scrollTo({top:${y - 80},behavior:"instant"})`)
+          await ui.frames()
+          await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+          const audit = mode === "forced" ? {} : { audit: await activeAudit(ui, selector) }
+          samples.push({ name, width, height, mode, extent, ...audit })
+        }
+        for (const anchor of ["beat-1", "beat-2", "beat-3", "beat-4", "beat-5", "three-outcomes"])
+          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        await ui.capture(prefix + "-opening", width, height)
+        await capture("draft")
+        await click("$0")
+        await click("SubmitOrder")
+        assert.match(await read(ui, ".co-status"), /#1.*Refused/u)
+        assert.match(await read(ui, ".co-guard"), /\(0\) > 0 → false, Refused/u)
+        await click("$42")
+        await click("SubmitOrder")
+        assert.match(await read(ui, ".co-armed"), /total: 42/u)
+        await capture("authorizing", ".co-grid")
+        await click("double")
+        assert.match(await read(ui, ".co-cause"), /manual review required.*insufficient funds/su)
+        await capture("double", ".co-cause")
+        await click("Reset")
+        await click("SubmitOrder")
+        await click("crash")
+        assert.match(await read(ui, ".co-status"), /Escalated/u)
+        await capture("crash", ".co-cause")
+        await click("Reset")
+        await click("restart")
+        await click("SubmitOrder")
+        await click("authorize")
+        assert.match(await read(ui, ".co-saved"), /Order exited and re-entered.*receipt-42/su)
+        await capture("reentered")
+        await capture("proof", ".co-source")
+        for (const [index, diagnostic] of [
+          "StrictReadMustBeProvablyActive",
+          "WorkOutcomeNeedsHandler",
+          "StateCompletionNeedsHandler",
+        ].entries()) {
+          await click("case-" + index)
+          assert.match(await read(ui, ".co-error"), new RegExp(diagnostic))
+          if (index === 0) {
+            await click("show-2")
+            assert.match(await read(ui, ".co-source"), /Query.option/u)
+          } else {
+            assert.equal(await read(ui, ".co-source u"), "Order")
+          }
+          await click("show-1")
+          assert.match(await read(ui, ".co-proof [role=status]"), /No errors/u)
+          await check()
+        }
+        await press(ui, ".ms-source-fold summary")
+        await check()
+      }
+    }
+    return { path, samples }
+  },
   async provenance({ ui, chrome }) {
     const path = "/docs/observability/provenance-causation-and-tracing"
     const chain = '[data-explorable="capture-trace"]'

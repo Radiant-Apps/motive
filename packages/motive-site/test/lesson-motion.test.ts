@@ -288,11 +288,14 @@ it("keeps comments, ignores brackets inside literals, and pairs six depths inclu
 })
 
 it("reveals the next visible source row when a fold hides the context line", () => {
-  const beat = catalog.getLesson("start/crash-course")!.beats[0]!
+  const beat = {
+    ...catalog.getLesson("run-and-observe/persistence-and-recovery")!.beats[0]!,
+    highlightLines: [{ startLine: 10, endLine: 10, label: "Approve" }],
+  }
   const collapsed = projectSource(catalog, beat, false, [])
-  expect(collapsed.reveal).toBe(10)
+  expect(collapsed.reveal).toBe(8)
   const expanded = projectSource(catalog, beat, false, [collapsed.lines[0]!.fold!.key])
-  expect(expanded.reveal).toBe(9)
+  expect(expanded.reveal).toBe(7)
 })
 
 it("retains a folded import and highlights new specifiers behind its placeholder", () => {

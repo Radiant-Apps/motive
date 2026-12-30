@@ -26,6 +26,9 @@ import {
   wave2ePaths,
   wave2fPaths,
 } from "./exercisePaths.js"
+import * as payment from "../src/demos/checkout/runtime.js"
+import { CheckoutChart } from "../src/lessons/charts/checkout.js"
+import { evidence } from "../src/lessons/runtime.js"
 import * as gates from "../src/demos/deployGate/runtime.js"
 import { DoorChart, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import { InboxChart, Select } from "../src/lessons/wave2f/charts/cohort.js"
@@ -457,8 +460,8 @@ it("keeps both sides of a same-configuration reentry and transient microstep vis
   expect(signals.exited).toEqual(signals.entered)
   expect(signals.executed).not.toContain("start:Workspace")
 
-  const settled = runtime(checkout, 3).dispatch("42")
-  const result = diagramFor(beat(checkout, 3))(settled)
+  const { run: settled } = payment.settle(payment.submit(payment.start(), 42, false), "authorize")
+  const result = diagramFor({ chart: CheckoutChart })(evidence(settled, [], []))
   expect(result.entered).toContain("state:Checkout.Authorized")
   expect(result.exited).toContain("state:Checkout.Authorized")
 })
@@ -517,31 +520,73 @@ it("diffs custom door frames without treating a lone retained frame as a start",
 })
 
 it("uses the registered Checkout payment logic and compares retained data with root reentry", () => {
-  expect(checkout.beats).toHaveLength(5)
-  const run = runtime(checkout, 3)
-  const declinedAtGuard = run.dispatch("0")
-  expect(declinedAtGuard.activePaths).toEqual(["", "Draft"])
-  expect(declinedAtGuard.trace.at(-1)?.outcome).toBe("Refused")
-  expect(declinedAtGuard.seq).toBe(1)
-  for (const amount of ["42", "500"]) {
-    const fulfilled = run.dispatch(amount)
-    expect(fulfilled.activePaths).toContain("Fulfilled")
-    expect(read(fulfilled, "Receipt")).toBe("receipt-" + amount)
-    expect(read(fulfilled, "Order.total")).toBe(amount)
+  const draft = payment.start()
+  const refused = payment.submit(draft, 0, false)
+  expect(payment.inspect(refused).last).toMatchObject({
+    seq: 1,
+    outcome: "Refused",
+    microsteps: 0,
+    activePaths: ["", "Draft"],
+  })
+  for (const total of [1, 42, 500, 501]) {
+    const pending = payment.submit(refused, total, false)
+    expect(payment.inspect(pending)).toMatchObject({
+      input: { total },
+      last: { seq: 2, activePaths: ["", "Checkout", "Checkout.Authorizing"] },
+    })
+    const { run } = payment.settle(pending, "authorize")
+    const end = payment.inspect(run)
+    expect(end.order.total).toBe(total)
+    expect(end.last.seq).toBe(3)
+    expect(end).toMatchObject(
+      total === 501
+        ? { error: { reason: "manual review required" }, snapshot: { _tag: "Error" } }
+        : { receipt: "receipt-" + total, reentered: false, last: { microsteps: 2 } },
+    )
   }
-  const failure = run.dispatch("501")
-  expect(failure.activePaths).toContain("Declined")
-  expect(failure.trace.at(-1)?.trigger).toBe("AuthorizePayment.Error")
-  expect(read(failure, "event.error")).toBe("manual review required")
-  expect(read(failure, "Receipt")).toBe("None")
-  const restarted = run.dispatch("reenter")
-  expect(read(restarted, "Order.total")).toBe("0")
-  expect(read(restarted, "Receipt")).toBe("receipt-42")
-  run.reset()
-  const pending = run.dispatch("submit")
-  expect(pending.activePaths).toContain("Checkout.Authorizing")
-  expect(read(pending, "AuthorizePayment.input")).toBe('{"total":42}')
-  expect(run.dispatch("settle").activePaths).toContain("Fulfilled")
+  const restarted = payment.settle(payment.submit(draft, 42, true), "authorize")
+  expect(payment.inspect(restarted.run)).toMatchObject({
+    receipt: "receipt-42",
+    reentered: true,
+    order: { total: 0, restart: false },
+  })
+})
+
+it("pauses for payment, keeps both decline reasons, and bypasses the error rule on Die", async () => {
+  const { host, get, click } = await mount(checkout)
+  const press = (id: string) => click('.co [data-command="' + id + '"]')
+  const status = () => get(".co-status").textContent
+  press("$0")
+  press("SubmitOrder")
+  await expect.poll(status).toMatch(/#1.*Refused/u)
+  const input = host.querySelector<HTMLInputElement>("input[type=number]")!
+  input.value = "17"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  press("SubmitOrder")
+  await expect.poll(status).toContain("Authorizing")
+  expect(get(".co-armed").textContent).toContain("{ total: 17 }")
+  expect(get('[data-command="SubmitOrder"]').hasAttribute("disabled")).toBe(true)
+  press("double")
+  await expect.poll(status).toContain("Error")
+  const panes = host.querySelectorAll(".co-cause > div")
+  expect(panes[0]!.textContent).toContain("manual review required")
+  expect(panes[0]!.textContent).not.toContain("insufficient funds")
+  expect(panes[1]!.querySelectorAll(".co-reason")).toHaveLength(2)
+  expect(panes[2]!.querySelectorAll(".co-reason")).toHaveLength(1)
+  for (const reply of ["decline", "crash"]) {
+    press("Reset")
+    await expect.poll(status).toContain("#1")
+    press("SubmitOrder")
+    await expect.poll(status).toContain("Authorizing")
+    press(reply)
+    await expect.poll(status).toContain(reply === "crash" ? "Escalated" : "Error")
+    expect(get(".co-cause").textContent).toContain(
+      reply === "crash" ? 'Die("gateway socket reset")' : "manual review required",
+    )
+    expect(host.querySelector(".co-armed")).toBeNull()
+  }
+  expect(get(".co-cause").textContent).toContain("bypassed on Die")
+  expect(get(".co-log").textContent).toContain("AuthorizePayment.Defect")
 })
 
 it("shows the difference between an atomic leaf and a terminal outcome", () => {
@@ -740,7 +785,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
         ["Connect", "Mute", "HangUp"],
       ],
     ],
-    [checkout, [["reenter"], ["501"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
     [
@@ -1015,19 +1059,20 @@ it("server-renders every lesson, canonical pagination and curriculum slots", asy
   expect(element(host, ".ms-lesson-sidebar").textContent).toBe("Custom index")
 })
 
-it("draws hierarchy, initial entry, parallel regions, actual terminal kinds and activity edges on the server", async () => {
+it("renders a live checkout and proof around the original deep links", async () => {
   const { host } = await render(checkout)
-  const diagram = element(host, "[data-document-tree]")
-  expect(element(diagram, '[data-state-path=""]').dataset.active).toBe("true")
-  expect(element(diagram, '[data-state-path="Draft"]').dataset.active).toBe("true")
-  expect(diagram.textContent).toContain("Fulfilled, Done")
-  expect(diagram.textContent).toContain("Declined, Error")
-  expect(diagram.textContent).toContain("SubmitOrder, to Checkout")
-  expect(diagram.textContent).toContain("AuthorizePayment.Error")
-  expect(diagram.textContent?.match(/Checkout.Done, /gu)).toHaveLength(2)
-  expect(element(host, ".ms-lesson-facts").textContent).toContain("invoke AuthorizePayment")
-  expect(element(host, ".ms-lesson-facts").textContent).toContain("SubmitOrder [hasPositiveTotal]")
-  expect(element(host, ".ms-lesson-facts").textContent).toContain("Checkout.Done [state.restart] ↻")
+  expect(checkout).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  expect(host.querySelectorAll("article [data-explorable]")).toHaveLength(2)
+  for (const id of ["beat-1", "beat-2", "beat-3", "beat-4", "beat-5", "three-outcomes"])
+    expect(host.querySelectorAll("#" + id)).toHaveLength(1)
+  expect(host.querySelectorAll("article .ms-source-fold")).toHaveLength(1)
+  expect(host.querySelector('article a[href="/playground?example=checkout-05"]')).toBeTruthy()
+  expect(host.querySelector(".co-tree [data-state-path=Draft]")?.getAttribute("data-active")).toBe("true")
+  expect(element(host, ".co-error").textContent).toContain("StrictReadMustBeProvablyActive")
+  expect(element(host, "article").textContent).not.toMatch(/\u2014|\*\*/u)
+})
+
+it("renders the deployment instruments and bindings on the server", async () => {
   const desk = await render(deployment)
   expect(desk.host.querySelectorAll(".ms-lesson-article [data-explorable]")).toHaveLength(2)
   expect(desk.host.querySelector(".ms-lesson-article .ms-eyebrow")).toBeNull()
@@ -1584,7 +1629,12 @@ it("loads only the requested lesson for section, lesson and example links", asyn
   expect(browser.catalog.playgroundExamples).toEqual(catalog.playgroundExamples)
 })
 
-it.each([[checkout, "submit", "Authorizing"]] as const)(
+// Exercise both views of a shared simulator, independent of the published lesson's cursor policy.
+const sharedApproval = {
+  ...persistence,
+  beats: persistence.beats.map((b) => ({ ...b, runtimeKey: "approval" })),
+}
+it.each([[sharedApproval, "after", "Approved"]] as const)(
   "shares the running instance across readings of the same chart in $0.title",
   async (item, action, state) => {
     const { get, click, selected } = await mount(item)
@@ -1599,7 +1649,7 @@ it.each([[checkout, "submit", "Authorizing"]] as const)(
   },
 )
 
-it.each([[checkout, "reenter", "501"]] as const)(
+it.each([[sharedApproval, "before", "after"]] as const)(
   "retains mutually exclusive exercise results until reset in $0.title",
   async (item, first, second) => {
     const { host, click, selected } = await mount(item)
@@ -1766,12 +1816,7 @@ it("shows the timer generation in Topology and keeps the complete occurrence in 
   expect(get(".ms-lesson-readouts").textContent).toContain('["Ref/v1","Editor"')
 })
 
-it("labels complete checkout runs separately from individual sends and names timer occurrences", async () => {
-  const { host } = await render(checkout)
-  const labels = Array.from(host.querySelectorAll(".ms-lesson-actions button"), (b) => b.textContent)
-  expect(labels).toContain("Run $42")
-  expect(labels).toContain("Submit $42")
-  expect(labels).not.toContain("$42")
+it("names timer occurrences", async () => {
   const timers = await render(lesson("time/restart-and-cancel"))
   expect(element(timers.host, ".ms-prose").textContent).toContain(
     ".restart(Reminder) or .cancel(Expiration)",
@@ -1804,7 +1849,7 @@ it.each(["story", "hub", "reference", "explorer"] as const)(
 
 it("escapes link text and code and rejects unsafe destinations", async () => {
   const { host } = await render({
-    ...checkout,
+    ...call,
     proseSections: [
       {
         id: "lookup",
@@ -1876,9 +1921,9 @@ it("keeps the complete strict sibling read compiler witness open only when reque
 })
 
 it("keeps nominated reads and child paths live, reveals solved exercises and copies only the selected variant", async () => {
-  const original = beat(checkout, 1)
+  const original = beat(call, 1)
   const child = SwitchChart
-  const alternate = beat(checkout, 2)
+  const alternate = beat(call, 2)
   const code = "const version = 2\nconst enabled = true"
   const createRuntime = () => {
     let active = false
@@ -1911,7 +1956,7 @@ it("keeps nominated reads and child paths live, reveals solved exercises and cop
     }
   }
   const item: LessonDefinition = {
-    ...checkout,
+    ...call,
     pageLayout: "explorer",
     beats: [{ ...original, primaryReadouts: ["Read 1"], relatedCharts: [child], createRuntime }, alternate],
     exercises: [
@@ -2080,21 +2125,21 @@ it.each(["cold", "visited"])(
     const foreign = catalog.getPlaygroundExample("parallel-states-03")!
     if (visit === "visited")
       await browser.loader(SiteRoute.Playground({ search: { example: foreign.id } }))?.()
-    await browser.loader(Option.getOrThrow(SiteRoute.parse("/docs/" + checkout.id)))?.()
+    await browser.loader(Option.getOrThrow(SiteRoute.parse("/docs/" + call.id)))?.()
     expect(browser.catalog.getPlaygroundExample(foreign.id)?.sourceCode).toBe(
       visit === "cold" ? "" : foreign.sourceCode,
     )
-    const original = beat(checkout, 1)
-    const local = catalog.getPlaygroundExample(beat(checkout, 2).playgroundExampleId)!
-    const base = runtime(checkout, 1).snapshot()
+    const original = beat(call, 1)
+    const local = catalog.getPlaygroundExample(beat(call, 2).playgroundExampleId)!
+    const base = runtime(call, 1).snapshot()
     const missing = { ...base, playgroundExampleId: foreign.id }
     for (const view of [catalog, browser.catalog]) {
-      expect(() => lessonSource({ lesson: checkout, catalog: view }, original, missing)).toThrow(
+      expect(() => lessonSource({ lesson: call, catalog: view }, original, missing)).toThrow(
         /complete sourceCode for parallel-states-03/u,
       )
     }
     expect(() =>
-      lessonSource({ lesson: checkout, catalog }, original, { ...missing, sourceCode: "incomplete" }),
+      lessonSource({ lesson: call, catalog }, original, { ...missing, sourceCode: "incomplete" }),
     ).toThrow(/complete sourceCode/u)
     const createRuntime = () => {
       let crossLesson = true
@@ -2117,7 +2162,7 @@ it.each(["cold", "visited"])(
         },
       }
     }
-    const item = { ...checkout, beats: [{ ...original, createRuntime }] }
+    const item = { ...call, beats: [{ ...original, createRuntime }] }
     const ssr = await render(item)
     const preview = (host: ParentNode) => element(host, ".ms-lesson-preview").textContent
     expect(preview(ssr.host)).toContain(foreign.filename)
