@@ -35,11 +35,14 @@ export const styles = `
   .ep-modes button:last-child { border-radius: 0 6px 6px 0; }
   .ep-modes button + button { margin-inline-start: -1px; }
   .ep-modes button:is([aria-pressed=true],:hover,:focus-visible) { z-index: 1; }
-  .ep-lab[data-mode=loop] .ep-controls button:not([data-command=Reset]) {
+  .ep-lab[data-mode=loop] .ep-controls button:enabled:not([data-command=Reset]) {
     color: var(--ms-ink-muted); background: var(--ms-well);
   }
-  .ep-lab button:is([aria-pressed=true], [data-command^="Index:"]:enabled) {
+  .ep-modes button[aria-pressed=true]:enabled, .ep-member button[data-command^="Index:"]:enabled {
     background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
+  }
+  .ep-controls button[aria-pressed=true]:enabled {
+    background: var(--ms-accent-subtle); color: var(--ms-accent); border-color: currentColor;
   }
   .ep-lab button:is(:hover,:focus,:active) { text-decoration: none; }
   .ep-lab button:hover:enabled { border-color: var(--ms-accent); box-shadow: inset 0 0 0 1px currentColor; }
@@ -111,14 +114,21 @@ export const styles = `
     .ep-window, .ep-queue { gap: 4px; }
     .ep-queue span { min-inline-size: 29px; }
   }
+  @media (width < 360px) {
+    .ep-lab > :not(.ep-modes) { padding-block: 6px; }
+    .ep-queue { padding-block: 4px 7px; }
+    .ep-member { padding-block: 5px; }
+    .ep-meta { margin-block-start: 2px; }
+    .ep-cards { grid-template-columns: minmax(0,1fr); }
+    .ep-head button { inline-size: auto; padding-inline: 12px; }
+  }
   @media (forced-colors: active) {
-    .ep-lab { --ms-accent: CanvasText; --ms-on-accent: Canvas; }
+    .ep-lab { --ms-accent: CanvasText; --ms-on-accent: Canvas; --ms-accent-subtle: Canvas; }
     .ep-lab button { forced-color-adjust: none; border-color: CanvasText; color: CanvasText; background: Canvas; }
-    .ep-lab button:is([aria-pressed=true], [data-command^="Index:"]:enabled) { background: CanvasText; color: Canvas; }
     .ep-lab button:hover:enabled { border-color: CanvasText; outline: 1px solid CanvasText; }
     .ep-member[data-state=Settled] { border-inline-start: 3px double CanvasText; }
     .ep-ribbon > div { border-color: CanvasText; }
-    .ep-lab button:disabled { border-color: CanvasText; }
+    .ep-lab button:disabled { color: GrayText; border-color: GrayText; background: Canvas; }
     .ep-lab :is(button,summary):focus-visible { outline: 2px solid CanvasText; outline-offset: 1px; }
     .ep-window, .ep-window span, .ep-ribbon [data-open] { border-color: CanvasText; }
     .ep-queue [data-stranded], .ep-alert { border: 3px double CanvasText; }

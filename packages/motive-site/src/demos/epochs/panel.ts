@@ -29,7 +29,7 @@ function button(h: UI, command: string, label: string, disabled = false, pressed
 
 function roster(h: UI, run: EpochRun) {
   const members = run.snapshot.activities
-  const { token, queue, width, state } = run.reading
+  const { token, queue, width, state, guarded } = run.reading
   const live = run.mode === "live"
   const stranded = state === "Drained" && queue.length > 0
   const captured = queue.filter((k) => members.some((m) => m.key === k))
@@ -59,7 +59,7 @@ function roster(h: UI, run: EpochRun) {
         token && h.span.attr("title", token).children("token [" + token.split(",").slice(-3).join(",")),
       ),
     state === "Drained"
-      ? h.div.class("ep-note").children("No mounted cohort")
+      ? h.div.class("ep-note").children(live ? "No active window" : "No mounted cohort")
       : h.div.class("ep-cards").children(
           members.map((m) => {
             const settled = m.status === "Settled"
@@ -91,7 +91,8 @@ function roster(h: UI, run: EpochRun) {
               )
           }),
         ),
-    token && h.div.class("ep-query").children("queue.length > 0 → " + (queue.length > 0)),
+    run.mode === "guarded" && h.div.class("ep-query").children("queue.length > 0 → " + (queue.length > 0)),
+    live && guarded && h.div.class("ep-query").children("queue.length === 0 → " + (queue.length === 0)),
     token &&
       !live &&
       width !== run.epochs.at(-1)?.width &&
