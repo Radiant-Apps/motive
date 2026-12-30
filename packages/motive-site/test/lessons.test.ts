@@ -2894,3 +2894,44 @@ it("compares preserved and restarted deadlines, stale delivery and the post-cras
   expect(right().textContent).toContain("Expired\u00A0#2")
   expect(element(right(), "li:last-child").textContent).toContain("1400 → 1600\u00A0ms")
 })
+
+it("hydrates Activity.Defect and keeps its legacy anchors and original Playground sources", async () => {
+  const browser = createBrowserCatalog()
+  const id = "supervision/activity-defect"
+  await browser.loader(
+    SiteRoute.DocsLesson({ params: { section: "supervision", slug: "activity-defect" } }),
+  )?.()
+  const item = browser.catalog.getLesson(id)!
+  expect(item).toBe(lesson(id))
+  const { host, get, click } = await mount(item, browser.catalog)
+  expect(host.querySelector(".ms-lesson-stage,.ms-eyebrow,.ms-exercises")).toBeNull()
+  expect(
+    host.querySelectorAll(
+      "#failure-site, #in-place-and-reenter > #beat-1, #supervision-and-parking > #beat-2",
+    ),
+  ).toHaveLength(3)
+  for (const number of ["01", "02"]) {
+    const key = "activity-defect-" + number
+    expect(browser.catalog.sourceIdentities[key]).toBeTruthy()
+    expect(browser.catalog.sourceIdentities[key]).toBe(catalog.sourceIdentities[key])
+    expect(browser.catalog.getPlaygroundExample(key)?.sourceCode).toBe(
+      readFileSync(join(root, "wave2c/charts/activity" + number + ".ts"), "utf8"),
+    )
+  }
+  const panel = '[data-explorable="activity-defect"] '
+  const status = () => get(panel + '[role="status"]').textContent
+  await expect.poll(status).toContain("Render running")
+  for (const [action, expected] of [
+    ["input", "StepDefect"],
+    ["mixed", "Socket already closed"],
+    ["restart", "Fresh ref"],
+    ["unhandled", "Render running"],
+    ["die", "Root parked"],
+    ["refresh", "InstanceParked"],
+    ["new", "Render running"],
+  ]) {
+    click(panel + '[data-command="' + action + '"]')
+    await expect.poll(status).toContain(expected)
+  }
+  expect(get(panel + '[aria-pressed="true"]').getAttribute("data-command")).toBe("unhandled")
+})

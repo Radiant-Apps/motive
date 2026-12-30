@@ -88,7 +88,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "child-charts/ports": composition,
   "supervision/modeled-error-and-defect": async () =>
     (await import("../lessons/supervision/modeledErrorAndDefect.js")).modeledErrorAndDefect,
-  "supervision/activity-defect": composition,
+  "supervision/activity-defect": async () =>
+    (await import("../lessons/wave2c/activityDefect.js")).activityDefect,
   "supervision/child-defect": async () =>
     (await import("../lessons/supervision/childDefect.js")).childDefect,
   "supervision/causes-and-defect-channels": composition,

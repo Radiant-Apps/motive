@@ -39,6 +39,20 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each(["activity-defect-01", "activity-defect-02"])(
+    "opens %s as a standalone Invoice program",
+    (id) => {
+      const example = catalog.getPlaygroundExample(id)!
+      expect(example.beatId).toBeUndefined()
+      expect(example.lessonId).toBe("supervision/activity-defect")
+      expect(example.filename).toBe("activity-defect.ts")
+      const { initial, send } = session(example.sourceCode)
+      expect(initial.activePaths).toEqual(["", "Billing", "Billing.Rendering"])
+      expect(send("Refresh").runningWork).toHaveLength(1)
+      expect(send("Restart").runningWork).toHaveLength(1)
+    },
+  )
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

@@ -14,6 +14,7 @@ import { modeledErrorAndDefect } from "../src/lessons/supervision/modeledErrorAn
 import { childDefect } from "../src/lessons/supervision/childDefect.js"
 import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
+import { supervision } from "../src/lessons/wave2c/supervision.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
 import * as retained from "./fixtures/spawn02.js"
@@ -79,7 +80,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(18)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -221,7 +222,7 @@ it("saves only reasons that crossed the terminal boundary", () => {
   expect(valueOf(run.dispatch("deliver"), "Saved reasons")).toBe("2")
 })
 it("distinguishes an inactive Activity slot, an unexpected interruption and cancellation", () => {
-  const rendering = start("activity01")
+  const rendering = supervision.activity01.createRuntime!()
   rendering.dispatch("die")
   const refreshed = rendering.dispatch("refresh")
   expect(valueOf(refreshed, "State")).toBe("Rendering")

@@ -60,6 +60,7 @@ function blockView<Msg>(
     if (
       lessonId === "child-charts/child-mail-and-send" ||
       lessonId === "child-charts/child-emissions" ||
+      lessonId === "supervision/activity-defect" ||
       lessonId === "components/parameterization-safety-and-identity" ||
       lessonId === "recursive-systems/statechart-contract" ||
       lessonId === "time/timers-and-arm" ||

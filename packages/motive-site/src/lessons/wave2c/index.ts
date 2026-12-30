@@ -3,6 +3,7 @@ import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
 import { childMailAndSend } from "./childMailAndSend.js"
+import { activityDefect } from "./activityDefect.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
@@ -210,56 +211,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
   childMailAndSend,
   childEmissions,
   ports,
-  page({
-    id: "supervision/activity-defect",
-    title: "Activity.Defect",
-    deck: "Handle an Activity defect in place or on an ancestor state, and separate handler defects from transition producer throws.",
-    summary:
-      "Handle Render.Defect targetlessly, reenter Rendering to mount a fresh Activity, and compare a throwing transition producer against a broken handler.",
-    keywords: ["Invoice", "Billing", "handler", "producer", "reentry"],
-    symbols: ["Render.Defect", ".reenter"],
-    diagnostics: ["SimulatorDefect", "ListenerCannotBeActive"],
-    steps: [
-      {
-        program: "activity01",
-        title: "Handle a defect in place and reenter to remount",
-        body: "Trigger a defect on `Render`. The targetless `Render.Defect` handler keeps `Rendering` active with no running Activity. Click `Refresh` (still empty), then reenter `Rendering` to mount a fresh `Render` occurrence.",
-        focus: ["on(Render.Defect)", "on(Restart"],
-        prompt: "Handle `Render.Defect`, refresh, and reenter `Rendering`.",
-        expected:
-          "`Occurrence` is `Fresh` and `Render` is `Running` after handling `Render.Defect` and `Refresh`.",
-        check: (s) =>
-          shows({ Occurrence: "Fresh", Render: "Running" })(s) &&
-          s.trace.some((t) => t.trigger === "Render.Defect") &&
-          s.trace.some((t) => t.trigger === "Refresh"),
-      },
-      {
-        program: "activity02",
-        title: "Ancestor supervision vs. producer throws",
-        body: "First trigger the throwing `Recalculate` producer: the Simulator reports `SimulatorDefect` and leaves the prior snapshot intact. Then break the `Render` handler: `Render.Defect` bubbles to `Billing` and transitions to `Halted`.",
-        focus: ["on(Render.Defect, Halted)", "on(Recalculate"],
-        prompt: "Trigger the failing producer, then break the `Render` handler.",
-        expected: "`Producer` reports `SimulatorDefect` and `Billing` transitions to `Halted`.",
-        check: shows({ Producer: "SimulatorDefect", State: "Halted" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "failure-site",
-        heading: "Handler defects vs. transition producer throws",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A mounted Activity handler runs outside the transition fold, so its defects route to an active `Activity.Defect` handler on the mounting state or an ancestor. A synchronous exception inside a transition producer aborts the decision itself and leaves the previous snapshot untouched.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "A targetless refresh runs inside the existing state without remounting its Activity. Use `.reenter()` when transitioning from a state back to itself so the mount runs again.",
-          },
-        ],
-      },
-    ],
-  }),
+  activityDefect,
   page({
     id: "supervision/causes-and-defect-channels",
     title: "Causes and Defect Channels",

@@ -10098,6 +10098,131 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { readings, exceptions: chrome.exceptions }
   },
+  async activityDefect({ ui, chrome }) {
+    const lab = '[data-explorable="activity-defect"]'
+    const readings: Array<{
+      prefix: string
+      name: string
+      text: number
+      controls: number
+      targets: number[]
+    }> = []
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const theme of ["forced", "light", "dark"] as const) {
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: polarity },
+            { name: "forced-colors", value: theme === "forced" ? "active" : "none" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+        await chrome.navigate("/docs/supervision/activity-defect")
+        await ui.wait(get(lab + ' [data-action="Start"]') + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        const prefix = "activity-defect-" + width + "-" + theme + "-"
+        const capture = async (name: string, selector: string) => {
+          const stats = await activeAudit(ui, "article")
+          readings.push({
+            prefix,
+            name,
+            text: stats.textContrast,
+            controls: stats.controlContrast,
+            targets: stats.minTarget,
+          })
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article *") +
+                '.filter(e=>e.clientWidth && e.checkVisibility() && e.scrollWidth>e.clientWidth+1 && !e.closest(".ms-sr-only,thead")).map(e=>e.outerHTML.slice(0,100))',
+            ),
+            [],
+          )
+          assert.deepEqual(chrome.exceptions, [])
+          const clip = await ui.evaluate(`(() => {
+            const rect = ${get(selector)}.getBoundingClientRect()
+            const y = Math.max(0,Math.floor(rect.top+scrollY)-8)
+            return {x:0,y,width:innerWidth,height:Math.min(document.documentElement.scrollHeight,Math.ceil(rect.bottom+scrollY)+8)-y,scale:1}
+          })()`)
+          await ui.capture(prefix + name, width, clip.height, screenshots, clip)
+        }
+        const act = async (action: string, name: string, expected: string) => {
+          await press(ui, lab + ' [data-command="' + action + '"]')
+          await ui.wait(get(lab + ' [data-action="' + action + '"]') + " != null")
+          assert.ok((await read(ui, lab + " [role=status]")).includes(expected), name)
+          await capture(name, lab)
+        }
+        assert.equal(
+          await ui.evaluate(get("main[data-page-layout=reference]") + ".dataset.polarity"),
+          polarity,
+        )
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow,article .ms-exercises") + ".length"), 0)
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        await ui.capture(prefix + "opening", width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(prefix + "full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await capture("initial", lab)
+        await act("input", "input", "StepDefect")
+        await act("transition", "transition", "StepDefect")
+        await act("refresh", "usable", "Same ref")
+        await act("new", "reset", "seq 1")
+        await act("die", "die", "Missing PDF font")
+        await act("refresh", "cleared", "Cleared on Defect")
+        await act("restart", "remounted", "Fresh ref")
+        for (const side of ["first", "last"])
+          await press(ui, lab + " .ad-snapshots > div:" + side + "-child summary")
+        await capture("refs", lab)
+        for (const side of ["first", "last"])
+          await press(ui, lab + " .ad-snapshots > div:" + side + "-child summary")
+        await act("mixed", "mixed", "Socket already closed")
+        await act("new", "before-interrupt", "seq 1")
+        await act("interrupt", "interrupt", "ActivityInterruptedWithoutCancellation")
+        await act("new", "before-cancel", "seq 1")
+        await act("cancel", "cancel", "Cancelled on exit")
+        for (const [policy, result] of [
+          ["ancestor", "Invoice → Halted"],
+          ["unhandled", "Root parked"],
+        ] as const) {
+          await act(policy, policy, "seq 1")
+          for (const fault of ["die", "mixed", "interrupt"]) {
+            if (fault !== "die") await act("new", policy + "-before-" + fault, "seq 1")
+            await act(fault, policy + "-" + fault, result)
+            if (policy === "unhandled")
+              await act("refresh", policy + "-" + fault + "-refresh", "InstanceParked")
+          }
+        }
+        await act("local", "return", "seq 1")
+        for (const section of [
+          "failure-site",
+          "in-place-and-reenter",
+          "causes-retries-and-payloads",
+          "supervision-and-parking",
+        ]) {
+          const selector = "#" + section
+          await capture(section, selector)
+          const fold = selector + " .ms-source-fold"
+          if (await ui.evaluate(get(fold) + " !== null")) {
+            await press(ui, fold + " summary")
+            await capture(section + "-source", fold)
+            await press(ui, fold + " summary")
+          }
+        }
+      }
+    }
+    return { readings, exceptions: chrome.exceptions }
+  },
   async modeledError({ ui, chrome }) {
     const outcomes = '[data-explorable="review-outcomes"]'
     const listeners = '[data-explorable="review-listeners"]'
