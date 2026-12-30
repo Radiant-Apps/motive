@@ -42,15 +42,19 @@ export const internalDescendantTransitions = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: '"Internal" describes which states a rule exits. A transition with a target has a **domain**. Its exit set includes every active state strictly below that boundary, but excludes the boundary itself. Motive exits those states from the inside out, then enters the target path below the boundary from the outside in. A targetless rule has no exit domain.',
+          text: "An `Editor` contains a `Workspace` with two tabs, `Overview` and `Profile`. The user types a draft in `Overview`, then switches to `Profile`. The draft, a five-minute `DraftTimer`, and an `AutosaveSync` Activity all belong to `Workspace`. What survives the switch?",
         },
         {
           _tag: "Paragraph",
-          text: "Take a real editor workspace. `Editor` holds a `Workspace`, and `Workspace` holds the user's unsaved `draft`, a five-minute `DraftTimer`, and a live `AutosaveSync` Activity while the user switches between `Overview` and `Profile` tabs.",
+          text: "Put `on(SelectProfile, Profile)` on `Workspace`. The source is a `State.Compound` and the target is its descendant. By default this transition is **internal**. Motive exits `Overview` and enters `Profile` without leaving `Workspace`.",
         },
         {
           _tag: "Paragraph",
-          text: "If you put `on(SelectProfile, Profile)` on `Workspace`, the source is a `State.Compound` and the target `Profile` sits inside it. By default, Motive sets the transition domain to `Workspace` itself. Only the active child beneath `Workspace` (`Overview`, or even `Profile` if you are already on it) exits, and `Profile` enters. Because `Workspace` stays active:",
+          text: "Here `Workspace` is the transition’s **domain**. The exit set contains every active state strictly below that boundary and excludes the boundary itself. Motive exits those states from the inside out, then enters the target path below the boundary from the outside in. A targetless rule has no exit domain.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Even if `Profile` is already active, this rule exits and re-enters `Profile` alone. Here’s what stays with `Workspace`.",
         },
         {
           _tag: "List",
@@ -165,11 +169,19 @@ export const EditorChart = Statechart.make(Editor, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Add `.reenter()` when you deliberately want the source state to exit and start a new lifetime: re-running `exit()` and `entry()`, cancelling and re-arming its timers with new deadlines and occurrence refs, interrupting and restarting its activities, and cancelling any child state machines it spawned. On an ordinary reset like `ResetWorkspace`, that also resets fields back to defaults or fresh producer input (whereas targeting a source's own Deep History child still exits and re-enters the source while restoring its saved fields).",
+          text: "Add `.reenter()` to start a new lifetime for the source state. Motive runs its `exit()` and `entry()` actions again, re-arms its timers with new deadlines and occurrence refs, interrupts and restarts its activities, and cancels any child state machines it spawned. An ordinary reset like `ResetWorkspace` also gives the state fresh fields from defaults or a producer.",
         },
         {
           _tag: "Paragraph",
-          text: 'With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, Motive skips the internal-domain shortcut. The nearest strict `State.Compound` ancestor is `Editor`, the parent of `Workspace`. If `Workspace` were the root, the domain would sit above it and the root would exit and re-enter. Because `Workspace` is strictly below `Editor`, Motive exits `Overview` or `Profile`, then exits `Workspace`, then re-enters `Workspace` and `Profile` outside in. You see Workspace entries (`Editor.workspaceEntries`) climb from `1` to `2`, `Workspace.draft` reset to `""`, and both `DraftTimer` and `AutosaveSync` get brand-new occurrence refs.',
+          text: "With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, the domain moves up to `Editor`, the nearest strict `State.Compound` ancestor. Motive exits the active tab, then `Workspace`. It enters `Workspace` again, then `Profile`. If `Workspace` were the root, the domain would sit above it and the root would exit and re-enter.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'In `editor-workspace.ts`, the first `ResetWorkspace` raises `Editor.workspaceEntries` from `1` to `2`, resets `Workspace.draft` to `""`, and gives `DraftTimer` and `AutosaveSync` new occurrence refs.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Three rules apply when you add `.reenter()`.",
         },
         {
           _tag: "List",
@@ -190,7 +202,7 @@ export const EditorChart = Statechart.make(Editor, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When an event arrives, Motive starts at each active leaf in document order and walks upward to the first enabled rule in written order. **The exit domain always belongs to the winning rule's source, not to whichever ancestor also happens to listen.**",
+          text: "When an event arrives, Motive starts at each active leaf in document order and walks upward to the first enabled rule in written order. **The winning rule determines the exit domain.**",
         },
         {
           _tag: "Paragraph",
@@ -214,7 +226,7 @@ export const EditorChart = Statechart.make(Editor, {
         },
         {
           _tag: "Paragraph",
-          text: "With the lock off, the guarded rule on `Overview` wins and `Workspace` keeps its draft, timer, and activity. With the lock on, the guard fails and the fallback on `Workspace` wins, so `Workspace` re-enters under `Editor` and clears the draft.",
+          text: "Now give both states a rule. Add a lock to `Overview` and guard its rule with `!state.locked`. With the lock off, the guarded rule on `Overview` wins and `Workspace` keeps its draft, timer, and activity. With the lock on, the guard fails and the fallback on `Workspace` wins, so `Workspace` re-enters under `Editor` and clears the draft.",
         },
         priority,
         {

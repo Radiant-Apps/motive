@@ -33,19 +33,37 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
       const first = frames[0]!
       const lock = first.locked ?? first.priorLock
       type Frame = typeof first
-      function work({ ref, revision, lifetime }: Frame["timer"]) {
+      function work({ timer, activity }: Frame) {
+        const lifetime =
+          timer.lifetime === "Original" && activity.lifetime === "Original" ? "Original" : "Restarted"
         return h.span
-          .class("ed-ref")
-          .attr("title", ref)
-          .children(h.code("step #" + revision), h.strong.attr("data-life", lifetime).children(lifetime))
+          .attrs({
+            "data-life": lifetime,
+            title: "DraftTimer: " + timer.ref + "\nAutosaveSync: " + activity.ref,
+          })
+          .children(lifetime)
       }
       const none = () => h.span.class("ed-none").children("none")
       function path(states: string[]) {
         if (!states.length) return none()
-        return h.span(
-          states.flatMap((state, index) =>
-            index === states.length - 1 ? state : [h.span.class("ed-arrow").children(state + " →"), " "],
-          ),
+        return h.span
+          .class("ed-sequence")
+          .children(states.map((state, index) => h.span(index ? " → " + state : state)))
+      }
+      function boundary(frame: Frame) {
+        const restarted = frame.exits.includes("Workspace")
+        const tab = frame.active.at(-1)!
+        const from = frame.exits[0]
+        return h.span.class("ed-editor").children(
+          "Editor",
+          h.span
+            .class("ed-workspace")
+            .attr("data-reentered", String(restarted))
+            .children(
+              "Workspace",
+              path(from ? [from, tab] : [tab]),
+              h.strong(restarted ? "Re-entered" : "Kept"),
+            ),
         )
       }
       function candidate(owner: string, rule: string, status: string) {
@@ -98,7 +116,7 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
               .attrs({ type: "button", "data-command": "Reset" })
               .disabled(compare && first.event === "SaveDraft")
               .on("click", "Reset")
-              .children(compare ? "Reset to saved draft" : "Reset"),
+              .children("Reset", compare && h.span.class("ed-reset-detail").children(" to saved draft")),
           ),
           h.div.attrs({ role: "status", "aria-atomic": "true" }).children(
             !compare &&
@@ -111,54 +129,53 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
                   candidate("Overview", ".when(({ state }) => !state.locked)", leaf),
                   candidate("Workspace", ".reenter()", ancestor),
                 ),
-            h.div
-              .class("ed-path")
-              .children(
-                h.code(path(first.active)),
-                h.span.class("ed-event").children(compare ? "Event: " : "Last step: ", h.code(first.event)),
-              ),
-            h.table.attr("aria-label", title).children(
-              compare &&
-                h.thead(
-                  h.tr(
-                    h.th.attr("scope", "col").children("Rule"),
-                    columns.map(([name, owner, suffix]) =>
+            !compare && h.div.class("ed-path").children(h.code(path(first.active))),
+            (compare || selected) &&
+              h.table.attr("aria-label", title).children(
+                compare &&
+                  h.thead(
+                    h.tr(
                       h.th
                         .attr("scope", "col")
                         .children(
-                          h.span(name),
-                          h.code
-                            .class("ed-rule")
-                            .children(
-                              h.span.class("ed-owner").children(owner + ": "),
-                              "on(",
-                              h.wbr,
-                              "SelectProfile, Profile)",
-                              h.wbr,
-                              suffix,
-                            ),
+                          h.span.class("ed-event").children("Event: ", h.code(first.event)),
+                          h.code.class("ed-shared").children("on(SelectProfile, Profile)"),
                         ),
+                      columns.map(([name, owner, suffix]) =>
+                        h.th
+                          .attr("scope", "col")
+                          .children(
+                            h.span(name),
+                            h.code
+                              .class("ed-rule")
+                              .children(
+                                owner,
+                                h.span.class("ed-call").children(": ", h.wbr, "on(SelectProfile, Profile)"),
+                                suffix && h.span.class("ed-suffix").children(suffix),
+                              ),
+                          ),
+                      ),
                     ),
                   ),
+                h.tbody(
+                  compare && row("Tab change", boundary),
+                  compare &&
+                    row("Outcome", (f) => h.span.attr("data-outcome", f.outcome).children(f.outcome)),
+                  row("Workspace.draft", (f) =>
+                    h.span.attr("data-changed", String(f.draftChanged)).children(JSON.stringify(f.draft)),
+                  ),
+                  row("Workspace entries", (f) =>
+                    h.span.attr("data-changed", String(f.countChanged)).children(String(f.count)),
+                  ),
+                  row("Mounted work", work),
+                  row("Winning rule owner", (f) => f.owner ?? none()),
+                  row("Retained domain", (f) =>
+                    f.domain ? h.span.attr("data-domain", f.domain).children(f.domain) : none(),
+                  ),
+                  row("Exited", (f) => path(f.exits)),
+                  row("Entered", (f) => path(f.entries)),
                 ),
-              h.tbody(
-                row("Outcome", (f) => h.span.attr("data-outcome", f.outcome).children(f.outcome)),
-                row("Winning rule owner", (f) => f.owner ?? none()),
-                row("Retained domain", (f) =>
-                  f.domain ? h.span.attr("data-domain", f.domain).children(f.domain) : none(),
-                ),
-                row("Exited", (f) => path(f.exits)),
-                row("Entered", (f) => path(f.entries)),
-                row("Workspace.draft", (f) =>
-                  h.span.attr("data-changed", String(f.draftChanged)).children(JSON.stringify(f.draft)),
-                ),
-                row("Workspace entries", (f) =>
-                  h.span.attr("data-changed", String(f.countChanged)).children(String(f.count)),
-                ),
-                row("DraftTimer", (f) => work(f.timer)),
-                row("AutosaveSync", (f) => work(f.activity)),
               ),
-            ),
           ),
         )
     },
@@ -169,7 +186,7 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
 export const comparison = instrument(
   "comparison",
   "Same-Snapshot Exit-Domain Comparator",
-  "Once you are in Profile, sending SelectProfile again returns Refused because Overview is no longer active and nothing above Profile handles it.",
+  "From Profile, a second SelectProfile returns Refused only in the sibling case (Overview: on(SelectProfile, Profile)). Overview is inactive and no ancestor handles it there. The internal descendant rule on Workspace handles the event and keeps Workspace active. The .reenter() rule handles it by exiting and re-entering Workspace.",
 )
 export const priority = instrument(
   "priority",
