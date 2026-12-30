@@ -5,7 +5,12 @@ import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
 
-type Message = string | typeof Updated.Type
+// Keep the button identity stable while carrying its rendered target through the queue.
+const Action = Schema.Union([
+  Schema.String,
+  Schema.Struct({ action: Schema.String, target: Schema.String }),
+])
+type Message = typeof Action.Type | typeof Updated.Type
 export type UI = SiteView<Message>
 export type Content = View.Content<Message>
 export type Draw = (h: UI) => View.Content<Message, AtomRegistry.AtomRegistry>
@@ -25,13 +30,13 @@ export function instruments(prefix: string, css: string, first: string, styles: 
     preview: () => Draw,
     open: (
       notify: (event: string) => Effect.Effect<void>,
-    ) => Effect.Effect<(action: string) => Effect.Effect<Draw, E>, F, Scope.Scope>,
+    ) => Effect.Effect<(action: string, target?: string) => Effect.Effect<Draw, E>, F, Scope.Scope>,
   ): Panel {
     class Frame extends Schema.Class<Frame, { readonly brand: unique symbol }>(prefix + "Frame/" + id)({
       generation: Schema.Int,
     }) {
       readonly preview = preview()
-      readonly inbox = Effect.runSync(Queue.bounded<{ action: string; command: boolean }>(3))
+      readonly inbox = Effect.runSync(Queue.bounded<{ action: typeof Action.Type; command: boolean }>(3))
     }
     // Start in update, after hydration has chosen the cursor that owns clicks.
     class Start extends Command.Service<Start>()("motive-site/start/" + id, {
@@ -41,7 +46,7 @@ export function instruments(prefix: string, css: string, first: string, styles: 
     // An editor result and a release can fill the inbox during navigation.
     // Wait for space in click order, without blocking the component update.
     class Send extends Command.Service<Send>()("motive-site/send/" + id, {
-      args: { frame: Frame, action: Schema.String },
+      args: { frame: Frame, action: Action },
       mode: "queue",
     }) {}
     class Run extends Command.Service<Run>()("motive-site/" + id, {
@@ -58,7 +63,10 @@ export function instruments(prefix: string, css: string, first: string, styles: 
             Stream.fromQueue(inbox).pipe(
               Stream.prepend([{ action: "start", command: true }]),
               Stream.mapEffect(({ action, command }) =>
-                Effect.map(dispatch(action), (result) => ({ generation, command, result })),
+                Effect.map(
+                  typeof action === "string" ? dispatch(action) : dispatch(action.action, action.target),
+                  (result) => ({ generation, command, result }),
+                ),
               ),
             ),
         ),
@@ -74,13 +82,13 @@ export function instruments(prefix: string, css: string, first: string, styles: 
         name: prefix + "-" + id,
         props: Schema.Struct({}),
         model: Schema.Struct({ frame: Frame, pending: Schema.Int, result: Schema.optionalKey(Result) }),
-        message: Schema.Union([Schema.String, Updated]),
+        message: Schema.Union([Action, Updated]),
         restore: false,
       }).make({
         init: ($) => $.set({ frame: new Frame({ generation: 0 }), pending: 1 }).run(Start.make({})),
         update($, event) {
           const { frame, pending } = $.model
-          if (typeof event !== "string") {
+          if (typeof event !== "string" && "generation" in event) {
             if (event.generation !== frame.generation) return $.model
             const { result } = event
             if (typeof result === "string") return { frame, result, pending: 0 }
@@ -128,17 +136,18 @@ export function instruments(prefix: string, css: string, first: string, styles: 
 }
 export function button<M>(
   h: SiteView<M>,
-  command: M & string,
+  command: M & typeof Action.Type,
   label: string,
   enabled = true,
   pressed?: boolean,
   current?: boolean,
 ) {
+  const id = typeof command === "string" ? command : command.action
   return h.button
-    .key(command)
+    .key(id)
     .attrs({
       type: "button",
-      "data-command": command,
+      "data-command": id,
       "aria-current": current ? "page" : undefined,
       "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
     })

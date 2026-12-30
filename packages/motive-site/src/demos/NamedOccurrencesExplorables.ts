@@ -12,6 +12,7 @@ function describe({ variant, width }: Release["calls"][number]["input"]) {
 
 function card(h: UI, entry: Release["cards"][number]) {
   const { site, address, attempt, limit, status, enabled, result, field } = entry
+  const target = entry.arming + ":" + attempt
   return h.div
     .class("no-card")
     .attrs({ role: "group", "aria-label": site, "data-site": site, "data-status": status })
@@ -35,8 +36,8 @@ function card(h: UI, entry: Release["cards"][number]) {
       h.div
         .class("no-actions")
         .children(
-          button(h, "Resolve:" + site, "Resolve " + site, enabled),
-          button(h, "Fail:" + site, "Fail " + site + " (transient)", enabled),
+          button(h, { action: "Resolve:" + site, target }, "Resolve " + site, enabled),
+          button(h, { action: "Fail:" + site, target }, "Fail " + site + " (transient)", enabled),
         ),
     )
 }
@@ -104,8 +105,8 @@ export const DualOccurrenceLab: Explorable = {
     () =>
       Effect.map(
         openRelease,
-        (dispatch) => (command) =>
-          Effect.map(dispatch(command), (release) => (h: UI) => renderRelease(h, release)),
+        (dispatch) => (command, target) =>
+          Effect.map(dispatch(command, target), (release) => (h: UI) => renderRelease(h, release)),
       ),
   ),
 }

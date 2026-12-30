@@ -28,7 +28,7 @@ interface Entry {
   readonly seq: number
 }
 
-export function openSignal(variant: Variant) {
+export function openSignal(variant: Variant, session: string = variant) {
   return Effect.gen(function* () {
     const chart = signals[variant]
     const bindings = { timers: { ClearanceExpiry: (): typeof duration => duration } }
@@ -53,38 +53,26 @@ export function openSignal(variant: Variant) {
     const input = { blockId: "B-14" }
     const started = yield* client.start(input)
     let log: Entry[] = []
-    return Effect.fnUntraced(function* (command: string) {
-      let call = 'client.start({ blockId: "B-14" })'
-      let result: string = started.outcome
-      if (command === "Advance") {
-        const before = yield* client.snapshot
-        yield* TestClock.adjust(duration)
-        call = 'TestClock.adjust("30 seconds")'
-        result = (yield* client.snapshot).seq === before.seq ? "No change" : "ClearanceExpiry.Done"
-      } else if (command !== "start") {
+    const operation = (command: string) => {
+      if (command === entry.name) return { call: "client.send." + command + "()", send: entry.send() }
+      if (command === "StopSignal")
+        return { call: "client.send.StopSignal()", send: client.send.StopSignal() }
+      if (command === "ClearSignal" || command === "Reclear") {
         const trainId = command === "Reclear" ? "FR-88" : "IC-402"
-        call =
-          command === entry.name || command === "StopSignal"
-            ? "client.send." + command + "()"
-            : 'client.send.ClearSignal({ trainId: "' + trainId + '" })'
-        const sent = yield* Effect.result(
-          command === entry.name
-            ? entry.send()
-            : command === "StopSignal"
-              ? client.send.StopSignal()
-              : client.send.ClearSignal({ trainId }),
-        )
-        if (Result.isFailure(sent)) {
-          if (sent.failure._tag !== "InstanceEnded") return yield* sent.failure
-          result = sent.failure._tag + " (" + sent.failure.status + ")"
-        } else result = sent.success.outcome
+        return {
+          call: 'client.send.ClearSignal({ trainId: "' + trainId + '" })',
+          send: client.send.ClearSignal({ trainId }),
+        }
       }
+    }
+    const read = Effect.fnUntraced(function* (entryLog?: Pick<Entry, "call" | "result">) {
       const frame = yield* client.snapshot
       const timer = frame.timers[0]
       const { configuration, seq } = frame
-      log = [{ call, result, seq }, ...log.slice(0, 2)]
+      if (entryLog) log = [{ ...entryLog, seq }, ...log.slice(0, 2)]
       return {
         kind: "signal" as const,
+        session,
         entry: entry.name,
         status: frame._tag,
         configuration,
@@ -100,6 +88,27 @@ export function openSignal(variant: Variant) {
               ? "Cause.fail(" + JSON.stringify(Cause.squash(frame.cause)) + ")"
               : "None",
       }
+    })
+    return Effect.fnUntraced(function* (command: string, target?: string) {
+      if (target !== undefined && target !== session) return yield* read()
+      if (command === "start")
+        return yield* read({ call: 'client.start({ blockId: "B-14" })', result: started.outcome })
+      if (command === "Advance") {
+        const before = yield* client.snapshot
+        yield* TestClock.adjust(duration)
+        return yield* read({
+          call: 'TestClock.adjust("30 seconds")',
+          result: (yield* client.snapshot).seq === before.seq ? "No change" : "ClearanceExpiry.Done",
+        })
+      }
+      const op = operation(command)
+      if (!op) return yield* read()
+      const sent = yield* Effect.result(op.send)
+      if (Result.isFailure(sent)) {
+        if (sent.failure._tag !== "InstanceEnded") return yield* sent.failure
+        return yield* read({ call: op.call, result: sent.failure._tag + " (" + sent.failure.status + ")" })
+      }
+      return yield* read({ call: op.call, result: sent.success.outcome })
     })
   })
 }

@@ -6,7 +6,11 @@ import { Effect, Exit, Schema, Scope } from "effect"
 import { Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, it, onTestFinished, vi } from "vitest"
 import type { Explorable } from "../src/contracts.js"
+import { signalExplorable } from "../src/demos/AtomicStatesExplorable.js"
 import { effectUiExplorables } from "../src/demos/EffectUiExplorables.js"
+import { DualOccurrenceLab } from "../src/demos/NamedOccurrencesExplorables.js"
+import { nestedRoutingExplorables } from "../src/demos/NestedRoutingExplorables.js"
+import { notesUrl } from "../src/demos/nestedRouting/model.js"
 import { commitBench, workerLab } from "../src/demos/engines/instruments.js"
 
 async function mount(panel: Pick<Explorable, "render">) {
@@ -99,4 +103,57 @@ it("keeps StoreLost recovery available when Publish was queued before Clear fini
   await expect.poll(idle, { timeout: 5000 }).toContain("GenerationOutcomeUnknown")
   click("inspect")
   await expect.poll(idle, { timeout: 5000 }).toContain("interrupted #2")
+})
+
+it("keeps ticket actions and the summary on the ticket that supplied the buttons", async () => {
+  const { click, idle, host } = await mount(nestedRoutingExplorables.lifetimes)
+  const summary = () => host.querySelector('[role="status"]')?.textContent
+  click(notesUrl("99"), "assign", "filter")
+  await expect.poll(idle).toContain("NotesView(99)")
+  expect(idle()).toContain("No commands yet")
+  expect(summary()).toContain("Opened " + notesUrl("99"))
+  click("/tickets", "assign")
+  await expect.poll(idle).toContain("dropped on Inbox")
+  expect(summary()).toContain("Opened /tickets ·")
+  click("back")
+  await expect.poll(idle).toContain("NotesView(99)")
+  click("pause", "assign")
+  await expect.poll(idle).toContain("Handled #2 · banner #2 None")
+  expect(summary()).toBe("Ticket #99 paused.")
+  click("resume")
+  await expect.poll(idle).toContain("Ticket #99 resumed")
+  click("assign", "assign")
+  await expect.poll(idle).toContain("Ticket #99 assigned to Sam.")
+  expect(idle()).toContain("Handled #4 · banner #4")
+})
+
+it("ignores signal commands from the retired variant without logging a new call", async () => {
+  const { click, idle, host } = await mount(signalExplorable)
+  click("Decommissioned", "HoldSignal")
+  await expect.poll(() => idle() && host.querySelector('[data-command="Decommission"]')).toBeTruthy()
+  expect(idle()).toContain('["", "Stop"]')
+  expect(host.querySelectorAll("[data-result]")).toHaveLength(1)
+  click("Decommission")
+  await expect.poll(idle).toContain("Done · #2")
+  click("SignalFault", "StopSignal", "ClearSignal")
+  await expect.poll(idle).toContain("TripFault")
+  expect(host.querySelectorAll("[data-result]")).toHaveLength(1)
+  click("TripFault")
+  await expect.poll(idle).toContain("Error · #2")
+  click("ManualHold", "SignalFault", "ClearSignal")
+  await expect.poll(idle).toContain("Running · #1")
+  expect(host.querySelectorAll("[data-result]")).toHaveLength(1)
+})
+
+it("cannot settle a replacement render or a retry with an earlier attempt’s buttons", async () => {
+  const { click, idle, host } = await mount(DualOccurrenceLab)
+  const hero = () => host.querySelector('[data-site="Hero"]')?.getAttribute("data-status")
+  click("Reenter", "Resolve:Hero")
+  await expect.poll(idle).toContain("4 invocations")
+  expect(hero()).toBe("Running")
+  click("Fail:Hero", "Resolve:Hero", "Resolve:Thumbnail")
+  await expect.poll(idle).toContain("thumbnail-320.webp")
+  expect(hero()).toBe("Retrying")
+  click("Resolve:Hero")
+  await expect.poll(idle).toContain("Ready")
 })
