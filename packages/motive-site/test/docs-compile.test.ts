@@ -215,8 +215,13 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     const blocks = catalog
       .getLesson("events-and-transitions/guards")!
       .proseSections.flatMap((s) => s.blocks)
-    const programs = blocks.filter((b) => b._tag === "Code")
-    expect(programs).toHaveLength(6)
+    const listings = blocks.filter((b) => b._tag === "Code")
+    const programs = listings.filter((b) => b.filename)
+    const excerpts = listings.filter((b) => !b.filename)
+    const chart = programs.find((b) => b.filename === "door-access.ts")!
+    expect(programs).toHaveLength(5)
+    expect(excerpts).toHaveLength(2)
+    for (const { code } of excerpts) expect(chart.code).toContain(code.replace(/^/gmu, "    "))
     for (const { filename, code } of programs) {
       expect(analyzeChartStyleSource(filename!, code)).toEqual([])
       expect(code).not.toMatch(/from ["']\.|@ts-|\bdeclare\b/u)
@@ -252,7 +257,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     )
     const valid = compile()
     expect([valid.status, valid.stdout, valid.stderr]).toEqual([0, "", ""])
-    const file = "door-access-proofs.ts"
+    const file = "door-access.ts"
     const source = readFileSync(join(dir, file), "utf8")
     const rows = source.split("\n").flatMap((line, i) => (line.includes("// on(") ? [i + 1] : []))
     const expected = [
@@ -364,6 +369,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
+          // The two rule excerpts are checked against their enclosing module above.
+          if (!filename && lesson.id === "events-and-transitions/guards") continue
           if (filename === "packing-queries.ts" && lesson.id === "data-and-queries/queries") {
             // Preserve the reading order of the four excerpts from the query module.
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))

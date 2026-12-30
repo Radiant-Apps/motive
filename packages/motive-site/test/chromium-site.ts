@@ -7851,7 +7851,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       })
     const edit = async (selector: string, value: string) => {
       await ui.evaluate(
-        `(()=>{const el=${get(selector)};el.value=${JSON.stringify(value)};el.dispatchEvent(new Event("input",{bubbles:true}))})()`,
+        `(()=>{const el=${get(selector)};el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}))})()`,
       )
       await ui.frames()
     }
@@ -7875,13 +7875,51 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
         assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
         assert.equal(await ui.evaluate(all("#when-a-guard-fails,#put-the-guard-first") + ".length"), 2)
-        const show = async (panel: string, target: string, state: string) => {
-          await ui.evaluate(get(target) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        const article = await ui.rect(".ms-lesson-prose")
+        const pager = await ui.rect(".ms-pagination")
+        assert.equal(pager.width, article.width)
+        assert.equal(pager.left, article.left)
+        assert.equal(
+          await ui.evaluate(
+            all(".ms-table-scroll .ms-inline-code") + ".every(el=>el.getClientRects().length===1)",
+          ),
+          true,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all(".gd-cases button") +
+              ".every(el=>el.offsetTop===document.querySelector('.gd-cases button').offsetTop)",
+          ),
+          true,
+        )
+        await ui.rect(".gd-code [data-token=comment]")
+        if (theme !== "forced") {
+          const prefix = "guards-" + width + "x" + height + "-" + theme
+          await ui.capture(prefix + "-top", width, height)
+          const pageHeight = await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(prefix + "-full", width, pageHeight, screenshots, {
+            x: 0,
+            y: 0,
+            width,
+            height: pageHeight,
+            scale: 1,
+          })
+        }
+        const show = async (panel: string, state: string) => {
+          if (panel === fallback || state === "reversed") {
+            await ui.evaluate(get(panel) + '.scrollIntoView({block:"start",behavior:"instant"})')
+            await ui.evaluate('window.scrollBy({top:-70,behavior:"instant"})')
+          } else {
+            await ui.evaluate(get(panel) + '.scrollIntoView({block:"end",behavior:"instant"})')
+            await ui.evaluate('window.scrollBy({top:16,behavior:"instant"})')
+          }
+          if (panel === fallback)
+            assert((await ui.rect(".gd-cascade .gd-rule:nth-child(5)")).bottom <= height)
           const name = ["guards", width + "x" + height, theme, state].join("-")
           const metrics = await activeAudit(ui, panel)
           assert.deepEqual(
             await ui.evaluate(
-              all(".gd,.gd *:not(input),.ms-table-scroll") +
+              all(".gd,.gd *:not(input,.gd-code),.ms-table-scroll") +
                 ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
             ),
             [],
@@ -7908,7 +7946,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert(contrast >= 3, theme + " focus " + contrast)
           assert(await ui.evaluate("parseFloat(getComputedStyle(" + get(control) + ").outlineWidth)>=2"))
         }
-        await click(fallback, "level:1")
+        await edit(".gd-fields select", "1")
         await click(fallback, "EnterPin")
         await click(fallback, "EnterPin")
         await has(".gd-current", "seq 1 unchanged")
@@ -7916,14 +7954,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate(all(".gd-log tbody tr td:first-child") + ".map(n=>n.textContent)"),
           ["1", "1"],
         )
-        await show(fallback, ".gd-live", "refused")
-        await click(fallback, "pin:9911")
-        await click(fallback, "level:4")
-        await edit(".gd-fields label:nth-child(2) input", "OPS-9")
+        await has(".gd-log", "4821 (c1) → No match")
+        await show(fallback, "refused")
+        await edit(".gd-fields input", "9911")
+        await edit(".gd-fields select", "4")
         await click(fallback, "EnterPin")
-        await has(".gd-current", "OPS-9")
+        await has(".gd-current", "ENG-42")
+        await has(".gd-log", "9911 (c4) → supervisorOverride")
         await has(".gd-cascade [data-result=pass]", "pass")
-        await show(fallback, width === 390 ? ".gd-controls" : fallback, "override")
+        await show(fallback, "override")
         await click(fallback, "Lock")
         await edit(".gd-fields input", "0000")
         for (let i = 1; i <= 3; i++) await click(fallback, "EnterPin")
@@ -7942,18 +7981,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await has(".gd-path", "Unlocked")
         await click(proof, "Send")
         await has(".gd-readout", "not evaluated (short-circuited)")
-        await show(proof, ".gd-readout", "short-circuit")
+        await show(proof, "short-circuit")
         await click(proof, "state:Unlocked")
         await edit(proof + " input", "OPS-9")
         await click(proof, "Send")
         await has(".gd-readout", "Refused")
         await edit(proof + " input", "ENG-42")
         await click(proof, "Send")
-        await has(".gd-readout", "SessionAudited")
-        await show(proof, width === 390 ? ".gd-readout" : proof, "audit")
+        await has(
+          ".gd-emission",
+          '{ _tag: "SessionAudited", doorId: "Lab-1", badgeId: "ENG-42", clearance: 2 }',
+        )
+        await show(proof, "audit")
         await click(proof, "case:reversed")
         await has(".gd-error", 'StrictReadMustBeProvablyActive<"Unlocked", "guard">')
-        await show(proof, proof, "reversed")
+        await has(".gd-stage:last-child", "Rejected")
+        await show(proof, "reversed")
         await click(proof, "case:early")
         await has(".gd-error", "rule, before any later .when")
         await click(proof, "case:or")

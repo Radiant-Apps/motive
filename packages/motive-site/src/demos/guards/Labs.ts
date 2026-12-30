@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
+import { tokenizeTypeScript } from "../../components/CodeFrame.js"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
 import { proof, scenarios } from "./proof.js"
@@ -41,8 +42,13 @@ function outcome(h: UI, seq: number, result?: string) {
 }
 
 const fallbackTitle = "Door Access Fallback Explorer"
-const proofTitle = "Activation Proof & Structural Guard Inspector"
-const initial = () => ({ cursor: new Cursor(), revision: 0, ...defaults })
+const proofTitle = "Guard proof inspector"
+const initial = () => ({
+  cursor: new Cursor(),
+  revision: 0,
+  pin: defaults.pin,
+  clearance: defaults.clearance,
+})
 const Fallback = Html.component({
   name: "DoorAccessFallback",
   props: Schema.Struct({}),
@@ -51,7 +57,6 @@ const Fallback = Html.component({
     revision: Schema.Int,
     pin: Schema.String,
     clearance: Schema.Int,
-    badgeId: Schema.String,
   }),
   message: Schema.String,
   restore: false,
@@ -60,9 +65,8 @@ const Fallback = Html.component({
   update: ({ model }, msg) => {
     if (msg === "Reset") return initial()
     if (msg.startsWith("pin:")) return { ...model, pin: msg.slice(4) }
-    if (msg.startsWith("badgeId:")) return { ...model, badgeId: msg.slice(8) }
     if (msg.startsWith("level:")) return { ...model, clearance: Number(msg.slice(6)) }
-    const { cursor, pin, clearance, badgeId } = model
+    const { cursor, pin, clearance } = model
     if (msg.startsWith("try:")) {
       const wrong = msg === "try:wrong"
       const fields = {
@@ -72,16 +76,16 @@ const Fallback = Html.component({
       }
       cursor.run = start()
       for (let n = 0; n < (wrong ? 3 : 1); n++) cursor.run = enter(cursor.run, fields)
-      return { ...model, ...fields, revision: model.revision + 1 }
+      return { ...model, pin: fields.pin, clearance: fields.clearance, revision: model.revision + 1 }
     }
     cursor.run =
       msg === "EnterPin"
-        ? enter(cursor.run, { pin, clearance, badgeId })
-        : command(cursor.run, msg, badgeId)
+        ? enter(cursor.run, { ...defaults, pin, clearance })
+        : command(cursor.run, msg, defaults.badgeId)
     return { ...model, revision: model.revision + 1 }
   },
   head: () => [HtmlHead.style(styles)],
-  view(h, { cursor, pin, clearance, badgeId }) {
+  view(h, { cursor, pin, clearance }) {
     const { active, leaf, locked, session, seq, last, history } = inspect(cursor.run)
     const walk = cascade(cursor.run)
     return h.div
@@ -97,28 +101,18 @@ const Fallback = Html.component({
         h.div.class("gd-controls").children(
           h.div.class("gd-fields").children(
             input(h, "pin", pin),
-            input(h, "badgeId", badgeId),
-            h.div
-              .class("gd-level")
-              .attrs({ role: "group", "aria-label": "clearance" })
-              .children(
-                "clearance",
-                h.div
-                  .class("gd-row")
-                  .children([1, 2, 3, 4].map((n) => button(h, "level:" + n, String(n), n === clearance))),
-              ),
-          ),
-          h.div.class("gd-row gd-presets").children(
-            [
-              ["Standard", "4821"],
-              ["Wrong", "0000"],
-              ["Override", "9911"],
-            ].map(([label, value]) => button(h, "pin:" + value, label + " " + value, value === pin)),
+            h.label(
+              "clearance",
+              h.select
+                .value(String(clearance))
+                .on("change", ({ value }) => "level:" + value)
+                .children([1, 2, 3, 4].map((n) => h.option.attr("value", String(n)).children(String(n)))),
+            ),
+            button(h, "EnterPin", "Send EnterPin"),
           ),
           h.div
-            .class("gd-row")
+            .class("gd-row gd-secondary")
             .children(
-              button(h, "EnterPin", "Send EnterPin"),
               button(h, "Lock", "Send Lock", undefined, leaf !== "Unlocked"),
               button(h, "ResetLockout", "Send ResetLockout", undefined, leaf !== "Lockout"),
               button(h, "Reset", "Reset"),
@@ -126,7 +120,7 @@ const Fallback = Html.component({
           h.div
             .class("gd-row gd-try")
             .children(
-              "Try from Locked",
+              h.span("Try from Locked"),
               button(h, "try:wrong", "Wrong PIN × 3"),
               button(h, "try:low", "4821 · clearance 1"),
               button(h, "try:override", "9911 · clearance 4"),
@@ -153,7 +147,10 @@ const Fallback = Html.component({
             walk.rows.map(({ id, name, result }) =>
               h.div
                 .class("gd-rule")
-                .children(h.code(h.span(id), name), h.strong.attr("data-result", result).children(result)),
+                .children(
+                  h.code(h.span(id), h.span(name)),
+                  h.strong.attr("data-result", result).children(result),
+                ),
             ),
             !walk.rows.length && h.div(walk.path.join(" → "), " (no EnterPin rules)"),
             walk.outcome === "Refused" &&
@@ -168,7 +165,7 @@ const Fallback = Html.component({
               ? h.table(
                   h.thead(
                     h.tr(
-                      ["seq", "Event", "Outcome", "Active path"].map((x) =>
+                      ["seq", "Event", "Outcome", "Input → Matched rule"].map((x) =>
                         h.th.attr("scope", "col").children(x),
                       ),
                     ),
@@ -179,7 +176,7 @@ const Fallback = Html.component({
                         h.td(String(row.seq)),
                         h.td(row.event),
                         h.td.attr("data-result", row.outcome).children(row.outcome),
-                        h.td(row.path.join(" → ")),
+                        h.td(row.input, " → ", row.matched),
                       ),
                     ),
                   ),
@@ -189,6 +186,19 @@ const Fallback = Html.component({
       )
   },
 })
+
+function syntax(h: UI, code: string) {
+  return tokenizeTypeScript(code).flatMap((line, i) => [
+    i > 0 && "\n",
+    ...line.map(({ kind, text }) => h.span.attr("data-token", kind).children(text)),
+  ])
+}
+
+function formatEmission(event: unknown) {
+  if (!event || typeof event !== "object") return JSON.stringify(event)
+  const fields = Object.entries(event).map(([key, value]) => key + ": " + JSON.stringify(value))
+  return "{ " + fields.join(", ") + " }"
+}
 
 const Inspector = Html.component({
   name: "DoorAccessProof",
@@ -241,11 +251,7 @@ const Inspector = Html.component({
         h.h3(proofTitle),
         h.div
           .class("gd-row gd-cases")
-          .children(
-            scenarios.map(([key, label], i) =>
-              button(h, "case:" + key, i + 1 + ". " + label, key === scenario),
-            ),
-          ),
+          .children(scenarios.map(([key, label]) => button(h, "case:" + key, label, key === scenario))),
         p.choices.length > 0 &&
           h.div
             .class("gd-row gd-options")
@@ -256,18 +262,19 @@ const Inspector = Html.component({
             ),
         h.div.class("gd-example").children(
           h.code
-            .class("gd-code")
+            .class("gd-code ms-source")
+            .attrs({ tabindex: "0", "aria-label": "Rule source", role: "region" })
             .children(
-              p.code.slice(0, index),
+              syntax(h, p.code.slice(0, index)),
               h.strong.attr("data-result", p.error ? "error" : "pass").children(p.token),
-              p.code.slice(index + p.token.length),
+              syntax(h, p.code.slice(index + p.token.length)),
             ),
           h.div.class("gd-pipeline").children(
             h.strong("Left-to-right proof pipeline"),
             [
               ["Source state", p.source],
               [p.stage, p.facts],
-              ["Available to actions", p.facts],
+              ["Available to actions", p.error ? "" : p.facts],
             ].map(([label, set]) =>
               h.div.class("gd-stage").children(h.span(label), h.code(set ? "{ " + set + " }" : "Rejected")),
             ),
@@ -304,7 +311,7 @@ const Inspector = Html.component({
                 ),
                 trace?.rows.length === 0 && h.div("No active listener for ", p.event),
                 trace?.emission !== undefined &&
-                  h.code.class("gd-emission").children(JSON.stringify(trace.emission)),
+                  h.code.class("gd-emission").children(formatEmission(trace.emission)),
               ),
           ),
       )

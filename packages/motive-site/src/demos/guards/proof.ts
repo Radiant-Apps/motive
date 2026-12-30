@@ -5,10 +5,10 @@ const locked = operational + ", Locked"
 const actionRead = 'StrictReadMustBeProvablyActive<"Unlocked", "rule, before any later .when">'
 export const scenarios = [
   ["and", "Guard.and"],
-  ["reversed", "Reversed Guard.and"],
-  ["early", "Action before .when"],
-  ["or", "Guard.or intersection"],
-  ["presence", "Vacuous / Guard.not"],
+  ["reversed", "Reversed"],
+  ["early", "Action first"],
+  ["or", "Guard.or"],
+  ["presence", "Guard.not"],
 ] as const
 
 const checks = [
@@ -57,7 +57,7 @@ on(CheckShift)
     Guard.active(Locked),
   ))
   .emit(${invalid ? "SessionAudited, buildAuditRecord" : "ShiftChecked, readShift"})
-// ${invalid ? "buildAuditRecord" : "readShift"} reads: yield* ${state}`,
+// ${invalid ? "buildAuditRecord" : "readShift"} uses yield* ${state}`,
     }
   }
   const reversed = scenario === "reversed"
@@ -75,7 +75,7 @@ on(CheckShift)
 on(AuditSession)
   .emit(SessionAudited, buildAuditRecord)
   .when(Guard.active(Unlocked))
-// buildAuditRecord reads: yield* Unlocked`
+// buildAuditRecord uses yield* Unlocked`
       : `// Operational
 on(AuditSession)
   .when(Guard.and(
@@ -83,6 +83,6 @@ on(AuditSession)
     ${reversed ? "Guard.active(Unlocked)" : "matchesActiveBadge"},
   ))
   .emit(SessionAudited, buildAuditRecord)
-// matchesActiveBadge reads: yield* Unlocked`,
+// matchesActiveBadge uses yield* Unlocked`,
   }
 }

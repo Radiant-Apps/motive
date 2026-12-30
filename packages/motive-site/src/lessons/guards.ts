@@ -3,32 +3,15 @@ import type { DocBlock } from "../contracts.js"
 import { defineLesson, excerpt } from "./authoring.js"
 import { sources } from "./sources/guards.js"
 
-function code(filename: string, code: string, reveal?: string): DocBlock {
-  return {
-    _tag: "Code",
-    filename,
-    language: "ts",
-    code,
-    ...(reveal && { expand: true, revealLine: code.slice(0, code.indexOf(reveal)).split("\n").length }),
-  }
+function code(filename: string, code: string): Extract<DocBlock, { _tag: "Code" }> {
+  return { _tag: "Code", filename, language: "ts", code }
 }
 
-// Keep the first program focused on dispatch. Both labs use the full version below.
 const full = sources.doorAccess
-const fallbackCode = code(
-  "door-access-fallback.ts",
-  [
-    excerpt(full, "import ", "export const AuditSession"),
-    excerpt(full, "const policy", "export const matchesActiveBadge"),
-    excerpt(full, "export class DoorAccess", "  static rules") + "\n}",
-    excerpt(full, "export class Operational", "    on(AuditSession)") + "\n  ])\n}",
-    excerpt(full, "export class Locked", "    on(CheckLock)") + "\n  ])\n}",
-    excerpt(full, "export class Unlocked", "  accepts:") +
-      "\n  accepts: [EnterPin, Lock, ResetLockout],\n})",
-  ].join("\n\n"),
-  "on(EnterPin, Unlocked, sessionData).when(supervisorOverride)",
-)
-const proofCode = code("door-access-proofs.ts", full, "on(AuditSession)")
+function rulesExcerpt(from: string, until: string): DocBlock {
+  return { _tag: "Code", language: "ts", code: excerpt(full, from, until).replace(/^    /gmu, "") }
+}
+
 const dualCode = code("dual-custody.ts", sources.dualCustody)
 const overrideCode = code(
   "override.ts",
@@ -107,6 +90,7 @@ export const guards = defineLesson({
     "GuardMustReturnBoolean",
     "GuardNeedsTwoClauses",
     "GuardMustBelongToChart",
+    "ReferenceMustBelongToChart",
     "UseActiveOrInactive",
     "StateCannotComplete",
     "ActiveGuardIsVacuous",
@@ -117,8 +101,8 @@ export const guards = defineLesson({
   beats: [],
   exercises: [],
   opening: [
-    "An event schema validates wire shape before dispatch even starts: if `EnterPin` arrives with a missing `pin` or a non-integer `clearance`, Motive rejects it as malformed before any rule runs. Once the event decodes cleanly, `.when(...)` guards decide whether a specific rule is enabled against the current state machine configuration and data.",
-    "To keep every example grounded in one realistic system, this page uses a restricted-room door access controller (`DoorAccess`). The controller has an `Operational` compound state (containing `Locked` and `Unlocked`) and a sibling `Lockout` state. Standard badge holders unlock the door from `Locked`, repeated bad PINs trip `Lockout`, supervisors can override from `Operational`, and audit checks inspect the active `Unlocked` session.",
+    "A missing `pin` or a non-integer `clearance` makes an `EnterPin` event malformed. Once the event decodes, each rule can use `.when(...)` to decide whether to handle it.",
+    "The examples below use a door access controller (`DoorAccess`). Its `Operational` state has two children, `Locked` and `Unlocked`. Three wrong PINs while locked send the door into `Lockout`, a sibling of `Operational`.",
   ],
   proseSections: [
     {
@@ -127,60 +111,25 @@ export const guards = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When an event arrives, Motive starts at each active leaf in document order and walks upward through its ancestors. On each state, it checks matching rules in written order and picks the first one whose guard returns `true`.",
+          text: "A guard that returns `false` does not stop dispatch. Motive starts at each active leaf in document order and tries matching rules in written order until one passes. If all three rules on `Locked` decline, its parent `Operational` gets a turn.",
+        },
+        rulesExcerpt(
+          "    on(EnterPin, Unlocked, sessionData).when(matchesStandardAccess)",
+          "    on(CheckLock)",
+        ),
+        {
+          _tag: "Paragraph",
+          text: "Try `9911` with clearance 4. The override PIN matches neither the standard PIN nor the wrong-PIN checks. All three guards decline, and `Operational` unlocks the door with `.when(supervisorOverride)`.",
+        },
+        { ...code("door-access.ts", full), foldLabel: "Full DoorAccess chart" },
+        fallbackLab,
+        {
+          _tag: "Paragraph",
+          text: "If no rule in the active hierarchy is enabled, the send returns `Refused`. No actions run, nothing commits, and the snapshot sequence (`seq`) stays unchanged.",
         },
         {
           _tag: "Paragraph",
-          text: "A returning `false` guard does not stop dispatch. It only declines that single rule:",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              detail: "Motive tests the next matching sibling rule on the same state.",
-            },
-            {
-              detail:
-                "If every matching rule on the leaf declines, Motive walks up to the parent state and checks its rules in written order.",
-            },
-            {
-              detail:
-                "If no rule anywhere in the active hierarchy enables, the send returns `Refused`. Nothing commits, no actions run, and the snapshot sequence (`seq`) stays unchanged.",
-            },
-          ],
-          ordered: true,
-        },
-        {
-          _tag: "Paragraph",
-          text: "Take `EnterPin` on `DoorAccess`. `Locked` declares three guarded rules in order, and its parent `Operational` declares one ancestor override rule:",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "`Locked` rule 1 (`matchesStandardAccess`):",
-              detail: "`pin === expectedPin && clearance >= minClearance` → transitions to `Unlocked`.",
-            },
-            {
-              lead: "`Locked` rule 2 (`tripsLockout`):",
-              detail:
-                "wrong standard PIN (not the override PIN) and `failedAttempts + 1 >= maxAttempts` → transitions to `Lockout`.",
-            },
-            {
-              lead: "`Locked` rule 3 (`recordsFailedAttempt`):",
-              detail:
-                "wrong standard PIN below the attempt limit → stays in `Locked` and increments `failedAttempts`.",
-            },
-            {
-              lead: "`Operational` rule 1 (`supervisorOverride`):",
-              detail: "`pin === overridePin && clearance >= 4` → transitions to `Unlocked`.",
-            },
-          ],
-          ordered: false,
-        },
-        {
-          _tag: "Paragraph",
-          text: 'Trace four sends from `Locked` (`expectedPin: "4821"`, `overridePin: "9911"`, `minClearance: 2`, `maxAttempts: 3`, `failedAttempts: 0`):',
+          text: "Each row starts in `Locked` with zero failed attempts. Rule numbers start at zero.",
         },
         {
           _tag: "Table",
@@ -195,7 +144,7 @@ export const guards = defineLesson({
             ],
             [
               '`pin: "9911"`, `clearance: 4`',
-              "`Locked#0..2` false, climbs to `Operational#0` passes",
+              "`Locked#0..2` false, then `Operational#0` passes",
               "Enters `Unlocked` via override (`Handled`)",
               "`+1`",
             ],
@@ -221,8 +170,6 @@ export const guards = defineLesson({
           title: "Guarded edges vs. `match`",
           text: "Separate `on(Event, Target).when(...)` rules are for cases where declining to an ancestor or returning `Refused` is the intended behavior. If one state owns the event and must handle every case totally (for instance, required completion channels like `Activity.Error`, `Timer.Done`, or `State.done`), use `on(Event, ({ match }) => ...)` instead. Guarded `.when(...)` edges alone never satisfy required channel coverage, even if you write `.when(() => true)`.",
         },
-        fallbackCode,
-        fallbackLab,
       ],
     },
     {
@@ -287,10 +234,10 @@ export const guards = defineLesson({
           _tag: "Paragraph",
           text: "Put `.when(...)` first, and the proof flows straight into `.emit(...)`:",
         },
-        proofCode,
+        rulesExcerpt("    on(AuditSession)", "  ])"),
         {
           _tag: "Paragraph",
-          text: 'Notice the phase string in the diagnostic: `"rule, before any later .when"`. Motive tells you directly that the action ran before a later guard could prove `Unlocked` active. The same ordering rule applies to `.raise(...)`, `.send(...)`, `.restart(...)`, `.cancel(...)`, and `.acknowledge(...)`.',
+          text: 'The diagnostic `"rule, before any later .when"` describes how TypeScript checks the chain from left to right. At `.emit(...)`, a later `.when(...)` cannot supply the missing proof. The same applies to `.raise(...)`, `.send(...)`, `.restart(...)`, `.cancel(...)`, and `.acknowledge(...)`. At runtime, Motive separates guards from actions and evaluates guards to select the winning rules before running any actions in that microstep.',
         },
         {
           _tag: "Paragraph",
@@ -302,7 +249,7 @@ export const guards = defineLesson({
             {
               lead: "Target entry producers on `on(Event, Target, producer)`:",
               detail:
-                "TypeScript evaluates the third argument (`producer`) *before* `.when(...)` is chained on the returned arm, so `.when(Guard.active(Unlocked))` does not extend the proof inside that positional producer. When a target producer needs a guard proof, write the rule with [match](/docs/events-and-transitions/match), where the guard comes before `then`: `on(Event, ({ match }) => match.when(Guard.active(Unlocked), (then) => then(Target, producer)).orElse(...))`, or move the rule onto `Unlocked` itself.",
+                "TypeScript checks the third argument (`producer`) *before* `.when(...)` is chained on the returned arm, so `.when(Guard.active(Unlocked))` does not extend the proof inside that positional producer. When a target producer needs a guard proof, write the rule with [match](/docs/events-and-transitions/match), where the guard comes before `then`: `on(Event, ({ match }) => match.when(Guard.active(Unlocked), (then) => then(Target, producer)).orElse(...))`, or move the rule onto `Unlocked` itself.",
             },
             {
               lead: "`.update(S, ...)` is not unlocked by `Guard.active(S)`:",
@@ -393,14 +340,14 @@ export const guards = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "`Guard.done(S)` checks that a completable `Compound` or `Parallel` state has settled, and it also proves `S` (and its ancestors) active.",
+          text: "A successful `Guard.done(S)` proves that `S` and its ancestors are active. What counts as done depends on the kind of state.",
         },
         {
           _tag: "List",
           items: [
             {
               detail:
-                "For a `Compound` state, `Guard.done(S)` is `true` when a direct `State.Done` child of `S` is active.",
+                "For a `Compound` state, `Guard.done(S)` is `true` only when an immediate `State.Done` child of `S` is active. A direct `State.Error` child settles the compound but leaves the guard `false`.",
             },
             {
               detail:
@@ -424,7 +371,7 @@ export const guards = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Motive rejects structural presence checks whose outcome is already forced by topology or by an earlier clause in `Guard.and`:",
+          text: "At `.when(...)`, TypeScript checks what the source state guarantees and what earlier clauses in `Guard.and` have already proved.",
         },
         {
           _tag: "List",
@@ -444,7 +391,11 @@ export const guards = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'TypeScript flags both right at the `.when(...)` call site, and `Statechart.make` checks them again at assembly (including inside nested `Guard.and`, `Guard.or`, and `Guard.not` trees). Referencing a state that does not belong to the state machine fails with `GuardMustBelongToChart`, and forging a plain `{ operator: "present", ... }` object instead of calling `Guard.*` fails assembly with `StructuralGuardRequired`.',
+          text: "`Statechart.make` checks for both diagnostics throughout the guard tree using only the source state's topology. From `Locked`, the parent `Operational` is always active. From `Operational`, the child `Unlocked` is optional, so only TypeScript catches the repeated or contradictory clauses above.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'For a state outside the chart, TypeScript reports `GuardMustBelongToChart` and assembly reports `ReferenceMustBelongToChart`. Passing a plain `{ operator: "present", ... }` object in place of a structural guard fails assembly with `StructuralGuardRequired`.',
         },
         {
           _tag: "Subheading",
@@ -468,7 +419,7 @@ export const guards = defineLesson({
             ],
             [
               "`Guard.done(S)`",
-              "Completable `Compound`/`Parallel` `S` has settled",
+              "`Compound` has an active direct `State.Done` child, or every `Parallel` region has settled, including modeled errors",
               "`S`, ancestors, mandatory descendants",
               "`StateCannotComplete`, `GuardMustBelongToChart`",
             ],

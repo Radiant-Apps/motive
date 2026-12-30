@@ -63,27 +63,38 @@ function path(snapshot: Step["snapshot"]) {
   return snapshot.active.map((i) => snapshot.program.nodes[i]!.tag)
 }
 
+const guards = ["matchesStandardAccess", "tripsLockout", "recordsFailedAttempt"]
+
+function ruleName(snapshot: Step["snapshot"], source: number, position: number, pin: boolean) {
+  const node = snapshot.program.nodes[source]!
+  if (!pin) return node.tag + "#" + position
+  return node.ref === Locked ? guards[position]! : "supervisorOverride"
+}
+
 export function inspect(run: Run) {
   const { snapshot, trace } = run
   const active = path(snapshot)
   const locked = Option.getOrUndefined(snapshot.at(Locked))
   const session = Option.getOrUndefined(snapshot.at(Unlocked))
-  const history = trace.slice(-6).flatMap(({ op, event, step }) =>
-    op === "send" && step && event && typeof event === "object" && "_tag" in event
-      ? [
-          {
-            seq: step.snapshot.seq,
-            event: String(event._tag),
-            outcome: step.outcome,
-            path: path(step.snapshot),
-          },
-        ]
-      : [],
-  )
+  const history = trace.slice(-6).flatMap(({ op, event, step }) => {
+    if (op !== "send" || !step || !event || typeof event !== "object" || !("_tag" in event)) return []
+    const winner = step.trace?.[0]?.winners[0]
+    const pin = event._tag === "EnterPin"
+    return [
+      {
+        seq: step.snapshot.seq,
+        event: String(event._tag),
+        outcome: step.outcome,
+        input:
+          pin && "pin" in event && "clearance" in event
+            ? String(event.pin) + " (c" + String(event.clearance) + ")"
+            : String(event._tag),
+        matched: winner ? ruleName(step.snapshot, winner.source, winner.position, pin) : "No match",
+      },
+    ]
+  })
   return { active, leaf: active.at(-1), locked, session, seq: snapshot.seq, history, last: history.at(-1) }
 }
-
-const guards = ["matchesStandardAccess", "tripsLockout", "recordsFailedAttempt"]
 
 // The simulator records the winner, not a callback per decline. On this single
 // leaf path every earlier EnterPin listener was tried, every later one skipped.
@@ -100,7 +111,7 @@ export function cascade(run: Run) {
       source: i,
       position,
       id: node.tag + "#" + position,
-      name: node.ref === Locked ? guards[position]! : "supervisorOverride",
+      name: ruleName(before, i, position, true),
     }))
   })
   const match = listeners.findIndex(

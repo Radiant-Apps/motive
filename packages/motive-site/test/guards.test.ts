@@ -42,6 +42,11 @@ it("traces sibling and ancestor fallbacks from the pre-send path, preserving the
     leaf: "Unlocked",
     session: { badgeId: "OPS-9", clearance: 4 },
   })
+  expect(inspect(override).history.map(({ input, matched }) => [input, matched])).toEqual([
+    ["4821 (c2)", "matchesStandardAccess"],
+    ["Lock", "Unlocked#0"],
+    ["9911 (c4)", "supervisorOverride"],
+  ])
   expect(results(enter(override))).toEqual([declined])
 })
 
@@ -70,6 +75,7 @@ it("keeps both insufficient clearances uncommitted and caps the visible history 
     expect(results(run)).toEqual(Array(4).fill(declined))
     expect(run.trace.at(-1)?.step).toMatchObject({ committed: false, plan: [], outcome: "Refused" })
   }
+  expect(inspect(run).last).toMatchObject({ input: "4821 (c1)", matched: "No match" })
   expect(inspect(run).history.map((row) => row.seq)).toEqual([2, 2, 2, 2, 2, 2])
 })
 
