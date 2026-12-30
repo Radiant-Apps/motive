@@ -23,7 +23,6 @@ import { querySearchIndex } from "../src/search/query.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
 import { referenceDocLinks } from "../src/demos/referenceDocLinks.js"
-import { hostSource } from "../src/lessons/wave2f/views-and-rpc.js"
 import { deployment } from "../src/lessons/deployment.js"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished, vi } from "vitest"
@@ -98,7 +97,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0]
+const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
 it("publishes all nineteen pages in curriculum order with their reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -115,15 +114,17 @@ it("publishes all nineteen pages in curriculum order with their reserved story I
       ),
     ),
   )
-  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual(["views-and-rpc-02"])
+  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([])
   expect(new Set(examples.map((e) => e.sourceCode))).toEqual(
-    new Set([
-      ...Object.values(sources).filter(
+    new Set(
+      Object.values(sources).filter(
         (source) =>
-          source !== sources.switch && source !== sources.deployGate && source !== sources.deadline,
+          source !== sources.switch &&
+          source !== sources.deployGate &&
+          source !== sources.deadline &&
+          source !== sources.ticketView,
       ),
-      hostSource,
-    ]),
+    ),
   )
 })
 
@@ -1060,10 +1061,6 @@ it("bundles the entire wave without host or editor dependencies", async () => {
   expect(files.has("wave.js")).toBe(true)
 }, 30000)
 
-it("rejects a positioned read for the wrong ticket", () => {
-  expect(valueOf(runtime("views-and-rpc-01").dispatch("wrong"), "Positioned read")).toBe("PositionMismatch")
-})
-
 it("keeps the starter walkthrough with a single eight-topology proof matrix", () => {
   const blocks = deployment.lesson.proseSections.flatMap((section) => section.blocks)
   expect(blocks.filter((block) => block._tag === "Code")).toHaveLength(19)
@@ -1103,7 +1100,7 @@ it("shows exact identifiers and authoritative destinations in the full palette",
   const expected = [
     ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional"],
     ["Port.make", "/docs/child-charts/ports#beat-1"],
-    ["View.make", "/docs/views-and-rpc/overview#beat-1"],
+    ["View.make", "/docs/views-and-rpc/overview#view-surface"],
     ["Statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],
     ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ] as const
@@ -1152,39 +1149,12 @@ it("shows exact identifiers and authoritative destinations in the full palette",
   expect(details.get("Query.option")).toBe("Typestate Queries · Docs")
 }, 30000)
 
-it("executes the new browser chart listings in the Playground sandbox adapter", () => {
+it("keeps the platform guides on dedicated interactive labs without legacy browser beat listings", () => {
   const listings = wave2fLessons
     .slice(15)
     .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
-  expect(listings.map(({ id }) => id)).toEqual(["views-and-rpc-01"])
-  const result = spawnSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `
-    import { readFileSync } from "node:fs"
-    import { executeTranspiledModule } from "./dist/playground/sandboxWorker.js"
-    import { issues } from "@radiantops/motive"
-    import ts from "typescript-ts6"
-    for (const {id,sourceCode} of JSON.parse(readFileSync(0, "utf8"))) {
-      const { outputText } = ts.transpileModule(sourceCode, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
-      const chart = executeTranspiledModule(outputText)
-      if (issues(chart).length) throw Error(id)
-      console.log(id)
-    }
-  `,
-    ],
-    {
-      cwd: join(import.meta.dirname, ".."),
-      encoding: "utf8",
-      timeout: 15000,
-      input: JSON.stringify(listings.map(({ id, sourceCode }) => ({ id, sourceCode }))),
-    },
-  )
-  expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" })
-  expect(result.stdout.trim().split("\n")).toEqual(listings.map(({ id }) => id))
-}, 20000)
+  expect(listings).toEqual([])
+})
 
 it("renders all four new guides and their section links with the expanded catalog", async () => {
   const catalog = createSiteCatalog()

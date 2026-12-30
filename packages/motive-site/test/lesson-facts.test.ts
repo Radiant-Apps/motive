@@ -94,7 +94,11 @@ it("keeps incident evidence, policy forwarding and revision names consistent wit
   const incidents = prose("operations/incidents-and-parking")
   expect(incidents).toContain("Engine.Evidence")
   expect(incidents).toContain("InstanceParked")
-  const rpc = lesson("views-and-rpc/overview").beats[1]!.sourceCode
+  const listing = lesson("views-and-rpc/overview")
+    .proseSections.flatMap((section) => section.blocks)
+    .find((block) => block._tag === "Code" && block.filename === "operator-surfaces.ts")
+  const rpc = listing?._tag === "Code" ? listing.code : ""
+  expect(rpc).toContain("redactIncident")
   expect(rpc).toContain("policy: OpsRpc.Policy<never>")
   expect(rpc).toContain("OpsRpc.toLayer(policy,")
   const revisions = lesson("versioning-and-migrations/overview")

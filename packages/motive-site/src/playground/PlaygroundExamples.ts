@@ -388,8 +388,6 @@ const hostGuides: Readonly<Record<string, string>> = {
     "Inspect the read-only SQL query for a Fulfillment checkpoint. Edit the target ID and typecheck the reader.",
   "committed-inspection-and-provenance-02":
     "Trace the SQL outbox cursor through seq and actionIndex. Remove the second field to see why TypeScript requires both.",
-  "views-and-rpc-02":
-    "Compare the Board View over WebSocket, streaming HTTP and unary HTTP. Copy the endpoint definitions and their access policies.",
 }
 
 export function playgroundSummary(item: PlaygroundExample): string {

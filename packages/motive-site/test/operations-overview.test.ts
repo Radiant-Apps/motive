@@ -203,13 +203,21 @@ it("resolves every prose link and fragment in the curriculum", () => {
   }
 })
 
-it("loads the operator handlers with Operations alone and defers IndexedDB until a row is requested", async () => {
+it("shares operator handlers between Operations and Views and defers IndexedDB until a row is requested", async () => {
   const files = await bundleBrowser({ site: join(import.meta.dirname, "../dist/client/entry.js") })
   const having = (text: string) =>
     [...files].filter(([, source]) => source.includes(text)).map(([name]) => name)
   const operations = having("Live Triage Console")
   expect(operations).toEqual([expect.stringMatching(/^chunks\/overview-/u)])
-  expect(having("Incident redaction failed.")).toEqual(operations)
+  const views = having("Customer View Boundary")
+  expect(views).toEqual([expect.stringMatching(/^chunks\/views-and-rpc-/u)])
+  const handlers = having("Incident redaction failed.")
+  expect(handlers).toEqual([expect.stringMatching(/^chunks\//u)])
+  const unary = having("https://demo.invalid/statecharts/Ticket/send")
+  expect(unary).toEqual([expect.stringMatching(/^chunks\/unary-/u)])
+  expect(having(unary[0]!.slice("chunks/".length))).toEqual(views)
+  const consumers = having(handlers[0]!.slice("chunks/".length))
+  expect(consumers.sort()).toEqual([...operations, ...views, ...unary].sort())
   const [outbox] = having("motive-operations-")
   expect(outbox).toMatch(/^chunks\/outbox-/u)
   const name = outbox!.slice("chunks/".length)

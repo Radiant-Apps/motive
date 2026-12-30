@@ -233,7 +233,6 @@ it("connects every beat to exactly one checked chart, Playground program and sea
     "committed-inspection-and-provenance-02",
     "recovery-readiness-01",
     "migration-commit-01",
-    "views-and-rpc-02",
   ]
   expect(
     playgroundExamples

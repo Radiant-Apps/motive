@@ -64,7 +64,7 @@ const { lesson } = defineLesson({
             [
               "**Pair a browser page with a Motive server**",
               "Browser code imports only `@radiantops/motive-alchemy/client`, connects through same-origin `/rpc` via `Node.serveGateway`, coordinates `banner` and `status` updates by sequence, and cleans up on unmount.",
-              "[Jump to module](/docs/recipes/overview#browser-page-with-server) [Browser Sessions](/docs/deployment/overview#browser-sessions) [Views & RPC](/docs/views-and-rpc/overview#receipt-floor)",
+              "[Jump to module](/docs/recipes/overview#browser-page-with-server) [Browser Sessions](/docs/deployment/overview#browser-sessions) [Views & RPC](/docs/views-and-rpc/overview#causal-reads)",
             ],
           ],
         },
