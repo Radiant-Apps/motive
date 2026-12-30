@@ -2,6 +2,7 @@ import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
+import { childMailAndSend } from "./childMailAndSend.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
@@ -206,72 +207,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "child-charts/child-mail-and-send",
-    title: "Child mail and .send()",
-    deck: "Send typed commands from a parent transition to a mounted child with .send() and fence stale deliveries on replacement.",
-    summary:
-      "Compare handling a parent command alone, sending a typed Render command to a child, and replacing the child before stale mail arrives.",
-    keywords: ["ExportDocument", "recipient", "envelope", "retired"],
-    symbols: [".send", "Renderer.events.Render", "Renderer.Done"],
-    diagnostics: ["ChildSendTargetMustExist", "SendTargetMustBeRunning", "ChildSendNeedsDestination"],
-    steps: [
-      {
-        program: "mail01",
-        title: "Parent commands stay local by default",
-        body: "`ExportDocument` belongs to the parent chart. Handling it increments the parent sequence while leaving the child in `Waiting` at sequence `1` until a transition explicitly calls `.send()`.",
-        focus: ["on(ExportDocument)"],
-        prompt: "Send `ExportDocument` without forwarding mail to the child.",
-        expected: "`Mail` is `Parent only`, `Child state` is `Waiting`, and `Child sequence` is `1`.",
-        check: shows({ Mail: "Parent only", "Child state": "Waiting", "Child sequence": "1" }),
-      },
-      {
-        program: "mail02",
-        title: "Send a typed command to the child",
-        body: "`.send(Renderer.events.Render, ...)` validates the payload against the child's event schema and queues an addressed message. Deliver it to move the child into `Rendering`.",
-        focus: [".send(Renderer.events.Render", "on(Render, Rendering"],
-        prompt: "Deliver the queued `Render` command to the child.",
-        expected: "`Child state` is `Rendering`, `State` is `Exporting`, and `Mail` is `Handled`.",
-        check: shows({ "Child state": "Rendering", State: "Exporting", Mail: "Handled" }),
-      },
-      {
-        program: "mail03",
-        title: "Fence stale mail after child replacement",
-        body: "Replace the renderer while a `Render` command is pending and deliver the old message: the replacement ignores it because the recipient ref changed. Export again and finish rendering to reach `Ready`.",
-        focus: ["on(Renderer.Done, Ready)", "on(Replace, Exporting)"],
-        prompt: "Complete a render and return `Renderer.Done` to enter `Ready`.",
-        expected: "`State` is `Ready` and `Parent slot` is `Retired`.",
-        check: shows({ State: "Ready", "Parent slot": "Retired" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "address",
-        heading: "Child .send() diagnostics",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Diagnostic", "Cause"],
-            rows: [
-              [
-                "ChildSendTargetMustExist",
-                "The addressed child slot or family key is not mounted when `.send()` runs.",
-              ],
-              ["SendTargetMustBeRunning", "The slot still holds a settled child that cannot accept mail."],
-              [
-                "ChildSendNeedsDestination",
-                "A family `.send()` omitted the target key; use `Send.to(key, payload)`.",
-              ],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "Those checks run when constructing the send. Messages that arrive after the target child was replaced are fenced by recipient ref and rejected as stale.",
-          },
-        ],
-      },
-    ],
-  }),
+  childMailAndSend,
   childEmissions,
   ports,
   page({

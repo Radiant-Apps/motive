@@ -1,5 +1,5 @@
 import { type Snapshot } from "@radiantops/motive"
-import { Identity, type Intent } from "@radiantops/motive/driver"
+import { Identity } from "@radiantops/motive/driver"
 import { Cause, Exit, Option, Result, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
@@ -10,9 +10,6 @@ import * as done01 from "./charts/done01.js"
 import * as done02 from "./charts/done02.js"
 import * as error01 from "./charts/error01.js"
 import * as error02 from "./charts/error02.js"
-import * as mail01 from "./charts/mail01.js"
-import * as mail02 from "./charts/mail02.js"
-import * as mail03 from "./charts/mail03.js"
 
 function pair(chart: Chart, worker: Chart, setup: Parameters<typeof lab>[1]) {
   return { ...demonstration(chart, lab(chart, setup)), relatedCharts: [worker] }
@@ -190,68 +187,6 @@ function missing(m: typeof error01 | typeof error02) {
   })
 }
 
-function mail(m: typeof mail01 | typeof mail02 | typeof mail03) {
-  return pair(m.ExportJobChart, m.RenderJobChart, (parent) => {
-    let child = new Run(m.RenderJobChart, parent)
-    let envelope: Extract<Intent, { _tag: "Send" }> | undefined
-    let result = "Waiting"
-    return () => {
-      const running = parent.frame.children[0]?.status === "Running"
-      return {
-        relatedActivePaths: { 0: parent.childPaths(child) },
-        rows: [
-          ...childRows(parent, child),
-          readout(
-            "Envelope",
-            envelope
-              ? envelope.address + " · " + Schema.decodeUnknownSync(m.Render)(envelope.event).documentId
-              : "None",
-          ),
-          readout("Recipient", envelope?.member.ref ?? "—"),
-          readout("Mail", result),
-        ],
-        controls: [
-          control("export", "Export document", running && !envelope && child.state === "Waiting", () => {
-            parent.accept(parent.sim.send(m.ExportDocument.make({ documentId: "guide-42" })))
-            envelope = parent.plan.find((item) => item._tag === "Send")
-            result = envelope ? "Held" : "Parent only"
-          }),
-          ...("Replace" in m
-            ? [
-                control("replace", "Replace renderer", !!envelope, () => {
-                  parent.accept(parent.sim.send(m.Replace.make({})))
-                  child.step({ _tag: "Cancel" })
-                  child = new Run(m.RenderJobChart, parent)
-                }),
-              ]
-            : []),
-          ...(m === mail01
-            ? []
-            : [
-                control("release", "Deliver Render", !!envelope, () => {
-                  if (Identity.child(envelope!.member) === child.frame.instanceId) {
-                    child.accept(child.sim.send(Schema.decodeUnknownSync(m.Render)(envelope!.event)))
-                    result = child.trace.at(-1)!.step!.outcome
-                  } else result = "Retired recipient"
-                  envelope = undefined
-                }),
-                control(
-                  "finish",
-                  "Finish and deliver Done",
-                  running && child.state === "Rendering",
-                  () => {
-                    child.accept(child.sim.send(m.Finish.make({})))
-                    parent.deliver(child, "Renderer.Done")
-                  },
-                  "resolve",
-                ),
-              ]),
-        ],
-      }
-    }
-  })
-}
-
 export const children = {
   inputs01: document(inputs01),
   inputs02: document(inputs02),
@@ -259,7 +194,4 @@ export const children = {
   done02: publication(done02),
   error01: missing(error01),
   error02: missing(error02),
-  mail01: mail(mail01),
-  mail02: mail(mail02),
-  mail03: mail(mail03),
 }
