@@ -8836,12 +8836,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
         }
         await chrome.navigate("/docs/resource-boundaries/providers-and-requirement-closure")
+        let baseline: number[][] | undefined
         const verify = async (selector: string, expected: string) => {
           await ui.wait(get(selector) + "?.getAttribute('aria-busy') === 'false'")
-          assert.equal(await read(ui, selector + " .pc-action strong"), expected)
+          assert.equal(await read(ui, selector + " .pc-outcome strong"), expected)
           assert.deepEqual(
             await ui.evaluate(
-              `[...document.querySelectorAll(".pc-lab, .pc-field, .ms-table-scroll, .ms-code-scroll, .pc-select > div, .pc-action")].filter(el=>el.scrollWidth>el.clientWidth).map(el=>el.className)`,
+              `[...document.querySelectorAll(".pc-lab, .pc-field, .ms-table-scroll, .ms-code-scroll, .pc-select > div, .pc-outcome")].filter(el=>el.scrollWidth>el.clientWidth).map(el=>el.className)`,
             ),
             [],
             name,
@@ -8865,6 +8866,20 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               ),
             )
           assert.deepEqual([stats.small, stats.faint, stats.faintControls], [[], [], []], name)
+          assert(stats.controlContrast >= 4.5, name + " control contrast " + stats.controlContrast)
+          if (selector === placement) {
+            const positions: number[][] = await ui.evaluate(`(() => {
+              const lab = ${get(placement)}
+              const top = lab.getBoundingClientRect().top
+              return [...lab.querySelectorAll(".pc-field dt, .pc-field dd, .pc-outcome strong")].map(el => {
+                const r = el.getBoundingClientRect()
+                return [r.left, r.top - top]
+              })
+            })()`)
+            assert.equal(positions.length, 9)
+            baseline ??= positions
+            assert.deepEqual(positions, baseline, name + " " + expected)
+          }
           checks.push({
             text: stats.textContrast,
             control: stats.controlContrast,
@@ -8886,6 +8901,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const success = 'Done ("ready")'
         await verify(placement, primary)
         await verify(claim, denied)
+        assert.equal(await ui.evaluate(all('.pc-lab [data-command="run"]') + ".length"), 0)
+        assert.doesNotMatch(await read(ui, placement + " .pc-tree"), /Standby|Fallback/u)
+        assert.deepEqual(
+          await ui.evaluate(
+            `[...document.querySelectorAll('.ms-prose :is(p,li) code[data-long-identifier]')].filter(el=>el.getClientRects().length>1).map(el=>el.textContent)`,
+          ),
+          [],
+          name,
+        )
+        if (width === 390) {
+          assert.equal(
+            await ui.evaluate(
+              `[...document.querySelectorAll('.pc-select[aria-label="Access policy"] button')].filter(el=>el.offsetWidth===el.parentElement.clientWidth).length`,
+            ),
+            3,
+          )
+        }
         const full = await ui.evaluate("document.documentElement.scrollHeight")
         await ui.capture(name + "-full", width, full, screenshots, {
           x: 0,
@@ -8900,24 +8932,34 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ),
           ["provider-service.ts", "provider-relay.ts", "pool-access.ts"],
         )
+        await ui.evaluate(get(placement + ' [data-command="Same state"]') + ".focus()")
+        await ui.key("Tab")
+        assert(
+          await ui.evaluate(
+            get(placement + ' [data-command="Ancestor"]') +
+              '.matches(":focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+        )
+        await capture(placement, "placement-focus")
         await ui.evaluate("document.querySelectorAll('.ms-source-fold').forEach(el => el.open = true)")
         await choose(placement, "Same state", primary)
         await choose(placement, "No provider", "ResourceRequirementsNotClosed")
         await choose(placement, "Parallel peer", primary)
         await choose(placement, "Exclusive sibling", "ResourceRequirementsNotClosed")
         assert.equal(await read(ui, placement + " .pc-select:last-child strong"), "Ancestor provider")
-        await choose(placement, "run", "ResourceRequirementsNotClosed")
-        const summary = placement + ' [data-field="chart.resourceRequirements"] code'
-        assert.equal(await read(ui, summary), "1 open · Working.CompletePrompt (Unresolved)")
-        assert.equal(await ui.evaluate(get(summary) + ".getClientRects().length"), 1)
+        assert.equal(
+          await read(ui, placement + ' [data-field="chart.resourceRequirements"] code'),
+          "1 open",
+        )
+        assert.equal(await read(ui, placement + " .pc-detail"), "Working.CompletePrompt (Unresolved)")
+        assert.equal(await read(ui, placement + ' [data-field="client.start()"] code'), "Failed")
         await capture(placement, "placement-unresolved")
         await choose(placement, "Also provide Primary on Service", primary)
         assert.match(await read(ui, placement + " .pc-winner"), /Primary/u)
         await capture(placement, "placement-closed")
         await choose(placement, "Two providers", "AmbiguousResourceProvider")
-        assert.equal(await read(ui, placement + " .pc-field dt"), "Working · candidates")
-        assert.equal(await read(ui, placement + " .pc-field dd"), "Primary, Fallback")
-        assert(await ui.evaluate(get(placement + " [data-command=run]") + ".disabled"))
+        assert.equal(await read(ui, placement + " .pc-detail"), "Working · candidates: Primary, Fallback")
+        assert.equal(await read(ui, placement + ' [data-field="register"] code'), "Not run")
         assert.match(await read(ui, placement + " .pc-consumer"), /Ambiguous/u)
         await capture(placement, "placement-ambiguous")
         await choose(placement, "Explicit binding", primary)
@@ -8926,8 +8968,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.match(await read(ui, placement + " .pc-winner"), /FallbackBound/u)
         await capture(placement, "placement-binding")
         await choose(placement, "Backup", "BoundProviderMustBeActive")
-        assert(await ui.evaluate(get(placement + " [data-command=run]") + ".disabled"))
-        await choose(claim, "run", denied)
+        assert.equal(await read(ui, placement + ' [data-field="client.start()"] code'), "Not run")
+        await verify(claim, denied)
         assert.match(
           await read(ui, claim),
           /Gate 1Pools.authorizeCalledYesconsumerRootJobclaimantSandboxClaimkey "small", 1 permitPolicy returnedfalseGate 2Provider mountNot reached \(denied at Gate 1\)/u,

@@ -133,7 +133,7 @@ export const providersAndRequirementClosure = defineLesson({
         placementLab,
         {
           _tag: "Paragraph",
-          text: "Inspect the full chart behind the `Exclusive sibling` and `Two providers` cases below. Mounting `provide(Fallback)` beside `provide(Primary)` on `Service` turns both into guaranteed candidates and fails `Statechart.make` with `AmbiguousResourceProvider`.",
+          text: "Inspect the full chart behind the **Exclusive sibling** and **Two providers** cases below. Mounting `provide(Fallback)` beside `provide(Primary)` on `Service` turns both into guaranteed candidates and fails `Statechart.make` with `AmbiguousResourceProvider`.",
         },
         {
           _tag: "Code",
@@ -185,7 +185,7 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
           items: [
             {
               detail:
-                '**`Statechart.make(PromptWorker)` succeeds.** Its `PromptWorkerChart.resourceRequirements` array lists the open entry with its `source` (`ModelPool`), `direction` (`"Input"`), `mount` index, `path` (`"CompletePrompt"`), `reason` (`"Unresolved"`), and empty `candidatePaths`.',
+                "**`Statechart.make(PromptWorker)` succeeds.** `PromptWorkerChart.resourceRequirements` lists one open `ModelPool.Input` requirement at `CompletePrompt`.",
             },
             {
               detail:
@@ -200,10 +200,6 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
         {
           _tag: "Paragraph",
           text: "That failure happens before birth. No `init` runs, no instance is created, and no timeline row is committed. The error carries the full `requirements` list (`resource`, `direction`, `path`, optional `slot`, `reason`, and `candidatePaths`), and it checks **every** state in the state machine, including requirements inside states that will only be entered on a later transition. If you pass an open state machine to `Simulator.make`, it rejects with `ResourceRequirementsNotClosed` up front too.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'For an unstarted inputless root, an implicit send on the memory engine triggers birth and fails with `ResourceRequirementsNotClosed` too (while a root with a declared `input` schema answers `{ outcome: "NotStarted" }` because birth never begins).',
         },
         {
           _tag: "Paragraph",
@@ -297,7 +293,7 @@ export const HostChart = Statechart.make(Host)
         },
         {
           _tag: "Paragraph",
-          text: "At runtime, `Host` pins `Primary` when it spawns `Relay`, `Relay` forwards that exact pinned provider down to `PromptWorker`, and `PromptWorker` runs against `Primary` without ever knowing `Fallback` exists. If you want a second worker in the same `Host` to use `Fallback`, spawn the same `PromptWorkerChart` definition a second time and bind its slot to `Fallback`.",
+          text: "In this example, `Host` mounts both providers and spawns an intermediate state machine, `Relay`. `Host` pins `Primary` at spawn. `Relay` forwards that choice to `PromptWorker` through its `Completion` slot. If you want a second worker in the same `Host` to use `Fallback`, spawn the same `PromptWorkerChart` definition a second time and bind its slot to `Fallback`.",
         },
         {
           _tag: "Paragraph",
@@ -382,7 +378,6 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
   },
 })`,
         },
-        { _tag: "Paragraph", text: "A few rules make cross-root wiring safe and predictable:" },
         {
           _tag: "List",
           ordered: false,
@@ -398,6 +393,14 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
             {
               detail:
                 "**Each child makes its own claim.** If `Job` forwards `Completion` with `spawn(SandboxChart).bind(SandboxChart.Completion, Completion)`, `Sandbox` inherits the route to the pool. The pool still checks whether `Sandbox` may use it.",
+            },
+            {
+              detail:
+                "**Omitted directions deny by default.** Passing `{ input }` alone denies cross-root `Output` publication; put both `input` and `output` in one `Pools.authorize(...)` entry (two entries for one mount fail with `DuplicateResourceAccess`). Declaring `input` or `output` in `access` also adds the matching `ModelPool` hooks to `PoolChart`'s Layer requirements.",
+            },
+            {
+              detail:
+                '**`Unauthorized` always beats `Closed`.** Motive runs `Pools.authorize` before checking whether the provider mount is open. An unauthorized caller gets `reason: "Unauthorized"` (`ResourceUnavailable` for inputs, `ResourcePublicationRefused` for outputs) even when the pool is closed; an authorized caller hitting an inactive or ended mount gets `reason: "Closed"`. Both arrive as modeled failures on `Activity.Error`, and committed cleanup never re-checks authorization.',
             },
           ],
         },
@@ -415,23 +418,9 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
               "The caller’s `chartName` (`Job` or `Sandbox`), `instanceId`, `ref`, `attempt` and optional `key`.",
             ],
             [
-              "Input only",
-              "`key`, `permits` and, if classified, `serviceClass`. Output keys come later, during preparation.",
+              "`key`, `permits`, `serviceClass`",
+              "Input only. The claim includes `serviceClass` only for a classified Resource. Output keys come later, during preparation.",
             ],
-          ],
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "**Omitted directions deny by default.** Passing `{ input }` alone denies cross-root `Output` publication; put both `input` and `output` in one `Pools.authorize(...)` entry (two entries for one mount fail with `DuplicateResourceAccess`). Declaring `input` or `output` in `access` also adds the matching `ModelPool` hooks to `PoolChart`'s Layer requirements.",
-            },
-            {
-              detail:
-                '**`Unauthorized` always beats `Closed`.** Motive runs `Pools.authorize` before checking whether the provider mount is open. An unauthorized caller gets `reason: "Unauthorized"` (`ResourceUnavailable` for inputs, `ResourcePublicationRefused` for outputs) even when the pool is closed; an authorized caller hitting an inactive or ended mount gets `reason: "Closed"`. Both arrive as modeled failures on `Activity.Error`, and committed cleanup never re-checks authorization.',
-            },
           ],
         },
         claimLab,

@@ -23,7 +23,7 @@ const Report = Schema.Struct({
   served: Schema.optionalKey(Schema.String),
   mount: Schema.optionalKey(Schema.String),
   denied: Schema.optionalKey(Schema.Boolean),
-  invalid: Schema.optionalKey(Schema.Boolean),
+  detail: Schema.optionalKey(Schema.String),
   failed: Schema.optionalKey(Schema.Boolean),
 })
 type Report = typeof Report.Type
@@ -37,36 +37,53 @@ class Run extends Command.Service<Run>()("@radiantops/motive-site/ProviderClosur
   mode: "switch",
 }) {}
 
+function placementRows(
+  make: string,
+  requirements: string,
+  register: string,
+  start: string,
+): Report["rows"] {
+  return [
+    ["Statechart.make", make],
+    ["chart.resourceRequirements", requirements],
+    ["register", register],
+    ["client.start()", start],
+  ]
+}
+const pending = placementRows("…", "…", "…", "…")
+
 function execute(options: typeof Options.Type): Effect.Effect<Report> {
   return Effect.gen(function* () {
     if ("placement" in options) {
       const lab = assemble(options)
-      if (!lab.run)
+      if (!lab.run) {
+        const issues = yield* Schema.decodeUnknownEffect(Issues)(lab.context)
         return {
-          rows: (yield* Schema.decodeUnknownEffect(Issues)(lab.context)).map(
-            ({ path, detail }) =>
-              [
-                lab.assembly === "AmbiguousResourceProvider" ? path + " · candidates" : path,
+          rows: placementRows("Failed", "Unavailable", "Not run", "Not run"),
+          detail: issues
+            .map(
+              ({ path, detail }) =>
+                path +
+                (lab.assembly === "AmbiguousResourceProvider" ? " · candidates" : "") +
+                ": " +
                 detail,
-              ] as const,
-          ),
+            )
+            .join(", "),
           outcome: lab.assembly,
-          invalid: true,
         }
+      }
       const run = yield* lab.run
       const summary = lab.requirements.map(({ path, reason }) => path + " (" + reason + ")")
-      const assembly: Report["rows"] = [
-        ["Statechart.make", lab.assembly],
-        [
-          "chart.resourceRequirements",
-          summary.length ? summary.length + " open · " + summary.join(", ") : "[] · Closed",
-        ],
-        ...(lab.route ? [[".using(slot) → .bind()", lab.route] as const] : []),
-        ["register", "Succeeded"],
-      ]
-      if ("error" in run && run.error) return { rows: assembly, outcome: run.start }
+      const rows = placementRows(
+        lab.assembly,
+        summary.length ? summary.length + " open" : "[] · Closed",
+        "Succeeded",
+        run.start === "ResourceRequirementsNotClosed" ? "Failed" : run.start,
+      )
+      if ("error" in run && run.error) return { rows, detail: summary.join(", "), outcome: run.start }
       return {
-        rows: [...assembly, ["client.start()", run.start]] as const,
+        rows,
+        ...(lab.route ? { detail: lab.route } : {}),
         served: run.served,
         outcome: "Done (served by " + run.served + ")",
       }
@@ -125,6 +142,11 @@ function select(
       ),
     )
 }
+function route(h: UI, text: string) {
+  return text
+    .split(" → ")
+    .flatMap((part, i) => (i ? [" ", h.span.class("pc-arrow").children("→"), " ", part] : [part]))
+}
 function tree(
   h: UI,
   { placement, local, ancestor }: Placement,
@@ -164,12 +186,14 @@ function tree(
   switch (placement) {
     case "Same state":
       return root(branch("PromptWorker", local && primary, prompt))
+    case "Ancestor":
+      return root(branch("Service · Compound", primary), branch("Working", prompt))
     case "Parallel peer":
       return root(branch("Workspace · Parallel"), branch("Runtime", primary), branch("Execution", prompt))
     case "Explicit binding":
       return root(
         branch("Host · Compound", primary, fallback),
-        branch("Working", h.code("Relay → PromptWorker"), prompt),
+        branch("Working", h.code.children(h.span.children(route(h, "Relay → PromptWorker"))), prompt),
         standby("Backup"),
       )
     default:
@@ -210,6 +234,7 @@ function field(h: UI, label: string, value: string): View.Content<typeof Message
   return h.div
     .class("pc-field")
     .attr("data-field", label)
+    .attr("data-result", value)
     .children(h.dt(label), h.dd(h.code(value)))
 }
 function choose(options: typeof Options.Type, message: string) {
@@ -259,13 +284,42 @@ function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: s
         return $.set({ options, report: null, busy: true }).run(Run.make({ options }))
       },
       view(h: UI, { options, report, busy }: typeof Model.Type): View.Content<typeof Message.Type> {
-        const invalid = report?.invalid
+        const stopped = "placement" in options && report && !report.served
         const tone =
-          invalid || report?.failed || report?.outcome.startsWith("Resource")
+          stopped || report?.failed || report?.outcome.startsWith("Resource")
             ? "error"
             : busy
               ? "pending"
               : "ok"
+        const controls = h.div
+          .class("pc-controls")
+          .children(
+            "placement" in options
+              ? [
+                  select(h, "Placement", placements, options.placement),
+                  options.placement === "Explicit binding" &&
+                    select(h, "Bind target", targets, options.target),
+                  options.placement === "Same state" &&
+                    select(
+                      h,
+                      "PromptWorker",
+                      ["provide(Primary)", "No provider"],
+                      options.local ? "provide(Primary)" : "No provider",
+                    ),
+                  options.placement === "Exclusive sibling" &&
+                    select(
+                      h,
+                      "Ancestor provider",
+                      ["Sibling only", "Also provide Primary on Service"],
+                      options.ancestor ? "Also provide Primary on Service" : "Sibling only",
+                    ),
+                ]
+              : [
+                  select(h, "Claimant", claimants, options.claimant),
+                  select(h, "Pool root state", pools, options.pool),
+                  select(h, "Access policy", policies, options.policy),
+                ],
+          )
         return h.section
           .class("pc-lab")
           .attrs({
@@ -275,65 +329,34 @@ function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: s
           })
           .children(
             h.h3(title),
-            h.div
-              .class("pc-controls")
-              .children(
-                "placement" in options
-                  ? [
-                      select(h, "Placement", placements, options.placement),
-                      options.placement === "Explicit binding" &&
-                        select(h, "Bind target", targets, options.target),
-                      options.placement === "Same state" &&
-                        select(
-                          h,
-                          "PromptWorker",
-                          ["provide(Primary)", "No provider"],
-                          options.local ? "provide(Primary)" : "No provider",
+            "placement" in options
+              ? [
+                  h.div
+                    .class("pc-placement")
+                    .children(
+                      controls,
+                      h.div
+                        .class("pc-diagram")
+                        .children(
+                          tree(h, options, report),
+                          report?.detail && h.code.class("pc-detail").children(route(h, report.detail)),
                         ),
-                      options.placement === "Exclusive sibling" &&
-                        select(
-                          h,
-                          "Ancestor provider",
-                          ["Sibling only", "Also provide Primary on Service"],
-                          options.ancestor ? "Also provide Primary on Service" : "Sibling only",
-                        ),
-                    ]
-                  : [
-                      select(h, "Claimant", claimants, options.claimant),
-                      select(h, "Pool root state", pools, options.pool),
-                      select(h, "Access policy", policies, options.policy),
-                    ],
-              ),
+                    ),
+                  h.dl
+                    .class("pc-read")
+                    .children((report?.rows ?? pending).map(([label, value]) => field(h, label, value))),
+                ]
+              : [
+                  controls,
+                  h.div.class("pc-read").children(report?.mount && gates(h, report, report.mount)),
+                ],
             h.div
-              .class("pc-read")
-              .attr("role", "status")
+              .class("pc-outcome")
+              .attrs({ "data-tone": tone, role: "status" })
               .children(
-                "placement" in options
-                  ? [
-                      tree(h, options, report),
-                      h.dl.children(report?.rows.map(([label, value]) => field(h, label, value))),
-                    ]
-                  : report?.mount && gates(h, report, report.mount),
+                h.span(stopped ? "CompletePrompt · Not run" : "CompletePrompt"),
+                h.strong(report?.outcome ?? "Running…"),
               ),
-            h.div.class("pc-action").children(
-              h.button
-                .attrs({ type: "button", "data-command": "run" })
-                .disabled(!!invalid)
-                .on("click", "run")
-                .children(id === "placement" ? "Run client.start()" : "Run claim"),
-              h.div
-                .attrs({ "data-tone": tone, role: "status" })
-                .children(
-                  h.span(
-                    invalid
-                      ? "Statechart.make"
-                      : report?.outcome === "ResourceRequirementsNotClosed"
-                        ? "client.start()"
-                        : "CompletePrompt",
-                  ),
-                  h.strong(report?.outcome ?? "Running…"),
-                ),
-            ),
           )
       },
     }),

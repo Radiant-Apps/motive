@@ -76,6 +76,22 @@ function leaf(local: boolean) {
   return { chart, register: chart.register(handlers) }
 }
 const Resume = Schema.TaggedStruct("Resume", {})
+function ancestorProvider() {
+  const rules = Rules.of<typeof Service>()
+  class Service extends State.Compound<Service>()("Service") {
+    static states = States.make(() => [Working])
+    static rules = rules(this, ({ provide }) => [provide(Primary)])
+  }
+  class Working extends State.Atomic<Working>()("Working", result) {
+    static rules = rules(this, ({ invoke, on }) => [
+      invoke(CompletePrompt, request),
+      on(CompletePrompt.Done).update(Working, ({ event }) => ({ result: event.value })),
+      on(CompletePrompt.Error),
+    ])
+  }
+  const chart = Statechart.make(Service)
+  return { chart, register: chart.register(handlers) }
+}
 function service({ placement, ancestor }: Placement) {
   const rules = Rules.of<typeof Service>()
   class Service extends State.Compound<Service>()("Service") {
@@ -96,7 +112,7 @@ function service({ placement, ancestor }: Placement) {
   class Standby extends State.Atomic<Standby>()("Standby") {
     static rules = rules(this, ({ provide, on }) => [
       on(Resume, Working),
-      ...(placement === "Exclusive sibling" || placement === "Ancestor" ? [provide(Fallback)] : []),
+      ...(placement === "Exclusive sibling" ? [provide(Fallback)] : []),
     ])
   }
   const chart = Statechart.make(Service, { accepts: [Suspend, Resume] })
@@ -200,7 +216,9 @@ function implicit(options: Placement) {
       ? leaf(options.local)
       : options.placement === "Parallel peer"
         ? parallel()
-        : service(options)
+        : options.placement === "Ancestor"
+          ? ancestorProvider()
+          : service(options)
   return {
     chart,
     route: undefined,
