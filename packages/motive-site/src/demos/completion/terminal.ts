@@ -1,7 +1,6 @@
 import { Rules, Simulator, State, Statechart, StatechartEngine, type Frame } from "@radiantops/motive"
 import { Kernel, type Decision } from "@radiantops/motive/driver"
-import { Effect, Layer, Option, Result } from "effect"
-import { Jobs, JobsChart, Queue, SendAgain } from "./child-jobs.js"
+import { Effect, Layer, Result } from "effect"
 import { Crash, Fail, Finish, PublishJobChart, Revision, Write } from "./publish-job.js"
 
 const rules = Rules.of<typeof Publisher>()
@@ -32,24 +31,6 @@ const live = Layer.mergeAll(
   ),
 ).pipe(Layer.provideMerge(StatechartEngine.layerMemory))
 
-function parentProbe() {
-  const parent = Effect.runSync(Simulator.make(JobsChart))
-  const settled = Result.getOrThrow(parent.resolveChild(Jobs, "legal", undefined))
-  const attempt = settled.send(SendAgain.make({}))
-  if (
-    Result.isSuccess(attempt) ||
-    !("_tag" in attempt.failure) ||
-    attempt.failure._tag !== "SendTargetMustBeRunning"
-  )
-    throw new Error("Expected a step violation for the settled job")
-  return {
-    violation: attempt.failure._tag,
-    seq: settled.snapshot.seq,
-    sends: Option.getOrThrow(settled.snapshot.at(Queue)).sends,
-    slot: settled.snapshot.children.find((m) => m.key === "legal")!.status,
-  }
-}
-
 interface Probe {
   readonly decision: Decision
   readonly before: number
@@ -63,25 +44,20 @@ export const openTerminal = Effect.gen(function* () {
   let root = client(Statechart.id("running"))
   let send = root.send.Finish
   let snapshot = root.snapshot
-  let sim = yield* Simulator.make(PublishJobChart, { publication: "manual" })
+  let sim = yield* Simulator.make(PublishJobChart)
   let plan: Decision["plan"] = sim.trace.at(-1)!.step!.plan
   let ended: Frame | undefined
   let probe: Probe | undefined
-  let parent: ReturnType<typeof parentProbe> | undefined
-  let confirmation: Simulator.TraceEntry | undefined
 
   const dispatch = Effect.fnUntraced(function* (action: string) {
-    if (!ended && action === "stage" && !sim.pendingPublications.length) {
-      sim = Result.getOrThrow(sim.resolve(Write, { revision: "revision-1" }))
-      plan = sim.trace.at(-1)!.step!.plan
-    } else if (!ended && action === "unborn") {
+    if (!ended && action === "unborn") {
       root = client(Statechart.id("unborn"))
       send = root.send.Finish
       snapshot = root.snapshot
       ended = yield* root.interrupt
       sim = yield* Simulator.fromSnapshot(PublishJobChart, ended)
       plan = []
-    } else if (!ended && action === "Cancel" && !sim.pendingPublications.length) {
+    } else if (!ended && action === "Cancel") {
       const owner = (yield* PublisherChart.client.pipe(Effect.provideContext(context)))(
         Statechart.id("publisher"),
       )
@@ -98,7 +74,7 @@ export const openTerminal = Effect.gen(function* () {
       !ended &&
       (action === "Finish" || action === "Fail" || action === "Crash" || action === "Interrupt")
     ) {
-      // The memory instance repeats the ending. Only the simulator stages a publication.
+      // Compare independent endings on the memory instance and the simulator.
       yield* root.start()
       if (action === "Interrupt") {
         sim = Result.getOrThrow(sim.interrupt())
@@ -110,11 +86,6 @@ export const openTerminal = Effect.gen(function* () {
       }
       plan = sim.trace.at(-1)!.step!.plan
       ended = yield* root.awaitTerminal
-    } else if (ended && action === "confirm" && sim.pendingPublications.length) {
-      sim = Result.getOrThrow(sim.confirmPublication(sim.pendingPublications[0]!))
-      confirmation = sim.trace.at(-1)
-    } else if (ended && action === "parent") {
-      parent = parentProbe()
     } else if (ended && (action === "send" || (action === "repeat" && ended._tag !== "Cancelled"))) {
       const branch = Result.getOrThrow(action === "send" ? sim.send(Finish.make({})) : sim.interrupt())
       const decision = branch.trace.at(-1)!.step!
@@ -137,12 +108,29 @@ export const openTerminal = Effect.gen(function* () {
     return {
       frame: sim.snapshot,
       plan,
-      pending: sim.pendingPublications,
-      confirmation,
       ended,
       probe,
-      parent,
+      trigger: action,
     }
   })
   return (action: string) => dispatch(action).pipe(Effect.timeout("5 seconds"))
+})
+
+export const openPublication = Effect.gen(function* () {
+  let sim = yield* Simulator.make(PublishJobChart, { publication: "manual" })
+  return (action: string) =>
+    Effect.sync(() => {
+      const pending = sim.pendingPublications[0]
+      const running = sim.snapshot._tag === "Running"
+      if (action === "stage" && running && !pending)
+        sim = Result.getOrThrow(sim.resolve(Write, { revision: "revision-1" }))
+      if (action === "Interrupt" && running && pending) sim = Result.getOrThrow(sim.interrupt())
+      if (action === "confirm" && !running && pending)
+        sim = Result.getOrThrow(sim.confirmPublication(pending))
+      return {
+        frame: sim.snapshot,
+        pending: sim.pendingPublications,
+        confirmation: !running && !sim.pendingPublications.length ? sim.trace.at(-1) : undefined,
+      }
+    })
 })

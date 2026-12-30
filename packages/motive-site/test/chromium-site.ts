@@ -1253,8 +1253,12 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // Monaco uses a virtual list, hidden textareas and synthetic controls.
   // Exclude its implementation details from the page's target-size audit.
   const pageElement = (node: Element) => !node.closest(".monaco-editor")
+  // In forced colors the system supplies GrayText for disabled lifecycle commands.
+  // Keep measuring their borders and targets. The completion probe checks the system color.
+  const forced = matchMedia("(forced-colors: active)").matches
   const texts = visible("*")
     .filter(pageElement)
+    .filter((el) => !forced || !el.closest(".cl-lab button:disabled"))
     .filter(
       (el) =>
         !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
@@ -8045,7 +8049,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async completion({ ui, chrome }) {
     const path = "/docs/understand/completion-and-terminal-lifecycle"
     const job = "[data-explorable=terminal-job]"
-    const bench = "[data-explorable=settlement]"
+    const join = "[data-explorable=parallel-join]"
+    const batch = "[data-explorable=fixed-batch]"
+    const retry = "[data-explorable=retry-budget]"
+    const post = "[data-explorable=post-end]"
+    const cleanup = "[data-explorable=publication-cleanup]"
     const captures: (ReturnType<typeof measure> & { name: string })[] = []
     const links = []
     for (const [width, height] of [
@@ -8067,7 +8075,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await chrome.navigate("/docs")
         await chrome.navigate(path)
         const ready = async () => {
-          await ui.wait(all(".cl-lab [aria-busy=false]") + ".length===2")
+          await ui.wait(all(".cl-lab [aria-busy=false]") + ".length===6")
           await ui.evaluate("document.fonts.ready.then(()=>true)")
           await ui.frames()
         }
@@ -8080,6 +8088,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const capture = async (label: string, region = "article") => {
           const name = prefix + "-" + label
           await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          if (theme === "forced")
+            assert(
+              await ui.evaluate(`(() => {
+              const sample = document.createElement("span")
+              sample.style.cssText = "forced-color-adjust:none;color:GrayText"
+              document.body.append(sample)
+              const gray = getComputedStyle(sample).color
+              sample.remove()
+              return [...document.querySelectorAll(".cl-lab button:disabled")].every(b=>getComputedStyle(b).color===gray)
+            })()`),
+            )
           const stats = await activeAudit(ui, region)
           assert.deepEqual(
             await ui.evaluate(
@@ -8104,7 +8123,6 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
         }
         const ending = (id: string, text: string) => click(job, id, text)
-        const step = (id: string, text: string) => click(bench, id, text)
         await capture("full")
         assert.equal(await ui.evaluate(all("article .ms-source-fold:not([open])") + ".length"), 5)
         await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
@@ -8114,56 +8132,68 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ["Finish", "Done"],
           ["Fail", "Error"],
           ["Crash", "Escalated"],
+          ["Interrupt", "Interrupted"],
           ["Cancel", "Cancelled"],
           ["unborn", "Interrupted"],
         ] as const) {
           await ending(command, status)
+          assert.equal(await ui.evaluate(get(job + " [aria-pressed=true]") + ".dataset.command"), command)
           if (command === "Finish")
-            assert.match(await read(ui, job), /start:exited".*start:exited:terminal"/su)
-          if (command === "unborn") assert.match(await read(ui, job), /seq 1.*\[\].*No root data/su)
-          await ending("send", "InstanceEnded")
-          assert.match(await read(ui, job), /AlreadyTerminal.*committed: false/su)
-          if (command === "Finish") await ending("parent", "SendTargetMustBeRunning")
+            assert.match(
+              await read(ui, job),
+              /start:exited".*start:exited:terminal".*\["", "Published"\]/su,
+            )
+          if (command === "unborn") assert.match(await read(ui, job), /seq 1.*No root data.*\[\]/su)
           await capture(command, job)
-          if (command === "Finish") {
-            await ending("repeat", "Done · seq")
-            await capture("repeat", job)
-          }
           await ending("reset", "Running")
         }
-        await ending("stage", "Publishing")
-        await capture("publishing", job)
-        await ending("Interrupt", "Interrupted")
-        assert.match(await read(ui, job), /pendingPublications · 1/u)
-        await capture("interrupted", job)
-        await ending("confirm", "Stale (Superseded)")
-        await capture("confirmed", job)
-        await step("reject", "Editorial.Rejected")
-        await capture("waiting", bench)
-        await step("approve", 'Exit.Failure("typo")')
-        await capture("joined", bench)
-        await step("batch", "Audit")
-        await step("legal", "Exit.Success")
-        await capture("partial", bench)
-        await step("editorial", 'editorial: Exit.Failure("typo")')
-        await capture("batch", bench)
-        await step("empty", "{  }")
-        await capture("empty", bench)
-        await step("children", "Queue")
-        await step("complete", "Done")
-        await step("cancel", 'status: "cancelled"')
-        await capture("cancelled", bench)
-        await step("retry", "Mail")
-        await step("try", "WaitRetry")
-        await capture("retrying", bench)
-        await step("wake", "attempt 2")
-        await capture("retry", bench)
-        await step("try", 'Fail("unavailable")')
-        await capture("exhausted", bench)
-        await step("reset", "Review")
-        await step("retry", "Mail")
-        await step("die", "Deliver.Defect")
-        await capture("defect", bench)
+        await click(join, "reject", "Editorial.Rejected")
+        await capture("waiting", join)
+        await click(join, "approve", 'Exit.Failure("typo")')
+        await capture("joined", join)
+        await click(batch, "editorial", 'Exit.Failure("typo")')
+        await capture("partial", batch)
+        await click(batch, "legal", 'editorial: Exit.Failure("typo")')
+        await capture("batch", batch)
+        await click(batch, "empty", "{}")
+        await capture("empty", batch)
+        await click(batch, "children", "Queue")
+        await click(batch, "complete", "legalDone")
+        await click(batch, "parent", "SendTargetMustBeRunning")
+        await capture("settled", batch)
+        await click(batch, "cancel", 'status: "cancelled"')
+        await capture("cancelled", batch)
+        await click(batch, "restart", "seq 1")
+        assert.equal(await read(ui, batch + " [aria-pressed=true]"), "Child jobs")
+        await click(retry, "try", "WaitRetry")
+        await capture("retrying", retry)
+        await click(retry, "wake", "attempt 2")
+        assert.match(await read(ui, retry), /Handler attempts recorded1.*fired at 1000 ms/su)
+        await capture("retry", retry)
+        await click(retry, "try", 'Fail("unavailable")')
+        await capture("exhausted", retry)
+        await click(retry, "reset", "Mail")
+        await click(retry, "die", "Deliver.Defect")
+        await capture("defect", retry)
+        for (const command of ["Finish", "Interrupt"]) {
+          await click(post, command, command === "Finish" ? "Done" : "Interrupted")
+          await click(post, "send", "InstanceEnded")
+          assert.match(await read(ui, post), /AlreadyTerminal.*committed: false.*seq 2 → 2.*seq 2 → 2/su)
+          await capture("send-" + command, post)
+          await click(post, "repeat", "AlreadyTerminal")
+          await ui.wait(get(post + " [data-command=repeat]") + ".getAttribute('aria-pressed')==='true'")
+          assert.doesNotMatch(await read(ui, post), /InstanceEnded/u)
+          await capture("repeat-" + command, post)
+          await click(post, "reset", "Running")
+        }
+        await click(cleanup, "stage", "Publishing")
+        await capture("publishing", cleanup)
+        await click(cleanup, "Interrupt", "Interrupted")
+        assert.match(await read(ui, cleanup), /pendingPublications · 1/u)
+        await capture("interrupted", cleanup)
+        await click(cleanup, "confirm", "Stale (Superseded)")
+        assert.match(await read(ui, cleanup), /pendingPublications · 0/u)
+        await capture("confirmed", cleanup)
         for (const n of [1, 2, 3, 4]) {
           const id = "completion-and-terminal-lifecycle-0" + n
           const href = "/playground?example=" + id

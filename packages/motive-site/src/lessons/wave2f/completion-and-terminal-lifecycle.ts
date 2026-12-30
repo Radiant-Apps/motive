@@ -1,4 +1,11 @@
-import { terminalLab, settlementLab } from "../../demos/completion/labs.js"
+import {
+  terminalLab,
+  parallelJoinLab,
+  batchLab,
+  retryLab,
+  postEndLab,
+  publicationCleanupLab,
+} from "../../demos/completion/labs.js"
 import { readout } from "../runtime.js"
 import { control, lab } from "../wave2c/lab.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
@@ -59,7 +66,6 @@ const { lesson } = defineLesson({
     "StateCompletionNeedsHandler",
     "WorkOutcomeNeedsHandler",
     "EscalationRequiresCause",
-    "RunningSnapshotMustBeUnsettled",
     "SendTargetMustBeRunning",
   ],
   beats: [],
@@ -163,7 +169,7 @@ const { lesson } = defineLesson({
           id: "compare",
           text: "Reject the copy in Editorial first. Legal can still approve it. As soon as both regions settle, `State.done(Checks)` hands `Report` a frozen map of Effect `Exit` values keyed by region tag. The root stays `Running`.",
         },
-        settlementLab,
+        parallelJoinLab,
         {
           _tag: "Code",
           filename: "review-join.ts",
@@ -192,8 +198,9 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Choose Fixed batch in the [settlement lab](#compare). Fail editorial, then pass legal. Try Empty batch too. With no keys to wait for, the batch completes in the arming step at `seq: 1`.",
+          text: "Fail editorial, then pass legal to watch `Checks.Done` collect both exits. Switch to Empty batch and the barrier completes in the arming step at `seq: 1`.",
         },
+        batchLab,
         {
           _tag: "Code",
           filename: "audit-batch.ts",
@@ -207,7 +214,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Switch to Child jobs. Finish legal, then send `CancelAll`. Leaving the owner records a `Stop` for each unfinished child and retires the cohort token. Editorial ends in `Cancelled`. Legal keeps its result. No late reply can fire `Jobs.Done` for that batch.",
+          text: "Switch to Child jobs, finish legal, and try sending to that settled slot or sending `CancelAll`. Leaving the owner records a `Stop` for each unfinished child and retires the cohort token. Editorial ends in `Cancelled`, legal keeps its result, and no late reply can fire `Jobs.Done` for that batch.",
         },
         {
           _tag: "Code",
@@ -229,12 +236,13 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "With `invoke(Deliver).retry(RetryOnce)` or `spawn(Worker).retry(RetryOnce)`, the parent owns the retry budget. On a modeled failure the driver checks the bound policy, including any `times`, `schedule`, `while`, or `until` options.",
+          text: "Attach `.retry(RetryOnce)` to `invoke(Deliver)` or to a `spawn(...)` of a fallible child chart, and the parent owns the retry budget. On a modeled failure the driver checks the bound policy, including any `times`, `schedule`, `while`, or `until` options.",
         },
         {
           _tag: "Paragraph",
-          text: 'Choose Retry budget in the [settlement lab](#compare) and try delivery. Attempt 1 fails with `"unavailable"`. The driver commits `WaitRetry` (`ChildRetry` for a child). While the member is `Retrying`, its `retryJournal` and deadline are saved. `Deliver.Error` hasn’t fired yet.',
+          text: 'Try delivery below. Attempt 1 fails with `"unavailable"`. The driver commits `WaitRetry` (`ChildRetry` for a child). While the member is `Retrying`, its `retryJournal` and deadline are saved, and `Deliver.Error` hasn’t fired yet.',
         },
+        retryLab,
         {
           _tag: "Paragraph",
           text: "Start retry advances the lab clock to that deadline. The `Retry` step starts attempt 2 under the same `ref`. An Activity keeps its `idempotencyKey` unless you set `includeAttempt: true`. A child gets a fresh instance.",
@@ -256,12 +264,12 @@ const { lesson } = defineLesson({
                 "The budget is exhausted. The driver delivers the final `Cause` to `Deliver.Error`. Here that rule enters `Failed`, a root `State.Error`. You could recover there instead.",
             },
             {
-              lead: "Reset, choose Retry budget again, then throw a defect.",
+              lead: "Reset, then throw a defect.",
               detail:
                 "Any `Die` in the cause bypasses retry. The kernel sends the defect to `Deliver.Defect`, which escalates it here. A family can handle `MemberDefect`, and a scope can catch defects with `State.defect(scope)`.",
             },
             {
-              lead: "Leave during the wait.",
+              lead: "If the owner exits during the wait.",
               detail:
                 "Exiting the owner cancels the pending retry. Re-entering starts a fresh budget at attempt 1.",
             },
@@ -279,14 +287,15 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "[End the publishing job](#publish), then send Finish again. The Simulator and the memory client run the same ending independently. The parent probe uses the legal slot in `Jobs` after that child has settled.",
+          text: "End the job below, then send Finish or Interrupt again. The Simulator and the memory client run the same ending independently.",
         },
+        postEndLab,
         {
           _tag: "Table",
           headers: ["Where you send", "What comes back"],
           rows: [
             [
-              "`Simulator.send` or `Simulator.interrupt`",
+              "`simulator.send` or `simulator.interrupt()`",
               "The call succeeds with a new branch. The trace records `AlreadyTerminal` with `committed: false`. The snapshot and sequence stay put.",
             ],
             [
@@ -295,7 +304,7 @@ const { lesson } = defineLesson({
             ],
             [
               "A parent rule’s `.send(...)`",
-              "The target must still be running at commit. A settled or replaced child causes `SendTargetMustBeRunning` and rolls back the parent’s whole macrostep, including earlier updates.",
+              "A previously committed child target must still be running at commit. Targeting a settled or replaced committed child fails with `SendTargetMustBeRunning` and rolls back the parent’s whole macrostep, including earlier updates. A child born and replaced inside the same macrostep drops its birth and send together without rolling back the parent.",
             ],
           ],
         },
@@ -305,7 +314,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "With `{ discard: true }`, an already ended instance rejects the send at admission. If the instance ends while the command is queued, the queued send drops without advancing `seq`. Unknown events and malformed payloads still fail validation. See [Events, Selection, and Refusal](/docs/understand/events-selection-and-refusal).",
+          text: "With `{ discard: true }`, the memory engine rejects a fresh send to an already ended instance at admission. On Cluster, durable admission can succeed before the runner discovers termination, and the queued command drops without advancing `seq`. Unknown events and malformed payloads still fail validation. See [Events, Selection, and Refusal](/docs/understand/events-selection-and-refusal).",
         },
       ],
     },
@@ -323,8 +332,9 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "In the [publishing job](#publish), reset, stage an output, then interrupt. Only the Simulator stages this output. The provider still owes publication after `Write` leaves. Confirm publication and watch `pendingPublications` drop to zero. The owner records `Stale` with reason `Superseded` because it can no longer use the reply.",
+          text: "Stage a publication below, interrupt the job, and then confirm it. The provider still owes publication after `Write` leaves. Confirming drops `pendingPublications` to zero and records `Stale` with reason `Superseded` because the ended owner can no longer use the reply.",
         },
+        publicationCleanupLab,
         {
           _tag: "Paragraph",
           text: "A retained key can even expire after its provider ends. `Expire` is the only stimulus `Kernel.step` accepts on a terminal snapshot. On a durable engine, check `outboxPending`, outstanding Resource publication obligations, and parked incidents before assuming cleanup has finished.",
@@ -350,10 +360,6 @@ const { lesson } = defineLesson({
             [
               "`EscalationRequiresCause`",
               "Use `.escalate()` or `then.escalate()` on a failure or defect channel that carries a cause.",
-            ],
-            [
-              "`RunningSnapshotMustBeUnsettled`",
-              "When restoring a running snapshot, check whether the root itself has already settled.",
             ],
             [
               "`SendTargetMustBeRunning`",

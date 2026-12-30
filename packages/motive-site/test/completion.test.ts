@@ -7,8 +7,8 @@ import { expect, it, onTestFinished } from "vitest"
 import { SiteRoute } from "../src/contracts.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { PublishJob } from "../src/demos/completion/publish-job.js"
-import { openScenarios } from "../src/demos/completion/scenarios.js"
-import { openTerminal } from "../src/demos/completion/terminal.js"
+import { openJoin, openBatch, openRetry } from "../src/demos/completion/scenarios.js"
+import { openTerminal, openPublication } from "../src/demos/completion/terminal.js"
 import { completion } from "../src/lessons/wave2f/completion-and-terminal-lifecycle.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 
@@ -87,7 +87,7 @@ it.each([
 })
 
 it("retains the publication until confirmation without changing the terminal snapshot", async () => {
-  const run = await session(openTerminal)
+  const run = await session(openPublication)
   const staged = await Effect.runPromise(run("stage"))
   expect(staged.frame.activities.some((m) => m.status === "Publishing")).toBe(true)
   const stopped = await Effect.runPromise(run("Interrupt"))
@@ -98,21 +98,37 @@ it("retains the publication until confirmation without changing the terminal sna
   expect(confirmed.frame).toBe(stopped.frame)
   expect(confirmed.pending).toEqual([])
   expect(confirmed.confirmation).toMatchObject({ outcome: "Stale", reason: "Superseded" })
-  const { parent } = await Effect.runPromise(run("parent"))
+})
+
+it("probes a settled legal slot without committing or replacing its cohort", async () => {
+  const run = await session(openBatch)
+  await Effect.runPromise(run("children"))
+  const before = await Effect.runPromise(run("complete"))
+  const probed = await Effect.runPromise(run("parent"))
+  if (!probed.jobs) throw new Error("Expected child jobs")
+  const { frame, parent } = probed
+  expect(frame).toEqual(before.frame)
   expect(parent).toEqual({ slot: "Settled", violation: "SendTargetMustBeRunning", sends: 0, seq: 2 })
 })
 
 it.each([
-  ["approve", "reject", "legal", "editorial"],
-  ["reject", "approve", "editorial", "legal"],
-])("waits for both exits after %s", async (first, last, a, b) => {
-  const run = await session(openScenarios)
+  ["approve", "reject"],
+  ["reject", "approve"],
+])("waits for both exits after %s", async (first, last) => {
+  const run = await session(openJoin)
   expect((await Effect.runPromise(run(first))).frame.configuration).toContain("Checks")
   const review = await Effect.runPromise(run(last))
   expect(review.frame._tag).toBe("Running")
   expect(review.frame.configuration).toEqual(["", "Report"])
   expect(review).toMatchObject({ results: { Legal: Exit.void, Editorial: Exit.fail("typo") } })
-  const initial = await Effect.runPromise(run("batch"))
+})
+
+it.each([
+  ["legal", "editorial"],
+  ["editorial", "legal"],
+])("retains the cohort after %s", async (a, b) => {
+  const run = await session(openBatch)
+  const initial = await Effect.runPromise(run("Start"))
   const partial = await Effect.runPromise(run(a))
   expect(partial).toMatchObject({ report: undefined })
   expect(Object.values(partial.frame.work)[0]!.token).toBe(Object.values(initial.frame.work)[0]!.token)
@@ -123,8 +139,7 @@ it.each([
 })
 
 it.each([true, false])("cancels only unfinished children (legal finished = %s)", async (complete) => {
-  const run = await session(openScenarios)
-  await Effect.runPromise(run("batch"))
+  const run = await session(openBatch)
   await Effect.runPromise(run("children"))
   if (complete) await Effect.runPromise(run("complete"))
   const cancelled = await Effect.runPromise(run("cancel"))
@@ -138,8 +153,7 @@ it.each([true, false])("cancels only unfinished children (legal finished = %s)",
 })
 
 it("retries a modeled failure under the original ref and bypasses retry on Die", async () => {
-  const run = await session(openScenarios)
-  await Effect.runPromise(run("retry"))
+  const run = await session(openRetry)
   const waiting = await Effect.runPromise(run("try"))
   const member = waiting.frame.activities[0]!
   expect(member).toMatchObject({
@@ -157,8 +171,7 @@ it("retries a modeled failure under the original ref and bypasses retry on Die",
     frame: { _tag: "Error" },
   })
   expect(Cause.squash(failed.frame.cause!)).toBe("unavailable")
-  const fresh = await session(openScenarios)
-  await Effect.runPromise(fresh("retry"))
+  const fresh = await session(openRetry)
   const defect = await Effect.runPromise(fresh("die"))
   expect(defect).toMatchObject({ attempts: [1], packets: ["Outcome"], frame: { _tag: "Escalated" } })
   expect(Cause.hasDies(defect.frame.cause!)).toBe(true)
@@ -188,7 +201,7 @@ it("displays the exact modules exercised by the labs", async () => {
     )
 })
 
-it("hydrates both labs independently and retains bookmarked headings", async () => {
+it("hydrates all six labs independently and retains bookmarked headings", async () => {
   const props = {
     catalog: createSiteCatalog(),
     initialRoute: Option.getOrThrow(SiteRoute.parse("/docs/" + completion.lesson.id)),
@@ -198,9 +211,24 @@ it("hydrates both labs independently and retains bookmarked headings", async () 
   host.append(document.createRange().createContextualFragment(page.html))
   document.body.append(host)
   onTestFinished(() => host.remove())
-  for (const anchor of ["status", "cleanup", "beat-1", "beat-2", "beat-3", "beat-4"])
+  for (const anchor of [
+    "status",
+    "publish",
+    "result",
+    "parallel-joins",
+    "compare",
+    "batch-barriers",
+    "retries-and-exhaustion",
+    "post-end-sends",
+    "cleanup",
+    "checks",
+    "beat-1",
+    "beat-2",
+    "beat-3",
+    "beat-4",
+  ])
     expect(host.querySelectorAll("article #" + anchor)).toHaveLength(1)
-  expect(host.querySelectorAll("article [data-explorable]")).toHaveLength(2)
+  expect(host.querySelectorAll("article [data-explorable]")).toHaveLength(6)
   window.history.replaceState(null, "", "/docs/" + completion.lesson.id)
   onTestFinished(() => window.history.replaceState(null, "", "/"))
   const app = await session(HtmlHydrate.hydrateEffect(SiteApp, props, host, page.state))
@@ -211,12 +239,29 @@ it("hydrates both labs independently and retains bookmarked headings", async () 
       host.querySelector<HTMLButtonElement>(selector + ' [data-command="' + command + '"]')
     await expect.poll(button).toBeTruthy()
     button()!.click()
-    await expect.poll(() => host.querySelector(selector)?.textContent).toContain(expected)
+    await expect
+      .poll(() => host.querySelector(selector + " [aria-busy=false]")?.textContent)
+      .toContain(expected)
   }
   await click("terminal-job", "Finish", "start:exited:terminal")
-  await click("settlement", "batch", "Audit")
-  await click("settlement", "empty", "{  }")
-  await click("terminal-job", "send", "AlreadyTerminal")
+  expect(host.querySelector("#status [aria-pressed=true]")?.textContent).toBe("Finish")
+  await click("parallel-join", "reject", "Editorial.Rejected")
+  await click("parallel-join", "approve", "Report.results")
+  await click("fixed-batch", "empty", "{}")
+  await click("fixed-batch", "restart", "{}")
+  await click("fixed-batch", "children", "Queue")
+  await click("fixed-batch", "complete", "legalDone")
+  await click("fixed-batch", "parent", "SendTargetMustBeRunning")
+  await click("fixed-batch", "restart", "seq 1")
+  expect(host.querySelector("#batch-barriers [aria-pressed=true]")?.textContent).toBe("Child jobs")
+  await click("retry-budget", "try", "WaitRetry")
+  await click("retry-budget", "wake", "attempt 2")
+  await click("post-end", "Interrupt", "Interrupted")
+  await click("post-end", "send", "AlreadyTerminal")
+  await click("publication-cleanup", "stage", "Publishing")
+  await click("publication-cleanup", "Interrupt", "Interrupted")
+  await click("publication-cleanup", "confirm", "Stale (Superseded)")
   await click("terminal-job", "reset", "Running")
-  expect(host.querySelector('[data-explorable="settlement"]')?.textContent).toContain("Audit")
+  expect(host.querySelector("#post-end-sends .cl-lab")?.textContent).toContain("AlreadyTerminal")
+  expect(host.querySelector("#status .cl-lab")?.textContent).not.toContain("Decision plan")
 })
