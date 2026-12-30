@@ -33,6 +33,9 @@ export const deployTargetIds = ["local", "docker", "aws", "fly", "neon", "sandbo
 export type DeployTargetId = (typeof deployTargetIds)[number]
 
 interface DeployTarget {
+  readonly proofStatus: "verified-live" | "preview-plan-tested"
+  readonly subpaths: readonly string[]
+  readonly secretBoundary: string
   readonly label: string
   readonly code: string
   readonly resources: ReadonlyArray<
@@ -59,7 +62,6 @@ import DeskLive from "./desk.live.ts"
 import { state } from "./state.ts"
 
 ${host}
-
 const live = DeskLive.pipe(Layer.provide(host))
 
 export default Alchemy.Stack("Desk", {
@@ -95,6 +97,9 @@ const protect = { code: "RemovalPolicy.protect()" }
 
 export const deployTargets: Readonly<Record<DeployTargetId, DeployTarget>> = {
   local: {
+    proofStatus: "verified-live",
+    subpaths: ["/local", "/database"],
+    secretBoundary: "Redacted host environment",
     label: "Local SQLite",
     code: stack(
       `import * as Command from "alchemy/Command"
@@ -122,6 +127,9 @@ import * as Database from
     },
   },
   docker: {
+    proofStatus: "verified-live",
+    subpaths: ["/docker"],
+    secretBoundary: "Read-only, owner-scoped files",
     label: "Docker · PG 18.4",
     code: stack(
       `import * as DockerApi from "@alchemy.run/docker"
@@ -145,6 +153,9 @@ import * as Docker from
     guarantees: { ...postgres, Storage: "PG 18.4 · /var/lib/postgresql" },
   },
   aws: {
+    proofStatus: "preview-plan-tested",
+    subpaths: ["/aws"],
+    secretBoundary: "Pinned Secrets Manager versions",
     label: "AWS ECS + RDS",
     code: stack(awsImports, `const host = ${fargate}`, "AWS.providers()"),
     resources: [
@@ -158,6 +169,9 @@ import * as Docker from
     guarantees: { ...postgres, Storage: "RDS · PostgreSQL 18.4" },
   },
   fly: {
+    proofStatus: "preview-plan-tested",
+    subpaths: ["/fly"],
+    secretBoundary: "Fly.Secret bindings",
     label: "Fly.io",
     code: stack(
       flyImports,
@@ -178,6 +192,9 @@ import * as Docker from
     guarantees: { ...postgres, Storage: "Fly Postgres · 10 GB" },
   },
   neon: {
+    proofStatus: "preview-plan-tested",
+    subpaths: ["/fly", "/neon"],
+    secretBoundary: "Direct URL in Fly.Secret",
     label: "Fly + Neon",
     code: stack(
       `${flyImports}
@@ -206,6 +223,9 @@ import * as Neon from
     guarantees: { ...postgres, Storage: "Neon directConnectionString", Replicas: "1 Fly runner" },
   },
   sandbox: {
+    proofStatus: "preview-plan-tested",
+    subpaths: ["/sandbox"],
+    secretBoundary: "External E2B vault",
     label: "Sandbox (E2B)",
     code: stack(
       `import * as E2b from "@alchemy.run/e2b"
@@ -229,11 +249,14 @@ import { vault } from "./vault.ts"`,
       SqlClient: "Shared SQLite connection",
       Storage: "Ephemeral SQLite",
       Replicas: singleWriter,
-      Wake: "Manual resume after pause",
+      Wake: "Restart Node after resume",
       "Transport & Auth": "Private WS /rpc · Policy required",
     },
   },
   cloudflare: {
+    proofStatus: "preview-plan-tested",
+    subpaths: ["/cloudflare", "/aws"],
+    secretBoundary: "Cloudflare Secrets Store",
     label: "Cloudflare Gateway",
     code: stack(
       `${awsImports}
@@ -241,11 +264,8 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Edge from
   "@radiantops/motive-alchemy/cloudflare"`,
       `const origin = ${fargate}
-
 const host = Edge.gateway({
-  credential: Config.Redacted(
-    "MOTIVE_GATEWAY_SECRET",
-  ),
+  credential: Config.Redacted("MOTIVE_GATEWAY_SECRET")
 }).pipe(Layer.provide(origin))`,
       `Layer.mergeAll(
     AWS.providers(), Cloudflare.providers(),

@@ -357,7 +357,7 @@ it.each([
   const links = [...host.querySelectorAll('main a[href^="/workbench"]')]
   expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-label")])).toEqual(
     destinations.map((id) => [
-      "Open Workbench →",
+      id === "desk" ? "Open Desk in Workbench →" : "Open Workbench →",
       id ? "/workbench?scenario=" + id : "/workbench",
       id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
     ]),
@@ -379,7 +379,7 @@ it("switches compiled plans without changing server.ts in the deployment guide",
   expect(text(".ms-iae-resources")).not.toContain("/var/lib/postgresql")
   expect(text(".ms-iae-guarantees")).toContain("PG 18.4 · /var/lib/postgresql")
   expect(text(".ms-iae-resources")).toContain("Redacted")
-  expect(text(".ms-iae-fixed")).toBe("0 lines changed in server.ts")
+  expect(text(".ms-code-head .ms-iae-fixed")).toBe("0 lines changed in server.ts")
   expect(host.querySelectorAll('.ms-iae [role="tab"]')).toHaveLength(7)
   expect(host.querySelectorAll(".ms-iae .ms-copy")).toHaveLength(2)
   const highlights = new Map<string, string>()
@@ -401,7 +401,14 @@ it("switches compiled plans without changing server.ts in the deployment guide",
     expect(code("[data-iae-target]")).toContain("DeskLive.pipe(Layer.provide(host))")
     expect(code("[data-iae-target]")).toContain("yield* Desk.resource")
     expect(host.querySelectorAll(".ms-iae-resources li").length).toBeLessThanOrEqual(6)
-    expect(host.querySelectorAll(".ms-iae-guarantees dt")).toHaveLength(6)
+    expect(host.querySelectorAll(".ms-iae-guarantees dt")).toHaveLength(7)
+    const live = id === "docker" || id === "local"
+    expect(text(live ? '[data-proof="live"]' : '[data-proof="preview"]')).toBe(
+      live ? "Verified live" : "Preview",
+    )
+    expect(text(".ms-iae-head code")).toBe(deployTargets[id].subpaths.join(" · "))
+    expect(text(".ms-iae-head")).not.toContain(deployTargets[id].label)
+    expect(text(".ms-iae-guarantees")).toContain(deployTargets[id].secretBoundary)
     highlights.set(id, highlighted)
     expect(get('.ms-iae [role="tabpanel"]').getAttribute("aria-labelledby")).toBe(get(tab(id)).id)
     expect(host.querySelectorAll('.ms-iae [role="tab"][tabindex="0"]')).toHaveLength(1)
@@ -409,6 +416,8 @@ it("switches compiled plans without changing server.ts in the deployment guide",
     expect(text(".ms-iae-resources")).toContain(deployTargets[id].resources[0]![0])
     expect(text(".ms-iae-guarantees")).toContain(deployTargets[id].guarantees.Storage)
   }
+  expect(text(".ms-iae")).not.toContain("Stays in Your Infrastructure")
+  expect(text("#target-operations-matrix")).toContain("Your infra owns")
   expect(highlights.get("local")).toContain("Motive.providers(Command.providers())")
   expect(highlights.get("local")).toContain("Database.sqlite(")
   expect(highlights.get("docker")).toContain("Docker.postgres(")
@@ -435,6 +444,48 @@ it("switches compiled plans without changing server.ts in the deployment guide",
   click(".ms-theme-toggle")
   await expect.poll(() => get("[data-motive-site]").dataset.polarity).toBe("dark")
   expect(selected()).toBe("sandbox")
+})
+
+it("shows each browser session boundary", async () => {
+  const { host, click, text } = await mount("/docs/deployment/overview", { catalog: createSiteCatalog() })
+  const tracer = '[data-explorable="gateway-boundary"]'
+  expect(text(tracer)).not.toContain("Offline simulation")
+  expect(host.querySelectorAll(tracer + " button")).toHaveLength(5)
+  expect(text(tracer)).not.toContain("Local loopback")
+  expect(text(tracer + ' [data-hop="3"]')).toContain("Edge.gateway")
+  expect(text(tracer + ' [data-hop="3"]')).toContain("Verify x-motive-gateway-token")
+  expect(text(tracer + ' [data-hop="4"]')).toContain("Motive.expose")
+  expect(text(tracer + ' [data-hop="4"]')).not.toContain("gateway")
+  const trace = () => text(tracer + " .dp-output")
+  for (const [index, expected] of [
+    "101 Switching Protocols",
+    "403 Forbidden",
+    "x-motive-gateway-token: [forged]",
+    "401 Unauthorized",
+    "RequestTooLarge",
+  ].entries()) {
+    click(tracer + " button:nth-child(" + (index + 1) + ")")
+    await expect.poll(trace).toContain(expected)
+    expect(text(tracer + ' [data-hop="1"] code')).toBe("Browser.connect")
+    expect(text(tracer + ' [data-hop="1"] > div:first-of-type')).toBe(
+      index === 4 ? "5 MiB RPC send on open socket" : "Host: app.example.com",
+    )
+    const headers = index === 2 ? ["Authorization: [forged]", "x-motive-gateway-token: [forged]"] : []
+    for (const selector of ['[data-hop="1"] .dp-forged span', '[data-hop="2"] s']) {
+      expect([...host.querySelectorAll(tracer + " " + selector)].map((el) => el.textContent)).toEqual(
+        headers,
+      )
+    }
+    expect(host.querySelector(tracer + ' [data-hop="3"]')?.textContent).not.toContain("[forged]")
+    const reached = [4, 2, 4, 2, 1][index]!
+    expect(text(tracer + ' [data-hop="4"]').includes("Authorization: Bearer [verified member]")).toBe(
+      reached === 4,
+    )
+    expect(host.querySelectorAll(tracer + ' [data-reached="true"]')).toHaveLength(reached)
+    expect(
+      [...host.querySelectorAll(tracer + " [data-stop]")].map((el) => el.getAttribute("data-hop")),
+    ).toEqual(reached === 4 ? [] : [String(reached + 1)])
+  }
 })
 
 it("shows each type error on the homepage, then the lines that repair it", async () => {

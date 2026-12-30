@@ -19,7 +19,6 @@ import section16 from "./observability.js"
 import section17 from "./versioning-and-migrations.js"
 import section18 from "./understand.js"
 import section19 from "./views-and-rpc.js"
-import section20 from "./deployment.js"
 
 export const identities: Record<string, string> = {
   ...section0,
@@ -42,5 +41,4 @@ export const identities: Record<string, string> = {
   ...section17,
   ...section18,
   ...section19,
-  ...section20,
 }

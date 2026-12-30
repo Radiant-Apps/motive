@@ -20,7 +20,6 @@ import {
 } from "../src/playground/diagnostics.js"
 import {
   builtInPlaygroundExamples,
-  playgroundSiblings,
   resolvePlaygroundExamples,
 } from "../src/playground/PlaygroundExamples.js"
 import { PlaygroundPage, type PlaygroundPageProps } from "../src/playground/PlaygroundPage.js"
@@ -119,12 +118,6 @@ async function languageService(manifest: Manifest, libs: Monaco.IExtraLibs) {
     { id: "missing-handler", sourceCode: missingHandler },
   ])
     extraLibs[uri(id)] = { version: 1, content: sourceCode }
-  for (const example of programs) {
-    for (const [file, content] of Object.entries(playgroundSiblings(catalog, example))) {
-      const path = new URL(file, uri(example.id)).href
-      extraLibs[path] = { version: 1, content }
-    }
-  }
   const bundler: number = 100
   return new TypeScriptWorker(
     { getMirrorModels: () => [] },
@@ -756,14 +749,6 @@ describe("playground server rendering", () => {
     expect(new Set(options)).toEqual(new Set(programs.map(({ id }) => id)))
     expect(html).toContain('href="/docs/start/getting-started#beat-6"')
     expect(html).toContain("on(Unmute, Live)")
-  })
-
-  it("lists every host companion for individual download", async () => {
-    const html = await render({ exampleId: "deployment-02" })
-    expect(html).not.toContain("curl -f http://127.0.0.1:3000/readyz")
-    expect(html).toContain('data-file="server.ts"')
-    expect(html).toContain('data-file="deskChart.ts"')
-    expect(await render({ exampleId: "deployment-03" })).toContain('data-file="private-adapter.d.ts"')
   })
 
   it("offers export and typechecking for a host program without a simulator", async () => {

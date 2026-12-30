@@ -150,13 +150,22 @@ ${aliases.join("\n")}
   write("worker-modules.d.cts", bindings!.join("\n"))
 }
 
-const validTargets = `import * as Database from "@radiantops/motive-alchemy/database"
+const targetImports = `import * as Database from "@radiantops/motive-alchemy/database"
 import * as Docker from "@radiantops/motive-alchemy/docker"
 import * as Local from "@radiantops/motive-alchemy/local"
+import * as Fly from "@radiantops/motive-alchemy/fly"
+import * as Neon from "@radiantops/motive-alchemy/neon"
 import * as Sandbox from "@radiantops/motive-alchemy/sandbox"
 import { Layer } from "effect"
 import { vault } from "./vault.ts"
 
+export const multi = Fly.service({
+  region: "iad", replicas: 2,
+}).pipe(Layer.provide(Neon.postgres({
+  projectName: "desk", pgVersion: 18,
+})))`
+
+const validTargets = `${targetImports}
 export const local = Local.host({ replicas: 1 })
 export const docker = Docker.host({ replicas: 1 }).pipe(
   Layer.provide(Database.sqlite({ filename: "desk.sqlite" })),
@@ -210,7 +219,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     workerDeclarations(modules, write)
     const stackFiles = [
       "*.alchemy.run.ts",
-      "program-deployment-*.ts",
       "alchemy-beta.d.ts",
       "worker-globals.d.ts",
       "worker-modules.d.cts",
@@ -319,7 +327,31 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       }
     }
     expect(files.get("worker.ts")).toContain("locks: navigator.locks")
-    expect(files.get("server.ts")).toBe(serverCode)
+    // The invariant pane of the plan explorer displays this module.
+    expect(files.has("server.ts")).toBe(false)
+    write("server.ts", serverCode)
+    // vault.ts imports the reader's private vault implementation.
+    write(
+      "private-adapter.d.ts",
+      `import type {
+  ConnectSandbox, VaultAdapter,
+} from "@radiantops/motive-alchemy/sandbox"
+
+export declare const read: VaultAdapter["read"]
+export declare const write: VaultAdapter["write"]
+export declare const connect: ConnectSandbox`,
+    )
+    for (const file of [
+      "desk-surface.ts",
+      "policy.ts",
+      "desk.ts",
+      "desk.live.ts",
+      "state.ts",
+      "ticket-app.ts",
+      "standalone-node.ts",
+      "migration-sources.ts",
+    ])
+      expect(files.has(file)).toBe(true)
     expect(deployTargetIds).toHaveLength(7)
     for (const id of deployTargetIds) {
       const { code } = deployTargets[id]
@@ -353,16 +385,31 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     const { write, compile } = consumer()
     write("deploy-targets-check.ts", validTargets)
     expect(compile("tsconfig.stacks.json")).toEqual({ status: 0, diagnostics: "" })
-    const invalid = validTargets
-      .replaceAll("replicas: 1", "replicas: 2")
-      .replaceAll(
-        "database: Sandbox.ephemeralSqlite(),",
-        'database: Sandbox.ephemeralSqlite(),\n  persistentVolume: "sqlite-data",',
-      )
+    const invalid = `${targetImports}
+export const local = Local.host({ replicas: 2 })
+export const docker = Docker.host({ replicas: 2 }).pipe(
+  Layer.provide(Database.sqlite({
+    filename: "desk.sqlite",
+  })),
+)
+export const e2b = Sandbox.e2b({
+  ttl: "30 minutes", vault,
+  database: Sandbox.ephemeralSqlite(),
+  persistentVolume: "desk-data",
+})
+export const noVault = Sandbox.e2b({
+  ttl: "30 minutes",
+  database: Sandbox.ephemeralSqlite(),
+})
+export const modal = Sandbox.modal({
+  ttl: "30 minutes",
+  database: Sandbox.ephemeralSqlite(),
+  persistentVolume: "sqlite-data",
+})`
     write("deploy-targets-check.ts", invalid)
     const { status, diagnostics } = compile("tsconfig.stacks.json")
     expect([1, 2]).toContain(status)
-    expect(diagnostics.match(/error TS\d+:/gu)).toHaveLength(4)
+    expect(diagnostics.match(/error TS\d+:/gu)).toHaveLength(5)
     const lines = invalid.split("\n")
     const check = (fragment: string, diagnostic: RegExp, count = 1) => {
       const rows = lines.flatMap((line, i) => (line.includes(fragment) ? [i + 1] : []))
@@ -371,6 +418,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     }
     check("Local.host({ replicas: 2 })", /Type '2' is not assignable to type '1'/u)
     check("Layer.provide(Database.sqlite(", /MultiWriterDatabase[\s\S]*RequiresPostgres/u)
+    check("noVault = Sandbox.e2b", /Property 'vault' is missing/u)
     check("persistentVolume:", /not assignable to type '(?:undefined|never)'/u, 2)
   }, 360_000)
 
@@ -389,7 +437,10 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
 
     // Assemble the shared Ticket chart, including its Activity and public
     // view. Importing either endpoint must leave the socket unopened.
-    write("endpoints.ts", 'import "./browser-client.ts"\nimport "./gateway.ts"')
+    write(
+      "endpoints.ts",
+      'import "./browser-client.ts"\nimport "./gateway.ts"\nimport "./standalone-node.ts"\nimport "./migration-sources.ts"',
+    )
     execFileSync(process.execPath, ["--experimental-strip-types", "endpoints.ts"], {
       cwd: dir,
       stdio: "pipe",
@@ -491,6 +542,11 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "motive-alchemy/dist/index",
     "motive-alchemy/dist/node",
     "motive-alchemy/dist/sandbox",
+    "motive-alchemy/dist/platform",
+    "motive-alchemy/dist/client",
+    "motive-alchemy/dist/cloudflare",
+    "motive-alchemy/dist/database",
+    "motive-alchemy/dist/neon",
   ].map((name) => join(workspace, "packages", name + ".d.ts"))
   const aliases = new Map(
     [
@@ -499,6 +555,10 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
       ["motive-alchemy/dist/index", "Motive"],
       ["motive-alchemy/dist/node", "Node"],
       ["motive-alchemy/dist/sandbox", "Sandbox"],
+      ["motive-alchemy/dist/platform", "Platform"],
+      ["motive-alchemy/dist/client", "Browser"],
+      ["motive-alchemy/dist/cloudflare", "Edge"],
+      ["motive-alchemy/dist/neon", "Neon"],
     ].map(([file, name]) => [join(workspace, "packages", file + ".d.ts"), name]),
   )
   const files = [
