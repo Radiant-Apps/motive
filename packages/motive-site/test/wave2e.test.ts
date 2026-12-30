@@ -14,14 +14,13 @@ import { issues, StatechartEngine } from "@radiantops/motive"
 import { Engine } from "@radiantops/motive/driver"
 import { BrowserMigration, BrowserStatechartEngine, IndexedDbStorage } from "@radiantops/motive-browser"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Effect, Layer, Option, Stream } from "effect"
+import { Effect, Layer, Option, Result, Stream } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { previewRange } from "../src/lessons/authoring.js"
-import { valueOf } from "../src/lessons/runtime.js"
 import { browserSource, clusterSource, storageSource } from "../src/demos/chooseAnEngine/snippets.js"
 import { persistence } from "../src/lessons/persistence.js"
 import { chooseAnEngine } from "../src/lessons/chooseAnEngine.js"
@@ -53,7 +52,7 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 0, 3, 0, 3, 3, 0, 0, 0, 0, 0])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 0, 3, 0, 3, 0, 0, 0, 0, 0, 0])
   const exercises = Object.keys(paths)
   const virtualTime = exercises.indexOf("virtual-time-01")
   expect(examples.map((e) => e.id)).toEqual([
@@ -68,6 +67,9 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
     "simulation-and-trace-02",
     "simulation-and-trace-03",
     ...exercises.slice(virtualTime),
+    "activity-and-child-outcomes-01",
+    "activity-and-child-outcomes-02",
+    "activity-and-child-outcomes-03",
     "provenance-causation-and-tracing-01",
     "provenance-causation-and-tracing-02",
     "provenance-causation-and-tracing-03",
@@ -271,6 +273,9 @@ it.each(["typescript-ts6", "typescript"])(
       "inspect-read-after-write.ts",
       "inspect-resume-gap.ts",
       "inspect-cold-parked.ts",
+      "coordinator.ts",
+      "score-workers.ts",
+      "publish-revision.ts",
     ])
       expect(files.has(name)).toBe(true)
     expect(files.size).toBeGreaterThan(examples.length + Object.keys(sources).length)
@@ -355,15 +360,14 @@ it("follows a View through termination, skips a private commit and resumes drive
   )
 })
 it("retains the child incarnation through Activity replacement and stale delivery", () => {
-  const run = wave2eLessons.find((p) => p.lesson.slug === "activity-and-child-outcomes")!.lesson.beats[1]!
-    .createRuntime!()
-  const child = valueOf(run.snapshot(), "Child ref")
-  const old = valueOf(run.snapshot(), "Activity ref")
-  expect(valueOf(run.dispatch("Replace"), "Activity ref")).not.toBe(old)
-  expect(valueOf(run.dispatch("Late"), "Reason")).toBe("Superseded")
-  expect(valueOf(run.dispatch("Resolve"), "Child ref")).toBe(child)
-  expect(valueOf(run.dispatch("Done"), "Child lane")).toBe("Indexed")
-  expect(Effect.runSync(Coordinator.alternatives).blocked._tag).toBe("Success")
+  const { success, failure, late, indexed, blocked } = Effect.runSync(Coordinator.alternatives)
+  const initial = Effect.runSync(Coordinator.start)
+  for (const branch of [success, failure, late]) {
+    expect(Result.getOrThrow(branch).snapshot.children).toEqual(initial.snapshot.children)
+  }
+  expect(Result.getOrThrow(late).trace.at(-1)).toMatchObject({ outcome: "Stale", reason: "Superseded" })
+  expect(Result.getOrThrow(indexed).snapshot.configuration).toContain("ChildLane.Indexed")
+  expect(Result.getOrThrow(blocked).snapshot.configuration).toContain("ChildLane.Blocked")
 })
 
 it("runs the copied Ticket examples against independent scopes", async () => {

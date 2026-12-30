@@ -3,13 +3,13 @@ import { migrationExampleId } from "../../playground/PlaygroundExamples.js"
 import type { PlaygroundExample } from "../../contracts.js"
 import { explorables } from "../../demos/RunAndObserveHubExplorables.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
-import { observed, valueOf } from "../runtime.js"
+import { observed } from "../runtime.js"
 import { TicketChart } from "./charts/ticket.js"
 import { ServiceWindowChart } from "./charts/serviceWindow.js"
-import { CoordinatorChart } from "./charts/coordinator.js"
+import { activityAndChildOutcomes } from "./activityAndChildOutcomes.js"
 import { engines } from "./engines.js"
 import { readiness } from "./hostPrograms.js"
-import { outcomes, windows } from "./simulations.js"
+import { windows } from "./simulations.js"
 import { sources } from "./sources.js"
 import { tickets } from "./tickets.js"
 import { migrationCommit } from "./durable.js"
@@ -18,7 +18,6 @@ import { inspection, tracing } from "./observability.js"
 
 const ticket = { source: sources.ticket }
 const clock = { source: sources.serviceWindow, createRuntime: windows }
-const work = { source: sources.coordinator, createRuntime: outcomes }
 
 export const beforeSimulation: readonly PublishedLesson[] = [
   defineLesson({
@@ -507,78 +506,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
       },
     ],
   }),
-  page({
-    slug: "activity-and-child-outcomes",
-    title: "Activity & Child Outcomes",
-    chart: CoordinatorChart,
-    deck: "Inject synthetic Activity and child outcomes in Simulator tests while fencing stale Activity refs after state reentry.",
-    summary:
-      "Inspect pending Activity and child channels, fence a stale FetchRecord ref, and settle IndexerSite independently.",
-    keywords: ["Coordinator", "mount", "attempt", "delivery", "epoch"],
-    symbols: ["invoke", "spawn", "resolve", "reject", "resolveChild", "rejectChild", "Resource.Output"],
-    diagnostics: ["Stale", "Superseded"],
-    steps: [
-      {
-        ...work,
-        title: "Pending channels without running real handlers",
-        body: "`Fetching` mounts `FetchRecord` and `Delegating` mounts `IndexerSite`. The Simulator leaves both pending. Inject an outcome to run the parent’s rules without running either the handler or the child.",
-        focus: ["invoke(FetchRecord)", "spawn(IndexerSite)"],
-        prompt: "Inspect both pending mounts before settling either.",
-        expected: "`Pending channels` lists both `FetchRecord` and `IndexerSite`.",
-        check: (s) =>
-          ["FetchRecord", "IndexerSite"].every(
-            (site) => valueOf(s, "Pending channels")?.includes(site) === true,
-          ),
-      },
-      {
-        ...work,
-        title: "Fence a stale Activity ref after reentry",
-        body: "Reenter `Fetching` to replace `FetchRecord`. Resolve the previous ref (`Stale`), then reject the current ref to enter `Unavailable` while `Delegating` stays active.",
-        focus: ["sim.resolve(FetchRecord", "sim.reject(FetchRecord", "replaced.resolve"],
-        prompt: "Resolve the stale ref, then reject the current fetch.",
-        expected:
-          "`Stale` is recorded, `Activity lane` is `Unavailable`, and `Child lane` remains `Delegating`.",
-        check: (s) =>
-          observed(s, "resolve", "Stale") &&
-          shows({ "Activity lane": "Unavailable", "Child lane": "Delegating" })(s),
-      },
-      {
-        ...work,
-        title: "Settle a child chart independently",
-        body: "Call `resolveChild` or `rejectChild` on `IndexerSite` to test the parent's child outcome transitions while `FetchRecord` is still in flight.",
-        focus: ["sim.resolveChild", "sim.rejectChild"],
-        prompt: "Reject `IndexerSite` while `FetchRecord` stays active.",
-        expected: "`Child lane` is `Blocked` while `Activity lane` stays `Fetching`.",
-        check: shows({ "Child lane": "Blocked", "Activity lane": "Fetching" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "coordinates",
-        heading: "Targeting Activities vs. child charts in Simulator",
-        blocks: [
-          paragraph(
-            "Pass `{ ref }` to `sim.resolve(site, value, { ref })` or `sim.reject(site, cause, { ref })` to verify stale-ref fencing when an Activity is replaced.",
-          ),
-          paragraph(
-            "Use `sim.resolveChild(site, value)` / `sim.rejectChild(site, cause)` for singular children, or pass the member key as the second argument for `.batch`/`.each` child families. Child helpers always target the active child at that site/key.",
-          ),
-        ],
-      },
-      {
-        id: "publication",
-        heading: "What still requires an engine integration test",
-        blocks: [
-          paragraph(
-            '`sim.reject(FetchRecord, Cause.fail("timeout"))` injects the final failure directly. Even with a `Retry` policy, the Simulator skips the live schedule. Use an engine test with a failing handler to check the attempt count and delay.',
-          ),
-          paragraph(
-            "For `Resource.Output`, the Simulator can synthesize publication confirmations, but only a live provider test verifies actual staging, publication, and external visibility.",
-          ),
-        ],
-      },
-    ],
-  }),
+  activityAndChildOutcomes,
 ]
 
 export const beforeInspection = [...afterSimulation, ...inspection]

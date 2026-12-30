@@ -1,7 +1,6 @@
 import type { DocBlock, LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
-import { CoordinatorChart, IndexerChart } from "./charts/coordinator.js"
 
 type Example = Parameters<typeof defineLesson>[0]["beats"][number]
 type Step = Pick<Example, "title" | "body" | "focus" | "mode" | "source" | "chart"> & {
@@ -43,7 +42,6 @@ export function page({ section = "run-and-observe", slug, chart, steps, ...meta 
       createRuntime,
       mode: mode ?? "browser",
       filename: examplePrefix + "-" + String(i + 1).padStart(2, "0") + ".ts",
-      ...(chart === CoordinatorChart && { relatedCharts: [IndexerChart] }),
     })),
     exercises: steps.map(({ prompt, expected, check }, i) => ({
       beatId: "beat-" + (i + 1),
