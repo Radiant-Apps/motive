@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled,.ti-lab :is(button,input):enabled"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -5989,11 +5990,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       ),
       [],
     )
-    for (const path of [
-      "/docs/understand/macrostep",
-      "/docs/supervision/causes-and-defect-channels",
-      "/docs/time/timer-inputs",
-    ]) {
+    for (const path of ["/docs/understand/macrostep", "/docs/supervision/causes-and-defect-channels"]) {
       await chrome.navigate(path)
       await ui.evaluate("document.fonts.ready.then(()=>true)")
       await ui.frames()
@@ -9083,6 +9080,132 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { samples, rings, borders, links }
+  },
+  async timerInputs({ ui, chrome }) {
+    const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
+    const route = "/docs/time/timer-inputs"
+    const bench = "[data-explorable=timer-inputs]"
+    const click = async (command: string) => {
+      await press(ui, '.ti-lab [data-command="' + command + '"]')
+      await ui.frames()
+    }
+    const values = () => ui.evaluate(all(".ti-strip dd") + ".map(el=>el.textContent)")
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        const name = "timer-inputs-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(route)
+        await ui.wait(get(bench + " input") + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow,.ms-lesson-progress") + ".length"), 0)
+        assert.equal(
+          await ui.evaluate(
+            all("#typed-timer-inputs > #beat-1,#capture-and-restart > #beat-2,#capture") + ".length",
+          ),
+          3,
+        )
+        const capture = async (state: string, selector?: string) => {
+          if (selector)
+            await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          else await ui.evaluate('scrollTo({top:0,behavior:"instant"})')
+          const stats = await activeAudit(ui, ".ms-lesson-article")
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ti-lab,.ti-lab *:not(.ms-sr-only),article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
+            ),
+            [],
+          )
+          samples.push({ name, state, ...stats })
+          await ui.capture(name + "-" + state, width, height)
+        }
+        await capture("opening")
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await capture("armed", bench)
+        await click("preset:2400")
+        assert.deepEqual(await values(), ["2400 ms", "1200 ms", "+1200 ms", "1200 ms"])
+        await capture("edited", bench)
+        await click("deadline")
+        assert.match(await read(ui, ".ti-outcome"), /IdleDeadline.Done → Expired/u)
+        await capture("expired", bench)
+        await click("reset")
+        await click("advance")
+        await click("preset:2400")
+        await click("restart")
+        assert.deepEqual(await values(), ["2400 ms", "2400 ms", "+2400 ms", "2800 ms"])
+        await capture("restart", width === 1440 ? bench : ".ti-evidence")
+        await click("fire")
+        assert.match(await read(ui, ".ti-trace strong"), /Stale · Superseded · seq unchanged/u)
+        assert.match(await read(ui, ".ti-clock"), /400 ms · seq 3/u)
+        await capture("retired", width === 1440 ? bench : ".ti-ledger")
+        await press(ui, ".ti-trace summary")
+        await capture("trace", ".ti-trace")
+        await press(ui, ".ti-trace summary")
+        await press(ui, ".ti-editor input")
+        await ui.evaluate(get(".ti-editor input") + ".select()")
+        await ui.send("Input.insertText", { text: "750" })
+        await click("both")
+        assert.deepEqual(await values(), ["750 ms", "750 ms", "+750 ms", "1150 ms"])
+        assert.match(await read(ui, ".ti-clock"), /400 ms · seq 4/u)
+        await click("absolute")
+        await click("advance")
+        await click("restart")
+        assert.deepEqual(await values(), ["1200 ms", "1200 ms", "1970-01-01T00:00:01.200Z", "1200 ms"])
+        await capture("absolute", width === 1440 ? bench : ".ti-evidence")
+        await click("advance")
+        await click("preset:400")
+        await click("restart")
+        await capture("past", width === 1440 ? bench : ".ti-evidence")
+        await click("deadline")
+        assert.match(await read(ui, ".ti-clock"), /Expired800 ms/u)
+        await capture("typed", "#typed-timer-inputs .ms-table-scroll")
+        await capture("capture", "#capture ul")
+        await capture("defaults", "#defaults-and-diagnostics figure")
+        await click("partial")
+        assert.match(await read(ui, ".ti-probe"), /vip/u)
+        await capture("partial", ".ti-probe")
+        await click("invalid")
+        assert.match(await read(ui, ".ti-probe"), /seq 1 → 1/u)
+        await capture("rollback", ".ti-probe")
+        await click("utc")
+        assert.match(await read(ui, ".ti-probe"), /RelativeTimerRequiresDuration/u)
+        await capture("diagnostics", "#defaults-and-diagnostics .ms-table-scroll")
+        await ui.evaluate(all(".ms-source-fold summary") + ".forEach(el=>el.click())")
+        await capture("source", "#capture-and-restart .ms-source-fold figure")
+        for (const id of ["beat-1", "beat-2", "capture"]) {
+          await chrome.navigate("/docs")
+          await chrome.navigate(route + "#" + id)
+          await ui.wait(
+            get("#" + id) +
+              ".getBoundingClientRect().top >= 0 && " +
+              get("#" + id) +
+              ".getBoundingClientRect().top < innerHeight",
+          )
+        }
+      }
+    }
+    return { samples }
   },
   async timers({ ui, chrome }) {
     await ui.viewport(320, 800, "dark")

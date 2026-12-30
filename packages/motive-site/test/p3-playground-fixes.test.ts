@@ -92,6 +92,25 @@ describe("Playground instructions", () => {
     expect(advance(1600).activePaths).toContain("Expired")
   })
 
+  it("keeps both timer input programs runnable from Idle independently of the reference labs", () => {
+    for (const id of ["timer-inputs-01", "timer-inputs-02"]) {
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item.beatId).toBeUndefined()
+      expect(item.lessonId).toBe("time/timer-inputs")
+      expect(item.summary).toContain("BeginWaiting")
+    }
+    const fixed = session(source("timer-inputs-01"))
+    expect(fixed.initial.activePaths).toContain("Idle")
+    fixed.send("BeginWaiting")
+    expect(fixed.advance(1600).activePaths).toContain("Expired")
+    const { initial, send, advance } = session(source("timer-inputs-02"))
+    expect(initial.activePaths).toContain("Idle")
+    send("BeginWaiting", { milliseconds: 1200 })
+    send("ChangeDelay", { milliseconds: 2400 })
+    expect(advance(400).runningTimers[0]).toMatchObject({ remaining: 800, deadline: 1200 })
+    expect(send("RestartDeadline").runningTimers[0]).toMatchObject({ remaining: 2400, deadline: 2800 })
+  })
+
   it("restarts for the full duration at 600 ms", () => {
     const { send, advance } = session(source("restart-and-cancel-01"))
     const old = send("BeginWaiting").runningTimers[0]!

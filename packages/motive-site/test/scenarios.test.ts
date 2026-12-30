@@ -76,6 +76,17 @@ it("keeps server imports and fictitious APIs out of the browser graph and all ex
   expect(count).toBeGreaterThanOrEqual(15)
 })
 
+it("keeps the timer input walkthrough anchors on the matching reference sections", () => {
+  const page = createSiteCatalog().getLesson("time/timer-inputs")!
+  expect(page.proseSections.map((s) => [s.id, s.headingAlias])).toEqual([
+    ["capture-and-restart", "beat-2"],
+    ["typed-timer-inputs", "beat-1"],
+    ["capture", undefined],
+    ["defaults-and-diagnostics", undefined],
+  ])
+  expect(page.proseSections.flatMap((s) => s.blocks.filter((b) => b._tag === "Explorable"))).toHaveLength(2)
+})
+
 it("publishes verified lesson companions and the complete deployment reference", () => {
   const catalog = createSiteCatalog()
   for (const doc of catalog.lessons) {

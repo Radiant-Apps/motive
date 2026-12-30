@@ -1,5 +1,6 @@
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
+import { Bench, probe } from "../src/demos/timerInputs/model.js"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Statechart, issues } from "@radiantops/motive"
@@ -47,10 +48,11 @@ const references = [
   "update",
   "activity-done",
   "activity-error",
+  "timer-inputs",
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["update", "event-schemas", "timers-and-arm", "timer-inputs"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -377,26 +379,59 @@ it("publishes Activity.Done as an explorable reference without Playground steps"
   expect(blocks.filter((block) => block._tag === "Code" && block.language === "ts")).toHaveLength(2)
 })
 
-it("captures timer input once, then rereads the policy on explicit restart", () => {
-  const fixed = play("timer-inputs-01", "BeginWaiting")
-  expect(valueOf(fixed, "Captured timer input")).toBe("None")
-  expect(valueOf(fixed, "Resolved deadline")).toBe("1600 ms")
-  const run = runtime("timer-inputs-02")
-  expect(valueOf(run.dispatch("long"), "Resolved deadline")).toBe("2400 ms")
-  expect(valueOf(run.dispatch("short"), "Resolved deadline")).toBe("1200 ms")
-  const changed = run.dispatch("ChangeDelay")
-  expect(valueOf(changed, "Waiting.milliseconds")).toBe("2400 ms")
-  expect(valueOf(changed, "Captured timer input")).toBe("1200 ms")
-  expect(valueOf(changed, "Resolved deadline")).toBe("1200 ms")
-  expect(run.dispatch("1200").activePaths).toContain("Expired")
-  run.dispatch("short")
-  run.dispatch("ChangeDelay")
-  const restarted = run.dispatch("RestartDeadline")
-  expect(valueOf(restarted, "Captured timer input")).toBe("2400 ms")
-  expect(valueOf(restarted, "Resolved deadline")).toBe("2400 ms")
-  expect(run.dispatch("1200").activePaths).toContain("Waiting")
-  expect(valueOf(run.dispatch("RestartDeadline"), "Resolved deadline")).toBe("3600 ms")
-  expect(run.dispatch("2400").activePaths).toContain("Expired")
+it("captures once, then resolves a new duration only on restart", () => {
+  const bench = new Bench()
+  const initial = bench.read()!
+  expect(initial).toMatchObject({ current: 1200, captured: 1200, deadline: 1200, calls: 1, generation: 1 })
+  bench.dispatch("preset:2400")
+  expect(bench.read()).toMatchObject({ ...initial, current: 2400, seq: 2 })
+  bench.dispatch("deadline")
+  expect(bench.spent?.deadline).toBe(1200)
+  expect(bench.run.snapshot.configuration).toContain("Expired")
+
+  const restarted = new Bench()
+  restarted.dispatch("preset:600")
+  restarted.dispatch("preset:2400")
+  restarted.dispatch("advance")
+  restarted.dispatch("restart")
+  const next = restarted.read()!
+  expect(next).toMatchObject({
+    captured: 2400,
+    deadline: 2800,
+    calls: 2,
+    call: { receivedAt: 400, output: 2400 },
+  })
+  expect(next.ref).not.toBe(restarted.comparison!.before.ref)
+  restarted.dispatch("fire")
+  expect(restarted.run.trace.at(-1)).toMatchObject({ outcome: "Stale", reason: "Superseded" })
+  expect(restarted.read()).toEqual(next)
+  restarted.dispatch("draft:550")
+  restarted.dispatch("both")
+  expect(restarted.read()).toMatchObject({ deadline: 950, captured: 550, seq: next.seq + 1, calls: 3 })
+})
+
+it("holds a UTC instant on restart and fires a past cutoff at the current clock", () => {
+  const bench = new Bench("absolute")
+  bench.dispatch("advance")
+  bench.dispatch("restart")
+  expect(bench.read()).toMatchObject({ deadline: 1200, calls: 2 })
+  bench.dispatch("advance")
+  bench.dispatch("preset:400")
+  expect(bench.read()).toMatchObject({ current: 400, deadline: 1200, calls: 2 })
+  bench.dispatch("restart")
+  expect(bench.read()).toMatchObject({ deadline: 400, calls: 3 })
+  bench.dispatch("deadline")
+  expect(bench.now).toBe(800)
+  expect(bench.run.snapshot.configuration).toContain("Expired")
+})
+
+it("constructs timer defaults and reports failures from the simulator", () => {
+  expect(JSON.parse(probe("bare").result)).toEqual({ milliseconds: 1200, label: "idle" })
+  expect(JSON.parse(probe("partial").result)).toEqual({ milliseconds: 1200, label: "vip" })
+  expect(probe("invalid").result).toMatch(/SimulatorDefect · seq 1 → 1\nDeadline 1200 ms → 1200 ms/)
+  expect(probe("utc").result).toBe("RelativeTimerRequiresDuration")
+  expect(probe("duration").result).toBe("AbsoluteTimerRequiresUTC")
+  expect(probe("negative").result).toBe("InvalidTimerDeadline")
 })
 
 it("shares the Deadline binding while the two named occurrences race independently", () => {

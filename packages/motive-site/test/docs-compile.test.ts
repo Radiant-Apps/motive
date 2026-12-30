@@ -483,6 +483,11 @@ if (p.isPresent(snapshot)) {
       "update-exit.ts",
       "update-guard.ts",
       "update-severity.ts",
+      "fixed-timeout.ts",
+      "typed-timers.ts",
+      "session-delay.ts",
+      "restart-delay.ts",
+      "defaulted-timer.ts",
       "export-mail.ts",
       "entry-newborn-send.ts",
       "family-mail.ts",
@@ -828,6 +833,18 @@ export class Working extends State.Atomic<Working>()("Working", { round: Schema.
     const collision = files.get("waiting-collision.ts")!
     const signal = files.get("signal-aspects.ts")!
     const atomicFailures: Array<[string, string, string, RegExp]> = [
+      [
+        "timer-missing-producer.ts",
+        files.get("session-delay.ts")!.replace(/arm\(IdleDeadline, [\s\S]*?\}\)\)/u, "arm(IdleDeadline)"),
+        "arm(IdleDeadline)",
+        /MountNeedsInput/u,
+      ],
+      [
+        "timer-inputless.ts",
+        files.get("fixed-timeout.ts")!.replace("arm(IdleDeadline)", "arm(IdleDeadline, () => ({}))"),
+        "arm(IdleDeadline,",
+        /InputlessMountCannotTakeProducer/u,
+      ],
       [
         "exiting-patch.ts",
         files
