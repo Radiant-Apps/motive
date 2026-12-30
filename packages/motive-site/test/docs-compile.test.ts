@@ -578,6 +578,18 @@ export const fromRoot = PackingListChart.at(PackingList).select(summary)
     expect(bad).not.toBe(composed)
     const invalidLine = bad.slice(0, bad.indexOf("Query.gen(", bad.indexOf("const bad"))).split("\n").length
     write("composed-query.ts", bad)
+    const onboarding = files.get("onboarding.ts")!
+    const invalidSpawn = onboarding.replace(
+      /spawn\(\s+Verification,[\s\S]+?\n    \),/u,
+      "spawn(Verification),",
+    )
+    expect(invalidSpawn).not.toBe(onboarding)
+    const spawnLine = invalidSpawn.split("\n").findIndex((row) => row.includes("spawn(Verification)")) + 1
+    write("missing-input.ts", invalidSpawn)
+    write(
+      "reserved-name.ts",
+      'import { IdentityCheckChart } from "./identityCheck.js"\nIdentityCheckChart.as("IdentityCheck")',
+    )
     // Keep the invalid rows isolated so they cannot poison type inference for
     // the valid event listeners or their producers.
     write(
@@ -696,7 +708,7 @@ Statechart.make(Interlocking)`,
       const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(13 + atomicFailures.length)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(15 + atomicFailures.length)
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(
@@ -722,6 +734,8 @@ Statechart.make(Interlocking)`,
     expectFailure(invalid.diagnostics, "invalid-ports.ts", 6, /TS2345:.*parameter of type 'undefined'/u)
     expectFailure(invalid.diagnostics, "invalid-ports.ts", 7, /TS2379:[\s\S]*Service<"Gateway">/u)
     expectFailure(invalid.diagnostics, "invalid-ports.ts", 8, /TS2345:.*ReservedPortMember/u)
+    expectFailure(invalid.diagnostics, "missing-input.ts", spawnLine, /MountNeedsInput/u)
+    expectFailure(invalid.diagnostics, "reserved-name.ts", 2, /InvalidOccurrenceName/u)
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")
@@ -784,6 +798,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
   )
   const files = [
     ...entryPoints,
+    join(import.meta.dirname, "../dist/demos/spawn/onboarding.d.ts"),
     join(import.meta.dirname, "../node_modules/xstate/dist/declarations/src/index.d.ts"),
     ...["index", "ui/index", "ui/html/index", "workflow/index"].map((name) =>
       join(workspace, "node_modules/effect/dist", name + ".d.ts"),

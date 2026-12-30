@@ -7892,6 +7892,214 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async childChartsAndSpawn({ ui, chrome }) {
+    const live = '[data-explorable="spawn-lifecycle"]'
+    const gate = '[data-explorable="spawn-registration"]'
+    const readings = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"] as const) {
+        const forced = theme === "forced"
+        await ui.viewport(width, height, forced ? "light" : theme)
+        if (forced)
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/child-charts/child-charts-and-spawn")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const prefix = "spawn-" + width + "-" + theme
+        const ready = async (lab: string, text: string) => {
+          await ui.wait(
+            get(lab + ' [aria-busy="false"]') + "?.textContent.includes(" + JSON.stringify(text) + ")",
+          )
+          assert.equal(await ui.evaluate(get(lab + ' [role="alert"]')), null)
+          assert.deepEqual(chrome.exceptions, [])
+        }
+        const click = async (lab: string, action: string, text: string) => {
+          await press(ui, lab + ' [data-command="' + action + '"]')
+          await ready(lab, text)
+        }
+        const capture = async (name: string, lab?: string) => {
+          if (lab) await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll("article button, article summary, .ms-prose a")].filter(e=>e.checkVisibility() && (e.offsetWidth<24 || e.offsetHeight<24)).map(e=>e.textContent)`,
+            ),
+            [],
+          )
+          await ui.capture(prefix + "-" + name, width, height)
+        }
+        await ready(live, "Submitted")
+        await ready(gate, "Start Onboarding")
+        assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), forced)
+        const tableBottom = await ui.evaluate(
+          get("#when-to-spawn table") + ".getBoundingClientRect().bottom",
+        )
+        if (width === 1440) {
+          assert.ok(tableBottom <= height, String(tableBottom))
+          const edges = await ui.evaluate(
+            `[...document.querySelectorAll("#when-to-spawn figure, #when-to-spawn table, .sp-instrument, #ownership, .ms-pagination")]
+              .map(e => Math.round(e.getBoundingClientRect().right))`,
+          )
+          assert.equal(new Set(edges).size, 1, JSON.stringify(edges))
+        } else {
+          assert.equal(
+            await ui.evaluate(`(() => {
+              const code = ${get("#when-to-spawn .ms-code-scroll")}
+              return code.scrollWidth > code.clientWidth && getComputedStyle(code).overflowX === "auto"
+            })()`),
+            true,
+          )
+        }
+        await capture("default")
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(prefix + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await capture("lifecycle", live)
+        const checkIdentity = async (lab: string) => {
+          const id = lab + " [data-role=Child] .sp-id"
+          const fullId = await ui.evaluate(get(id) + ".title")
+          assert.match(fullId, /^child-[a-f0-9]{64}$/u)
+          assert.equal(await read(ui, id), fullId.slice(0, 14) + "…" + fullId.slice(-7))
+        }
+        const errorContrast = async (lab: string) => {
+          const selector = lab + ' .sp-receipt[data-tone="error"]'
+          assert.ok(await ui.evaluate("!!" + get(selector)))
+          return (await activeAudit(ui, lab)).textContrast
+        }
+        const begin = async () => {
+          await click(live, "Begin", "Sanctions: Clear")
+          await checkIdentity(live)
+          assert.match(
+            await read(ui, live),
+            /#2 · RunningVerifying.*#1 · RunningScreeningchild-.*RunSanctionsCheckRunning/su,
+          )
+        }
+        await begin()
+        await click(live, "Clear", "Verification.Done")
+        assert.match(await read(ui, live), /#3 · DoneApproved.*#2 · DoneVerified.*automated/su)
+        for (const decision of ["Approve", "Decline"]) {
+          await click(live, "Reset", "Submitted")
+          await begin()
+          await click(live, "Flagged", "AwaitingOfficerReview")
+          assert.match(
+            await read(ui, live),
+            /#2 · RunningVerifying.*#2 · RunningAwaitingOfficerReview.*chk-app-42/su,
+          )
+          if (decision === "Approve") {
+            const buttons = await ui.evaluate(
+              `[...${get(live)}.querySelectorAll('[data-role=Child] button')].map(b => {
+                const label = document.createRange()
+                label.selectNodeContents(b)
+                return [b.offsetTop, label.getClientRects().length]
+              })`,
+            )
+            assert.equal(buttons[0][0] === buttons[1][0], width === 1440)
+            assert.deepEqual(
+              buttons.map(([, lines]: number[]) => lines),
+              [1, 1],
+            )
+            await capture("flagged", live)
+          }
+          await click(live, decision, decision === "Approve" ? "Verification.Done" : "Verification.Error")
+          assert.match(
+            await read(ui, live),
+            decision === "Approve" ? /Approved.*Dana.*Verified/su : /Rejected.*Declined/su,
+          )
+        }
+        await click(live, "Reset", "Submitted")
+        await begin()
+        await click(live, "Withdraw", "Interrupted")
+        await click(live, "Late", 'InstanceEnded { status: "cancelled" }')
+        assert.match(await read(ui, live), /#3 · RunningWithdrawn.*Retired.*#2 · Cancelled/su)
+        await capture("cancelled", live)
+        const cancelled = await errorContrast(live)
+        const layout = () =>
+          ui.evaluate(
+            `(() => {
+              const lab = ${get(gate)}
+              const { top, height } = lab.getBoundingClientRect()
+              const cards = [...lab.querySelectorAll(".sp-card")].map(c => c.getBoundingClientRect().top - top)
+              const control = lab.querySelector(".sp-gate > :is(button, .sp-complete)").getBoundingClientRect()
+              return { height, cards, control: [control.top - top, control.width, control.height] }
+            })()`,
+          )
+        const initial = await layout()
+        await capture("registration", gate)
+        await click(gate, "Start", "Started")
+        assert.deepEqual(await layout(), initial)
+        await click(gate, "Begin", 'ChartNotRegistered { chartName: "IdentityCheck" }')
+        assert.match(await read(ui, gate), /#1 · RunningSubmitted.*Timeline length1.*Not spawned yet/su)
+        assert.deepEqual(await layout(), initial)
+        const missing = await errorContrast(gate)
+        readings.push({ prefix, tableBottom, initial, cancelled, missing })
+        await capture("missing", gate)
+        await click(gate, "Register", "Retry BeginVerification")
+        assert.match(await read(ui, gate), /IdentityCheckChart\.register\(bindings\)/u)
+        assert.deepEqual(await layout(), initial)
+        await capture("registered", gate)
+        await click(gate, "Retry", "BeginVerification → Handled (#2)")
+        await checkIdentity(gate)
+        assert.deepEqual(await layout(), initial)
+        assert.match(
+          await read(ui, gate),
+          /Onboarding, IdentityCheck.*#2 · RunningVerifying.*Timeline length2.*#1 · RunningScreeningchild-/su,
+        )
+        assert.equal(
+          await ui.evaluate("getComputedStyle(" + get(gate + " .sp-complete") + ").borderTopWidth"),
+          "0px",
+        )
+        await activeAudit(ui, gate)
+        await capture("retry", gate)
+        await capture("links", ".ms-pagination")
+        await click(gate, "Reset", "Start Onboarding")
+        assert.match(await read(ui, gate), /Not started.*Timeline length0/su)
+        assert.match(await read(ui, live), /InstanceEnded/u)
+
+        if (!forced) continue
+        await activeAudit(ui, "#ownership > p:last-child")
+        await activeAudit(ui, ".ms-pagination")
+        const mobile = width === 390
+        if (mobile) {
+          await press(ui, ".ms-lesson-drawer > summary")
+          await capture("navigation")
+        }
+        const nav = mobile ? ".ms-lesson-drawer" : ".ms-lesson-sidebar"
+        await activeAudit(ui, nav + ' li:has(> a[aria-current="page"])')
+        if (mobile) await press(ui, ".ms-lesson-drawer > summary")
+        await click(live, "Reset", "Submitted")
+        await ui.evaluate(get(live + " [data-command=Begin]") + ".focus()")
+        await ui.key("Enter")
+        await ready(live, "Sanctions: Clear")
+        await press(ui, live + " .sp-slot summary")
+        await ui.wait(get(live + " .sp-slot[open] code") + "?.textContent.includes('Verification')")
+        await click(live, "Reset", "Submitted")
+        assert.equal(await ui.evaluate(get(live + " .sp-slot")), null)
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+      }
+    }
+    return { readings, exceptions: chrome.exceptions }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

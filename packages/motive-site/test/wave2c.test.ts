@@ -15,8 +15,8 @@ import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
-import * as retained from "../src/lessons/wave2c/charts/spawn02.js"
-import * as retired from "../src/lessons/wave2c/charts/spawn03.js"
+import * as retained from "./fixtures/spawn02.js"
+import * as retired from "./fixtures/spawn03.js"
 import * as artwork from "../src/lessons/wave2c/charts/named02.js"
 import * as identity from "../src/lessons/wave2c/charts/identity03.js"
 import * as queue from "../src/lessons/wave2c/charts/epochs02.js"
@@ -77,7 +77,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(32)
+  expect(programs).toHaveLength(29)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)

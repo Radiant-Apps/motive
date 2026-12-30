@@ -53,7 +53,6 @@ export const proofs: Record<string, readonly string[]> = {
 }
 
 export const syllabus = [
-  ["child-charts/child-charts-and-spawn", "spawn", 3],
   ["child-charts/child-inputs-and-lifecycle", "inputs", 2],
   ["child-charts/child-done", "done", 2],
   ["child-charts/child-error", "error", 2],
@@ -70,9 +69,6 @@ export const syllabus = [
   ["multiplicity/dynamic-family-views", "views", 2],
 ] as const
 export const paths: Record<Exclude<keyof typeof sources, "ports03">, string> = {
-  spawn01: "verify",
-  spawn02: "verify deliver",
-  spawn03: "verify deliver",
   inputs01: "begin edit",
   inputs02: "begin cancel begin late",
   done01: "render deliver",
