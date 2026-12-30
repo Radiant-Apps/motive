@@ -37,11 +37,19 @@ it("keeps both incoming links and renders dormant labs without browser services"
       .at(-1)
       ?.blocks.filter((b) => b._tag === "Table")
       .map((t) => t.rows.length),
-  ).toEqual([9, 7])
+  ).toEqual([5, 12, 7])
 })
 
 it("loads each listing directly by Playground ID without a phantom story step", async () => {
-  const listings = engines.lesson.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
+  const blocks = engines.lesson.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
+  const listings = blocks.filter((block) => block.filename)
+  const excerpts = blocks.filter((block) => !block.filename)
+  expect(excerpts.map((block) => block.expand)).toEqual([true, true, true, true])
+  for (const [i, source] of [0, 1, 1, 2].entries()) {
+    const code = excerpts[i]!.code
+    expect(code.split("\n").length).toBeLessThanOrEqual(15)
+    expect(listings[source]!.code).toContain(code)
+  }
   expect(listings.map((l) => l.filename)).toEqual(["engines-01.ts", "engines-02.ts", "engines-03.ts"])
   for (const listing of listings) {
     const browser = createBrowserCatalog()

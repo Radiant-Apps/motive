@@ -236,6 +236,13 @@ it.each(["typescript-ts6", "typescript"])(
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
+          // An excerpt must occur verbatim in a program this suite compiles.
+          if (
+            !block.filename &&
+            lesson.id === "run-and-observe/engines" &&
+            examples.some((e) => e.lessonId === lesson.id && e.sourceCode.includes(block.code))
+          )
+            continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           // Engines displays the standalone Playground files verbatim.
           expect(files.get(block.filename!)).toBe(
@@ -268,6 +275,15 @@ it.each(["typescript-ts6", "typescript"])(
   },
   190000,
 )
+it("engines-02 delivers through the activation grant and writes the index in SQLite", () => {
+  const example = examples.find((e) => e.id === "engines-02")!
+  expect(execute(example.filename, example.sourceCode)).toEqual({
+    outcome: "Handled",
+    headSeq: 2,
+    indexed: [1],
+  })
+}, 35000)
+
 it("recovery-readiness-01 restarts Cluster over SQLite and returns while ReceiptRequested remains undischarged", () => {
   const example = wave2eExtraExamples[0]!
   expect(execute(example.filename, example.sourceCode)).toEqual({

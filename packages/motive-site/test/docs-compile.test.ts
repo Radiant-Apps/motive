@@ -282,6 +282,13 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
+          // Check the wiring excerpts in context, including the host's Layer requirements.
+          if (
+            !filename &&
+            lesson.id === "run-and-observe/engines" &&
+            catalog.playgroundExamples.some((e) => e.lessonId === lesson.id && e.sourceCode.includes(code))
+          )
+            continue
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)

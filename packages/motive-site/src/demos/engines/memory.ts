@@ -139,6 +139,7 @@ export const openBench = Effect.gen(function* () {
       return (state = {
         ...state,
         closed: true,
+        cut: "after",
         interrupted,
         head: head.failure._tag,
         timeline: [],

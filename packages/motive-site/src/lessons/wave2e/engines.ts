@@ -2,8 +2,20 @@ import type { DocBlock } from "../../contracts.js"
 import { commitBench, workerLab } from "../../demos/engines/instruments.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { DocumentChart } from "./charts/document.js"
-import { cluster, memory, resident } from "./hostPrograms.js"
+import {
+  cluster,
+  clusterWiring,
+  fenceWiring,
+  memory,
+  memoryWiring,
+  resident,
+  residentWiring,
+} from "./hostPrograms.js"
 import { paragraph } from "./page.js"
+
+function excerpt(code: string): DocBlock {
+  return { _tag: "Code", language: "ts", code, expand: true }
+}
 
 function listing(id: string, code: string): DocBlock {
   return {
@@ -22,7 +34,7 @@ const { lesson } = defineLesson({
   pageLayout: "hub",
   beats: [],
   exercises: [],
-  deck: "Wire the same state machine into Memory, Cluster + SQL, or a Browser SharedWorker, inspect what commits inside each engine's transaction boundary, and see what actually happens to state, outbox duties, timers, and clients when a scope, process, shard, or tab dies.",
+  deck: "Run the same state machine in Memory, on Cluster with SQL, or in a SharedWorker. Follow a publish command through commit and see what survives when the host stops.",
   summary:
     "Compare how Memory, Cluster + SQL, and the Browser SharedWorker engine persist committed state and pending outbox duties across crashes.",
   keywords: [
@@ -57,8 +69,9 @@ const { lesson } = defineLesson({
     "GenerationOutcomeUnknown",
     "StoreLost",
     "InstanceNotStarted",
+    "RuntimeStopped",
     "Conflict",
-    "CommitExpectedHeadMismatch",
+    "StaleEpochOrSequence",
     "StaleProviderEpoch",
     "RequestCapacityExceeded",
     "JointTransactionRequiresSharedSqlClient",
@@ -69,10 +82,10 @@ const { lesson } = defineLesson({
       heading: "One state machine, three Layer stacks",
       blocks: [
         paragraph(
-          "A Motive state machine compiled with `Statechart.make` has no fibers, no database pool, and no worker threads attached to it. To run it, you compose two layers: your registration layer (`chart.toLayer(...)`, which binds emit, Activity, Timer, and Retry handlers by definition tag) and an engine layer that supplies `StatechartEngine`.",
+          "A state machine built with `Statechart.make` needs two Layers to run. The registration Layer (`chart.toLayer`) binds the handlers. The engine Layer supplies `StatechartEngine` and decides where to keep state. For keyed commands (`PrimaryKey`), the engine also keeps a receipt so the caller can recover a lost reply.",
         ),
         paragraph(
-          "Every engine runs the same deterministic kernel. When a command arrives, the kernel folds transitions and microsteps to rest in memory (up to the 256-microstep limit), producing one `Decision`: the next snapshot, any family member diffs, and a plan of outbound duties (emits, child births, child sends, Activities, and timer deadlines). Where the three engines diverge is what happens at the commit line right after that fold, and who owns recovery when the host disappears.",
+          "In this example, `Publish` moves a document from Draft to Published and requests an index update. The kernel processes all microsteps in memory and returns one `Decision` with the new snapshot and the work it schedules. The host commits that decision before the index handler runs.",
         ),
         {
           _tag: "List",
@@ -96,7 +109,7 @@ const { lesson } = defineLesson({
           ],
         },
         paragraph(
-          "If you are still deciding which state machines in your app belong on which runtime, or how `PrimaryKey` handles dropped network replies, see [Choose an Engine](/docs/run-and-observe/choose-an-engine). This page covers how each host wires up, what commits atomically inside each store, and what survives each failure mode.",
+          "See [Choose an Engine](/docs/run-and-observe/choose-an-engine) for guidance on where to run each state machine. Try publishing with the index on hold, then close the Memory scope.",
         ),
         commitBench,
       ],
@@ -106,12 +119,12 @@ const { lesson } = defineLesson({
       heading: "Memory engine: scoped to one Effect Scope",
       blocks: [
         paragraph(
-          "Use `StatechartEngine.layerMemory` (or `StatechartEngine.layerMemoryWith(options)`) for tests, tab-local UI workflows, and short-lived processes whose state should vanish when the scope closes.",
+          "Use `StatechartEngine.layerMemory` (or `StatechartEngine.layerMemoryWith(options)`) for tests, tab-local UI and short-lived processes that need no recovery.",
         ),
-        paragraph("Wiring takes one `Layer.provideMerge`:"),
+        excerpt(memoryWiring),
         listing("engines-01", memory),
         paragraph(
-          "Inside `layerMemoryWith`, every instance lives in an in-memory map owned by the layer's `Scope`:",
+          "This example shortens the timeline and shrinks the mailbox. The [limits table](/docs/run-and-observe/engines#limits) lists the defaults.",
         ),
         {
           _tag: "List",
@@ -120,17 +133,17 @@ const { lesson } = defineLesson({
             {
               lead: "Commit boundary:",
               detail:
-                "There is no durable transaction. Once the kernel fold succeeds, the engine swaps the instance's in-memory head, appends to its ring buffer (default `timelineRetention: 100`), records keyed command receipts (no expiry unless `receiptLifetimeMillis` is set), and forks fibers for armed timers, Activities, and emit handlers.",
+                "The engine replaces the in-memory head, appends to the timeline and records keyed receipts. It then forks fibers for timers, Activities and emits. Timeline pruning leaves receipts intact. Set `receiptLifetimeMillis` to expire them.",
             },
             {
               lead: "Backpressure and bounds:",
               detail:
-                "Each instance holds up to `mailboxCapacity` discarded sends (default `4,096`) before rejecting with `RequestCapacityExceeded`, and up to `maximumDynamicOccurrencesPerInstance` live keyed children, Activities, and timers combined (default `4,096`). Unary `readView` calls with an `after` causal floor time out with `PositionMismatch` after `readAfterTimeoutMillis` (default `30,000` ms).",
+                "A full mailbox rejects queued sends with `RequestCapacityExceeded`. Keyed children, Activities and timers share one per-instance limit. A `readView` waiting for a position beyond the current head can time out with `PositionMismatch`.",
             },
             {
               lead: "What dies on scope close or crash:",
               detail:
-                "Closing the Effect `Scope` (or killing the process) interrupts every running Activity, timer, and emit fiber and discards all snapshots, timelines, and command receipts. A fresh `layerMemory` scope starts completely empty: reading `client.snapshot` on a previously published instance fails with `InstanceNotStarted`, and an emit that had not finished executing has no durable outbox row to retry it. `ops.redriveOutbox` is a no-op in Memory.",
+                "Closing the `Scope` interrupts running work. Sends on an old handle fail with `RuntimeStopped`, but the handle can still read its retained snapshot and timeline. Independently scoped `changes` and `awaitTerminal` can remain pending. In a fresh scope, `client.snapshot` fails with `InstanceNotStarted` until you start the instance. There is no durable outbox to redrive.",
             },
           ],
         },
@@ -144,8 +157,9 @@ const { lesson } = defineLesson({
           "For state machines that must survive process crashes, deploys, or multi-runner failover, pair `@radiantops/motive-storage` with `@radiantops/motive-cluster`.",
         ),
         paragraph(
-          "The load-bearing architectural invariant is **one shared `SqlClient`**. `StatechartStorage.layerSqlite` and `StatechartStorage.layerPostgres` both construct and export the underlying `SqlClient` (via `Layer.provideMerge`). When you provide that layer to `ClusterStatechartEngine.layerSingle`, Motive installs `TimelySqlMessageStorage` on the exact same `SqlClient`. If two separate SQL clients are wired into the graph, startup fails fast with `JointTransactionRequiresSharedSqlClient`.",
+          "Use **one shared `SqlClient`**. Both `StatechartStorage.layerSqlite` and `StatechartStorage.layerPostgres` expose their client. `ClusterStatechartEngine.layerSingle` uses it for `TimelySqlMessageStorage` too. Separate clients fail startup with `JointTransactionRequiresSharedSqlClient`.",
         ),
+        excerpt(clusterWiring),
         listing("engines-02", cluster),
         { _tag: "Subheading", text: "What commits atomically inside `Apply`" },
         paragraph(
@@ -158,17 +172,17 @@ const { lesson } = defineLesson({
             {
               lead: "Head checkpoint and changed family members",
               detail:
-                "(`<prefix>_heads`, field chunks, and `<prefix>_members`), fenced by the instance's `(epoch, start_id, previous seq)`. A stale writer gets `CommitExpectedHeadMismatch` and never overwrites a newer head.",
+                "(`<prefix>_heads`, field chunks and `<prefix>_members`). SQL checks the epoch, start ID and previous sequence. A stale write fails with `StorageError.operation` set to `StaleEpochOrSequence`.",
             },
             {
               lead: "Timeline step",
               detail:
-                '(`<prefix>_steps`, when `stepRetention > 0`), with pruning governed by `stepRetention` (default `100`, or `"all"` / `0`), `redeliveryWindowMs` (default `600,000` ms, ten minutes), and the arming sequence of the oldest live Activity so active retries never lose history.',
+                "(`<prefix>_steps`). Even with `stepRetention: 0`, the default redelivery window still causes inserts. An active Activity also keeps steps from its arming sequence onward. To skip a step insert, both retention and `redeliveryWindowMs` must be zero and no Activity can require the history.",
             },
             {
               lead: "Keyed command receipt",
               detail:
-                "(`<prefix>_receipts`), keyed by `(chart_name, instance_id, address, key)` with the SHA-256 canonical content digest and optional `receiptTtlMs` (no expiry by default). Timeline pruning never deletes command receipts.",
+                "(`<prefix>_receipts`), keyed by `(chart_name, instance_id, address, receipt_key)` with a canonical content digest. Set `receiptTtlMs` to expire receipts independently of the timeline.",
             },
             {
               lead: "Outbox duties and birth/ownership rows",
@@ -188,7 +202,7 @@ const { lesson } = defineLesson({
           ],
         },
         paragraph(
-          "External emit handlers, Activities, and Resource settlement calls run **strictly after** `COMMIT`. If the process crashes before `COMMIT`, the database rolls back and the machine remains at `Draft #1` with no `IndexRequested` duty. If the process crashes after `COMMIT` and before `IndexRequested` finishes, the next runner loads `Published #2`, sees the pending `IndexRequested` duty, and delivers it.",
+          "If the runner dies before `COMMIT`, SQL rolls back that attempt. A successor can process the persisted `Apply` again and return success to a caller still waiting. After `COMMIT`, a successor loads Published #2 and can claim a `pending` duty or reclaim one left `delivering` by an older epoch.",
         ),
         { _tag: "Subheading", text: "SQLite vs. PostgreSQL, timers, and readiness" },
         {
@@ -203,22 +217,22 @@ const { lesson } = defineLesson({
             {
               lead: "PostgreSQL",
               detail:
-                "(`StatechartStorage.layerPostgres`) locks each instance's head (`FOR UPDATE`) and shares ancestor lifecycle locks (`FOR SHARE`), allowing sibling state machines to advance concurrently. Each chart transaction sets `transaction_isolation = 'read committed'`, `statement_timeout = '5s'`, and `lock_timeout = '250ms'`, automatically retrying `SerializationError`, `DeadlockError`, and `LockTimeoutError` up to four times with jittered exponential backoff starting at 5 ms.",
+                "(`StatechartStorage.layerPostgres`) locks the instance head with `FOR UPDATE` and shares ancestor lifecycle locks with `FOR SHARE`. Siblings can advance concurrently. The driver retries serialization failures, deadlocks and lock timeouts with jittered backoff.",
             },
             {
               lead: "Multi-runner failover:",
               detail:
-                'On PostgreSQL, set `runnerStorage: "sql"` in `ClusterStatechartEngine.layerSingle` (or `layerWith`) and size the PostgreSQL pool to at least **3 connections** (one each for runner leases, `LISTEN`, and step work; fewer than 3 dies at startup with `SqlRunnerStorageNeedsThreeConnections`). Storage prefixes (`prefix`, default `"statechart"`, max 32 UTF-8 bytes) and `clusterPrefix` (default `<prefix>_cluster`) are bound together in SQL so two different Cluster prefixes cannot silently split one store\'s messages.',
+                'On shared PostgreSQL, use `ClusterStatechartEngine.layerSingle({ runnerStorage: "sql", shardingConfig })`. Give each runner a distinct `shardingConfig.runnerAddress`. Match `shardsPerGroup`, `prefix` and `clusterPrefix` across runners. Reserve at least **3 connections** for leases, `LISTEN` and step work or startup fails with `SqlRunnerStorageNeedsThreeConnections`. With `layerWith`, configure SQL runner storage on the supplied Cluster host. The engine option alone cannot select it.',
             },
             {
               lead: "Timely deadlines and recovery readiness:",
               detail:
-                '`TimelySqlMessageStorage` wakes runners at the earliest persisted `deliver_at` timestamp (using `pg_notify` on PostgreSQL when `runnerStorage: "sql"`, with a periodic rediscovery fallback controlled by `rediscoverMillis`, default `1,000` ms) and scans for overdue or orphaned duties every `recoveryIntervalMillis` (default `2,000` ms). Await `(yield* RecoveryReadiness).awaitReady` before marking your server ready to accept traffic so startup migrations and the first recovery pass have completed.',
+                "`TimelySqlMessageStorage` wakes runners at the earliest persisted deadline. PostgreSQL notifications and periodic rediscovery pick up earlier deadlines. The recovery scan finds overdue or orphaned duties. Await `(yield* RecoveryReadiness).awaitReady` before serving traffic. A completed scan does not mean every delivery has finished.",
             },
             {
               lead: "Turnkey Node and cloud hosts:",
               detail:
-                "When you want HTTP/WebSocket RPC serving, `/healthz` and `/readyz` probes, and deployment targets wired automatically around this exact single-`SqlClient` stack, use `@radiantops/motive-alchemy` and `@radiantops/motive-alchemy/node` (`Node.serve` / `Node.run`), covered in [Infrastructure as Effects](/docs/deployment/overview).",
+                "For HTTP and WebSocket RPC, health probes and deployment Layers, see [Infrastructure as Effects](/docs/deployment/overview).",
             },
           ],
         },
@@ -233,18 +247,19 @@ const { lesson } = defineLesson({
             {
               lead: "Same duty delivered twice.",
               detail:
-                'The runner calls the search index, the write succeeds, and the runner crashes before marking the duty delivered. On recovery, Motive redelivers `IndexRequested` with the exact same opaque `idempotencyKey` (and `redelivery: "reclaimed"` or `"redriven"`). Have the receiver record `idempotencyKey` in the same database transaction as its write so repeated deliveries of that duty are no-ops. (For Activities, `idempotencyKey` stays stable across retries unless you bind `{ handler, includeAttempt: true }`.)',
+                "The index commits its write, but the runner crashes before recording delivery. A repeat carries the same `idempotencyKey`. Store the key with the write in one transaction. Ordinary repeat delivery is `reclaimed`. An explicit operator redrive is `redriven`.",
             },
             {
               lead: "Stale runner wakes up after shard handoff.",
               detail:
-                "Runner 1 freezes while delivering an older write. Runner 2 takes over the shard, increments the instance's ownership `epoch`, and writes a newer edition (which has a *different* `idempotencyKey`). Runner 1 unfreezes and sends its stale write. `idempotencyKey` alone cannot stop it because the two writes have different keys.",
+                "A paused runner can resume after its successor indexes a newer edition. The editions have different keys, so deduplication alone cannot reject the late write.",
             },
           ],
         },
         paragraph(
-          'To close that second gap, construct a `ProviderFence` on the receiver\'s own `SqlClient` (which can be a completely separate database from Motive\'s), call `yield* fence.initialize()` once at startup, and pass `fence` into `ClusterStatechartEngine.layerSingle({ runnerStorage: "sql", fence })`. Whenever a runner acquires or takes over ownership of an instance, Cluster calls `fence.install(grant)` to advance `(epoch, startId)` in `<prefix>_provider_fences`, and attaches `CurrentGrant` to the activation context. Inside your handler, wrap the receiver\'s write in `fence.current(localWrite)`: it checks `(epoch, start_id)` with `FOR SHARE` inside the same transaction as `localWrite`. If Runner 1 arrives late, the write aborts with `StorageError` (`operation: "StaleProviderEpoch"`). Note that emit handlers have error type `never`, so catch `StaleProviderEpoch` explicitly to drop the stale write cleanly (and use `Effect.orDie` for transient sink errors you want the outbox to retry).',
+          "The example uses the store’s `ProviderFence` to check the activation grant in the same transaction as the index write. A missing grant stops the handler and a stale grant fails with `StaleProviderEpoch`. For a separate receiver database, create the fence on its client, run `fence.initialize()` at startup and pass the same fence to `layerSingle`.",
         ),
+        excerpt(fenceWiring),
         paragraph(
           "For deeper coverage of delta checkpoints, `stepRetention`, and crash-before vs. crash-after commit traces, see [Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery).",
         ),
@@ -257,6 +272,8 @@ const { lesson } = defineLesson({
         paragraph(
           "The browser engine (`@radiantops/motive-browser`) keeps cross-tab state and offline queues alive across reloads without a server round trip. It requires a secure context (`globalThis.isSecureContext !== false`), `SharedWorker`, Web Locks (`navigator.locks`), Web Crypto (`crypto.randomUUID`), and IndexedDB. The tab client reports missing SharedWorker or Web Locks support with `GenerationProtocolFailure`. If the worker cannot open IndexedDB, the tab gets `WorkerStartFailed` with the reason in `detail`.",
         ),
+        excerpt(residentWiring),
+        listing("engines-03", resident),
         { _tag: "Subheading", text: "Worker lifecycle, Web Locks, and the IndexedDB commit boundary" },
         paragraph(
           "Every resident worker owns one database and namespace at a time. Here is the exact boot sequence when you call `runResident(generation, { worker: self, locks: navigator.locks })`:",
@@ -268,12 +285,12 @@ const { lesson } = defineLesson({
             {
               lead: "Exclusive resident lock:",
               detail:
-                'Before opening IndexedDB, the worker acquires an exclusive Web Lock derived automatically from storage identity: `motive-browser/resident/["<database>","<namespace>"]` (pass `lockName` only when coordinating a rolling upgrade from an older worker that already set a custom name). While waiting on an older worker, Motive calls `locks.query()` every 2 seconds so browsers evict bfcache pages that still pin the previous worker.',
+                'Before opening IndexedDB, the worker takes `motive-browser/resident/["<database>","<namespace>"]`. The example uses database `documents` and namespace `editor`. All instances in that namespace share this lock.',
             },
             {
               lead: "Recovery and `beforeReady`:",
               detail:
-                'The worker opens the IndexedDB database (default `durability: "strict"`, `retention: 100`), loads or creates a random `storeId` in the `meta` object store, recovers any unfinished migration reservations, builds the chart registration layer (`BrowserStatechartEngine.layer(registration, { beforeReady })`), waits for `RecoveryReadiness.awaitReady`, and runs your `beforeReady` effect.',
+                "The worker reads or creates `storeId` in IndexedDB, recovers unfinished migration reservations and installs registrations. It waits for recovery readiness, then runs `beforeReady`.",
             },
             {
               lead: "Vocabulary sealing:",
@@ -288,11 +305,10 @@ const { lesson } = defineLesson({
             {
               lead: "Graceful retirement:",
               detail:
-                "When a worker shuts down or the browser closes its IndexedDB handle (`onversionchange` / `onclose`), it sends `Retiring` to connected tabs, waits up to `retireTimeoutMs` (default `250` ms) for `RetireAck`, closes all ports and peer scopes, and then exits (`self.close()`), releasing its Web Lock so the successor generation can take over cleanly.",
+                "On retirement the worker sends `Retiring`, waits up to `retireTimeoutMs` for `RetireAck` and closes ports and peer scopes. Releasing its Web Lock lets the successor take over.",
             },
           ],
         },
-        listing("engines-03", resident),
         paragraph(
           "Give each deployed build its own `workerUrl` (for example, a content-hashed asset URL) so tabs running a new release do not join an older generation's sealed vocabulary. See [starters/browser-workbench](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) for a complete standalone setup.",
         ),
@@ -301,7 +317,7 @@ const { lesson } = defineLesson({
           text: "What connected tabs experience on reload, worker crash, or storage wipe",
         },
         paragraph(
-          "Each tab provides `BrowserStatechartClient.layerResident({ workerUrl, workerName })`, which supplies `StatechartEngine`, `StatechartOps`, and `BrowserInspect` over one lazy `MessagePort` connection per tab. Tabs also hold a per-tab Web Lock (`motive-browser/tab/<uuid>`) so the worker can detect vanished tabs and clean up their streams immediately, and visible tabs send a heartbeat every `heartbeatIntervalMs` (default `30,000` ms) plus on `visibilitychange` to nudge due deadlines.",
+          "`BrowserStatechartClient.layerResident({ workerUrl, workerName })` supplies `StatechartEngine`, `StatechartOps` and `BrowserInspect` over a lazy `MessagePort` connection. Each tab holds a Web Lock so the worker can clean up streams when it disappears. Visible tabs nudge due deadlines on heartbeats and visibility changes.",
         ),
         paragraph(
           "When a tab reloads, closes, or loses its worker mid-flight, outcomes are split sharply by whether the operation is safely retryable:",
@@ -318,7 +334,7 @@ const { lesson } = defineLesson({
             {
               lead: "Worker crash or generation succession (same `storeId`):",
               detail:
-                "The client waits for the old worker's lock to release (plus a `250` ms redial pause), reconnects up to `maxSuccessionAttempts` (default `16`), and recovers transparently for:",
+                "The tab waits for the old worker’s lock to release and reconnects within its succession budget. With the same store, the client can resume these operations.",
               points: [
                 "**Reads and `start`:** `snapshot`, `timeline`, `resourceLedger`, and `start` retry automatically on the new generation.",
                 "**`changes` streams:** Resume strictly after the last delivered `cursor.seq`. If the successor returns a non-contiguous sequence, the client faults with `GenerationProtocolFailure`.",
@@ -336,7 +352,7 @@ const { lesson } = defineLesson({
               points: [
                 "**`StoreLost`:** The user cleared site data or the browser evicted IndexedDB, so the replacement worker generated a new `storeId`. The tab client refuses to replay old commands or cursors onto a blank store. Discard local cursors, reconcile, and build a fresh client.",
                 "**`WorkerStartFailed`:** A `GenerationProtocolFailure` subclass carrying `detail` when the worker failed during boot (for example `Blocked`, `UnsupportedVersion`, or an error thrown in `beforeReady`). The next call can try again.",
-                "**`ReloadRequired` / `AnotherWorkerActive` / `WorkerNotResponding`:** Wire version mismatch between tab and worker, a competing worker holding the resident lock past the 5-second waiting window, or 30 seconds of silence while connecting.",
+                "**`ReloadRequired` / `AnotherWorkerActive` / `WorkerNotResponding`:** Check for a wire version mismatch, a competing worker holding the lock or a worker that went silent during connection.",
               ],
             },
           ],
@@ -348,79 +364,48 @@ const { lesson } = defineLesson({
       id: "limits",
       heading: "Hard bounds, quotas, and failure boundaries across all three engines",
       blocks: [
-        paragraph(
-          "Every engine enforces the same core key and dynamic-occurrence caps so a state machine that passes in Memory does not surprise you when you move it to PostgreSQL or IndexedDB.",
-        ),
-        { _tag: "Subheading", text: "Runtime limits and default quotas (0.1.3)" },
+        { _tag: "Subheading", text: "Runtime limits and default quotas" },
         {
           _tag: "Table",
-          headers: [
-            "Limit or default",
-            "Memory",
-            "Cluster + SQL",
-            "Browser SharedWorker",
-            "On violation / note",
-          ],
+          headers: ["Shared limit", "Value"],
           rows: [
-            [
-              "Fixed chart place / `MigrationId` / `MigrationEpoch` JSON size",
-              "700 bytes",
-              "700 bytes",
-              "700 bytes",
-              "`KeyTooLong` (fits PostgreSQL's 2,704-byte index row cap)",
-            ],
-            [
-              "Runtime key JSON size (`FamilyKey`, `MessageId`, `ResourceKey`, `RequestId`)",
-              "1,100 bytes",
-              "1,100 bytes",
-              "1,100 bytes",
-              "`KeyTooLong`",
-            ],
-            ["Microsteps per macrostep", "256", "256", "256", "`MicrostepLimitExceeded`; step rolls back"],
-            [
-              "Live dynamic occurrences per instance (children + Activities + timers)",
-              "4,096",
-              "4,096",
-              "4,096",
-              "`DynamicOccurrenceLimitExceeded` (`maximumDynamicOccurrencesPerInstance`)",
-            ],
-            [
-              "Retained timeline steps (default)",
-              "100 (`timelineRetention`)",
-              "100 (`stepRetention`) + 10 min (`redeliveryWindowMs`) + active Activities",
-              "100 (`retention`)",
-              "Timeline pruning never deletes command receipts",
-            ],
-            [
-              "Per-instance queued commands / worker inbox",
-              "4,096 (`mailboxCapacity`)",
-              '4,096 (`mailboxCapacity`, or `"unbounded"`)',
-              "4,096 (`inboxCapacity` across all tabs)",
-              "`RequestCapacityExceeded`",
-            ],
-            [
-              "Per-tab in-flight requests / open streams",
-              "N/A",
-              "N/A",
-              "1,024 requests / 256 streams (`maximumRequestsPerTab`, `maximumStreamsPerTab`)",
-              "`RequestCapacityExceeded`; stream client pauses at 32 buffered frames and reopens from cursor",
-            ],
-            [
-              "Unary `readView(..., { after })` timeout",
-              "30,000 ms",
-              "30,000 ms",
-              "30,000 ms",
-              "`PositionMismatch` (`readAfterTimeoutMillis`)",
-            ],
-            [
-              "Connection / startup / succession budgets",
-              "N/A",
-              'Pg pool >= 3 for `runnerStorage: "sql"`; `statement_timeout = 5s`, `lock_timeout = 250ms`; `rediscoverMillis = 1,000` ms; `recoveryIntervalMillis = 2,000` ms',
-              "`retireTimeoutMs = 250` ms; `heartbeatIntervalMs = 30,000` ms; `maxSuccessionAttempts = 16`; greeting/wait 5,000 ms; silence 30,000 ms",
-              "`SqlRunnerStorageNeedsThreeConnections`, `AnotherWorkerActive`, `WorkerNotResponding`",
-            ],
+            ["Fixed chart place, migration ID or epoch (JSON)", "700 bytes"],
+            ["Runtime key (family, message, Resource or request, JSON)", "1,100 bytes"],
+            ["Microsteps per macrostep", "256"],
+            ["Live keyed children, Activities and timers per instance", "4,096"],
+            ["Unary `readView` timeout when waiting for `after`", "30,000 ms"],
           ],
         },
+        paragraph(
+          "Oversized keys fail with `KeyTooLong`. Excess microsteps or live members roll back the decision with `MicrostepLimitExceeded` or `DynamicOccurrenceLimitExceeded`.",
+        ),
+        { _tag: "Subheading", text: "Defaults by engine" },
+        {
+          _tag: "Table",
+          headers: ["Setting", "Memory", "Cluster + SQL", "Browser worker"],
+          rows: [
+            [
+              "Timeline",
+              "100 steps",
+              "100 steps plus 10 min of redelivery history and active Activity history",
+              "100 steps",
+            ],
+            ["Queue capacity", "4,096 per instance", "4,096 in memory per entity", "4,096 across tabs"],
+            ["Queue overflow", "Queued sends fail", "Persisted work waits in SQL", "Excess requests fail"],
+            ["Per tab", "N/A", "N/A", "1,024 requests and 256 streams"],
+            ["Stream buffer", "N/A", "N/A", "32 frames, then resume from cursor"],
+            ["PostgreSQL timeouts", "N/A", "5 s statement, 250 ms lock", "N/A"],
+            ["Deadline rediscovery", "N/A", "1,000 ms", "N/A"],
+            ["Recovery scan", "N/A", "2,000 ms", "N/A"],
+            ["Worker retirement", "N/A", "N/A", "250 ms"],
+            ["Visible tab heartbeat", "N/A", "N/A", "30,000 ms"],
+            ["Worker succession", "N/A", "N/A", "16 attempts, 250 ms redial pause"],
+            ["Worker connection", "N/A", "N/A", "5 s greeting or lock wait, 30 s silence"],
+          ],
+        },
+        paragraph(
+          "Memory and the worker report `RequestCapacityExceeded` on overflow. Cluster’s `mailboxCapacity` bounds in-memory work while SQL holds the backlog. The worker’s `inboxCapacity` covers all tabs.",
+        ),
         { _tag: "Subheading", text: "What survives each failure mode" },
         {
           _tag: "Table",
@@ -428,21 +413,21 @@ const { lesson } = defineLesson({
           rows: [
             [
               "**Effect `Scope` close (Memory)**",
-              "Lost; fresh scope returns `InstanceNotStarted`.",
-              "Interrupted and dropped.",
-              "Active reads/sends fail with `RuntimeStopped` or interruption.",
+              "A fresh scope starts empty (`InstanceNotStarted`). An old handle can read its retained snapshot and timeline.",
+              "Unfinished work stops. Nothing retries in the new scope.",
+              "Sends on an old handle fail with `RuntimeStopped`. Independently scoped `changes` or `awaitTerminal` can stay pending.",
             ],
             [
               "**Process crash before commit (Cluster + SQL)**",
               "Prior committed head and deadlines stand.",
-              "Not created.",
-              "Caller gets transport/storage error; safe to retry keyed sends.",
+              "The attempted step adds no duties.",
+              "The persisted `Apply` can run again after recovery. A waiting caller can still receive success.",
             ],
             [
               "**Process crash after commit (Cluster + SQL)**",
               "Committed head and original absolute deadlines survive in SQL.",
-              "Stay `pending` in `<prefix>_duties`; redelivered after recovery with the same `idempotencyKey`.",
-              "Keyed retry recovers `CommandReceipt`; unkeyed caller must read snapshot first.",
+              "A newer epoch can claim `pending` duties and reclaim `delivering` duties with the same key.",
+              "The reply commits with the step. Retry a lost reply with the same key to recover the receipt.",
             ],
             [
               "**Shard handoff + paused old runner wakes up (Cluster + Postgres)**",
@@ -452,21 +437,21 @@ const { lesson } = defineLesson({
             ],
             [
               "**Single tab reload (Browser SharedWorker)**",
-              "Intact in worker and IndexedDB; other tabs unaffected.",
+              "The worker and IndexedDB retain state. Other tabs stay connected.",
               "Worker keeps draining without interruption.",
               "Reloaded tab reconnects, sees same `storeId`, and reads current head.",
             ],
             [
               "**Worker killed mid-flight (Browser SharedWorker)**",
               'Committed head and deadlines survive in IndexedDB (`durability: "strict"`).',
-              "The successor can reclaim pending duties before `beforeReady` finishes.",
-              "Reads, `start`, `changes`, and keyed `send` recover across succession; unkeyed `send` and `interrupt` fail with `GenerationOutcomeUnknown`.",
+              "During recovery the successor can reclaim duties before `beforeReady` finishes.",
+              "Reads, `start`, `changes` and keyed awaited sends can recover. Posted unkeyed sends and interrupts can fail with `GenerationOutcomeUnknown`.",
             ],
             [
               "**Browser storage cleared or evicted (Browser SharedWorker)**",
               "All local checkpoints, receipts, and timers are gone.",
               "Lost.",
-              "Replacement worker mints a new `storeId`; connected tabs fault with `GenerationProtocolFailure` (`StoreLost`).",
+              "The replacement worker creates a new `storeId`. Reconnecting clients report `GenerationProtocolFailure` (`StoreLost`).",
             ],
           ],
         },

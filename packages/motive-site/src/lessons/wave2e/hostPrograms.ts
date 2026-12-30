@@ -1,26 +1,27 @@
 import { sources } from "./sources.js"
 
 // The Playground copies these programs as text. The site never evaluates host imports.
-export const memory = `import { StatechartEngine } from "@radiantops/motive"
-import { Effect, Layer } from "effect"
-
-${sources.document}
-
-const registration = DocumentChart.toLayer({
+export const memoryWiring = `const registration = DocumentChart.toLayer({
   emits: {
-    IndexRequested: ({ event, idempotencyKey, stamp }) =>
-      Effect.log("Index edition", event.edition, { idempotencyKey, seq: stamp.seq }),
+    IndexRequested: ({ event }) => Effect.log("Index edition", event.edition),
   },
 })
 
 const live = registration.pipe(
   Layer.provideMerge(
     StatechartEngine.layerMemoryWith({
-      timelineRetention: 100,
-      mailboxCapacity: 4096,
+      timelineRetention: 25,
+      mailboxCapacity: 512,
     }),
   ),
-)
+)`
+
+export const memory = `import { StatechartEngine } from "@radiantops/motive"
+import { Effect, Layer } from "effect"
+
+${sources.document}
+
+${memoryWiring}
 
 export const publish = Effect.gen(function* () {
   const client = (yield* DocumentChart.client)(Statechart.id("guide"))
@@ -31,74 +32,89 @@ export const publish = Effect.gen(function* () {
 }).pipe(Effect.provide(live), Effect.scoped)
 `
 
-export const cluster = `import { ClusterStatechartEngine, RecoveryReadiness } from "@radiantops/motive-cluster"
-import { ProviderFence, StatechartInspect, StatechartStorage } from "@radiantops/motive-storage"
-import { Effect, Layer } from "effect"
-
-${sources.document}
-
-// Single-node SQLite store. Supplies StatechartStorage, StatechartInspect, and the shared SqlClient.
-const storage = StatechartStorage.layerSqlite(
-  { filename: "documents.sqlite" },
-  { stepRetention: 100, redeliveryWindowMs: 600_000 },
+export const clusterWiring = `const storage = StatechartStorage.layerSqlite({
+  filename: "documents.sqlite",
+})
+const engine = ClusterStatechartEngine.layerSingle().pipe(
+  Layer.provideMerge(storage),
 )
+const live = registration.pipe(
+  Layer.provideMerge(engine),
+)`
 
-// For multi-runner PostgreSQL, swap \`storage\` for \`postgresStore(config)\` with max >= 3 connections
-// and pass \`{ runnerStorage: "sql", fence }\` to \`ClusterStatechartEngine.layerSingle\`.
-export const postgresStore = (config: Parameters<typeof StatechartStorage.layerPostgres>[0]) =>
-  StatechartStorage.layerPostgres(config, { stepRetention: 100, redeliveryWindowMs: 600_000 })
-
-export const fencedEmit = (
-  fence: ProviderFence,
-  upsertOnce: (edition: number, key: string) => Effect.Effect<void, unknown>,
-) =>
+export const fenceWiring = `const fencedEmit = (fence: ProviderFence, sql: SqlClient.SqlClient) =>
   DocumentChart.toLayer({
     emits: {
       IndexRequested: ({ event, idempotencyKey }) =>
-        fence.current(Effect.orDie(upsertOnce(event.edition, idempotencyKey))).pipe(
-          Effect.catchTag("StorageError", (err) =>
-            err.operation === "StaleProviderEpoch"
-              ? Effect.logWarning("Dropped stale runner write", { edition: event.edition })
-              : Effect.die(err),
-          ),
-          Effect.orDie,
-        ),
+        Effect.gen(function* () {
+          const grant = yield* Effect.serviceOption(CurrentGrant)
+          if (Option.isNone(grant)) return yield* Effect.die("Missing activation grant")
+          const write = sql\`INSERT INTO editions (delivery, edition)
+            VALUES (\${idempotencyKey}, \${event.edition})
+            ON CONFLICT (delivery) DO NOTHING\`
+          yield* fence.mutate(grant.value, write)
+        }).pipe(Effect.orDie),
     },
-  })
+  })`
 
-const registration = DocumentChart.toLayer({
-  emits: {
-    IndexRequested: ({ event, idempotencyKey, redelivery }) =>
-      Effect.log("Index edition", event.edition, { idempotencyKey, redelivery }),
-  },
-})
+export const cluster = `import { ClusterStatechartEngine, RecoveryReadiness } from "@radiantops/motive-cluster"
+import { CurrentGrant, ProviderFence, StatechartInspect, StatechartStorage } from "@radiantops/motive-storage"
+import { Effect, Layer, Option, Schedule } from "effect"
+import { SqlClient } from "effect/sql"
 
-// layerSingle installs TimelySqlMessageStorage on the same SqlClient supplied by \`storage\`.
-const engine = ClusterStatechartEngine.layerSingle({
-  recoveryIntervalMillis: 2_000,
-  rediscoverMillis: 1_000,
-}).pipe(Layer.provideMerge(storage))
+${sources.document}
 
-const live = registration.pipe(Layer.provideMerge(engine))
+${fenceWiring}
+
+// The index uses the same SQLite database and fence as the engine.
+const registration = Layer.unwrap(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql\`CREATE TABLE IF NOT EXISTS editions (
+      delivery TEXT PRIMARY KEY, edition INTEGER NOT NULL
+    )\`
+    return fencedEmit((yield* StatechartStorage).fence, sql)
+  }),
+)
+
+// For multiple runners, use layerPostgres with maxConnections >= 3.
+// Set runnerStorage: "sql" on layerSingle. Give each shardingConfig a distinct
+// runnerAddress and the same shardsPerGroup. Share both table prefixes.
+${clusterWiring}
 
 export const publish = Effect.gen(function* () {
-  const readiness = yield* RecoveryReadiness
-  yield* readiness.awaitReady
-
+  yield* (yield* RecoveryReadiness).awaitReady
   const client = (yield* DocumentChart.client)(Statechart.id("guide"))
   yield* client.start()
   const ack = yield* client.send.Publish({ request: "guide-1", edition: 1 })
-
   const inspect = yield* StatechartInspect
   const head = yield* inspect.headCheckpoint({
     chartName: DocumentChart.name,
     instanceId: "guide",
   })
-  return { ack, headSeq: head?.seq ?? 0 }
+
+  // The receipt confirms the commit. Wait separately for delivery.
+  const sql = yield* SqlClient.SqlClient
+  const rows = yield* sql<{ edition: number }>\`SELECT edition FROM editions\`.pipe(
+    Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced("50 millis") }),
+    Effect.timeout("10 seconds"),
+  )
+  return { outcome: ack.outcome, headSeq: head?.seq, indexed: rows.map(row => row.edition) }
 }).pipe(Effect.provide(live), Effect.scoped)
 
-await Effect.runPromise(publish)
+console.log(JSON.stringify(await Effect.runPromise(publish)))
 `
+
+export const residentWiring = `const storage = IndexedDbStorage.layer({
+  database: "documents",
+  namespace: "editor",
+  durability: "strict",
+  retention: 25,
+})
+
+const generation = BrowserStatechartEngine.layer(registration, {
+  beforeReady: Effect.log("Recovered editor store"),
+}).pipe(Layer.provideMerge(storage))`
 
 export const resident = `import {
   BrowserInspect,
@@ -120,16 +136,7 @@ const registration = DocumentChart.toLayer({
   },
 })
 
-const storage = IndexedDbStorage.layer({
-  database: "documents",
-  namespace: "guide",
-  durability: "strict",
-  retention: 100,
-})
-
-const generation = BrowserStatechartEngine.layer(registration, {
-  beforeReady: Effect.log("Recovered guide store"),
-}).pipe(Layer.provideMerge(storage))
+${residentWiring}
 
 // Call from the SharedWorker entry point with \`self\`.
 // Motive derives the Web Lock automatically from database + namespace.
@@ -138,9 +145,6 @@ export const serve = (worker: SharedWorkerHostLike) =>
     runResident(generation, {
       worker,
       locks: navigator.locks,
-      maximumRequestsPerTab: 1024,
-      maximumStreamsPerTab: 256,
-      inboxCapacity: 4096,
     }),
   ).finally(() => worker.close?.())
 
