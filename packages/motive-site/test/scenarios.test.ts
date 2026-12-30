@@ -89,6 +89,7 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(sectionIds.has(section.id)).toBe(false)
       sectionIds.add(section.id)
       const unheaded =
+        (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
         (doc.id === "data-and-queries/queries" && section.id === "query-perspective-selection") ||

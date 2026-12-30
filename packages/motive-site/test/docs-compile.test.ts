@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
+import { probes } from "../src/demos/ports/runtime.js"
 
 const catalog = createSiteCatalog()
 it("shows complete TypeScript declarations around every lesson focus", () => {
@@ -321,6 +322,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             ui.set(filename, code)
             continue
           }
+          // The Ports examples extend the first declaration in the same module.
+          if (lesson.id === "child-charts/ports") continue
           // Keep relative imports confined to the files readers can copy from this lesson.
           if (lesson.id === "versioning-and-migrations/migrations") {
             write("migrations/" + filename, code)
@@ -357,6 +360,13 @@ if (p.isPresent(snapshot)) {
 }
 `,
     )
+    const gateway = files.get("payment-gateway.ts")!
+    const split = files.get("split-order.ts")!
+    const live = files.get("live-gateway.ts")!
+    expect(gateway).toContain("export const OrderLive")
+    expect(split).toContain("export class SplitOrder")
+    expect(live).toContain("export const LiveGateway")
+    write("payment-gateway.ts", [gateway, split, live.replace("Context, Effect", "Context")].join("\n"))
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
     const programs = new Set<string>()
@@ -671,13 +681,24 @@ Statechart.make(Interlocking)`,
       ],
     ]
     for (const [file, source] of atomicFailures) write(file, source)
+    const scenarios = Object.values(probes)
+    write(
+      "invalid-ports.ts",
+      [
+        'import { Gateway, OrderChart } from "./payment-gateway.ts"',
+        'import { Port, StatechartEngine } from "@radiantops/motive"',
+        'import { Effect } from "effect"',
+        'const authorize = () => Effect.succeed({ authId: "test" })',
+        ...scenarios.map(({ call }) => call),
+      ].join("\n"),
+    )
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
     for (const [file, source, needle, pattern] of atomicFailures) {
       const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(9 + atomicFailures.length)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(13 + atomicFailures.length)
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(
@@ -699,6 +720,15 @@ Statechart.make(Interlocking)`,
         rejectedLine,
         /StrictReadMustBeProvablyActive<"Collecting", "perspective">/u,
       )
+    for (const [i, { check, code }] of scenarios.entries()) {
+      const diagnostic = expectFailure(
+        invalid.diagnostics,
+        "invalid-ports.ts",
+        i + 5,
+        new RegExp(code, "u"),
+      )
+      expect(diagnostic).toContain(check)
+    }
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

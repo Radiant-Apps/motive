@@ -1097,6 +1097,9 @@ it("keeps the starter walkthrough with a single eight-topology proof matrix", ()
 it("shows exact identifiers and authoritative destinations in the full palette", async () => {
   const catalog = createSiteCatalog()
   const index = buildSearchIndex(catalog)
+  expect(
+    catalog.getLesson("child-charts/ports")?.proseSections.find((s) => s.id === "beat-1")?.blocks[0]?._tag,
+  ).toBe("Explorable")
   const expected = [
     ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional"],
     ["Port.make", "/docs/child-charts/ports#beat-1"],

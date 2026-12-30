@@ -3619,7 +3619,6 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
       2,
       ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
     ],
-    ["child-charts/ports", 1, ["authorize"]],
     ["multiplicity/dynamic-family-views", 1, ["finish-guide"]],
   ] as const) {
     await ui.viewport(1440, 900, "dark")
@@ -6440,7 +6439,7 @@ async function exactSearch(ui: UI, chrome: Chrome, width: number, height: number
       await ui.wait(get("#strict-vs-optional [data-explorable=absence-lab]") + " !== null")
     else if (name === "view-make")
       await ui.wait(get('#view-surface [data-explorable="customer-view-boundary"]') + " !== null")
-    else await ui.wait(get(".ms-lesson") + "?.dataset.beat===" + JSON.stringify(target.split("#")[1]))
+    else await ui.wait(get("#beat-1 [data-explorable=gateway-layers]") + " !== null")
     hits[query] = { rank: 1, badge: "API", target }
   }
   return hits
@@ -6840,6 +6839,115 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
   ui: UI
   reopen: () => Promise<Site>
 }
+async function checkPorts(ui: UI, chrome: Chrome) {
+  const path = "/docs/child-charts/ports"
+  const lab = "#beat-1 [data-explorable=gateway-layers]"
+  const probe = "#handlers [data-explorable=port-bindings]"
+  const ready = (panel: string) => ui.wait(get(panel + ' [aria-busy="false"]') + " != null")
+  const choose = async (panel: string, id: string) => {
+    await press(ui, panel + ' [data-command="' + id + '"]')
+    await ready(panel)
+  }
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of themes) {
+      await ui.viewport(width, height, theme)
+      // Enter from a separate document so repeat hash visits also exercise initial scrolling.
+      await chrome.navigate("/docs")
+      await chrome.navigate(path + "#beat-1")
+      await ready(lab)
+      await ready(probe)
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.soon(async () => {
+        const top = (await ui.rect(lab)).top
+        assert(top >= (await ui.rect(".ms-header")).bottom && top < height / 2)
+      })
+      assert.equal(await read(ui, "#handlers h2"), "Complete Port bindings")
+      const audits: ReturnType<typeof measure>[] = []
+      async function capture(state: string, panel?: string) {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        assert.deepEqual(await ui.evaluate(all("article [role=alert]") + ".map(el=>el.innerText)"), [])
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article *") +
+              '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
+          ),
+          [],
+        )
+        audits.push(await activeAudit(ui, panel ?? "article"))
+        const region = panel && (await ui.rect(panel))
+        const y = region ? Math.floor(region.top) - 12 : 0
+        const extent = region
+          ? Math.ceil(region.height) + 24
+          : await ui.evaluate("document.documentElement.scrollHeight")
+        const name = [width + "x" + height, theme, state].join("-")
+        await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+        if (panel) {
+          await ui.evaluate(get(panel) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+        }
+        await ui.capture(name + "-viewport", width, height)
+      }
+      const stats = () => ui.evaluate(all(lab + " .pt-stats dd") + ".map(el=>el.textContent)")
+      const receipts = () =>
+        ui.evaluate(
+          all(lab + " [data-stage]") +
+            '.map(row=>[row.dataset.stage,row.querySelector("code").textContent])',
+        )
+      function pair(rows: string[][], prefix: string) {
+        assert.equal(rows.length, 4)
+        for (const part of ["Deposit-2500", "Balance-7500"])
+          assert.deepEqual(
+            rows.filter(([, detail]) => detail === prefix + "-" + part).map(([stage]) => stage),
+            ["issued", "accepted"],
+          )
+      }
+      await capture("page")
+      await capture("default", lab)
+      await choose(lab, "order-101")
+      pair(await receipts(), "sandbox")
+      assert.deepEqual(await stats(), ["0", "None", "None"])
+      await capture("sandbox", lab)
+      await choose(lab, "Per-Instance")
+      assert.deepEqual(await receipts(), [])
+      await choose(lab, "order-101")
+      pair(await receipts(), "order-101")
+      assert.deepEqual(await stats(), ["1", "order-101", "None"])
+      await choose(lab, "order-102")
+      const both = await receipts()
+      pair(both.slice(4), "order-102")
+      assert.deepEqual(await stats(), ["2", "order-101, order-102", "None"])
+      await capture("scoped", lab)
+      await choose(lab, "interrupt")
+      assert.deepEqual(await stats(), ["2", "order-102", "Closed order-101"])
+      assert.deepEqual(await receipts(), both)
+      await capture("interrupt", lab)
+      for (const [key, tag, detail, code] of [
+        ["direct", "DuplicatePortBinding", "authorize", "TS2345"],
+        ["missing", "PortBindingRequired", "Gateway", "TS2379"],
+        ["reserved", "ReservedPortMember", "of", "TS2345"],
+        ["audit", "PortRequiresEveryHandler", "Gateway", "TS2345"],
+      ] as const) {
+        await choose(probe, key)
+        const values = await ui.evaluate(all(probe + " dd") + ".map(el=>el.textContent)")
+        assert.deepEqual(values.slice(-2), [tag, tag + " (" + detail + ")"])
+        assert(values[0].startsWith(code))
+        await capture("probe-" + key, probe)
+      }
+      await choose(lab, "reset")
+      assert.deepEqual(await stats(), ["0", "None", "None"])
+      assert.deepEqual(await receipts(), [])
+      assert.deepEqual(chrome.exceptions, [])
+      results.push({ width, height, theme, audits })
+    }
+  }
+  return { path, results }
+}
+
 async function checkVersioning(ui: UI, chrome: Chrome) {
   const path = "/docs/versioning-and-migrations/overview"
   const lab = '[data-explorable="release-activation"]'
@@ -8181,6 +8289,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path }
   },
+  ports: ({ ui, chrome }) => checkPorts(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)

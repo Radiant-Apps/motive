@@ -59,7 +59,7 @@ export const syllabus = [
   ["child-charts/child-error", "error", 2],
   ["child-charts/child-mail-and-send", "mail", 3],
   ["child-charts/child-emissions", "emissions", 2],
-  ["child-charts/ports", "ports", 3],
+  ["child-charts/ports", "ports", 0],
   ["supervision/modeled-error-and-defect", "modeled", 2],
   ["supervision/activity-defect", "activity", 2],
   ["supervision/causes-and-defect-channels", "causes", 2],
@@ -69,7 +69,7 @@ export const syllabus = [
   ["multiplicity/member-outcomes-and-aggregate-barriers", "regions", 3],
   ["multiplicity/dynamic-family-views", "views", 2],
 ] as const
-export const paths: Record<keyof typeof sources, string> = {
+export const paths: Record<Exclude<keyof typeof sources, "ports03">, string> = {
   spawn01: "verify",
   spawn02: "verify deliver",
   spawn03: "verify deliver",
@@ -84,9 +84,6 @@ export const paths: Record<keyof typeof sources, string> = {
   mail03: "export release finish",
   emissions01: "emit",
   emissions02: "emit emit second first first second",
-  ports01: "authorize",
-  ports02: "authorize authorize",
-  ports03: "perOrder authorize",
   modeled01: "fail",
   modeled02: "die",
   activity01: "die refresh restart",
