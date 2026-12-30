@@ -5997,7 +5997,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     )
     for (const path of [
       "/docs/understand/macrostep",
-      "/docs/supervision/causes-and-defect-channels",
+      "/docs/supervision/activity-defect",
       "/docs/time/timer-inputs",
     ]) {
       await chrome.navigate(path)
@@ -10283,6 +10283,135 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { readings, exceptions: chrome.exceptions }
+  },
+  async causes({ ui, chrome }) {
+    const samples: (ReturnType<typeof measure> & { name: string; action: string })[] = []
+    const links: { name: string; anchor: string; id: string; status: string }[] = []
+    const composer = '[data-explorable="cause-composer"]'
+    const codec = '[data-explorable="cause-codec"]'
+    const anchors = ["beat-1", "beat-2", "reasons"]
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        const name = "causes-" + width + "x" + height + "-" + theme
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: polarity },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        const anchor = "#" + anchors[links.length % anchors.length]
+        await chrome.navigate("/docs/supervision/causes-and-defect-channels" + anchor)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.rect(composer)
+        await ui.soon(async () => {
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          const { top } = await ui.rect(anchor)
+          assert(top >= 50 && top < 165, anchor + " landed at " + top)
+        })
+        for (const id of anchors) assert.equal(await ui.evaluate(all("article #" + id) + ".length"), 1)
+        assert.equal(
+          await ui.evaluate(get("main[data-page-layout=reference]") + ".dataset.polarity"),
+          polarity,
+        )
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(
+          await ui.evaluate(all("article .ms-eyebrow, article .ms-lesson-progress") + ".length"),
+          0,
+        )
+        assert.equal(
+          await ui.evaluate("getComputedStyle(" + get("#reasons td") + ").display"),
+          width < 560 ? "block" : "table-cell",
+        )
+        await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+        await ui.frames()
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const capture = async (lab: string, action: string) => {
+          await press(ui, lab + ' [data-command="' + action + '"]')
+          assert.equal(await ui.evaluate(get(lab + " [aria-pressed=true]") + ".dataset.command"), action)
+          const stats = await activeAudit(ui, ".ms-lesson-article")
+          samples.push({ name, action, ...stats })
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".cd-lab,.cd-lab *,article .ms-prose,article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+          )
+          const clip = await ui.evaluate(
+            "(() => {const r=" +
+              get(lab) +
+              ".getBoundingClientRect();return {x:Math.floor(r.x)-10,y:Math.floor(r.y+scrollY)-2,width:Math.ceil(r.width)+20,height:Math.ceil(r.height)+4,scale:1}})()",
+          )
+          await ui.capture(name + "-" + action, undefined, undefined, screenshots, clip)
+        }
+        for (const [action, state, channel, reasons] of [
+          ["fail", "NeedsReview", "ReviewOrder.Error", ["Fail"]],
+          ["die", "Halted", "ReviewOrder.Defect", ["Die"]],
+          ["mixed", "Halted", "ReviewOrder.Defect", ["Fail", "Die"]],
+          ["reverse", "Halted", "ReviewOrder.Defect", ["Die", "Fail"]],
+          ["interrupt", "Halted", "ReviewOrder.Defect", ["Interrupt"]],
+          ["cancel", "Cancelled", "Clean exit (no outcome)", []],
+        ] as const) {
+          await capture(composer, action)
+          assert.equal(await ui.evaluate(get(composer + " [data-state]") + ".dataset.state"), state)
+          assert.equal(await read(ui, composer + " .cd-columns > div:last-child dd"), channel)
+          assert.deepEqual(
+            await ui.evaluate(all(composer + " [data-kind]") + ".map(el=>el.dataset.kind)"),
+            reasons,
+          )
+          assert.equal(await ui.evaluate(all(".cd-incident") + ".length"), state === "Halted" ? 1 : 0)
+          if (action === "mixed" || action === "reverse") {
+            assert.match(await read(ui, composer + " dl"), /Cause[.]squashReviewUnavailable/u)
+            assert.match(
+              await read(ui, ".cd-incident"),
+              action === "mixed" ? /\[0\] Fail · \[1\] Die/u : /\[0\] Die · \[1\] Fail/u,
+            )
+          }
+          if (action === "interrupt")
+            assert.match(await read(ui, composer), /ActivityInterruptedWithoutCancellation.*\[0\] Die/su)
+        }
+        assert.equal(
+          await ui.evaluate(
+            "getComputedStyle(" + get(".cd-codec") + ").gridTemplateColumns.split(' ').length",
+          ),
+          width === 1440 ? 3 : 1,
+        )
+        for (const schema of ["NeedsReview", "Halted"]) {
+          await capture(codec, schema)
+          assert.deepEqual(await ui.evaluate(all(codec + " [data-tag]") + ".map(el=>el.dataset.tag)"), [
+            "present",
+            schema === "Halted" ? "absent" : "present",
+          ])
+          const wire = JSON.parse(await read(ui, codec + " pre"))
+          assert.equal(wire[0].error._tag, "ReviewUnavailable")
+        }
+        const id = "causes-and-defect-channels-0" + ((links.length % 2) + 1)
+        const url = "/playground?example=" + id
+        assert.equal(await ui.evaluate(all('article a[href="' + url + '"]') + ".length"), 1)
+        await chrome.navigate(url)
+        await editorReady(ui, id, width === 1440)
+        if (width < 1440) await press(ui, '[data-pg-action="simulator"]')
+        await ui.wait(get(".pg-running") + '?.dataset.status==="Running"')
+        links.push({ name, anchor, id, status: await ui.evaluate(get(".pg-running") + ".dataset.status") })
+        await ui.capture(name + "-" + id, width, height)
+      }
+    }
+    return { samples, links }
   },
   async modeledError({ ui, chrome }) {
     const outcomes = '[data-explorable="review-outcomes"]'

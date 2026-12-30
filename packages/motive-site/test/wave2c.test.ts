@@ -79,7 +79,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(18)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -220,20 +220,13 @@ it("saves only reasons that crossed the terminal boundary", () => {
   run.dispatch("escalate")
   expect(valueOf(run.dispatch("deliver"), "Saved reasons")).toBe("2")
 })
-it("distinguishes an inactive Activity slot, an unexpected interruption and cancellation", () => {
+it("distinguishes an inactive Activity slot from a remount", () => {
   const rendering = start("activity01")
   rendering.dispatch("die")
   const refreshed = rendering.dispatch("refresh")
   expect(valueOf(refreshed, "State")).toBe("Rendering")
   expect(valueOf(refreshed, "Render")).toBe("Retired")
-  const run = start("causes02")
-  expect(valueOf(run.dispatch("interrupt"), "Defect")).toBe("ActivityInterruptedWithoutCancellation")
-  expect(valueOf(run.snapshot(), "Evidence")).toBe("0 Interrupt")
-  run.reset()
-  expect(valueOf(run.dispatch("cancel"), "Channel")).toBe("—")
-  run.reset()
-  expect(valueOf(run.dispatch("reverse"), "Evidence")).toBe("0 Die · 1 Fail")
-  expect(valueOf(run.snapshot(), "State")).toBe("Halted")
+  expect(valueOf(rendering.dispatch("restart"), "Render")).toBe("Running")
 })
 
 for (const kind of ["fixed", "instance"] as const) {
