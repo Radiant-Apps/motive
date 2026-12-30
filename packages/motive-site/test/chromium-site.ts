@@ -8145,7 +8145,7 @@ async function checkTopology({ ui, chrome }: Site) {
         const selector = panel ?? "article"
         const overflow = await ui.evaluate(
           all(selector + " *") +
-            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
+            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only") && !el.matches(".th-refs b")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
         )
         assert.deepEqual(overflow, [], name + " " + JSON.stringify(overflow))
         audits.push({ state, ...(await activeAudit(ui, selector)) })
@@ -8159,28 +8159,45 @@ async function checkTopology({ ui, chrome }: Site) {
       }
       async function act(panel: string, command: string, expected: string, state?: string) {
         await press(ui, panel + ' [data-command="' + command + '"]')
-        await ui.wait(
-          get(panel + " [role=status]") + ".textContent.includes(" + JSON.stringify(expected) + ")",
-        )
+        await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(expected) + ")")
         if (state) await capture(state, panel)
       }
+      const bar = async (panel: string) => (await ui.rect(panel + " .th-bar")).height
+      const draftHeight = await bar(draft)
+      const deskHeight = await bar(desk)
+      const frameOffset = async () =>
+        (await ui.rect(desk + " .th-parallel")).top - (await ui.rect(desk)).top
+      const initialOffset = await frameOffset()
       await capture("page")
+      await capture("paused", draft)
+      await capture("desk-start", desk)
       await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
       assert.equal(await ui.evaluate(all("article .ms-source-fold[open]") + ".length"), 2)
       await capture("sources")
       await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=false)")
-      await act(draft, "Shallow", "Outline", "first-shallow")
+      await act(draft, "Ordinary", "Editor → Workspace → Overview", "ordinary")
+      await act(draft, "Shallow", "Editor → Workspace → Editing → Outline", "shallow")
+      await act(draft, "Deep", "Editor → Workspace → Editing → Body", "deep")
+      await press(ui, draft + " summary")
+      await ui.wait(get(draft + " details[open]") + "?.checkVisibility()")
+      const strips = all(draft + " .th-refs b")
+      assert.equal(await ui.evaluate(strips + ".length"), 2)
+      assert(
+        await ui.evaluate(
+          strips +
+            '.every(el=>getComputedStyle(el).whiteSpace==="nowrap" && getComputedStyle(el).overflowX==="auto")',
+        ),
+      )
+      await capture("references", draft)
+      await act(draft, "FirstVisit", "Standby", "empty")
+      assert.equal(await bar(draft), draftHeight)
+      await act(draft, "Shallow", "Editor → Workspace → Editing → Outline", "first-shallow")
       await act(draft, "Deep", "phase: history", "first-deep")
       await act(draft, "Pause", "Body → Editing → Workspace")
-      await act(draft, "Deep", "First-visit fallback", "second-deep")
+      await act(draft, "Deep", "Editor → Workspace → Editing → Body", "second-deep")
       assert.doesNotMatch(await read(ui, draft), /phase: history/u)
-      await act(draft, "EditPause", "Standby", "paused")
-      await act(draft, "Ordinary", "Overview", "ordinary")
-      await act(draft, "Shallow", "Outline", "shallow")
-      await act(draft, "Deep", "Saved before pause")
-      await press(ui, draft + " summary")
-      await capture("deep", draft)
-      await act(desk, "Shallow", "SecurityQueue", "first-shallow-desk")
+      await act(draft, "EditPause", "Standby")
+      await act(desk, "Shallow", "Pending review", "first-shallow-desk")
       await act(desk, "Deep", "SecurityAudit", "first-deep-desk")
       await act(desk, "Ordinary", "LegalQueue → Security → SecurityQueue", "queues")
       await act(desk, "AdvanceLegal", "Ada", "legal")
@@ -8189,9 +8206,13 @@ async function checkTopology({ ui, chrome }: Site) {
       await act(desk, "Ordinary", "unassigned", "desk-ordinary")
       await act(desk, "Shallow", "Ada", "desk-shallow")
       await act(desk, "Deep", "NDA checked", "desk-deep")
+      assert.equal(await bar(desk), deskHeight)
       await act(desk, "Single", "LegalReview → Security → SecurityQueue", "single")
+      assert.equal(await frameOffset(), initialOffset)
       await act(desk, "Both", "LegalReview → Security → SecurityAudit", "orthogonal")
-      await act(desk, "Default", "Intake", "default")
+      assert.equal(await frameOffset(), initialOffset)
+      await act(desk, "Default", "ReleaseDesk → Reviewing", "default")
+      assert.equal(await frameOffset(), initialOffset)
       const links = []
       for (const n of [1, 2]) {
         const id = "state-topology-and-history-0" + n
