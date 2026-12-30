@@ -1360,6 +1360,16 @@ async function checkFlightRecorder(ui: UI) {
   assert.equal(await ui.evaluate(get('[data-explorable="flight"] a') + ".search"), "?example=review-01")
 }
 
+async function checkAtomicLabs(ui: UI) {
+  await ui.soon(async () => {
+    assert.equal(await read(ui, '[data-explorable="signal"] .as-path strong'), '["", "Stop"]')
+    assert.equal(
+      await read(ui, '[data-explorable="interlocking"] .as-path strong'),
+      '["", "Northbound", "Northbound.Waiting", "Southbound", "Southbound.Waiting"]',
+    )
+  })
+}
+
 async function visual(
   ui: UI,
   width: number,
@@ -1395,6 +1405,7 @@ async function visual(
   }
   if (chart) await checkDiagramFit(ui, ".site-workbench")
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
+  else if (capturePrefix === "docs-atomic-states") await checkAtomicLabs(ui)
   else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
@@ -1405,10 +1416,7 @@ async function visual(
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
     })
   }
-  if (
-    width === 390 &&
-    ["docs-getting-started", "docs-atomic-states", "docs-persistence"].includes(capturePrefix ?? "")
-  ) {
+  if (width === 390 && ["docs-getting-started", "docs-persistence"].includes(capturePrefix ?? "")) {
     await ui.soon(async () => {
       const leaf = await ui.evaluate(
         all('.ms-lesson-drawing svg [data-state][data-active="true"]') +
@@ -2826,7 +2834,7 @@ async function checkTheme(ui: UI, chrome: Chrome) {
 const flagships = new Map<string, [string, number]>([
   ["/docs/start/getting-started", ["getting-started", 12]],
   ["/docs/start/crash-course", ["crash-course", 5]],
-  ["/docs/state-modeling/atomic-states", ["atomic-states", 4]],
+  ["/docs/state-modeling/atomic-states", ["atomic-states", 0]],
   ["/docs/events-and-transitions/guards", ["guards", 3]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
@@ -3956,21 +3964,20 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "light")
   await checkActivityError(ui, chrome)
   await checkLongPreview(ui, chrome)
-  await checkImportFold(ui, chrome)
-  await chrome.navigate("/docs/state-modeling/atomic-states")
+  await chrome.navigate("/docs/start/getting-started")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await ui.evaluate("window.lessonHost = " + get(viewport) + "; true")
   await scroll(2)
   await ui.settleLesson()
-  await watch("Proceed", "class")
+  await watch("Call", "class")
   await scroll(3)
   const preview = await finish()
   assert(preview.animations > 0)
   const lightContrast = await contrast()
-  await ui.click('[data-action="ClearSignal"]')
-  await ui.wait(get('.ms-lesson-drawing [data-state="state:Proceed"]') + '?.dataset.active === "true"')
+  await ui.click('[data-action="Connect"]')
+  await ui.wait(get('.ms-lesson-drawing [data-state="state:Live"]') + '?.dataset.active === "true"')
   await ui.settleLesson()
-  await ui.capture("scrolly-atomic", 1440, 900)
+  await ui.capture("scrolly-call", 1440, 900)
   await scroll(4)
   await scroll(3)
   await ui.soon(async () => {
@@ -3979,11 +3986,12 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   })
   await ui.click(".ms-lesson-preview button")
   await ui.settleLesson()
-  await watch("SignalChart")
+  await watch("CallChart")
   await scroll(4)
   await ui.capture("scrolly-source", 1440, 900)
   const source = await finish()
   await ui.capture("scrolly-source-settled", 1440, 900)
+  await checkImportFold(ui, chrome)
   await ui.viewport(1440, 900, "dark")
   await chrome.navigate("/docs/start/getting-started")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
@@ -4882,6 +4890,11 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         await ui.click(lab + ' [data-command="' + step + '"]')
         await ui.soon(async () => assert.equal(await read(ui, result), expected))
       }
+      continue
+    }
+    if (name === "atomic-states") {
+      await checkAtomicLabs(ui)
+      await cover(ui, name)
       continue
     }
     if (name === "activities") {
