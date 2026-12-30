@@ -20,6 +20,7 @@ import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
 import { persistence } from "../src/lessons/persistence.js"
+import { disposition, variants } from "../src/demos/error/runtime.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
 import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
@@ -27,6 +28,7 @@ import { program, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import * as report from "../src/lessons/wave2a/charts/reportTerminal.js"
 import * as keep from "../src/lessons/wave2a/charts/reportAlternate.js"
 import * as archive from "../src/lessons/wave2a/charts/reportNested.js"
+import * as ordinary from "../src/lessons/wave2a/charts/jobAtomic.js"
 import * as job from "../src/lessons/wave2a/charts/jobTerminal.js"
 import * as recover from "../src/lessons/wave2a/charts/jobNested.js"
 import * as escalate from "../src/lessons/wave2a/charts/jobAlternate.js"
@@ -78,7 +80,7 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from(
-        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        { length: id === "data-and-queries/data-and-facets" || id === "completion-and-history/error" ? 3 : count },
         (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
       ),
     ),
@@ -133,7 +135,8 @@ for (const [experiment, id, title, count, solutions] of inventory) {
         id === "data-and-queries/queries" ||
         id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
-        id === "data-and-queries/composing-queries",
+        id === "data-and-queries/composing-queries" ||
+        id === "completion-and-history/error",
     )
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
@@ -246,10 +249,14 @@ it("separates atomic labels from results on both running roots", () => {
   expect(completed.activePaths).toEqual(["", "Completed"])
   expect(valueOf(completed, "Status")).toBe("Running")
   expect(valueOf(completed, "Report.value")).toBe("None")
-  const failed = runtime("error-01").dispatch("FailJob")
-  expect(failed.activePaths).toEqual(["", "Failed"])
-  expect(valueOf(failed, "Status")).toBe("Running")
-  expect(valueOf(failed, "Job.cause")).toBe("None")
+  const { snapshot } = Result.getOrThrow(
+    Effect.runSync(Simulator.make(ordinary.JobChart)).send(
+      ordinary.FailJob.make({ reason: "Health check failed" }),
+    ),
+  )
+  expect(snapshot.configuration).toEqual(["", "Failed"])
+  expect(snapshot._tag).toBe("Running")
+  expect(snapshot.cause).toBeUndefined()
 })
 
 it("keeps both terminal values and declines a second Finish in the simulator and memory client", async () => {
@@ -347,18 +354,12 @@ it("distinguishes root Error from recovery and Escalated with the same modeled c
   expect(escalated._tag).toBe("Escalated")
   expect(escalated.cause).toEqual(failed.cause)
   expect(Option.getOrThrow(escalated.at(escalate.Failed)).error).toBe(fail.reason)
-  const run = runtime("error-03")
-  const recovered = run.dispatch("FailJob")
-  expect(recovered.activePaths).toEqual(["", "NeedsAttention"])
-  expect(valueOf(recovered, "Status")).toBe("Running")
-  expect(valueOf(recovered, "NeedsAttention.reason")).toBe(fail.reason)
-  expect(valueOf(recovered, "Job.cause")).toBe("None")
-  const other = run.dispatch("escalate")
-  expect(other.seq).toBe(recovered.seq)
-  expect(other.activePaths).toEqual(escalated.configuration)
-  expect(valueOf(other, "Status")).toBe(escalated._tag)
-  expect(destinationOf(other.trace.at(-1))).toBe(escalate.JobChart)
-  expect(destinationOf(run.dispatch("recover").trace.at(-1))).toBe(recover.JobChart)
+  const recovered = Result.getOrThrow(Effect.runSync(Simulator.make(recover.JobChart)).send(fail)).snapshot
+  expect(recovered.configuration).toEqual(["", "NeedsAttention"])
+  expect(recovered._tag).toBe("Running")
+  expect(Option.getOrThrow(recovered.at(recover.NeedsAttention)).reason).toBe(fail.reason)
+  expect(recovered.cause).toBeUndefined()
+  expect(recovered.seq).toBe(escalated.seq)
 })
 
 it.each([
@@ -508,6 +509,7 @@ it.each([
       if (result.error) throw result.error
       return { status: result.status, diagnostics: result.stdout + result.stderr }
     }
+    for (const id of disposition.literals) write("job-" + id + ".ts", variants[id].source)
     const files = new Map<string, string>()
     const witnesses: Array<{
       name: string
@@ -554,11 +556,13 @@ it.each([
                 witnesses.push({ name, line: index + 2, state: "Packing", diagnostic, code: unchecked })
             }
           }
-          if (name === "publishing-in-place.ts" || name === "escalate-attempt.ts") {
+          if (name === "publishing-in-place.ts" || name === "supervised-job.ts") {
             const lines = code.split("\n")
-            const handler = lines.findIndex((line) => line.includes("[on(State."))
+            const handler = lines.findIndex((line) => line.includes("on(State."))
             if (handler < 0) throw new Error("Missing completion handler in " + name)
-            lines[handler] = ""
+            // Remove the complete declaration so the rejected example has no empty rules array.
+            if (name === "supervised-job.ts") lines.splice(handler - 1, 3)
+            else lines.splice(handler, 1)
             witnesses.push({
               name,
               line: lines.findIndex((line) => line.includes("Statechart.make(")) + 1,
