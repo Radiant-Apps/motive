@@ -7840,6 +7840,41 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async guardsLab({ ui, chrome }) {
     const fallback = "[data-explorable=guard-fallback]"
     const proof = "[data-explorable=guard-proof]"
+    const links: Array<{
+      width: number
+      height: number
+      theme: string
+      anchor: string
+      id: string
+      trace: string
+    }> = []
+    const anchors = [
+      "beat-1",
+      "beat-2",
+      "beat-3",
+      "when-a-guard-fails",
+      "put-the-guard-first",
+      "guard-proof-inspector",
+    ]
+    const keypads = ["keypad-01", "keypad-02", "keypad-03"]
+    const checkTabs = async (mobile: boolean) => {
+      const tabs = all(".gd-cases button")
+      assert.deepEqual(await ui.evaluate(tabs + ".map(el=>el.textContent)"), [
+        "Guard.and",
+        "Reversed",
+        "Action first",
+        "Guard.or",
+        "Guard.not",
+      ])
+      assert(
+        await ui.evaluate(
+          tabs +
+            ".every(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=10 && el.offsetHeight>=38 && el.scrollWidth<=el.clientWidth)",
+        ),
+      )
+      const rows = await ui.evaluate("new Set(" + tabs + ".map(el=>el.offsetTop)).size")
+      assert(mobile ? rows > 1 : rows === 1)
+    }
     const samples: Array<ReturnType<typeof measure> & { name: string }> = []
     const click = (panel: string, id: string) => ui.click(panel + ' [data-command="' + id + '"]')
     const has = (selector: string, text: string) =>
@@ -7869,12 +7904,27 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               { name: "prefers-reduced-motion", value: "reduce" },
             ],
           })
-        await chrome.navigate("/docs/events-and-transitions/guards")
+        // Enter through a different published fragment on each fresh document.
+        const anchor = anchors[links.length]!
+        await chrome.navigate("/docs/events-and-transitions/guards#" + anchor)
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         await ui.rect(proof)
         assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
         assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
-        assert.equal(await ui.evaluate(all("#when-a-guard-fails,#put-the-guard-first") + ".length"), 2)
+        for (const id of anchors) assert.equal(await ui.evaluate(all("#" + id) + ".length"), 1, id)
+        await ui.soon(async () => {
+          const { top } = await ui.rect("#" + anchor)
+          assert(top >= 50 && top < 150, anchor + " landed at " + top)
+          assert.equal(await ui.evaluate("location.hash"), "#" + anchor)
+        })
+        await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+        await ui.frames()
+        assert.equal(await ui.evaluate(all("#when-a-guard-fails .ms-table-scroll") + ".length"), 0)
+        await has(".gd-policy", 'badgeId: "ENG-42"')
+        assert.equal(
+          await ui.evaluate("getComputedStyle(" + get(".gd-fields input") + ").backgroundColor"),
+          await ui.evaluate("getComputedStyle(" + get(".gd-fields select") + ").backgroundColor"),
+        )
         const article = await ui.rect(".ms-lesson-prose")
         const pager = await ui.rect(".ms-pagination")
         assert.equal(pager.width, article.width)
@@ -7885,17 +7935,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ),
           true,
         )
-        assert.equal(
-          await ui.evaluate(
-            all(".gd-cases button") +
-              ".every(el=>el.offsetTop===document.querySelector('.gd-cases button').offsetTop)",
-          ),
-          true,
-        )
+        await checkTabs(width === 390)
+        if (width === 390 && theme === "light") {
+          await ui.viewport(360, height, theme)
+          await checkTabs(true)
+          await activeAudit(ui, proof)
+          await ui.viewport(width, height, theme)
+        }
         await ui.rect(".gd-code [data-token=comment]")
-        if (theme !== "forced") {
+        {
           const prefix = "guards-" + width + "x" + height + "-" + theme
           await ui.capture(prefix + "-top", width, height)
+          await ui.evaluate(
+            get("#inline-predicates-and-queries") + '.scrollIntoView({block:"start",behavior:"instant"})',
+          )
+          await ui.capture(prefix + "-predicates", width, height)
+          await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
           const pageHeight = await ui.evaluate("document.documentElement.scrollHeight")
           await ui.capture(prefix + "-full", width, pageHeight, screenshots, {
             x: 0,
@@ -7906,9 +7961,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
         }
         const show = async (panel: string, state: string) => {
-          if (panel === fallback || state === "reversed") {
+          if (panel === fallback) {
             await ui.evaluate(get(panel) + '.scrollIntoView({block:"start",behavior:"instant"})')
             await ui.evaluate('window.scrollBy({top:-70,behavior:"instant"})')
+          } else if (state === "reversed") {
+            await ui.evaluate(
+              get("#guard-proof-inspector") + '.scrollIntoView({block:"start",behavior:"instant"})',
+            )
           } else {
             await ui.evaluate(get(panel) + '.scrollIntoView({block:"end",behavior:"instant"})')
             await ui.evaluate('window.scrollBy({top:16,behavior:"instant"})')
@@ -7963,6 +8022,19 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await has(".gd-log", "9911 (c4) → supervisorOverride")
         await has(".gd-cascade [data-result=pass]", "pass")
         await show(fallback, "override")
+        if (width === 390) {
+          await ui.evaluate(get(".gd-log") + '.scrollIntoView({block:"end",behavior:"instant"})')
+          for (const row of [".gd-log thead tr", ".gd-log tbody tr:last-child"]) {
+            const seq = await ui.rect(row + " > :first-child")
+            const outcome = await ui.rect(row + " > :nth-child(3)")
+            const match = await ui.rect(row + " > :last-child")
+            assert.equal(seq.top, outcome.top)
+            assert(match.top >= outcome.bottom && match.bottom <= height)
+            assert.equal(match.left, seq.left)
+            assert(await ui.evaluate(get(row + " > :last-child") + ".checkVisibility()"))
+          }
+          await ui.capture("guards-390x844-" + theme + "-trace", width, height)
+        }
         await click(fallback, "Lock")
         await edit(".gd-fields input", "0000")
         for (let i = 1; i <= 3; i++) await click(fallback, "EnterPin")
@@ -7995,7 +8067,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await show(proof, "audit")
         await click(proof, "case:reversed")
         await has(".gd-error", 'StrictReadMustBeProvablyActive<"Unlocked", "guard">')
-        await has(".gd-stage:last-child", "Rejected")
+        await has(".gd-stage[data-rejected]", "Rejected")
+        if (theme !== "forced")
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(" + get(".gd-stage[data-rejected]") + ', "::before").borderColor',
+            ),
+            await ui.evaluate("getComputedStyle(" + get(".gd-error") + ").color"),
+          )
         await show(proof, "reversed")
         await click(proof, "case:early")
         await has(".gd-error", "rule, before any later .when")
@@ -8017,9 +8096,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await click(proof, "state:Locked")
         await click(proof, "Send")
         await has(".gd-readout", "Handled")
+
+        // Exercise each original URL on both layouts, including a real simulator send.
+        const id = keypads[links.length % keypads.length]!
+        await chrome.navigate("/playground?example=" + id)
+        await editorReady(ui, id, width === 1440)
+        assert.equal(await ui.evaluate('document.body.textContent.includes("Unknown example")'), false)
+        if (width === 390) await press(ui, '[data-pg-action="simulator"]')
+        const form = '[data-pg-event="EnterCode"]'
+        await ui.wait(get(form + " input[name=code]") + "?.checkVisibility()")
+        await edit(form + " input[name=code]", id === "keypad-01" ? "0000" : "1234")
+        await ui.click(form + " button")
+        await has(".pg-trace", "EnterCode→Unlocked")
+        await ui.capture("guards-" + width + "x" + height + "-" + theme + "-" + id, width, height)
+        links.push({ width, height, theme, anchor, id, trace: await read(ui, ".pg-trace") })
       }
     }
-    return { samples }
+    return { samples, links }
   },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'

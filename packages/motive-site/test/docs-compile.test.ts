@@ -220,8 +220,17 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     const excerpts = listings.filter((b) => !b.filename)
     const chart = programs.find((b) => b.filename === "door-access.ts")!
     expect(programs).toHaveLength(5)
-    expect(excerpts).toHaveLength(2)
-    for (const { code } of excerpts) expect(chart.code).toContain(code.replace(/^/gmu, "    "))
+    expect(excerpts).toHaveLength(3)
+    const [rules, predicates, audit] = excerpts
+    for (const { code } of [rules!, audit!]) expect(chart.code).toContain(code.replace(/^/gmu, "    "))
+    const [callback, ...queries] = predicates!.code.split("\n")
+    expect(queries).toHaveLength(7)
+    expect(chart.code).toContain(queries.join("\n"))
+    // Give the inline example its real Rules.of context for contextual typing.
+    const rule = "on(EnterPin, Unlocked, sessionData).when(supervisorOverride)"
+    expect(chart.code).toContain(rule)
+    writeFileSync(join(dir, "inline.ts"), chart.code.replace(rule, callback!))
+    expect(programs.find((b) => b.filename === "operational.ts")!.code).toContain("shift: Schema.String")
     for (const { filename, code } of programs) {
       expect(analyzeChartStyleSource(filename!, code)).toEqual([])
       expect(code).not.toMatch(/from ["']\.|@ts-|\bdeclare\b/u)
@@ -369,7 +378,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
-          // The two rule excerpts are checked against their enclosing module above.
+          // The Guards excerpts are checked in their enclosing module above.
           if (!filename && lesson.id === "events-and-transitions/guards") continue
           if (filename === "packing-queries.ts" && lesson.id === "data-and-queries/queries") {
             // Preserve the reading order of the four excerpts from the query module.

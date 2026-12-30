@@ -90,7 +90,7 @@ function blockView<Msg>(
     case "Subheading":
       return h.h3.attr("id", block.id).children(renderInline(h, block.text))
     case "Paragraph":
-      return h.p(inline(block.text, wrapMembers))
+      return h.p.attr("id", block.id).children(inline(block.text, wrapMembers))
     case "Code":
       const figure = h.figure
         .key(key)

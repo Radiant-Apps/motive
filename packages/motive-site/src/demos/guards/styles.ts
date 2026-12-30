@@ -3,6 +3,7 @@ export const styles = `@layer site-components {
   .ms-lesson-prose, .ms-pagination { max-inline-size:60rem; }
   .ms-lesson-article .ms-lesson-prose { margin-block-start:24px; }
   .ms-lesson-prose .ms-prose { max-inline-size:none; }
+  .ms-prose p[id] { scroll-margin-block-start:calc(var(--ms-header) + 20px); }
   .ms-prose p { max-inline-size:var(--ms-measure); }
   .ms-prose :is(p,li) a { padding-block: 3px; }
   .ms-lesson-prose .ms-table-scroll { max-inline-size:none; }
@@ -18,7 +19,6 @@ export const styles = `@layer site-components {
   .ms-source-fold summary, .ms-code-head .ms-copy { min-block-size:36px; }
   .ms-code-head .ms-copy { min-inline-size:36px; }
   @media (width >= 560px) {
-    #when-a-guard-fails .ms-table-scroll :is(td,th):last-child { width:12%; }
     #structural-guards-and-proofs .ms-table-scroll :is(td,th):last-child { width:32%; }
   }
   .gd {
@@ -50,6 +50,12 @@ export const styles = `@layer site-components {
     min-inline-size:38px; scroll-margin-block:calc(var(--ms-header) + 14px);
   }
   .gd :is(input,select) { min-inline-size:0; inline-size:100%; background:var(--ms-well); font:500 16px/1.5 var(--ms-mono); }
+  .gd-fields :is(input,select) { appearance:none; min-block-size:40px; }
+  .gd-fields label:has(select) { position:relative; }
+  .gd-fields label:has(select)::after {
+    content:""; position:absolute; pointer-events:none; inset-inline-end:14px; inset-block-end:18px;
+    inline-size:7px; block-size:7px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg);
+  }
   .gd button { transition:transform 90ms ease; font:560 13px/1.4 var(--ms-font); box-shadow:var(--ms-key-shadow); }
   .gd button:disabled { color:var(--ms-ink-muted); background:var(--ms-well); border-color:var(--ms-hairline); box-shadow:none; cursor:default; }
   .gd-fields button, .gd-secondary button { min-block-size:40px; }
@@ -59,7 +65,7 @@ export const styles = `@layer site-components {
   .gd button:is([data-command=EnterPin],[data-command=Send]) { background:var(--ms-accent); border-color:var(--ms-accent); color:var(--ms-on-accent); }
   .gd :is(button,input,select):focus-visible { outline:2px solid var(--ms-accent); outline-offset:3px; }
   .gd-try { color:var(--ms-ink-muted); gap:6px 12px; font-size:13px; }
-  .gd-try button { color:var(--ms-accent); padding:4px 2px; min-block-size:28px; background:none; border-color:transparent; box-shadow:none; text-decoration:underline; text-underline-offset:3px; }
+  .gd-try button { color:var(--ms-accent); background:var(--ms-well); }
 
   .gd-live, .gd-example { display:grid; grid-template-columns:42% 1fr; background:var(--ms-well); }
   .gd-current > div:not(.gd-outcome), .gd-stage { display:grid; gap:2px; }
@@ -81,7 +87,7 @@ export const styles = `@layer site-components {
   .gd-log tr:last-child td { border:0; }
   .gd-log :is(th,td):first-child { padding-inline-start:0; }
   .gd-options, .gd-cases { padding:6px var(--pad) var(--pad); }
-  .gd-cases { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; scroll-padding-inline:var(--pad); }
+  .gd-cases { padding-block-start:var(--pad); }
   .gd-cases button { flex:1 0 auto; white-space:nowrap; padding-inline:10px; }
   .gd-options button { font-family:var(--ms-mono); }
   .gd-example { grid-template-columns:52% 1fr; }
@@ -97,6 +103,8 @@ export const styles = `@layer site-components {
     content:""; position:absolute; left:0; top:6px; width:8px; height:8px;
     border-radius:50%; background:var(--ms-well); border:2px solid var(--ms-accent);
   }
+  .gd-stage[data-rejected]::before { border-color:var(--ms-error); background:var(--ms-error); }
+  .gd-stage[data-rejected] code { color:var(--ms-error); }
   .gd-stage:not(:last-child)::after {
     content:""; position:absolute; left:5px; top:18px; bottom:-18px; border-left:1px solid var(--ms-border);
   }
@@ -116,21 +124,22 @@ export const styles = `@layer site-components {
     .gd-fields { gap:8px; }
     .gd-fields :is(input,select,button), .gd-row button { padding-inline:7px; min-block-size:40px; }
     .gd-row:not(.gd-cases) button { flex:auto; }
-    .gd-cases { gap:3px; padding-inline:7px; }
-    .gd-cases button { padding-inline:2px; font-size:12px; }
+    .gd-cases button { padding-inline:12px; min-block-size:44px; border-radius:999px; }
     .gd-emission { font-size:12px; }
     .gd-try { display:grid; grid-template-columns:repeat(3,1fr); gap:3px 6px; align-items:stretch; }
     .gd-try span { grid-column:1/-1; }
-    .gd-try button { padding:3px 0; text-wrap:balance; text-decoration:none; border-color:var(--ms-hairline); background:var(--ms-well); }
+    .gd-try button { padding:3px 0; text-wrap:balance; }
     .gd-current, .gd-cascade { gap:8px; }
     .gd-rule { align-items:baseline; }
     .gd-cascade .gd-rule code { grid-template-columns:1fr; }
     .gd-send label { flex-basis:100%; }
     .gd-code,.gd-rule code { font-size:12px; }
-    .gd-log tr { display:grid; grid-template-columns:4ch 1fr auto; }
-    .gd-log :is(th,td):last-child { grid-column:1/-1; padding:0 0 6px; color:var(--ms-ink-muted); }
+    .gd-log { gap:6px; }
+    .gd-log :is(table,thead,tbody) { display:block; }
+    .gd-log tr { display:grid; grid-template-columns:5ch 1fr auto; row-gap:2px; }
+    .gd-log tr :is(th,td) { padding:7px 0 0; }
     .gd-log tr :is(th,td):not(:last-child) { border:0; }
-    .gd-log th:last-child { position:absolute; clip-path:inset(50%); }
+    .gd-log tr :is(th,td):last-child { grid-column:1/-1; padding:0 0 7px; font-size:12px; color:var(--ms-ink-muted); }
   }
   @container door (width < 315px) {
     .gd-fields { grid-template-columns:1fr 1fr; }
@@ -138,10 +147,11 @@ export const styles = `@layer site-components {
     .gd-policy { grid-template-columns:1fr; }
   }
   @media (forced-colors:active) {
+    .gd { --ms-accent:CanvasText; }
     .gd :is(button,input,select) { border-color:ButtonText; }
     .gd button:disabled { border-color:GrayText; }
-    .gd button:is([aria-pressed=true],[data-command=EnterPin],[data-command=Send]) { forced-color-adjust:none; color:HighlightText; background:Highlight; border-color:Highlight; }
-    .gd :is(button,input,select):focus-visible { outline-color:Highlight; }
+    .gd button:is([aria-pressed=true],[data-command=EnterPin],[data-command=Send]) { forced-color-adjust:none; color:ButtonFace; background:ButtonText; border-color:ButtonText; }
+    .gd :is(button,input,select):focus-visible { outline-color:CanvasText; }
     .gd-code strong { border-bottom:2px solid; }
   }
  }

@@ -41,7 +41,7 @@ function outcome(h: UI, seq: number, result?: string) {
     )
 }
 
-const fallbackTitle = "Door Access Fallback Explorer"
+const fallbackTitle = "DoorAccess fallback explorer"
 const proofTitle = "Guard proof inspector"
 const initial = () => ({
   cursor: new Cursor(),
@@ -94,7 +94,7 @@ const Fallback = Html.component({
       .children(
         h.h3(fallbackTitle),
         h.div.class("gd-policy").children(
-          Object.entries(policy)
+          Object.entries({ ...policy, badgeId: defaults.badgeId })
             .slice(1)
             .map(([name, value]) => h.code(name, ": ", JSON.stringify(value))),
         ),
@@ -248,7 +248,6 @@ const Inspector = Html.component({
       .class("gd")
       .attrs({ role: "group", "aria-label": proofTitle, "data-explorable": "guard-proof" })
       .children(
-        h.h3(proofTitle),
         h.div
           .class("gd-row gd-cases")
           .children(scenarios.map(([key, label]) => button(h, "case:" + key, label, key === scenario))),
@@ -276,7 +275,10 @@ const Inspector = Html.component({
               [p.stage, p.facts],
               ["Available to actions", p.error ? "" : p.facts],
             ].map(([label, set]) =>
-              h.div.class("gd-stage").children(h.span(label), h.code(set ? "{ " + set + " }" : "Rejected")),
+              h.div
+                .class("gd-stage")
+                .attr("data-rejected", set ? undefined : "true")
+                .children(h.span(label), h.code(set ? "{ " + set + " }" : "Rejected")),
             ),
           ),
         ),

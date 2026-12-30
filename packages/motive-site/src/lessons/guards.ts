@@ -1,6 +1,9 @@
 import { fallbackLab, proofLab } from "../demos/guards/Labs.js"
 import type { DocBlock } from "../contracts.js"
-import { defineLesson, excerpt } from "./authoring.js"
+import { KeypadChart as unguarded } from "./charts/keypad01.js"
+import { KeypadChart as inline } from "./charts/keypad02.js"
+import { KeypadChart as named } from "./charts/keypad03.js"
+import { defineLesson, excerpt, type PublishedLesson } from "./authoring.js"
 import { sources } from "./sources/guards.js"
 
 function code(filename: string, code: string): Extract<DocBlock, { _tag: "Code" }> {
@@ -13,6 +16,7 @@ function rulesExcerpt(from: string, until: string): DocBlock {
 }
 
 const dualCode = code("dual-custody.ts", sources.dualCustody)
+const predicates = excerpt(full, "const matchesOverridePin", "const supervisorOverride")
 const overrideCode = code(
   "override.ts",
   `import { Guard, Query, State, States } from "@radiantops/motive"
@@ -20,7 +24,7 @@ import { Schema } from "effect"
 
 const EnterPin = Schema.TaggedStruct("EnterPin", { pin: Schema.String, clearance: Schema.Int })
 
-${excerpt(full, "const matchesOverridePin", "const supervisorOverride")}
+${predicates}
 class DoorAccess extends State.Compound<DoorAccess>()("DoorAccess", { overridePin: Schema.String }) {
   static states = States.make(() => [Operational, Lockout])
 }
@@ -52,9 +56,9 @@ export const activeBadgeMatches = Guard.and(Guard.active(Unlocked), matchesActiv
 const orCode = code(
   "operational.ts",
   `import { Guard, State, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
 
-export class Operational extends State.Compound<Operational>()("Operational") {
-  static states = States.make(() => [Locked, Unlocked])
+${excerpt(full, "export class Operational", "  static rules")}
 }
 class Locked extends State.Atomic<Locked>()("Locked") {}
 class Unlocked extends State.Atomic<Unlocked>()("Unlocked") {}
@@ -62,7 +66,7 @@ class Unlocked extends State.Atomic<Unlocked>()("Unlocked") {}
 export const isOperational = Guard.or(Guard.active(Unlocked), Guard.active(Locked))`,
 )
 
-export const guards = defineLesson({
+const { lesson } = defineLesson({
   id: "events-and-transitions/guards",
   title: "Guards",
   pageLayout: "reference",
@@ -111,6 +115,7 @@ export const guards = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
+          id: "beat-1",
           text: "A guard that returns `false` does not stop dispatch. Motive starts at each active leaf in document order and tries matching rules in written order until one passes. If all three rules on `Locked` decline, its parent `Operational` gets a turn.",
         },
         rulesExcerpt(
@@ -121,40 +126,11 @@ export const guards = defineLesson({
           _tag: "Paragraph",
           text: "Try `9911` with clearance 4. The override PIN matches neither the standard PIN nor the wrong-PIN checks. All three guards decline, and `Operational` unlocks the door with `.when(supervisorOverride)`.",
         },
-        { ...code("door-access.ts", full), foldLabel: "Full DoorAccess chart" },
         fallbackLab,
+        { ...code("door-access.ts", full), foldLabel: "Full DoorAccess chart" },
         {
           _tag: "Paragraph",
           text: "If no rule in the active hierarchy is enabled, the send returns `Refused`. No actions run, nothing commits, and the snapshot sequence (`seq`) stays unchanged.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Each row starts in `Locked` with zero failed attempts. Rule numbers start at zero.",
-        },
-        {
-          _tag: "Table",
-          headers: ["Input (`EnterPin`)", "Rules evaluated in order", "Result", "`seq` change"],
-          rows: [
-            ['`pin: "4821"`, `clearance: 2`', "`Locked#0` passes", "Enters `Unlocked` (`Handled`)", "`+1`"],
-            [
-              '`pin: "0000"`, `clearance: 2`',
-              "`Locked#0` false, `Locked#1` false, `Locked#2` passes",
-              "Updates `Locked.failedAttempts` (`Handled`)",
-              "`+1`",
-            ],
-            [
-              '`pin: "9911"`, `clearance: 4`',
-              "`Locked#0..2` false, then `Operational#0` passes",
-              "Enters `Unlocked` via override (`Handled`)",
-              "`+1`",
-            ],
-            [
-              '`pin: "4821"`, `clearance: 1`',
-              "`Locked#0..2` false, `Operational#0` false",
-              "`Refused` (stays `Locked`, `failedAttempts` untouched)",
-              "`0`",
-            ],
-          ],
         },
         {
           _tag: "Paragraph",
@@ -178,28 +154,23 @@ export const guards = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`.when(...)` accepts three predicate styles:",
+          id: "beat-2",
+          text: "Use an **inline callback** when the check needs only the source state, the event, or step metadata.",
         },
         {
-          _tag: "List",
-          items: [
-            {
-              lead: "Inline callback:",
-              detail:
-                "`({ state, event, meta }) => boolean`. Good for quick checks that only inspect the owning state's own fields, the incoming event, or step metadata (`instanceId`, `messageId`, `seq`, `receivedAt`). It cannot read ancestor or sibling states, and you cannot pass a raw callback into `Guard.and`, `Guard.or`, or `Guard.not`.",
-            },
-            {
-              lead: "Named `Query.gen` guard:",
-              detail:
-                "`Query.gen(function* () { ... })`. Reads any provably active state (`yield* DoorAccess`, `yield* Locked`), optional states (`yield* Query.option(Unlocked)`), and the triggering event (`yield* Query.event(EnterPin)`). Named queries work inside `Guard.and` / `Guard.or` / `Guard.not`, and an event-free boolean query can be shared directly with `DoorAccessChart.at(Locked).select(...)` so your UI and your transition rule evaluate the exact same check.",
-            },
-            {
-              lead: "Parameterized `Query.fn` guard:",
-              detail:
-                "`Query.fn(function* (minimum: number) { ... })`. Calling `hasClearance(4)` returns a `Query.Of<boolean, ...>`, which works in `.when(hasClearance(4))` and inside `Guard.and(matchesOverridePin, hasClearance(4))`. You can also write a contextual `Query.fn(function* ({ state, event }) { ... })` and pass it directly to `.when(fn)`.",
-            },
-          ],
-          ordered: true,
+          _tag: "Paragraph",
+          id: "beat-3",
+          text: "Use **Query.gen** to name a check that reads the event and a provably active state, such as the door that owns the override PIN.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Use **Query.fn** to give a check a parameter, then pass the resulting query to `.when(hasClearance(4))`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          code: `on(EnterPin).when(({ event }) => event.clearance >= 4)
+${predicates}`,
         },
         overrideCode,
         {
@@ -271,7 +242,7 @@ export const guards = defineLesson({
         },
         {
           _tag: "Subheading",
-          text: "`Guard.and`: left-to-right proofs and short-circuiting",
+          text: "Guard.and: left-to-right proofs and short-circuiting",
         },
         {
           _tag: "Paragraph",
@@ -288,7 +259,7 @@ export const guards = defineLesson({
         },
         {
           _tag: "Subheading",
-          text: "`Guard.or`: only shared proofs survive",
+          text: "Guard.or: only shared proofs survive",
         },
         {
           _tag: "Paragraph",
@@ -334,9 +305,11 @@ export const guards = defineLesson({
           _tag: "Paragraph",
           text: "Use `Guard.not(...)` for everything else: negating a boolean `Query`, negating `Guard.done(S)`, or negating a `Guard.and` / `Guard.or` group. Like `Guard.inactive`, `Guard.not(...)` grants no activation proof.",
         },
+        { _tag: "Subheading", id: "guard-proof-inspector", text: proofLab.title },
+        proofLab,
         {
           _tag: "Subheading",
-          text: "`Guard.done(S)`: completion plus presence",
+          text: "Guard.done(S): completion plus presence",
         },
         {
           _tag: "Paragraph",
@@ -443,8 +416,39 @@ export const guards = defineLesson({
             ],
           ],
         },
-        proofLab,
       ],
     },
   ],
 })
+
+// Keep the three published Keypad programs runnable independently of the reference page.
+const keypad = { lessonId: lesson.id, filename: "keypad.ts", mode: "browser" } as const
+export const guards: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      ...keypad,
+      id: "keypad-01",
+      title: "Guards · An unguarded rule accepts any string",
+      summary: "Send EnterCode with any string and watch the door unlock.",
+      chart: unguarded,
+      sourceCode: sources.keypad01,
+    },
+    {
+      ...keypad,
+      id: "keypad-02",
+      title: "Guards · Add an inline guard",
+      summary: "Try a wrong code, then send 1234 to pass the inline guard.",
+      chart: inline,
+      sourceCode: sources.keypad02,
+    },
+    {
+      ...keypad,
+      id: "keypad-03",
+      title: "Guards · Compare against state data in a named query",
+      summary: "Send EnterCode with 1234 and follow the query that reads Keypad.accessCode.",
+      chart: named,
+      sourceCode: sources.keypad03,
+    },
+  ],
+}
