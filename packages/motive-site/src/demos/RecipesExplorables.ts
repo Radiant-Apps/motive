@@ -163,6 +163,7 @@ const styles = `
   .ms-prose > section + section { border-block-start: 1px solid var(--ms-hairline); padding-block-start: 26px; }
   .ms-prose :is(figure,.ms-source-fold) { max-inline-size: none; }
   .ms-prose h2 { max-inline-size: 42ch; }
+  .ms-prose :is(p,li) a { padding-block: 3px; }
   .ms-prose :is(a,.ms-inline-code) { overflow-wrap: normal; }
   .ms-prose .ms-inline-code { box-decoration-break: slice; }
   .ms-table-scroll table { table-layout: fixed; font-size: 15px; }
@@ -171,7 +172,7 @@ const styles = `
   .ms-table-scroll th:is(:first-child,:last-child) { width: 27%; }
   .ms-table-scroll td:first-child { text-wrap: balance; }
   #jobs td:last-child { display: flex; flex-wrap: wrap; gap: 8px 12px; border: 0; }
-  #jobs td:last-child a { white-space: nowrap; padding-block: 1px; }
+  #jobs td:last-child a { white-space: nowrap; padding-block: 3px; }
   @container recipes (width >= 780px) {
     #jobs tbody tr { border-block-end: 1px solid var(--ms-hairline); }
   }
