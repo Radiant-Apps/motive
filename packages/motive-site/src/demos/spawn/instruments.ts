@@ -59,7 +59,14 @@ function card(
       frame
         ? [
             h.div.class("sp-state").children(frame.configuration.at(-1)),
-            h.div.class("sp-id").children(frame.instanceId),
+            h.div
+              .class("sp-id")
+              .attr("title", frame.instanceId)
+              .children(
+                parent
+                  ? frame.instanceId
+                  : `${frame.instanceId.slice(0, 14)}…${frame.instanceId.slice(-7)}`,
+              ),
             details(h, frame, parent),
           ]
         : h.div.class("sp-empty").children(parent ? "Not started" : "Not spawned yet"),
@@ -86,7 +93,7 @@ function decision(h: UI, child: Frame) {
 
 function gate(h: UI, lab: Lab) {
   if (!lab.parent) return button(h, "Start", 'Start Onboarding ("app-42")')
-  if (lab.child) return
+  if (lab.child) return h.span.class("sp-complete").children("IdentityCheck spawned")
   if (lab.registered) return button(h, "Retry", "Retry BeginVerification")
   return lab.receipt && "_tag" in lab.receipt && lab.receipt._tag === "ChartNotRegistered"
     ? button(h, "Register", "Register IdentityCheckChart")
@@ -100,12 +107,11 @@ function receiptText({ receipt, child, parent, registered }: Lab, mode: Mode) {
     if (receipt._tag === "InstanceEnded") return `${receipt._tag} { status: "${receipt.status}" }`
   }
   if (mode === "registration") {
-    if (!receipt) return registered ? "IdentityCheckChart.register()" : "OnboardingChart.toLayer()"
-    return (
-      ("_tag" in receipt ? "SendResult" : "StartAck") +
-      " " +
-      JSON.stringify(receipt, null, 1).replace(/\s+/gu, " ")
-    )
+    if (!receipt) return registered ? "IdentityCheckChart.register(bindings)" : "OnboardingChart.toLayer()"
+    if (!("_tag" in receipt)) return `Onboarding.start → ${receipt.outcome} (#${receipt.position.seq})`
+    return receipt._tag === "Handled"
+      ? `BeginVerification → Handled (#${receipt.position.seq})`
+      : `BeginVerification → ${receipt.outcome}`
   }
   if (!child) return `Onboarding.start → ${receipt && "outcome" in receipt ? receipt.outcome : ""}`
   if (child._tag === "Cancelled") return "WithdrawApplication → Cancel → " + child._tag
@@ -117,7 +123,7 @@ function receiptText({ receipt, child, parent, registered }: Lab, mode: Mode) {
 }
 
 function draw(h: UI, lab: Lab, mode: Mode) {
-  const { parent, child, activity, timeline, submitted } = lab
+  const { parent, child, activity, timeline, submitted, receipt } = lab
   const slot = parent?.children[0]
   const live = mode === "lifecycle"
   return h.div.children(
@@ -155,7 +161,10 @@ function draw(h: UI, lab: Lab, mode: Mode) {
       ),
     h.div
       .class("sp-receipt")
-      .attr("role", "status")
+      .attrs({
+        role: "status",
+        "data-tone": receipt && "_tag" in receipt && receipt._tag !== "Handled" ? "error" : undefined,
+      })
       .children(
         h.span
           .class("ms-sr-only")
@@ -195,7 +204,7 @@ function instrument(mode: Mode, title: string, outcome: string): Explorable {
 export const lifecycle = instrument(
   "lifecycle",
   "Onboarding + Verification",
-  "Exiting `Verifying` while `IdentityCheck` is still `Running` triggers **inside-out cancellation**.",
+  "Exiting `Verifying` while `IdentityCheck` is still `Running` triggers **cascading cancellation**.",
 )
 export const registration = instrument(
   "registration",

@@ -120,7 +120,7 @@ export const openLab = Effect.fnUntraced(function* (mode: Mode) {
     const activity = !child
       ? undefined
       : (yield* Deferred.isDone(interrupted))
-        ? "Interrupted by parent exit"
+        ? "Interrupted"
         : (yield* Deferred.isDone(report))
           ? "Completed"
           : child.activities[0]?.status

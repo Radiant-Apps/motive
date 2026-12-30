@@ -7895,12 +7895,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async childChartsAndSpawn({ ui, chrome }) {
     const live = '[data-explorable="spawn-lifecycle"]'
     const gate = '[data-explorable="spawn-registration"]'
+    const readings = []
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
     ] as const) {
-      for (const theme of ["dark", "light"] as const) {
-        await ui.viewport(width, height, theme)
+      for (const theme of ["dark", "light", "forced"] as const) {
+        const forced = theme === "forced"
+        await ui.viewport(width, height, forced ? "light" : theme)
+        if (forced)
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
         await chrome.navigate("/docs/child-charts/child-charts-and-spawn")
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         const prefix = "spawn-" + width + "-" + theme
@@ -7934,6 +7943,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await ready(live, "Submitted")
         await ready(gate, "Start Onboarding")
+        assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), forced)
+        const tableBottom = await ui.evaluate(
+          get("#when-to-spawn table") + ".getBoundingClientRect().bottom",
+        )
+        if (width === 1440) assert.ok(tableBottom <= height, String(tableBottom))
         await capture("default")
         const full = await ui.evaluate("document.documentElement.scrollHeight")
         await ui.capture(prefix + "-full", width, full, screenshots, {
@@ -7944,11 +7958,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           scale: 1,
         })
         await capture("lifecycle", live)
+        const checkIdentity = async (lab: string) => {
+          const id = lab + " [data-role=Child] .sp-id"
+          const fullId = await ui.evaluate(get(id) + ".title")
+          assert.match(fullId, /^child-[a-f0-9]{64}$/u)
+          assert.equal(await read(ui, id), fullId.slice(0, 14) + "…" + fullId.slice(-7))
+        }
+        const errorContrast = async (lab: string) => {
+          const selector = lab + ' .sp-receipt[data-tone="error"]'
+          assert.ok(await ui.evaluate("!!" + get(selector)))
+          return (await activeAudit(ui, lab)).textContrast
+        }
         const begin = async () => {
           await click(live, "Begin", "Sanctions: Clear")
+          await checkIdentity(live)
           assert.match(
             await read(ui, live),
-            /#2 · RunningVerifying.*#1 · RunningScreeningchild-[a-f0-9]{64}.*RunSanctionsCheckRunning/su,
+            /#2 · RunningVerifying.*#1 · RunningScreeningchild-.*RunSanctionsCheckRunning/su,
           )
         }
         await begin()
@@ -7962,7 +7988,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await read(ui, live),
             /#2 · RunningVerifying.*#2 · RunningAwaitingOfficerReview.*chk-app-42/su,
           )
-          if (decision === "Approve") await capture("flagged", live)
+          if (decision === "Approve") {
+            const buttons = await ui.evaluate(
+              `[...${get(live)}.querySelectorAll('[data-role=Child] button')].map(b => {
+                const label = document.createRange()
+                label.selectNodeContents(b)
+                return [b.offsetTop, label.getClientRects().length]
+              })`,
+            )
+            assert.equal(buttons[0][0] === buttons[1][0], width === 1440)
+            assert.deepEqual(
+              buttons.map(([, lines]: number[]) => lines),
+              [1, 1],
+            )
+            await capture("flagged", live)
+          }
           await click(live, decision, decision === "Approve" ? "Verification.Done" : "Verification.Error")
           assert.match(
             await read(ui, live),
@@ -7971,32 +8011,47 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await click(live, "Reset", "Submitted")
         await begin()
-        await click(live, "Withdraw", "Interrupted by parent exit")
+        await click(live, "Withdraw", "Interrupted")
         await click(live, "Late", 'InstanceEnded { status: "cancelled" }')
         assert.match(await read(ui, live), /#3 · RunningWithdrawn.*Retired.*#2 · Cancelled/su)
         await capture("cancelled", live)
+        const cancelled = await errorContrast(live)
+        const layout = () =>
+          ui.evaluate(
+            `(() => {
+              const lab = ${get(gate)}
+              const { top, height } = lab.getBoundingClientRect()
+              const cards = [...lab.querySelectorAll(".sp-card")].map(c => c.getBoundingClientRect().top - top)
+              return { height, cards }
+            })()`,
+          )
+        const initial = await layout()
         await capture("registration", gate)
         await click(gate, "Start", "Started")
+        assert.deepEqual(await layout(), initial)
         await click(gate, "Begin", 'ChartNotRegistered { chartName: "IdentityCheck" }')
         assert.match(await read(ui, gate), /#1 · RunningSubmitted.*Timeline length1.*Not spawned yet/su)
+        assert.deepEqual(await layout(), initial)
+        const missing = await errorContrast(gate)
+        readings.push({ prefix, tableBottom, initial, cancelled, missing })
         await capture("missing", gate)
         await click(gate, "Register", "Retry BeginVerification")
-        await click(gate, "Retry", "Handled")
+        assert.match(await read(ui, gate), /IdentityCheckChart\.register\(bindings\)/u)
+        assert.deepEqual(await layout(), initial)
+        await capture("registered", gate)
+        await click(gate, "Retry", "BeginVerification → Handled (#2)")
+        await checkIdentity(gate)
+        assert.deepEqual(await layout(), initial)
         assert.match(
           await read(ui, gate),
-          /Onboarding, IdentityCheck.*#2 · RunningVerifying.*Timeline length2.*#1 · RunningScreeningchild-[a-f0-9]{64}/su,
+          /Onboarding, IdentityCheck.*#2 · RunningVerifying.*Timeline length2.*#1 · RunningScreeningchild-/su,
         )
         await capture("retry", gate)
         await click(gate, "Reset", "Start Onboarding")
         assert.match(await read(ui, gate), /Not started.*Timeline length0/su)
         assert.match(await read(ui, live), /InstanceEnded/u)
 
-        await ui.send("Emulation.setEmulatedMedia", {
-          features: [
-            { name: "forced-colors", value: "active" },
-            { name: "prefers-reduced-motion", value: "reduce" },
-          ],
-        })
+        if (!forced) continue
         await click(live, "Reset", "Submitted")
         await ui.evaluate(get(live + " [data-command=Begin]") + ".focus()")
         await ui.key("Enter")
@@ -8011,7 +8066,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
       }
     }
-    return { exceptions: chrome.exceptions }
+    return { readings, exceptions: chrome.exceptions }
   },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'

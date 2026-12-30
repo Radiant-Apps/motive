@@ -100,7 +100,7 @@ it.each([true, false])("cancels without delivering an outcome, screening complet
   expect(withdrawn.parent?.configuration).toContain("Withdrawn")
   expect(withdrawn.parent?.children).toHaveLength(0)
   expect(withdrawn.child?._tag).toBe("Cancelled")
-  expect(withdrawn.activity).toBe(review ? "Completed" : "Interrupted by parent exit")
+  expect(withdrawn.activity).toBe(review ? "Completed" : "Interrupted")
   expect(late.receipt).toMatchObject({
     _tag: "InstanceEnded",
     status: "cancelled",

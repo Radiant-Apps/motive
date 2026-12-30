@@ -70,7 +70,7 @@ export const childChartsAndSpawn = defineLesson({
   examplePrefix: "child-charts-and-spawn",
   deck: "Spawn a child state machine with `spawn()` when a sub-workflow needs its own durable instance, mailbox, timeline, and lifecycle tied to the parent state that mounts it.",
   summary:
-    "Choose between `invoke()`, `Component`, and `spawn()`, trace a real parent and child state machine with an Activity running inside the child, and see how registration, root-only `start()`, outcomes, and inside-out cancellation work at runtime.",
+    "Choose between `invoke()`, `Component`, and `spawn()`, trace a real parent and child state machine with an Activity running inside the child, and see how registration, root-only `start()`, outcomes, and cascading cancellation work at runtime.",
   keywords: [
     "Onboarding",
     "ownership",
@@ -78,7 +78,7 @@ export const childChartsAndSpawn = defineLesson({
     "IdentityCheck",
     "RunSanctionsCheck",
     "child mailbox",
-    "inside-out cancellation",
+    "cascading cancellation",
   ],
   symbols: [
     "invoke",
@@ -125,25 +125,13 @@ export const childChartsAndSpawn = defineLesson({
           code: excerpt(onboarding, "    spawn(", "    on(Verification.Error").replace(/^    /gmu, ""),
         },
         {
-          _tag: "Paragraph",
-          text: "Use `invoke()` with an Activity when the work is a single effectful run: an HTTP request, a database query, a PDF render, or a payment call. The parent state sees that the Activity is running and later handles its `Done`, `Error`, or `Defect` outcome. Anything that happens inside the Activity handler is opaque to the engine. It has no intermediate states, no durable checkpoints between lines of code, and no mailbox that external callers can send commands to.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Use a `Component` when you want to reuse a state subtree inside one state machine instance. A Component compiles directly into the host's state tree. Both placements share the host's single mailbox, the host's sequence numbers, and the host's atomic macrosteps. Pick a Component when two subtrees need to move together in one commit or share a parent's history bookmark, like Legal and Editorial reviews running in parallel on the same publishing desk.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Use `spawn()` when the sub-workflow genuinely deserves to be its own state machine instance. A spawned child gets its own durable identity (`child-...`), its own mailbox, its own sequence numbers (`seq`), its own timeline, and its own Activities, timers, and states. External callers can inspect it or send commands straight to its mailbox without advancing the parent's sequence number, while the parent state still owns its lifetime: entering that parent state spawns the child, and leaving that parent state cancels it.",
-        },
-        {
           _tag: "Table",
           headers: ["Mechanism", "Instance & mailbox", "Commits", "Best fit"],
           rows: [
             [
               "`invoke(Activity)`",
               "Runs outside the state tree; no mailbox",
-              "Parent commits arming and final outcome only",
+              "Parent commits arming, any explicit Activity sends/emits, and the final outcome",
               "One effectful call (API request, query, file upload)",
             ],
             [
@@ -160,6 +148,10 @@ export const childChartsAndSpawn = defineLesson({
             ],
           ],
         },
+        {
+          _tag: "Paragraph",
+          text: "Pick the narrowest boundary that matches the work. An Activity handler runs outside the state tree with no intermediate states or external mailbox, though it can still send progress events back to its parent. A Component folds directly into the host's state tree so placements share one mailbox, one macrostep, and one history bookmark. Use `spawn()` when a sub-workflow needs its own durable identity (`child-...`), mailbox, sequence numbers, and timeline while letting the mounting parent state own when it starts and when it cancels.",
+        },
       ],
     },
     {
@@ -172,7 +164,7 @@ export const childChartsAndSpawn = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "That is a textbook `spawn()` boundary. The sanctions Activity and the manual review states belong inside `IdentityCheck`, not stuffed into `Onboarding`. `Onboarding` only needs to know that verification is running, let the applicant withdraw if they give up, and react when verification finishes.",
+          text: "The sanctions Activity and the manual review states belong inside `IdentityCheck`, not stuffed into `Onboarding`. `Onboarding` only needs to know that verification is running, let the applicant withdraw if they give up, and react when verification finishes.",
         },
         {
           _tag: "Paragraph",
@@ -291,13 +283,13 @@ export const IdentityCheckChart = Statechart.make(IdentityCheck, {
         },
         {
           _tag: "Paragraph",
-          text: 'Notice what `.as("Verification")` changes and what it leaves alone. It gives the mount its own occurrence name (`"Verification"`) and its own outcome channels (`Verification.Done`, `Verification.Error`, `Verification.Defect`), plus `.events` and `.emits` for parent-child messaging. It still runs against the single `IdentityCheckChart` registration at runtime. Two quick naming rules apply: the alias cannot be empty, cannot contain dots, and cannot reuse the chart\'s own base name (`IdentityCheckChart.as("IdentityCheck")` fails with `InvalidOccurrenceName` at compile time and `OccurrenceNameReserved` at runtime). Also, activities and children share one occurrence namespace per state, and a single occurrence object can only be mounted once in a scope (`OccurrenceMountsAtMostOnce`).',
+          text: 'Notice what `.as("Verification")` changes and what it leaves alone. It gives the mount its own occurrence name (`"Verification"`), outcome channels (`Verification.Done`, `Verification.Error`, `Verification.Defect`), and `.events` / `.emits` addresses, while still running against the single `IdentityCheckChart` registration. The alias must be nonempty, dot-free, and distinct from the chart\'s own base name; activities and children share one occurrence namespace per state, and each occurrence object mounts at most once in a scope.',
         },
       ],
     },
     {
       id: "outcomes-and-cancellation",
-      heading: "Outcomes, settling, and inside-out cancellation",
+      heading: "Outcomes, settling, and cascading cancellation",
       blocks: [
         lifecycle,
         {
@@ -347,7 +339,7 @@ export const IdentityCheckChart = Statechart.make(IdentityCheck, {
         },
         {
           _tag: "Paragraph",
-          text: 'Exiting `Verifying` while `IdentityCheck` is still `Running` triggers **inside-out cancellation**. When the applicant sends `WithdrawApplication` while `RunSanctionsCheck` is in flight or while an officer has not acted on `AwaitingOfficerReview` yet, `Onboarding` transitions to `Withdrawn` and the engine sends `Cancel` down the child tree. Any running Activities inside `IdentityCheck` are interrupted, any grandchildren cancel first, `IdentityCheck` runs its exit actions, and the child commits terminal status `Cancelled` (which Motive keeps distinct from an external root `Interrupted`). Cancellation does not fire `Verification.Done`, `Verification.Error`, or `Verification.Defect` on `Onboarding`, and any later direct send to the retired child handle fails with `InstanceEnded` (`status: "cancelled"`).',
+          text: 'Exiting `Verifying` while `IdentityCheck` is still `Running` triggers **cascading cancellation**. When the applicant sends `WithdrawApplication` while `RunSanctionsCheck` is in flight or while an officer has not acted on `AwaitingOfficerReview` yet, `Onboarding` transitions to `Withdrawn` and the engine delivers `Cancel` to the child. Inside `IdentityCheck`, active states run their exit actions inside-out, running Activities are interrupted, `IdentityCheck` commits terminal status `Cancelled` (distinct from an external root `Interrupted`), and any grandchildren owned by `IdentityCheck` are cancelled in turn. Cancellation does not fire `Verification.Done`, `Verification.Error`, or `Verification.Defect` on `Onboarding`, and any later direct send to the retired child handle fails with `InstanceEnded` (`status: "cancelled"`).',
         },
       ],
     },
@@ -415,10 +407,11 @@ export const program = Effect.gen(function* () {
 
   return yield* onboarding.awaitTerminal
 }).pipe(Effect.provide(live), Effect.scoped)`,
+          foldLabel: "Layer.mergeAll + root start",
         },
         {
           _tag: "Paragraph",
-          text: "Notice four runtime guarantees in that snippet:",
+          text: "Four runtime guarantees apply when wiring children:",
         },
         {
           _tag: "List",
@@ -437,7 +430,7 @@ export const program = Effect.gen(function* () {
             {
               lead: "Registration order does not matter, as long as the child is registered before a step tries to spawn it.",
               detail:
-                'Both `StatechartEngine.layerMemory` and Cluster check immediate child registration before committing a step that arms a child. In our `Onboarding` machine, `Submitted` does not spawn anything, so you can call `onboarding.start(...)` before `IdentityCheckChart` is registered. The moment you send `BeginVerification`, the engine fails the step with `ChartNotRegistered` (`chartName: "IdentityCheck"`) before committing. `Onboarding` stays in `Submitted` at `#1` with an unchanged timeline. Register `IdentityCheckChart` (via `toLayer()` at boot or `yield* IdentityCheckChart.register(...)` dynamically) and retry `BeginVerification`, and the step commits and spawns the child cleanly. If your parent\'s initial state spawns a child immediately, then `start()` itself fails with `ChartNotRegistered` and leaves the root unborn until the child chart is registered.',
+                "Both `StatechartEngine.layerMemory` and Cluster check immediate child registration before committing a step that arms a child. If `IdentityCheckChart` is not registered yet, `BeginVerification` fails with `ChartNotRegistered` before committing, leaving `Onboarding` in `Submitted` at `#1` with an unchanged timeline; register it and retry to proceed. If a parent's initial state spawns a child immediately, `start()` fails with `ChartNotRegistered` the same way.",
             },
             {
               lead: "Each spawn is a fresh incarnation.",

@@ -2,16 +2,11 @@ export const styles = `
 @layer site-components {
   @scope ([data-lesson="child-charts/child-charts-and-spawn"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
     .ms-lesson-article { --ms-measure: 64ch; }
-    .ms-lesson-prose .ms-prose > section > :is(.ms-table-scroll, .ms-source-fold, .sp-instrument) { max-inline-size: 58rem; }
-    #when-to-spawn { container: choice / inline-size; }
+    .ms-lesson-prose .ms-prose > section > :is(.ms-source-fold, .sp-instrument) { max-inline-size: 68rem; }
     #when-to-spawn td:first-child code { white-space: nowrap; }
     #when-to-spawn figure { max-inline-size: 64ch; }
-    @container choice (width >= 64rem) {
-      #when-to-spawn figure {
-        float: inline-end; width: 43%; margin: 0 0 16px 3%;
-      }
-      #when-to-spawn p:not(:first-of-type) { max-inline-size: min(54%,64ch); }
-      #when-to-spawn .ms-table-scroll { clear: both; }
+    @media (width < 560px) {
+      #when-to-spawn tbody tr + tr { border-block-start: 2px solid color-mix(in srgb, var(--ms-border), var(--ms-ink-muted) 25%); }
     }
     .ms-source-fold summary { flex-wrap: wrap; min-block-size: 44px; }
     .ms-lesson-prose .ms-inline-code { overflow-wrap: anywhere; }
@@ -29,6 +24,13 @@ export const styles = `
     .sp-heading h3 { font-size: 18px; margin: 0; }
     .sp-gate { padding: 0 var(--pad) var(--pad); }
     .sp-gate .sp-fact { justify-content: start; }
+    .sp-gate > :is(button, .sp-complete) { inline-size: 16em; }
+    .sp-gate + .sp-grid .sp-card { min-block-size: 13em; }
+    .sp-gate + .sp-grid .sp-empty + .sp-fact { margin-block-start: auto; }
+    .sp-complete {
+      display: grid; place-items: center; min-block-size: 38px; padding-inline: 12px;
+      color: var(--ms-ok); border: 1px solid var(--ms-border); border-radius: 6px;
+    }
     .sp-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding-inline: var(--pad); }
     .sp-card {
       display: flex; flex-direction: column; gap: 8px; padding: var(--pad);
@@ -42,10 +44,12 @@ export const styles = `
     [data-status="Done"] .sp-badge { color: var(--ms-ok); }
     :is([data-status="Error"], [data-status="Cancelled"]) .sp-badge { color: var(--ms-error); }
     .sp-state { font-size: clamp(16px, 2.4cqi, 20px); font-weight: 560; }
-    .sp-id { font-size: 12px; word-break: break-all; }
-    .sp-empty { margin-block: auto; padding-block: 16px; text-align: center; }
+    .sp-id { font-size: 12px; white-space: nowrap; }
+    .sp-empty { padding-block: 26px; text-align: center; }
     .sp-fact { align-items: baseline; gap: 2px 8px; }
     .sp-fact strong { font-size: 12px; }
+    .sp-card .sp-fact { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+    .sp-card .sp-fact strong { text-align: end; text-wrap: balance; }
     .sp-slot summary { color: var(--ms-ink-muted); font-size: 13px; padding-block: 2px; }
     .sp-slot summary strong { float: inline-end; color: var(--ms-ink); font: 580 12px/1.6 var(--ms-mono); }
     .sp-slot code { display: block; margin-block-start: 4px; font-size: 12px; }
@@ -55,23 +59,29 @@ export const styles = `
       scroll-margin-block-start: calc(var(--ms-header) + 12px);
       border: 1px solid var(--ms-ink-muted); background: var(--ms-surface-raised);
     }
-    .sp-actions button { flex: 1 1 auto; }
+    .sp-actions button { flex: 1 1 auto; padding-inline: 6px; }
     .sp-instrument :is(.sp-gate button, [data-command="Begin"]) {
       background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
     }
     .sp-instrument button:hover { text-decoration: underline; text-underline-offset: 3px; }
     .sp-instrument button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
     .sp-receipt, .sp-opening { padding: var(--pad); font-size: 13px; }
+    .sp-receipt[data-tone="error"] { color: var(--ms-error); font-weight: 600; }
     @container spawn (width < 660px) {
       .sp-grid { grid-template-columns: minmax(0,1fr); gap: 8px; }
       .sp-row, .sp-fact { font-size: 12px; }
       .sp-card { gap: 5px; }
       .sp-heading h3 { font-size: 16px; }
-      .sp-empty { padding-block: 6px; }
-      .sp-actions button { flex: 1 1 0; padding-inline: 5px; }
-      .sp-gate button { inline-size: 100%; }
+      .sp-empty { padding-block: 18px; }
+      .sp-gate + .sp-grid .sp-card { min-block-size: 10.25em; }
+      .sp-actions button { flex-basis: 100%; }
+      .sp-gate > :is(button, .sp-complete) { inline-size: 100%; }
+    }
+    @container spawn (width < 420px) {
+      .sp-gate ~ .sp-receipt { min-block-size: calc(2lh + 2 * var(--pad)); align-content: center; }
     }
     @media (forced-colors: active) {
+      .sp-badge { color: CanvasText; }
       .sp-instrument button { border-color: ButtonText; }
       .sp-instrument button:focus-visible { outline-color: Highlight; }
     }
