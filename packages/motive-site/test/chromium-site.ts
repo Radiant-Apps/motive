@@ -8314,6 +8314,148 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async descendants({ ui, chrome }) {
+    const compare = '[data-explorable="editor-comparison"]'
+    const priority = '[data-explorable="editor-priority"]'
+    const button = (lab: string, command: string) => lab + ' [data-command="' + command + '"]'
+    const read = (lab: string, selector: string) =>
+      ui.evaluate(all(lab + " " + selector) + ".map(el => el.textContent)")
+    const row = (lab: string, name: string) => read(lab, '[data-field="' + name + '"] td')
+    const refs = (lab: string) => ui.evaluate(all(lab + " .ed-ref") + ".map(el => el.title)")
+    const select = (lab: string) => ui.click(button(lab, "SelectProfile"))
+    const reset = (lab: string) => ui.click(button(lab, "Reset"))
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 640],
+    ] as const) {
+      for (const theme of width === 320 ? ["forced"] : ["dark", "light"]) {
+        const name = "descendants-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/events-and-transitions/internal-descendant-transitions")
+        await ui.wait(get(button(priority, "Reset")) + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        const check = async () => {
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ed-lab, .ed-lab td, .ed-lab th") +
+                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent)",
+            ),
+            [],
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-prose :is(p,li) a, .ed-lab button, .ms-source-fold summary") +
+                ".filter(el=>el.offsetWidth<24 || el.offsetHeight<24).map(el=>el.textContent)",
+            ),
+            [],
+            name,
+          )
+        }
+        const shot = async (lab: string, state: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          await check()
+          if (width >= 390) {
+            const region = await ui.rect(lab)
+            const header = await ui.rect(".ms-header")
+            assert(region.top >= header.bottom && region.bottom <= height, name + "-" + state)
+          }
+          await ui.capture(name + "-" + state, width, height)
+        }
+        await check()
+        assert.equal(await ui.evaluate(all(".ed-lab [role=status]") + ".length"), 2)
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await ui.click(".ms-source-fold summary")
+        await check()
+        const expanded = await ui.evaluate("document.documentElement.scrollHeight")
+        assert(expanded > full)
+        await ui.capture(name + "-source", width, expanded, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: expanded,
+          scale: 1,
+        })
+        await ui.click(".ms-source-fold summary")
+        const saved = await refs(compare)
+        assert.equal(saved.length, 6)
+        assert.deepEqual(await row(compare, "Workspace.draft"), Array(3).fill('"Q3 budget"'))
+        await shot(compare, "default")
+        await select(compare)
+        assert.deepEqual(await row(compare, "Winning rule owner"), ["Overview", "Workspace", "Workspace"])
+        assert.deepEqual(await row(compare, "Retained domain"), ["Workspace", "Workspace", "Editor"])
+        assert.deepEqual(await row(compare, "Exited"), ["Overview", "Overview", "Overview → Workspace"])
+        assert.deepEqual(await row(compare, "Entered"), ["Profile", "Profile", "Workspace → Profile"])
+        assert.deepEqual(await row(compare, "Workspace.draft"), ['"Q3 budget"', '"Q3 budget"', '""'])
+        assert.deepEqual(await row(compare, "Editor.entries"), ["1", "1", "2"])
+        const first = await refs(compare)
+        await shot(compare, "first")
+        await select(compare)
+        assert.deepEqual(await read(compare, "[data-outcome]"), ["Refused", "Handled", "Handled"])
+        assert.deepEqual(await read(compare, ".ed-result code"), ["3 → 3", "3 → 4", "3 → 4"])
+        assert.deepEqual(await row(compare, "Exited"), ["none", "Profile", "Profile → Workspace"])
+        assert.deepEqual(await row(compare, "Editor.entries"), ["1", "1", "3"])
+        const second = await refs(compare)
+        for (const i of [0, 1, 3, 4]) assert.equal(second[i], saved[i])
+        for (const i of [2, 5]) assert.equal(new Set([saved[i], first[i], second[i]]).size, 3)
+        await shot(compare, "second")
+        await reset(compare)
+        assert.deepEqual(await refs(compare), saved)
+        assert.deepEqual(await row(compare, "Editor.entries"), ["1", "1", "1"])
+        const lock = button(priority, "ToggleLock")
+        const original = await refs(priority)
+        await shot(priority, "priority")
+        await select(priority)
+        assert.deepEqual(await row(priority, "Winning rule owner"), ["Overview"])
+        assert.deepEqual(await row(priority, "Retained domain"), ["Workspace"])
+        assert.deepEqual(await refs(priority), original)
+        assert.equal(await ui.evaluate(get(lock) + ".disabled"), true)
+        await shot(priority, "unlocked")
+        await reset(priority)
+        await ui.click(lock)
+        assert.equal(await ui.evaluate(get(lock) + '.getAttribute("aria-pressed")'), "true")
+        await select(priority)
+        assert.deepEqual(await row(priority, "Winning rule owner"), ["Workspace"])
+        assert.deepEqual(await row(priority, "Retained domain"), ["Editor"])
+        assert.deepEqual(await row(priority, "Workspace.draft"), ['""'])
+        assert.deepEqual(await row(priority, "Editor.entries"), ["2"])
+        const replaced = await refs(priority)
+        for (const i of [0, 1]) assert.notEqual(replaced[i], original[i])
+        await shot(priority, "locked")
+        await select(priority)
+        assert.deepEqual(await row(priority, "Editor.entries"), ["3"])
+        await reset(priority)
+        assert.deepEqual(await refs(priority), original)
+        await check()
+      }
+    }
+    return { exceptions: chrome.exceptions }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

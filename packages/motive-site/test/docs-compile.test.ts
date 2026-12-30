@@ -518,6 +518,8 @@ export const modal = Sandbox.modal({
 
   it("compiles every lesson program, Playground example and source exhibit and rejects illegal reads and missing auth", () => {
     const { dir, write, files, compile, ui } = consumer()
+    const editor = files.get("editor-workspace.ts")!
+    expect(editor).toContain("on(ResetWorkspace, Profile).reenter()")
     const validAuth = `import * as Motive from "@radiantops/motive-alchemy"
 import { DeskSurface } from "./desk-surface.ts"
 import { requireMember } from "./policy.ts"
@@ -730,13 +732,42 @@ Statechart.make(Interlocking)`,
         'Port.make("Bad", { of: Port.emit({}) })',
       ].join("\n"),
     )
+    const witnesses = [
+      ["Workspace", "on(SaveDraft).reenter()", /ReentryNeedsTarget/u],
+      ["Overview", "on(SelectProfile, Profile).reenter()", /ReentryMustTargetSourceOrDescendant/u],
+      [
+        "Workspace",
+        'on(ResetWorkspace, Profile).reenter().update(Workspace, () => ({ draft: "" }))',
+        /UpdateTargetMustRemainActive/u,
+      ],
+      [
+        "Workspace",
+        'on(ResetWorkspace, Profile).update(Workspace, () => ({ draft: "" })).reenter()',
+        /UpdateTargetMustRemainActive/u,
+      ],
+      ["Workspace", "on(ResetWorkspace, Profile).reenter().reenter()", /ReenterOnce/u],
+      ["Profile", "on(SelectProfile, Profile, () => ({}))", /TransitionPropsTargetMustBeEntered/u],
+    ] as const
+    const invalidEditor =
+      editor + "\n" + witnesses.map(([owner, rule]) => `rules(${owner}, ({ on }) => [${rule}])`).join("\n")
+    write("editor-workspace.ts", invalidEditor)
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
     for (const [file, source, needle, pattern] of atomicFailures) {
       const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(17 + atomicFailures.length)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(
+      17 + atomicFailures.length + witnesses.length,
+    )
+    for (const [index, [, , diagnostic]] of witnesses.entries()) {
+      expectFailure(
+        invalid.diagnostics,
+        "editor-workspace.ts",
+        editor.split("\n").length + index + 1,
+        diagnostic,
+      )
+    }
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(

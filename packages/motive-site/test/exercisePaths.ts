@@ -40,7 +40,6 @@ export const proofs: Record<string, readonly string[]> = {
   "event-schemas": ["trim", "number"],
   "targetless-on": ["StartStream", "Heartbeat", "Heartbeat"],
   always: ["Begin"],
-  "internal-descendant-transitions": ["SaveDraft", "SelectProfile", "SelectProfile"],
   reenter: ["SaveDraft", "SelectProfile"],
   exit: ["EnterGallery", "WriteNote", "StepOutside"],
   update: ["reverse"],
