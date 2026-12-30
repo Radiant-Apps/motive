@@ -22,9 +22,8 @@ function field(h: UI, name: string, value: string) {
   return h.div.children(h.dt(name), h.dd(h.code(breakLongIdentifier(h, value))))
 }
 
-const composerTitle = "Compose a Cause and trace the channel decision"
+const composerTitle = "Choose a case to trace ReviewOrder"
 const Choice = Schema.Literals(["fail", "die", "mixed", "reverse", "interrupt", "cancel"])
-// Keep the incident ID tied to a delivery across unrelated view updates.
 class ReviewRun extends Schema.Class<ReviewRun, { readonly brand: unique symbol }>("ReviewRun")({
   choice: Choice,
 }) {
@@ -100,7 +99,6 @@ const Composer = Html.component({
                 .children(
                   h.strong("Incident.Record"),
                   h.dl(
-                    field(h, "incidentId", incident.incidentId),
                     field(h, "origin", incident.origin),
                     field(
                       h,
@@ -169,7 +167,7 @@ const Codec = Html.component({
             h.div
               .class("cd-schema")
               .children(
-                h.code(breakLongIdentifier(h, schemas[state])),
+                h.code(schemas[state]),
                 h.strong("Decoded Fail ", h.code("_tag: " + (decodedTag ?? "absent"))),
               ),
             h.div

@@ -102,11 +102,15 @@ export const hasDefect = Cause.hasDies(cause)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Send `Cancel` and the state machine leaves `Checking` for `Cancelled`. Exiting the state cancels the Activity’s fiber. Motive expects that interruption, so it sends **no outcome event**. None of `.Done`, `.Error` or `.Defect` fires.",
+          text: "In [the lab above](#beat-2), `Cancel` moves the machine from `Checking` to `Cancelled`. Leaving `Checking` cancels the Activity’s fiber. Motive expects that interruption, so it sends **no outcome event**. None of `.Done`, `.Error` or `.Defect` fires.",
         },
         {
           _tag: "Paragraph",
-          text: "Now try **Self-interrupt while mounted**. `Checking` is still waiting for an answer. Motive wraps the interrupt-only `Cause` in a `Die` tagged `ActivityInterruptedWithoutCancellation`. That’s why the input says `Interrupt` and the incident says `Die`. If no listener handles the defect, it [escalates to the parent or parks the root](/docs/supervision/child-defect).",
+          text: "In **Self-interrupt while mounted**, `Checking` is still waiting for an answer. Motive wraps the interrupt-only `Cause` in a `Die` tagged `ActivityInterruptedWithoutCancellation`. That’s why the input says `Interrupt` and the incident says `Die`. If no listener handles the defect, it [escalates to the parent or parks the root](/docs/supervision/child-defect).",
+        },
+        {
+          _tag: "Paragraph",
+          text: "The Activity declaration determines which failures Motive can retry or deliver to `.Error`.",
         },
         {
           _tag: "Table",
@@ -117,7 +121,7 @@ export const hasDefect = Cause.hasDies(cause)`,
               "Only modeled failures without a `Die` qualify for [retry](/docs/supervision/retry-policies-and-exhaustion). A single `Die` bypasses the policy.",
             ],
             [
-              "`error: Schema.Never`",
+              "`error: Schema.Never` and no Resource claims",
               "The outcome codec rejects any `Fail` value. There’s no modeled error to deliver. Defects and unexpected interruptions still reach `.Defect`.",
             ],
           ],
@@ -191,7 +195,8 @@ export const causesAndDefectChannels: PublishedLesson = {
       ...example,
       id: "causes-and-defect-channels-02",
       title: "Causes and Defect Channels · Mixed Fail and Die always select .Defect",
-      summary: "Compare ReviewOrder.Error and ReviewOrder.Defect, or send Cancel to leave Checking.",
+      summary:
+        "Reject ReviewOrder with ReviewUnavailable or send Cancel in the Playground. The lesson’s interactive lab lets you inject a mixed Cause with both Fail and Die.",
       chart: ReviewChart,
       sourceCode: sources.causes02,
     },

@@ -61,7 +61,6 @@ export function trace(choice: keyof typeof choices) {
     channel: failure ? "ReviewOrder.Error" : halted ? "ReviewOrder.Defect" : "Clean exit (no outcome)",
     payload: failure ? describe(failure.error) : halted ? describe(halted.defect) : undefined,
     incident: incident && {
-      incidentId: incident.incidentId,
       origin: incident.origin,
       reasons: evidence(incident.cause),
     },

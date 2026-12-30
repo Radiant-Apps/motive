@@ -67,7 +67,6 @@ it.each([
       payload: "ReviewUnavailable",
     })
     expect(run.incident).toEqual({
-      incidentId: expect.stringMatching(/^incident-/u),
       origin: "Activity",
       reasons: order.map((kind, index) => ({ kind, index })),
     })

@@ -10340,9 +10340,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: full,
           scale: 1,
         })
+        assert.equal(
+          await ui.evaluate(
+            "getComputedStyle(" +
+              get(composer + " .cd-choices") +
+              ").gridTemplateColumns.split(' ').length",
+          ),
+          width === 1440 ? 3 : 2,
+        )
         const capture = async (lab: string, action: string) => {
           await press(ui, lab + ' [data-command="' + action + '"]')
           assert.equal(await ui.evaluate(get(lab + " [aria-pressed=true]") + ".dataset.command"), action)
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(" + get(lab + " [aria-pressed=true]") + ").textDecorationLine",
+            ),
+            theme === "forced" ? "underline" : "none",
+          )
           const stats = await activeAudit(ui, ".ms-lesson-article")
           samples.push({ name, action, ...stats })
           assert.deepEqual(
@@ -10376,6 +10390,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           assert.equal(await ui.evaluate(all(".cd-incident") + ".length"), state === "Halted" ? 1 : 0)
           if (action === "mixed" || action === "reverse") {
+            assert.doesNotMatch(await read(ui, ".cd-incident"), /incidentId|incident-/u)
             assert.match(await read(ui, composer + " dl"), /Cause[.]squashReviewUnavailable/u)
             assert.match(
               await read(ui, ".cd-incident"),
@@ -10400,15 +10415,25 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           const wire = JSON.parse(await read(ui, codec + " pre"))
           assert.equal(wire[0].error._tag, "ReviewUnavailable")
         }
-        const id = "causes-and-defect-channels-0" + ((links.length % 2) + 1)
-        const url = "/playground?example=" + id
-        assert.equal(await ui.evaluate(all('article a[href="' + url + '"]') + ".length"), 1)
-        await chrome.navigate(url)
-        await editorReady(ui, id, width === 1440)
-        if (width < 1440) await press(ui, '[data-pg-action="simulator"]')
-        await ui.wait(get(".pg-running") + '?.dataset.status==="Running"')
-        links.push({ name, anchor, id, status: await ui.evaluate(get(".pg-running") + ".dataset.status") })
-        await ui.capture(name + "-" + id, width, height)
+        const programs = ["causes-and-defect-channels-01", "causes-and-defect-channels-02"]
+        for (const id of programs) {
+          assert.equal(
+            await ui.evaluate(all('article a[href="/playground?example=' + id + '"]') + ".length"),
+            1,
+          )
+        }
+        for (const id of programs) {
+          await chrome.navigate("/playground?example=" + id)
+          await editorReady(ui, id, width === 1440)
+          if (width < 1440) await press(ui, '[data-pg-action="simulator"]')
+          await ui.wait(get(".pg-running") + '?.dataset.status==="Running"')
+          links.push({
+            name,
+            anchor,
+            id,
+            status: await ui.evaluate(get(".pg-running") + ".dataset.status"),
+          })
+        }
       }
     }
     return { samples, links }
