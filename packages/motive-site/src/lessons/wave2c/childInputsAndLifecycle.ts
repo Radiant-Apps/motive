@@ -108,7 +108,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The child’s snapshot has no separate copy of its birth input. Here `Uploading` holds the document ID and revision so the `UploadDocument` Activity can read them. Leaving that state drops both fields.",
+          text: "The child’s snapshot has no separate copy of its birth input. Here `Uploading` holds the document ID and revision so the `UploadDocument` Activity can read them. Entering `Uploaded` drops both fields.",
         },
         {
           _tag: "Paragraph",
