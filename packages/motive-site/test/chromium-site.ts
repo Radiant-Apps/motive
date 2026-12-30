@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled,.plc-lab button:enabled"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -7402,6 +7403,125 @@ async function checkPorts(ui: UI, chrome: Chrome) {
   return { path, results }
 }
 
+async function checkPlacements(ui: UI, chrome: Chrome) {
+  const split = "[data-explorable=playback-boundary]"
+  const rules = "[data-explorable=playback-rules]"
+  const control = (lab: string, command: string) => lab + " [data-command=" + command + "]"
+  const results = []
+  for (const [width, height] of [
+    [320, 800],
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    for (const theme of ["dark", "light", "forced"]) {
+      const prefix = width + "x" + height + "-" + theme + "-"
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate("/docs/components/component-definitions-and-placements")
+      await ui.wait(get(rules + " .plc-reading") + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.frames()
+      for (const id of ["playback-boundary", "beat-1", "beat-2", "beat-3"])
+        assert.equal(await ui.evaluate(all("article #" + id) + ".length"), 1)
+      const audits = [await activeAudit(ui, "article")]
+      const capture = async (label: string, selector?: string) => {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        if (selector === split || selector === rules) {
+          audits.push(await activeAudit(ui, selector))
+          assert.deepEqual(
+            await ui.evaluate(
+              all(selector + " *") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
+            ),
+            [],
+          )
+        }
+        const box = selector && (await ui.rect(selector))
+        if (!box) return ui.capture(prefix + label, width, height)
+        const y = Math.max(0, Math.floor(box.top) - 12)
+        const extent = Math.ceil(box.bottom) + 12 - y
+        return ui.capture(prefix + label, width, extent, screenshots, {
+          x: 0,
+          y,
+          width,
+          height: extent,
+          scale: 1,
+        })
+      }
+      const exercise = async (lab: string, command: string, state: string, expected: string) => {
+        await press(ui, control(lab, command))
+        await ui.wait(get(lab) + ".textContent.includes(" + JSON.stringify(expected) + ")")
+        await capture(state, lab)
+      }
+      await capture("opening")
+      await capture("boundary", split)
+      await exercise(split, "send", "queued", "Toggle queued")
+      assert.equal(await ui.evaluate(get(control(split, "send")) + ".disabled"), true)
+      assert.match(await read(ui, split), /MediaApp#2Player.Playing.*RemoteApp#2.*Transport#1Track.Paused/u)
+      await exercise(split, "paths", "paths", "MediaApp paths")
+      await exercise(split, "deliver", "delivered", "Transport#2Track.Playing")
+      await exercise(split, "paths", "instances", "Mailbox empty")
+      await exercise(split, "send", "pause-queued", "Player.Paused")
+      await exercise(split, "deliver", "paused", "Transport#3Track.Paused")
+      await exercise(split, "restart", "reset", "MediaApp#1")
+      await capture("rules", rules)
+      await exercise(rules, "lock", "locked", "locked = true")
+      await exercise(rules, "toggle", "intercept", "Guard true")
+      assert.match(await read(ui, rules), /Player.Paused · #3.*blocked = 1/u)
+      await exercise(rules, "lock", "unlocked", "locked = false")
+      await exercise(rules, "toggle", "fallthrough", "Guard false")
+      assert.match(await read(ui, rules), /Started playback.*Player.Playing · #5.*Some/u)
+      await exercise(rules, "lock", "playing-locked", "locked = true")
+      await exercise(rules, "toggle", "leaf", "Handled first")
+      assert.match(await read(ui, rules), /Player.Paused · #7.*blocked = 1.*None/u)
+      await exercise(rules, "reset-player", "guarded-reset", "Handled Reset")
+      await exercise(rules, "reset", "reset-only", "Player.Paused · #1")
+      await exercise(rules, "toggle", "reset-only-playing", "No Toggle rule")
+      await exercise(rules, "reset-player", "host-reset", "Handled Reset")
+      await exercise(rules, "unguarded", "shadow", "HostArmMustNotShadowDefinitionArm (Player)")
+      assert.equal(await ui.evaluate(all(rules + " .plc-actions button:enabled") + ".length"), 0)
+      await exercise(rules, "guarded", "reassembled", "Player.Paused · #1")
+      await exercise(rules, "toggle", "playing", "Player.Playing · #2")
+      await exercise(rules, "restart", "rules-reset", "Player.Paused · #1")
+      for (const section of [
+        "define-and-place",
+        "playback-boundary",
+        "host-extensions-and-shadowing",
+        "placement-boundaries",
+      ])
+        await capture(section, "#" + section)
+      const folds = "article details.ms-source-fold"
+      assert.equal(await ui.evaluate(all(folds) + ".length"), 4)
+      for (let i = 0; i < 4; i++) {
+        await ui.evaluate(all(folds) + "[" + i + "].open = true")
+        await ui.frames()
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article .ms-code-scroll") +
+              ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
+          ),
+          [],
+        )
+        audits.push(await activeAudit(ui, "article"))
+        await capture("source-" + (i + 1), folds + "[open]")
+        await ui.evaluate(all(folds) + "[" + i + "].open = false")
+      }
+      await capture("full", "body")
+      results.push({ width, height, theme, wcag: accessibility(audits) })
+    }
+  }
+  return results
+}
+
 async function checkApprovalFactories(ui: UI, chrome: Chrome) {
   const path = "/docs/components/parameterized-component-factories"
   const modes = '[data-explorable="approval-modes"]'
@@ -11800,6 +11920,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   eventSchemas: ({ ui, chrome }) => checkEventSchemas(ui, chrome),
   dataAndFacets: ({ ui, chrome }) => checkDataAndFacets(ui, chrome),
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
+  placements: ({ ui, chrome }) => checkPlacements(ui, chrome),
   factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {

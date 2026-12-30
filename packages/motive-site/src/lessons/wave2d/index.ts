@@ -1,3 +1,4 @@
+import { componentDefinitionsAndPlacements } from "./componentDefinitionsAndPlacements.js"
 import { providersAndRequirementClosure } from "./providersAndRequirementClosure.js"
 import { depthAndRecursionQueries } from "./depthAndRecursionQueries.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
@@ -532,82 +533,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  page({
-    id: "components/component-definitions-and-placements",
-    title: "Component Definitions and Placements",
-    deck: "Reuse state machine subtrees inline with Component.make and .as() when transitions should commit in the host's own macrostep.",
-    summary:
-      "Extract a Playback component, contrast an inline placement with a spawned child, and extend it with a host Reset rule.",
-    keywords: ["playback", "placement", "host", "mailbox"],
-    symbols: ["Component.make", "Playback.as", "Player.Paused", "Player.Playing", "chart.paths"],
-    diagnostics: ["HostArmMustNotShadowDefinitionArm"],
-    boundaryCards: [
-      {
-        title: "Component placement vs. spawned child",
-        columns: [
-          {
-            title: "Component placement (`Playback.as`)",
-            items: [
-              "Inlines into the host's state tree and `chart.paths`",
-              "Transitions commit inside the host's single macrostep",
-              "No separate mailbox, instance ID, or chart registration",
-            ],
-          },
-          {
-            title: "Spawned child (`spawn(...)`)",
-            items: [
-              "Runs as an independent instance with its own sequence and mailbox",
-              "Parent commits `.send` before the child processes mail",
-              "Requires separate registration and lifecycle supervision",
-            ],
-          },
-        ],
-        caption:
-          "Place a Component to reuse states inside one chart; spawn a child when you want an isolated runtime instance.",
-      },
-    ],
-    proseSections: [
-      {
-        id: "playback-boundary",
-        heading: "Single macrostep vs. separate mailbox",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A placed Component becomes part of the host chart, so `Toggle` updates `Player` inside the same macrostep. A spawned child runs with its own sequence and mailbox, so the parent commits its `.send()` first. Host rules can add transitions to a placement, but shadowing an unguarded component rule triggers `HostArmMustNotShadowDefinitionArm`.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "playback01",
-        title: "Inline states before extraction",
-        body: "`Paused` and `Playing` live directly under `Playback`. Send `Toggle` twice to move between `Playback.Playing` and `Playback.Paused`.",
-        focus: ["class Playback", "on(Toggle, Playing)"],
-        prompt: "Send `Toggle` to start playback.",
-        expected: "`Active path` is `Playback.Playing`.",
-        check: shows({ "Active path": "Playback.Playing" }),
-      },
-      {
-        program: "playback02",
-        title: "Compare Component placement vs. spawned child",
-        body: '`Component.make` packages the subtree and `Playback.as<Player>()("Player")` places it inside `MediaApp`. Toggle both hosts while holding child mail: `Player` is already `Playing` while the spawned child\'s `Toggle` still waits in its mailbox.',
-        focus: ["Playback.as<Player>", "spawn(transport)"],
-        prompt: "Toggle both hosts without delivering child mail.",
-        expected: "`State` is `Playing` while `Mailbox` shows `Toggle queued`.",
-        check: shows({ Mailbox: "Toggle queued", State: "Playing" }),
-      },
-      {
-        program: "playback03",
-        title: "Extend a placement from the host",
-        body: "The Component handles `Toggle`, while `MediaApp` adds `on(Reset, Player.Paused)` on `Player`. Adding a duplicate unguarded `Toggle` on the host triggers `HostArmMustNotShadowDefinitionArm`.",
-        focus: ["on(Reset, Player.Paused)", "Player.Playing"],
-        prompt: "Toggle playback on, then send `Reset`.",
-        expected: "`State` returns to `Paused` with `Last command: Reset`.",
-        check: shows({ State: "Paused", "Last command": "Reset" }),
-      },
-    ],
-  }),
+  componentDefinitionsAndPlacements,
   page({
     id: "components/repeated-placements-and-occurrence-identity",
     title: "Repeated Placements and Occurrence Identity",

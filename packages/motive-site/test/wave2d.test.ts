@@ -12,6 +12,7 @@ import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { resourceOverview } from "../src/lessons/wave2d/resourceOverview.js"
 import { recursiveOverview } from "../src/lessons/wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
+import { componentDefinitionsAndPlacements } from "../src/lessons/wave2d/componentDefinitionsAndPlacements.js"
 import { parameterizedComponentFactories } from "../src/lessons/wave2d/parameterizedComponentFactories.js"
 import { recursiveResourcePropagation } from "../src/lessons/wave2d/recursiveResourcePropagation.js"
 import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
@@ -46,6 +47,10 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest.slice(0, 2), resources, ...rest.slice(2)]
+const playback = componentDefinitionsAndPlacements.examples.map((example, index) => ({
+  example,
+  key: "playback0" + (index + 1),
+}))
 const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
@@ -89,7 +94,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      ...[...programs, ...vouchers, ...playback].map((p) => p.key + ".ts"),
       "identity01.ts",
       "identity02.ts",
       "identity03.ts",
@@ -122,7 +127,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
-  for (const { key, example } of vouchers) {
+  for (const { key, example } of [...vouchers, ...playback]) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(issues(example.chart!)).toEqual([])
   }
@@ -237,10 +242,8 @@ for (const { lesson, beat, example, id, key, exampleId } of programs) {
     // A cycle points back to a diagram already present. Render each chart once.
     const diagrams = [chart, ...(beat.relatedCharts ?? [])]
     expect(new Set(diagrams).size).toBe(diagrams.length)
-    const owners: Statechart.AnyStatechart[] = diagrams.slice()
-    if (key === "playback02") owners.push(player.remote)
     const children = new Set(
-      owners.flatMap((d) =>
+      diagrams.flatMap((d) =>
         compile(d).mounts.flatMap((m) => (m.site.kind === "Child" ? [m.site.spec.name] : [])),
       ),
     )
@@ -842,12 +845,6 @@ it("retries a failing child in memory and then replaces its entire generation", 
   )
 })
 it("contrasts one shared macrostep with two mailboxes in memory", async () => {
-  expect(inspect("playback02", "toggle")).toMatchObject({
-    "One instance": "Player.Playing · #2",
-    "Two instances": "RemoteApp #2 → Track.Paused #1",
-  })
-  expect(inspect("playback02", "toggle deliver")["Two instances"]).toContain("Track.Playing #2")
-  expect(inspect("playback03", "shadow")["Host rule"]).toBe("HostArmMustNotShadowDefinitionArm")
   await inMemory(
     Effect.gen(function* () {
       const engine = yield* StatechartEngine.StatechartEngine

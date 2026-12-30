@@ -108,7 +108,7 @@ export const resourceSyllabus = [
   ["recursive-systems/statechart-contract", "contract", 0],
   ["recursive-systems/depth-and-recursion-queries", "depth", 0],
   ["recursive-systems/child-lifecycle-and-restart", "restart", 3],
-  ["components/component-definitions-and-placements", "playback", 3],
+  ["components/component-definitions-and-placements", "playback", 0],
   ["components/repeated-placements-and-occurrence-identity", "indicator", 3],
   ["components/parameterization-safety-and-identity", "identity", 0],
 ] as const
@@ -129,9 +129,6 @@ export const wave2dPaths = {
   restart01: "start",
   restart02: "damage recover",
   restart03: "retry",
-  playback01: "toggle",
-  playback02: "toggle",
-  playback03: "toggle reset",
   indicator01: "ping tick",
   indicator02: "left global",
   indicator03: "fireLeft left old",
