@@ -1,3 +1,4 @@
+import { keysAndIncarnationIdentity } from "./keysAndIncarnationIdentity.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
@@ -333,69 +334,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "multiplicity/keys-and-incarnation-identity",
-    title: "Keys and Incarnation Identity",
-    deck: "Keeping a key in an .each family preserves its captured input; removing and re-adding the key creates a new incarnation with a fresh ref.",
-    summary:
-      "Compare retaining a key, restarting with captured input, and removing/re-adding a key to fence late results.",
-    keywords: ["guide", "reference", "generation", "attempt", "interrupted", "stale"],
-    symbols: [".each", "ref", "revision", "microstep", "ordinal", "attempt", ".restart", ".cancel"],
-    diagnostics: ["StaleMember", "MemberAlreadySettled"],
-    steps: [
-      {
-        program: "identity01",
-        title: "Completed members stay in the family until removed",
-        body: "Inspect the generation coordinates for `guide`, then complete it. The row stays mounted with `guide-v1.md` and `Exit: Success`.",
-        focus: ["invoke(Watchers", "WatchDocument.each"],
-        prompt: "Complete `guide` without removing its key.",
-        expected: "`Key` is `guide`, `Admitted input` is `guide-v1.md`, and `Exit` is `Success`.",
-        check: shows({ Key: "guide", "Admitted input": "guide-v1.md", Exit: "Success" }),
-      },
-      {
-        program: "identity02",
-        title: "Restart reuses captured input; cancel records Interrupted",
-        body: "Edit the desired path to `guide-v2.md`: the existing ref does not change. Restart gets a new ref using the original `guide-v1.md` input. Cancel it to inspect the retained `Interrupted` Exit.",
-        focus: ["on(Restart).restart", "on(Cancel).cancel", "on(Edit)"],
-        prompt: "Edit the path to v2, restart the watcher, and cancel it.",
-        expected:
-          "`Desired path` is `guide-v2.md`, `Admitted input` is `guide-v1.md`, and `Exit` is `Interrupted`.",
-        check: (s) =>
-          shows({ "Desired path": "guide-v2.md", "Admitted input": "guide-v1.md", Exit: "Interrupted" })(
-            s,
-          ) && s.trace.some((entry) => entry.trigger === "Restart"),
-      },
-      {
-        program: "identity03",
-        title: "Remove and re-add to capture new input and fence old results",
-        body: "Edit the path to `guide-v2.md`, remove `guide`, and reopen it. Delivering the late result from the old watcher returns `Stale` while the new `guide-v2.md` watcher keeps running.",
-        focus: ["state.open", "on(SetOpen)"],
-        prompt: "Deliver the old result after reopening `guide` with `guide-v2.md`.",
-        expected: "`Admitted input` is `guide-v2.md`, `Delivery` is `Stale`, and `Exit` stays `Pending`.",
-        check: shows({ "Admitted input": "guide-v2.md", Delivery: "Stale", Exit: "Pending" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "coordinates",
-        heading: "Key vs. incarnation coordinates",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A key names a logical slot. Keeping the key preserves its captured input and any recorded `Exit`; removing and re-adding the key spawns a new incarnation identified by creating revision, microstep, and allocation ordinal.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Treat `ref` as opaque. Deliveries must match both the active `ref` and `attempt`. Retries increment `attempt`, whereas `.restart()` allocates a new `ref` at attempt `1`. `.each` Activity and Timer families accept either a key or `{ ref }` for `.restart()` and `.cancel()`.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Addressing a missing key throws `StaleMember`; canceling an already settled member throws `MemberAlreadySettled`; late deliveries simply return `Stale` without committing.",
-          },
-        ],
-      },
-    ],
-  }),
+  keysAndIncarnationIdentity,
   page({
     id: "multiplicity/membership-epochs",
     title: "Membership Epochs",

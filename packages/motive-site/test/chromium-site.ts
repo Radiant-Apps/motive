@@ -4898,8 +4898,8 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
             await checkMobileEvidence(
               ui,
               chrome,
-              "/docs/multiplicity/keys-and-incarnation-identity",
-              "keys",
+              "/docs/child-charts/child-done",
+              "child-done",
               width,
               height,
               input,

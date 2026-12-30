@@ -84,6 +84,17 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   )
 })
 
+const zeroExercises = new Set([
+  "state-modeling/chart-and-instance",
+  "state-modeling/atomic-states",
+  "data-and-queries/data-and-facets",
+  "data-and-queries/queries",
+  "data-and-queries/query-gen",
+  "data-and-queries/query-fn",
+  "data-and-queries/composing-queries",
+  "multiplicity/keys-and-incarnation-identity",
+])
+
 for (const [experiment, id, title, count, solutions] of inventory) {
   const { lesson, examples } = wave2aLessons.find((item) => item.lesson.id === id)!
   it(experiment + " checks each " + title + " beat, program, focus, chart and live action", () => {
@@ -125,15 +136,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     }
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
-    expect(solutions.length === 0).toBe(
-      id === "state-modeling/chart-and-instance" ||
-        id === "state-modeling/atomic-states" ||
-        id === "data-and-queries/data-and-facets" ||
-        id === "data-and-queries/queries" ||
-        id === "data-and-queries/query-gen" ||
-        id === "data-and-queries/query-fn" ||
-        id === "data-and-queries/composing-queries",
-    )
+    expect(solutions.length === 0).toBe(zeroExercises.has(id))
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!

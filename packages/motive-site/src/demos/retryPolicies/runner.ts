@@ -2,6 +2,7 @@ import type { StatechartEngine } from "@radiantops/motive"
 import {
   activation,
   type Activation,
+  type Decision,
   type Host,
   Kernel,
   type Registration,
@@ -39,6 +40,7 @@ export class Runner {
   ownerEpoch = 1
   act: Activation
   frame: Snapshot.Frame
+  lastDecision: Decision
   private meta: StepMeta
 
   constructor(
@@ -51,6 +53,7 @@ export class Runner {
     const reg = clock.run(registration)
     const birth = Kernel.boot(reg.program, input, { ...this.options(), instanceId, ancestors })
     this.frame = birth.snapshot
+    this.lastDecision = birth
     this.meta = birth.meta
     this.act = clock.run(
       activation(reg, { chartName: this.frame.chartName, instanceId }, Scope.makeUnsafe()),
@@ -67,6 +70,7 @@ export class Runner {
 
   step(stimulus: Stimulus) {
     const decision = Kernel.step(this.frame.program, this.frame, stimulus, this.options())
+    this.lastDecision = decision
     if (decision.committed) {
       this.frame = decision.snapshot
       this.meta = decision.meta
@@ -89,7 +93,7 @@ export class Runner {
       current: () =>
         act === this.act &&
         member.status === "Running" &&
-        Snapshot.member(this.frame, member.mount) === member,
+        Snapshot.member(this.frame, member.mount, member.key) === member,
       submit: (packet) => Effect.sync(() => this.step(packet)),
     }
   }

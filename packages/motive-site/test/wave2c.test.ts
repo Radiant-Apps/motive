@@ -79,7 +79,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(17)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -294,28 +294,6 @@ for (const [m, status] of [
     )
   })
 }
-
-it("fences the retired guide by its generation while keeping the logical key", () => {
-  const run = start("identity03")
-  const first = run.snapshot()
-  for (const field of ["revision", "microstep", "ordinal", "attempt"])
-    expect(valueOf(first, field)).toMatch(/^\d+$/u)
-  const edited = run.dispatch("edit")
-  expect(valueOf(edited, "ref")).toBe(valueOf(first, "ref"))
-  expect(valueOf(edited, "Admitted input")).toBe("guide-v1.md")
-  const restarted = run.dispatch("restart")
-  expect(valueOf(restarted, "ref")).not.toBe(valueOf(first, "ref"))
-  expect(valueOf(restarted, "Admitted input")).toBe("guide-v1.md")
-  run.dispatch("remove")
-  const reopened = run.dispatch("add")
-  expect(valueOf(reopened, "ref")).not.toBe(valueOf(restarted, "ref"))
-  expect(valueOf(reopened, "Old ref")).toBe(valueOf(restarted, "ref"))
-  expect(valueOf(reopened, "Admitted input")).toBe("guide-v2.md")
-  const stale = run.dispatch("late")
-  expect(stale.trace.at(-1)?.outcome).toBe("Stale")
-  expect(stale.seq).toBe(reopened.seq)
-  expect(valueOf(stale, "Exit")).toBe("Pending")
-})
 
 it("applies a changed capture width and appended job only at subsequent barriers", () => {
   const run = start("epochs02")

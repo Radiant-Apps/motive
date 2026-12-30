@@ -1,12 +1,8 @@
 import { Selection, type OccurrenceMember } from "@radiantops/motive"
-import { Delivery } from "@radiantops/motive/driver"
 import { Cause, Exit, Option, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, control, Run, type Chart } from "./lab.js"
-import * as identity01 from "./charts/identity01.js"
-import * as identity02 from "./charts/identity02.js"
-import * as identity03 from "./charts/identity03.js"
 import * as epochs01 from "./charts/epochs01.js"
 import * as epochs02 from "./charts/epochs02.js"
 import * as regions01 from "./charts/regions01.js"
@@ -23,89 +19,6 @@ function roster(members: readonly OccurrenceMember[]) {
 }
 function outstanding(run: Run) {
   return run.frame.activities.filter((member) => member.status === "Running")
-}
-
-function identity(m: typeof identity01 | typeof identity02 | typeof identity03) {
-  return demonstration(
-    m.WorkspaceChart,
-    lab(m.WorkspaceChart, (run) => {
-      let retired: OccurrenceMember | undefined
-      let delivery = "—"
-      return () => {
-        const member = run.frame.activities[0]
-        const desired =
-          "Edit" in m ? Option.getOrThrow(run.frame.at(m.Watching)).path : String(member!.input)
-        const running = member?.status === "Running"
-        return {
-          rows: [
-            readout("Key", member?.key ?? "Absent"),
-            readout("Desired path", desired),
-            readout("Admitted input", member ? String(member.input) : "—"),
-            readout("revision", member?.revision ?? "—"),
-            readout("microstep", member?.microstep ?? "—"),
-            readout("ordinal", member?.ordinal ?? "—"),
-            readout("ref", member?.ref ?? "—"),
-            readout("attempt", member?.attempt ?? "—"),
-            readout("Exit", member?.exit ? describeExit(member.exit) : member ? "Pending" : "—"),
-            ...("SetOpen" in m
-              ? [readout("Old ref", retired?.ref ?? "—"), readout("Delivery", delivery)]
-              : []),
-          ],
-          controls: [
-            control(
-              "finish",
-              "Finish guide",
-              running,
-              () => run.accept(run.sim.resolve(m.Watchers, undefined, { key: "guide" }), "Finish guide"),
-              "resolve",
-            ),
-            ...("Edit" in m
-              ? [
-                  control("edit", "Edit path to v2", desired !== "guide-v2.md", () =>
-                    run.accept(run.sim.send(m.Edit.make({ path: "guide-v2.md" }))),
-                  ),
-                  control("restart", "Restart captured work", !!member, () =>
-                    run.accept(run.sim.send(m.Restart.make({ key: "guide" }))),
-                  ),
-                  control("cancel", "Cancel guide", running, () =>
-                    run.accept(run.sim.send(m.Cancel.make({ key: "guide" }))),
-                  ),
-                ]
-              : []),
-            ...("SetOpen" in m
-              ? [
-                  control("remove", "Remove guide", !!member, () => {
-                    retired = member
-                    delivery = "Held"
-                    run.accept(run.sim.send(m.SetOpen.make({ open: false })))
-                  }),
-                  control("add", "Reopen guide", !member, () =>
-                    run.accept(run.sim.send(m.SetOpen.make({ open: true }))),
-                  ),
-                  control(
-                    "late",
-                    "Deliver old result",
-                    !!retired && running,
-                    () => {
-                      delivery = run.step(
-                        {
-                          ...retired!,
-                          _tag: "Outcome",
-                          finish: Delivery.finish(retired!.delivery!),
-                          exit: Exit.succeed(undefined),
-                        },
-                        "Old guide",
-                      )
-                    },
-                    "resolve",
-                  ),
-                ]
-              : []),
-          ],
-        }
-      }
-    }),
-  )
 }
 
 function epochs(m: typeof epochs01 | typeof epochs02) {
@@ -341,9 +254,6 @@ function views(m: typeof views01 | typeof views02) {
 }
 
 export const multiplicity = {
-  identity01: identity(identity01),
-  identity02: identity(identity02),
-  identity03: identity(identity03),
   epochs01: epochs(epochs01),
   epochs02: epochs(epochs02),
   regions01: rollout(regions01),
