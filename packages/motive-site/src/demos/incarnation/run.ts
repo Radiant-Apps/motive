@@ -27,6 +27,7 @@ export function handlerKey(member: OccurrenceMember, includeAttempt: boolean) {
 interface Entry {
   readonly seq: number
   readonly action: string
+  readonly committed: boolean
   readonly verdict: string
   readonly delta: string
 }
@@ -44,8 +45,7 @@ export class WatchRun {
   )
   before = this.member!
   includeAttempt = false
-  comparison = "First capture"
-  history: Entry[] = [this.record("Start", this.comparison)]
+  history: Entry[] = [this.record("Start", "First capture")]
 
   get member() {
     return this.runner.frame.activities[0]
@@ -75,7 +75,7 @@ export class WatchRun {
     const verdict = refusal
       ? refusal + " · rolled back"
       : lastDecision.outcome + (lastDecision.committed ? " · seq " + frame.seq : " · seq unchanged")
-    return { action, seq: frame.seq, verdict, delta }
+    return { action, seq: frame.seq, committed: !refusal && lastDecision.committed, verdict, delta }
   }
 
   private difference() {
@@ -149,7 +149,6 @@ export class WatchRun {
       if (this.retired || this.member?.exit) runner.act.retries.delete(member.ref)
     }
     const delta = committed ? this.difference() : (refusal ?? runner.lastDecision.outcome)
-    if (committed) this.comparison = delta
     this.history = [this.record(action, delta, refusal), ...this.history.slice(0, 3)]
   }
 }

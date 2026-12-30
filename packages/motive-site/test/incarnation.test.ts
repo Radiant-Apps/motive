@@ -18,7 +18,7 @@ it("keeps one comparison, the section anchors and all three original programs", 
   expect(lesson.exercises).toEqual([])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(1)
-  expect(blocks.find((b) => b._tag === "Code")?.code).toBe(sources.incarnation)
+  expect(blocks.find((b) => b._tag === "Code")?.code).toBe(sources.incarnation.trimEnd())
   expect(lesson.proseSections.flatMap((s) => [s.id, s.headingAlias])).toEqual(
     expect.arrayContaining([
       "coordinates",
@@ -74,8 +74,20 @@ it("retains the settled Exit through input drift and refuses a second cancellati
   expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
   const settled = run.runner.frame
   run.dispatch("Cancel")
-  expect(run.history[0]?.verdict).toBe("MemberAlreadySettled · rolled back")
+  expect(run.history[0]).toMatchObject({ committed: false, verdict: "MemberAlreadySettled · rolled back" })
   expect(run.runner.frame).toBe(settled)
+})
+
+it("reports the committed sequence when a late result or a stale click follows a restart", () => {
+  const run = start()
+  run.dispatch("Edit")
+  run.dispatch("Restart")
+  expect(run.history[0]).toMatchObject({ committed: true, seq: 3 })
+  run.dispatch("Late")
+  expect(run.runner.lastDecision).toMatchObject({ meta: { seq: 4 }, snapshot: { seq: 3 } })
+  expect(run.history[0]).toMatchObject({ committed: false, seq: 3, verdict: "Stale · seq unchanged" })
+  run.dispatch("CancelOld")
+  expect(run.history[0]).toMatchObject({ committed: false, seq: 3, verdict: "StaleMember · rolled back" })
 })
 
 it("runs the modeled handler through the retry journal and fences the previous attempt", () => {

@@ -10,12 +10,12 @@ import { styles } from "./styles.js"
 type UI = SiteView<string>
 const title = "Compare watcher incarnations"
 
-function button(h: UI, command: string, label: string, enabled = true, pressed?: boolean) {
+function button(h: UI, command: string, label: string, enabled = true, primary = false) {
   return h.button
     .attrs({
       type: "button",
       "data-command": command,
-      "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
+      "data-primary": primary ? "" : undefined,
     })
     .disabled(!enabled)
     .on("click", command)
@@ -58,7 +58,7 @@ function card(h: UI, run: WatchRun, current: boolean) {
           h.summary
             .attrs({ title: m.ref, "aria-label": heading + " ref · show full value" })
             .children("…" + m.ref.slice(-8)),
-          h.code(m.ref),
+          h.code(m.ref.split(/(?<=[,:/])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))),
         ),
         m.ref !== before.ref,
       ),
@@ -72,47 +72,28 @@ function card(h: UI, run: WatchRun, current: boolean) {
     )
   }
   return h.div
+    .key(current ? "current" : "previous")
     .class("ki-card")
     .attrs({ "data-side": current ? "current" : "previous", role: "group", "aria-label": heading })
     .children(
       h.div.class("ki-heading").children(h.strong(heading), row && h.code(row.key!)),
       row ? readings(row) : h.div.class("ki-absent").children("Slot absent"),
-      !current &&
-        h.div
-          .class("ki-probes")
-          .children(
-            button(h, "Late", "Deliver late result", run.canDeliver),
-            button(h, "CancelOld", "Cancel by old ref", run.retired),
-          ),
-      current &&
-        h.div
-          .class("ki-mode")
-          .children(
-            button(
-              h,
-              "includeAttempt",
-              "includeAttempt " + (includeAttempt ? "on" : "off"),
-              true,
-              includeAttempt,
-            ),
-          ),
     )
 }
 
 function stage(h: UI, run: WatchRun) {
-  const { member, state, history } = run
+  const { member, state, history, includeAttempt } = run
   const latest = history[0]!
   const running = member?.status === "Running"
   const waiting = member?.status === "Retrying"
-  const query = Object.entries(run.query).map(
-    ([key, row]) =>
-      key +
-      ": {\n  ref: '" +
-      row.ref +
-      "',\n  exit: " +
-      (Option.isSome(row.exit) ? "Some(" + exitName(row.exit.value) + ")" : "None") +
-      "\n}",
-  )
+  const firstPath = state.path === "guide-v1.md"
+  const edit = state.open && firstPath && !run.drift
+  const restart = run.drift && !run.retired
+  const changeSlot = !member || (run.drift && run.retired)
+  const query = Object.entries(run.query).map(([key, row]) => {
+    const exit = Option.isSome(row.exit) ? "Some(" + exitName(row.exit.value) + ")" : "None"
+    return key + ": {\n  ref: '…" + row.ref.slice(-8) + "',\n  exit: " + exit + "\n}"
+  })
   return [
     h.div
       .class("ki-bar")
@@ -124,31 +105,52 @@ function stage(h: UI, run: WatchRun) {
             h.code(state.path),
             run.drift && h.strong("Drifted"),
           ),
-        h.span(state.open ? "guide · open" : "guide · absent"),
         button(h, "Reset", "Reset"),
         h.div
           .class("ki-mapping")
           .children(
-            button(h, "Edit", state.path === "guide-v1.md" ? "Edit path to v2" : "Edit path to v1"),
-            button(h, "SetOpen", state.open ? "Remove guide" : "Reopen guide"),
+            button(h, "Edit", firstPath ? "Edit path to v2" : "Edit path to v1", true, edit),
+            button(h, "SetOpen", state.open ? "Remove guide" : "Reopen guide", true, changeSlot),
           ),
       ),
     h.div
-      .class("ki-delta")
-      .attrs({ role: "status", "aria-atomic": "true" })
-      .children(h.strong(run.comparison), h.span(latest.verdict)),
-    h.div.class("ki-grid").children(card(h, run, false), card(h, run, true)),
-    h.div
       .class("ki-actions")
       .children(
-        h.div.children(
-          button(h, "Finish", "Finish", running),
-          waiting
-            ? button(h, "Retry", "Advance " + (member.deadline! - run.runner.clock.now) / 1000 + " s")
-            : button(h, "Fail", member?.attempt === 2 ? "Fail again" : "Fail & retry", running),
-          button(h, "Restart", "Restart", !!member),
-          button(h, "Cancel", member?.exit ? "Cancel settled" : "Cancel", !!member),
+        button(h, "Finish", "Finish", running),
+        waiting
+          ? button(h, "Retry", "Advance " + (member.deadline! - run.runner.clock.now) / 1000 + " s")
+          : button(h, "Fail", member?.attempt === 2 ? "Fail again" : "Fail & retry", running),
+        button(h, "Restart", "Restart", !!member, restart),
+        button(h, "Cancel", member?.exit ? "Cancel settled" : "Cancel", !!member),
+      ),
+    run.canDeliver &&
+      h.div
+        .class("ki-probes")
+        .children(
+          button(h, "Late", "Deliver late result"),
+          button(h, "CancelOld", "Cancel by old ref", run.retired),
         ),
+    h.div
+      .key("verdict")
+      .class("ki-delta")
+      .attrs({ role: "status", "aria-atomic": "true", "data-fenced": latest.committed ? undefined : "" })
+      .children(
+        h.strong(latest.committed ? latest.delta : latest.verdict),
+        h.span(latest.committed ? latest.verdict : latest.action + " · seq " + latest.seq),
+      ),
+    h.div.class("ki-grid").children(run.canDeliver && card(h, run, false), card(h, run, true)),
+    member &&
+      h.div.class("ki-mode").children(
+        h.button
+          .attrs({
+            type: "button",
+            role: "switch",
+            "aria-label": "includeAttempt",
+            "aria-checked": includeAttempt ? "true" : "false",
+            "data-command": "includeAttempt",
+          })
+          .on("click", "includeAttempt")
+          .children("includeAttempt " + (includeAttempt ? "on" : "off")),
       ),
     h.div
       .class("ki-log")
@@ -161,7 +163,7 @@ function stage(h: UI, run: WatchRun) {
           .attr("aria-label", "Recent steps")
           .children(
             history.map(({ seq, action, delta }) =>
-              h.div.class("ki-step").children(h.span("#" + seq), h.strong(action), h.span(delta)),
+              h.div.class("ki-step").children(h.span("seq " + seq), h.strong(action), h.span(delta)),
             ),
           ),
       ),

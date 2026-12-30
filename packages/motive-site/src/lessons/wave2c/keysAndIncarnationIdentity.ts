@@ -128,6 +128,7 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: 'A parent retrying a spawned child state machine works a little differently. The child instance ID comes from `["Child/v1", member.ref, member.attempt]`. Attempt `2` boots a fresh child whose own activities start at attempt `1`.',
         },
+        { _tag: "Subheading", text: "Restart, cancel or reopen the watcher?" },
         {
           _tag: "Paragraph",
           text: 'Use `.restart(Watchers, "guide")` to run the exact job you captured again, even after it settles. You get a fresh `ref`, a fresh retry budget and a new idempotency key. The path still comes from the original job.',
@@ -162,8 +163,7 @@ const { lesson } = defineLesson({
           _tag: "Code",
           filename: "watcher.ts",
           language: "ts",
-          code: sources.incarnation,
-          foldLabel: "Show the watcher source",
+          code: sources.incarnation.trimEnd(),
         },
         {
           _tag: "Paragraph",
@@ -182,7 +182,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try Deliver late result. `Workset.accept` looks up the mounted row and checks both `ref` and `attempt`. The old `ref` fails that check. After a retry, the `ref` still matches but the old attempt fails. Either way you get `Stale`. Nothing commits, `meta.seq` stays put and no `MemberDone` fires.",
+          text: "Try Deliver late result. `Workset.accept` looks up the mounted row and checks both `ref` and `attempt`. The old `ref` fails that check. After a retry, the `ref` still matches but the old attempt fails. Either way you get `Stale`. Nothing commits, so `snapshot.seq` stays put and no `MemberDone` fires.",
         },
         {
           _tag: "Paragraph",
@@ -190,14 +190,14 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "A Cancel click can arrive late too. The selector you pass to `.cancel` or `.restart` tells Motive which promise you made to the person clicking.",
+          text: "A Cancel click can arrive late too. In `watcher.ts`, both `.cancel` and `.restart` read the selector from `event.target`. Choose what the click should mean.",
         },
         {
           _tag: "List",
           items: [
             { lead: '`"guide"`', detail: "Act on whoever occupies this slot when the command runs." },
             {
-              lead: "`{ ref: event.ref }`",
+              lead: "`{ ref }`",
               detail:
                 "Act on the incarnation the person saw. A retry still belongs to it. A replacement doesn’t. Try Cancel by old ref after restarting and you’ll get `StaleMember` without disturbing the replacement.",
             },
