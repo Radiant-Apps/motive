@@ -124,7 +124,7 @@ const Panel = Html.component({
                 ? "invoke(Read, input).using(Pool)"
                 : child
                   ? "provide(LocalPool, { capacity: 1 })"
-                  : "spawn(CacheReaderChart).bind(CacheReaderChart.Pool, LocalPool)",
+                  : ["spawn(CacheReaderChart).bind(", h.wbr, "CacheReaderChart.Pool, LocalPool)"],
             ),
           !open &&
             h.div
@@ -170,7 +170,10 @@ const Panel = Html.component({
             .children(
               h.strong.key(String(model.revision)).children(report.status),
               h.span(report.summary),
-              report.detail && h.pre(report.detail),
+              report.detail &&
+                h.pre.children(
+                  report.detail.split(/(?<=[:,])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part])),
+                ),
               report.reachability && h.code(report.reachability),
               report.replay && h.b(report.replay),
             ),

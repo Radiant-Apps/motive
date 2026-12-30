@@ -253,7 +253,7 @@ const steps: readonly Step[] = [
   },
   {
     title: "What must never happen?",
-    body: "Next we let customers send `Cancel` while an order is `Fulfilling`. Run a deadlock check alone and it passes, because every path still reaches `Shipped` or `Cancelled`. The state machine never gets stuck. It just finishes the wrong way. A `transitionInvariants` check gets `(before, after, step)` on every committed transition, so we can state the business rule directly. A step must never move from `Paid` straight into `Cancelled`.",
+    body: "Next we let customers send `Cancel` while an order is `Fulfilling`. Run a deadlock check alone and it passes, because every path still reaches `Shipped` or `Cancelled`. The state machine never gets stuck. It just finishes the wrong way. A `transitionInvariants` check gets `(before, after, step)` once per explored model step, so we can state the business rule directly. A step must never move from `Paid` straight into `Cancelled`.",
     primaryReadouts: ["Result", "Witness", "Status"],
     note: (s) =>
       checked(s, "Violated")
@@ -292,13 +292,12 @@ const steps: readonly Step[] = [
     note: (s) =>
       checked(s, "Passed")
         ? "The search covered all 10 states. Try a smaller `maxDepth` and watch where the result changes to `Partial`."
-        : "Select a `maxDepth` to run the search. Compare 4 with 5. Which one lets the checker follow the last refund attempt to its end?",
+        : "Select a `maxDepth` to run the search. How deep must the checker go to follow the last refund attempt to its end?",
     source: sources.order05,
     focus: ["state.attempt < 3", "ModelCheck.verify", "maxDepth: 2"],
     live: demonstration(Capped.OrderChart, proved),
-    prompt: "Start at `maxDepth` 2 and find the smallest limit that finishes the search.",
-    expected:
-      "Depth 4 still reports `Partial`. At depth 5, all 10 states have been explored and the result is `Passed`.",
+    prompt: "Start at `maxDepth` 2 and raise the limit.",
+    expected: "Find the smallest `maxDepth` that changes `Result` from `Partial` to `Passed`.",
     check: (s) => checked(s, "Passed") && s.actions.some((a) => a.id === "Depth5" && a.active),
   },
 ]
@@ -412,10 +411,10 @@ export const report = Effect.runSync(
               "`deadlocks`",
               "Can the state machine stay `Running` with no listed committing step left to take? Enabling `allowInterrupt` does not rescue a deadlocked state.",
             ],
-            ["`invariants`", "Does this predicate hold on every reachable snapshot?"],
+            ["`invariants`", "Does this predicate hold in each newly discovered graph state?"],
             [
               "`transitionInvariants`",
-              "Does this predicate hold for every committed `(before, after, step)` transition?",
+              "Does this predicate hold for the snapshots before and after each explored model step?",
             ],
             [
               "`eventually`",
@@ -427,7 +426,9 @@ export const report = Effect.runSync(
             ],
           ],
         },
-        paragraph("Two practical details keep these checks honest."),
+        paragraph(
+          'With `timers: "advance"`, several timers can fire in one model step. `transitionInvariants` gets one pair of snapshots, before the first firing and after the last. Since `invariants` checks only states the search discovers in the graph, both checks can miss an intermediate snapshot committed during that step.',
+        ),
         {
           _tag: "List",
           ordered: false,
@@ -532,7 +533,7 @@ export const report = Effect.runSync(
             {
               lead: "Virtual clock (`now`).",
               detail:
-                '`stateKey` receives virtual time in milliseconds as its second argument. When rules or checks care about the clock, include it (for example `(snapshot, now) => ModelCheck.canonicalStateKey(snapshot, now) + "@" + now`). Be aware that a cycle that keeps advancing `now` to fresh instants will never repeat and will eventually stop at a search bound.',
+                '`stateKey` receives virtual time in milliseconds as its second argument. With `timers: "advance"`, the default key already includes absolute virtual time if the chart declares an absolute timer or an absolute Resource expiry. Otherwise, if a rule or check depends on absolute time, include it (for example `(snapshot, now) => ModelCheck.canonicalStateKey(snapshot, now) + "@" + now`). Be aware that a cycle that keeps advancing `now` to fresh instants will never repeat and will eventually stop at a search bound.',
             },
             {
               lead: "Sequence numbers (`meta.seq`).",
@@ -594,7 +595,7 @@ export const report = Effect.runSync(
             },
             {
               detail:
-                'Check the bound parent harness with both outcomes. Now wrap the real open-slot `CacheReaderChart` in `HarnessChart` with `spawn(CacheReaderChart).bind(CacheReaderChart.Pool, LocalPool)`, and list **both** `Exit.succeed(42)` and `Exit.fail("Busy")` under `children.CacheReader`. If `Harness` handles `CacheReaderChart.Error` by entering a dead-end `Degraded` state, `ModelCheck` surfaces the exact failing-child witness (`1. rejectChild CacheReader "Busy"` → `Running Degraded`), replayable with `ModelCheck.replay`. Once `Harness` settles or recovers cleanly, `ModelCheck.verify` passes exhaustively across both outcomes.',
+                'In `HarnessChart`, bind the open slot to `LocalPool` and list both `Exit.succeed(42)` and `Exit.fail("Busy")` under `children.CacheReader`. Replay the failure with `ModelCheck.replay` to see where the parent gets stuck. Give the parent a way to finish or recover, then run `ModelCheck.verify` again.',
             },
           ],
         },

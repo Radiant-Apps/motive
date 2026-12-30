@@ -50,7 +50,8 @@ export const styles = `@layer site-components {
   .slot-binding {grid-column:1/-1; color:var(--ms-ink-muted); font:500 13px/1.5 var(--ms-mono)}
   .slot-actions {display:flex;gap:8px;flex-wrap:wrap}
   .ms-slot button:enabled:hover:not([data-command=run]) {background:var(--ms-accent-subtle);color:var(--ms-accent);border-color:currentColor}
-  .ms-slot [data-command=run]:hover {text-decoration:underline;text-underline-offset:3px}
+  .ms-lesson-actions [data-action=Check]:focus-visible,
+  .ms-slot [data-command=run]:hover,
   .ms-slot button:focus-visible {outline:2px solid var(--ms-accent);outline-offset:2px}
   .slot-result {
     --tone:var(--ms-warn); padding:14px; gap:5px; border-inline-start:3px solid var(--tone);
@@ -60,7 +61,7 @@ export const styles = `@layer site-components {
   .slot-result[data-verdict=Violated] {--tone:var(--ms-error)}
   .slot-result strong {color:var(--tone);font-size:16px}
   .slot-result span {color:var(--ms-ink-muted)}
-  .slot-result pre {white-space:pre-wrap; overflow-wrap:normal; word-break:normal; overflow-x:auto; margin:4px 0; font:inherit}
+  .slot-result pre {white-space:pre-wrap; overflow-wrap:break-word; word-break:normal; margin:4px 0; font:inherit}
   .slot-result b {padding-block-start:8px;border-block-start:1px solid var(--ms-border)}
   @container slot (width < 570px) {
     .slot-body,.slot-settings {gap:10px}
@@ -72,7 +73,6 @@ export const styles = `@layer site-components {
     .slot-binding,.slot-result {font-size:12px}
     .slot-result {padding:10px}
     .slot-result strong {font-size:14px}
-    .slot-result pre {white-space:pre}
   }
   @media(width < 760px) {
     .ms-table-scroll :is(table,tbody,tr,td) {display:block}
@@ -116,6 +116,7 @@ export const styles = `@layer site-components {
     }
   }
   @media(width < 360px) {
+    .ms-source-fold summary span {display:block;margin-inline-start:1.2em}
     .ms-lesson-controls {gap:3px}
     .ms-lesson-controls .ms-lesson-actions button {font-size:11px;min-block-size:29px;padding-inline:3px}
     .ms-lesson-controls .ms-lesson-action-group button {min-inline-size:26px}
@@ -127,6 +128,9 @@ export const styles = `@layer site-components {
     .ms-lesson-actions button:enabled:is([data-action=Check],[aria-pressed=true]),
     .ms-slot button:enabled[data-command=run] {
       forced-color-adjust:none; background:Highlight; border-color:Highlight; color:HighlightText
+    }
+    .ms-lesson-actions button:disabled {
+      forced-color-adjust:none; background:ButtonFace; color:GrayText; border:1px dashed GrayText;
     }
     .ms-slot button {border:1px solid ButtonText}
     .ms-slot button[aria-pressed=true] {text-decoration:underline 2px; text-underline-offset:3px; border:2px solid Highlight}

@@ -6888,10 +6888,11 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
       await ui.evaluate("document.fonts.ready.then(()=>true)")
       const prefix = "model-checking-" + width + "x" + height + "-" + theme + "-"
       const audits: (ReturnType<typeof measure> & { keyboard?: ReturnType<typeof focusProof> })[] = []
-      async function tabTo(from: string, to: string, scope: string) {
+      async function tabTo(from: string, to: string, scope: string, capture?: string) {
         await ui.evaluate(get(from) + ".focus({preventScroll:true})")
         await ui.key("Tab")
         await ui.wait("document.activeElement === " + get(to))
+        if (capture) await shot(capture, scope)
         const keyboard: ReturnType<typeof focusProof> = await ui.evaluate(
           "(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")",
         )
@@ -6985,6 +6986,11 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
         await click("Check")
         await ui.evaluate(get(panel) + ".scrollTop=0")
         await shot("beat-" + beat + "-checked", stage)
+        if (theme === "forced" && (beat === 1 || beat === 5)) {
+          const disabled = all(".ms-lesson-actions button:disabled")
+          assert.equal(await ui.evaluate(disabled + ".length"), beat === 1 ? 4 : 2)
+          assert(await ui.evaluate(disabled + ".every(el=>getComputedStyle(el).borderStyle==='dashed')"))
+        }
         await checkDiagram(beat)
         const result = await ui.rect(".ms-lesson-configuration dd")
         const viewport = await ui.rect(panel)
@@ -7052,11 +7058,15 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
         assert.deepEqual(
           await ui.evaluate(
             all(lab + " *") +
-              ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1)" +
-              ".filter(el=>!el.matches('.slot-result pre') || getComputedStyle(el).overflowX !== 'auto').map(el=>el.className)",
+              ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
           ),
           [],
         )
+        if (name === "open" || name.endsWith("-failed")) {
+          const witness = get(lab + " .slot-result pre")
+          assert(await ui.evaluate(witness + ".scrollWidth <= " + witness + ".clientWidth"))
+          assert.equal(await ui.evaluate("getComputedStyle(" + witness + ").whiteSpace"), "pre-wrap")
+        }
         assert((await read(ui, lab + " .slot-result")).includes(text), name + " " + (await read(ui, lab)))
         if ((await ui.rect(lab)).bottom > height) {
           await ui.evaluate(get(lab) + '.scrollIntoView({block:"end",behavior:"instant"})')
@@ -7065,6 +7075,7 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
       }
       await position(lab)
       await tabTo(lab + " [data-command=open]", lab + " [data-command=child]", lab)
+      await tabTo(lab + " [data-command=parent]", lab + " [data-command=run]", lab, "run-focus")
       await choose("run")
       await slot("open", "ResourceRequirementsNotClosed")
       for (const mode of ["child", "parent"]) {
@@ -7077,11 +7088,6 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
           mode + "-failed",
           mode === "child" ? "1. reject Read {" : '1. rejectChild CacheReader "Busy"',
         )
-        if (mode === "child" && width < 760) {
-          const witness = get(lab + " .slot-result pre")
-          assert(await ui.evaluate(witness + ".scrollWidth > " + witness + ".clientWidth"))
-          assert.equal(await ui.evaluate("getComputedStyle(" + witness + ").whiteSpace"), "pre")
-        }
         await choose("replay")
         await slot(
           mode + "-replayed",
