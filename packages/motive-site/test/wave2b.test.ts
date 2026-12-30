@@ -39,6 +39,7 @@ const lessonIds = [
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
 const references = [
+  "event-schemas",
   "on",
   "match",
   "internal-descendant-transitions",
@@ -75,9 +76,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(28)
+  expect(examples).toHaveLength(26)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(28)
+  expect(Object.keys(sources)).toHaveLength(26)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -128,6 +129,8 @@ it("keeps all lesson modules and control variants clean under the chart style ru
     if (file.isFile()) check(file.name, readFileSync(join(file.parentPath, file.name), "utf8"))
   }
   check("payment.ts", payment)
+  const inspectors = join(site, "src/demos/eventSchemas")
+  for (const name of readdirSync(inspectors)) check(name, readFileSync(join(inspectors, name), "utf8"))
   for (const { lesson } of wave2bLessons) {
     for (const block of lesson.proseSections.flatMap((section) => section.blocks)) {
       if (block._tag === "Code" && block.language === "ts")
@@ -220,28 +223,6 @@ it("proves each exercise through its controls and forgets the result on reset", 
       expect(exercise.check(run.reset())).toBe(false)
     }
   }
-})
-
-it("distinguishes a decoded send, a decoding failure and an unknown public tag", () => {
-  const one = runtime("event-schemas-01")
-  expect(valueOf(one.dispatch("Refresh"), "Response")).toBe("Handled")
-  const reload = one.dispatch("Reload")
-  expect(valueOf(reload, "Schema error")).toContain("Refresh")
-  expect(valueOf(reload, "Response")).toBe("No send")
-  const ping = one.dispatch("Ping")
-  expect(valueOf(ping, "Decoded")).toBe('{"_tag":"Ping"}')
-  expect(valueOf(ping, "Declared accepts")).toBe("Refresh")
-  expect(valueOf(ping, "Response")).toContain("EventTagMustBelongToChartAlphabet")
-  expect(ping.trace).toHaveLength(2)
-  const two = runtime("event-schemas-02")
-  expect(valueOf(two.dispatch("trim"), "Decoded")).toBe('{"_tag":"ChangeMessage","message":"Platform 4"}')
-  for (const id of ["empty", "number"]) {
-    const invalid = two.dispatch(id)
-    expect(valueOf(invalid, "Schema error")).toContain("message")
-    expect(valueOf(invalid, "Board.message")).toBe("Platform 4")
-    expect(invalid.seq).toBe(2)
-  }
-  expect(valueOf(two.dispatch("Ping"), "Response")).toContain("EventTagMustBelongToChartAlphabet")
 })
 
 it("separates a refusal, a targetless receipt, a self-target and reentry", () => {

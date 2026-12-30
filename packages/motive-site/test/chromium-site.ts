@@ -6856,6 +6856,132 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
   ui: UI
   reopen: () => Promise<Site>
 }
+async function checkEventSchemas(ui: UI, chrome: Chrome) {
+  const path = "/docs/events-and-transitions/event-schemas"
+  const admission = "[data-explorable=event-admission]"
+  const routing = "[data-explorable=event-routing]"
+  const control = (lab: string, id: string) => lab + ' [data-command="' + id + '"]'
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of [...themes, "forced"]) {
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate("/docs")
+      await chrome.navigate(path + "#decoded-values")
+      await ui.wait(get(admission + " textarea") + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(await ui.evaluate(all("#reserved-prefixes-and-namespaces tbody tr") + ".length"), 13)
+      assert.equal(await ui.evaluate(all("article figure") + ".length"), 5)
+      if (width === 1440) assert.equal(await checkCodeWidth(ui, "article .ms-code-scroll"), 3)
+      const audits = [await activeAudit(ui, "article")]
+      const focus: number[] = []
+      await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+      await ui.frames()
+      await ui.capture(["event-schemas", width + "x" + height, theme, "page"].join("-"), width, height)
+      async function capture(lab: string, state: string) {
+        audits.push(await activeAudit(ui, lab))
+        assert.deepEqual(
+          await ui.evaluate(
+            all(lab + " *") +
+              ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
+          ),
+          [],
+        )
+        const name = ["event-schemas", width + "x" + height, theme, state].join("-")
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const box = await ui.rect(lab)
+        const extent = Math.ceil(box.height) + 24
+        await ui.capture(name, width, extent, screenshots, {
+          x: 0,
+          y: Math.floor(box.top) - 12,
+          width,
+          height: extent,
+          scale: 1,
+        })
+        await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        await ui.frames()
+        await ui.capture(name + "-viewport", width, height)
+      }
+      async function tabTo(from: string, to: string) {
+        await ui.evaluate(
+          get(from) + '.scrollIntoView({block:"center",behavior:"instant"});' + get(from) + ".focus()",
+        )
+        await ui.key("Tab")
+        await ui.wait("document.activeElement === " + get(to))
+        const ring: ReturnType<typeof focusProof> = await ui.evaluate(
+          "(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")",
+        )
+        assert(ring.visible && ring.contrast >= 3, JSON.stringify(ring))
+        focus.push(ring.contrast)
+        await ui.evaluate(get(to) + ".focus({preventScroll:true})")
+      }
+      const send = async (id: string, expected: string[]) => {
+        if (id !== "edit") await press(ui, control(admission, id))
+        await press(ui, control(admission, "send"))
+        await ui.soon(async () =>
+          assert.deepEqual(
+            await ui.evaluate(all(admission + " [data-result]") + ".map(el=>el.dataset.result)"),
+            expected,
+          ),
+        )
+      }
+      await tabTo(control(admission, "payout"), admission + " textarea")
+      await capture(admission, "editor")
+      await ui.evaluate(get(admission + " textarea") + ".select()")
+      await ui.send("Input.insertText", { text: "{" })
+      await ui.wait(get(admission + " textarea") + '.getAttribute("aria-invalid")==="true"')
+      await send("edit", ["Fail", "Skipped", "Skipped", "Skipped"])
+      await send("private", ["Pass", "Fail", "Skipped", "Skipped"])
+      assert.match(await read(ui, admission), /EventTagMustBelongToChartAlphabet/u)
+      await send("bad", ["Pass", "Pass", "Fail", "Skipped"])
+      assert.match(await read(ui, admission), /field: amountCents/u)
+      await capture(admission, "malformed")
+      await send("early", ["Pass", "Pass", "Pass", "Refused"])
+      assert.match(await read(ui, admission), /DateTime.Utc.*2026-05-01/u)
+      await capture(admission, "refused")
+      await send("submit", ["Pass", "Pass", "Pass", "Handled"])
+      assert.match(await read(ui, admission), /maya@acme.co/u)
+      await send("payout", ["Pass", "Pass", "Pass", "Handled"])
+      assert.match(await read(ui, admission + " .ev-summary"), /Scheduled.*seq 2 → 3.*auditCount 1/su)
+      await capture(admission, "scheduled")
+      await press(ui, control(admission, "reset"))
+      assert.match(await read(ui, admission + " .ev-summary"), /Draft.*seq 1.*auditCount 0/su)
+      await tabTo(control(routing, "reset"), control(routing, "wire"))
+      for (const mode of ["wire", "simulator"]) {
+        await press(ui, control(routing, mode))
+        await press(ui, control(routing, "bare"))
+        assert.match(
+          await read(ui, routing),
+          mode === "wire" ? /EventTagMustBelongToChartAlphabet/u : /AmbiguousEventAddress/u,
+        )
+        await capture(routing, mode + "-bare")
+        await press(ui, control(routing, "legal"))
+        assert.match(await read(ui, routing + " .ev-trace"), /Approve.*true.*SAM/su)
+        assert.match(await read(ui, routing + " .ev-regions"), /Pending.*Cleared by SAM/su)
+        await press(ui, control(routing, "finance"))
+        assert.match(await read(ui, routing + " .ev-regions"), /Cleared by ADA.*Cleared by SAM/su)
+        await capture(routing, mode + "-cleared")
+        await press(ui, control(routing, "reset"))
+        assert.match(await read(ui, routing + " .ev-regions"), /Pending.*Pending/su)
+      }
+      results.push({ width, height, theme, audits, focus })
+    }
+  }
+  return { path, results }
+}
+
 async function checkPorts(ui: UI, chrome: Chrome) {
   const path = "/docs/child-charts/ports"
   const lab = "#beat-1 [data-explorable=gateway-layers]"
@@ -10616,6 +10742,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path }
   },
+  eventSchemas: ({ ui, chrome }) => checkEventSchemas(ui, chrome),
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
   factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),

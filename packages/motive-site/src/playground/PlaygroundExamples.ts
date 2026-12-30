@@ -350,9 +350,6 @@ const guides: Readonly<Record<string, string>> = {
   "virtual-time-01": "Advance 4000 ms. Compare the time left on both timers, then advance another 1000 ms.",
   "virtual-time-02": "Fire RightDeadline now. Compare the active states in Left and Right.",
   "virtual-time-03": "Send RestartRight and fire the current RightDeadline. Compare the two regions.",
-  "event-schemas-01":
-    "Send Refresh and inspect the new step. Compare the accepted events with the schemas in the source.",
-  "event-schemas-02": "Send ChangeMessage with spaces around the text. Inspect the message on Board.",
   "targetless-on-01": "Send StartStream and check which state listens for Heartbeat in the source.",
   "targetless-on-02":
     "Send StartStream and two Heartbeat events. Check the step number and the Keepalive timer.",

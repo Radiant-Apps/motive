@@ -37,7 +37,6 @@ export const inventory = [
 ] as const
 
 export const proofs: Record<string, readonly string[]> = {
-  "event-schemas": ["trim", "number"],
   "targetless-on": ["StartStream", "Heartbeat", "Heartbeat"],
   always: ["Begin"],
   reenter: ["SaveDraft", "SelectProfile"],
