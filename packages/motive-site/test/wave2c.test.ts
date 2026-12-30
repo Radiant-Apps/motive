@@ -152,17 +152,6 @@ it.each(["typescript-ts6", "typescript"])(
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          if (
-            lesson === namedOccurrences.lesson &&
-            !block.filename &&
-            blocks.some(
-              (full) =>
-                full._tag === "Code" &&
-                full.filename === "asset-release.ts" &&
-                full.code.includes(block.code),
-            )
-          )
-            continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)

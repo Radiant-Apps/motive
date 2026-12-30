@@ -306,15 +306,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
             continue
           }
-          if (
-            !filename &&
-            lesson.id === "multiplicity/named-occurrences" &&
-            blocks.some(
-              (full) =>
-                full._tag === "Code" && full.filename === "asset-release.ts" && full.code.includes(code),
-            )
-          )
-            continue
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&
@@ -557,8 +548,6 @@ import { DeskSurface } from "./desk-surface.ts"
 import { requireMember } from "./policy.ts"
 
 Motive.expose(DeskSurface, { authorize: requireMember })`
-    const release = files.get("asset-release.ts")!
-    write("asset-release.ts", release + '\nexport const valid: "Hero" = Hero.name')
     write("deploy-auth-check.ts", validAuth)
     const review = files.get("orderReview.ts")!
     // Move the listener from Checking to OrderReview for the scope variant.
@@ -785,8 +774,10 @@ Statechart.make(Interlocking)`,
     const invalidEditor =
       editor + "\n" + witnesses.map(([owner, rule]) => `rules(${owner}, ({ on }) => [${rule}])`).join("\n")
     write("editor-workspace.ts", invalidEditor)
+    const aliases = files.get("render-aliases.ts")!
+    write("asset-release.ts", files.get("asset-release.ts")! + '\nexport const valid: "Hero" = Hero.name')
     const names = ["RenderAsset", "", "hero.v2"]
-    write("asset-release.ts", [release, ...names.map((name) => `RenderAsset.as("${name}")`)].join("\n"))
+    write("render-aliases.ts", [aliases, ...names.map((name) => `RenderAsset.as("${name}")`)].join("\n"))
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
     for (const [file, source, needle, pattern] of atomicFailures) {
@@ -843,8 +834,8 @@ Statechart.make(Interlocking)`,
     for (const [i, name] of names.entries()) {
       const error = expectFailure(
         invalid.diagnostics,
-        "asset-release.ts",
-        release.split("\n").length + i + 1,
+        "render-aliases.ts",
+        aliases.split("\n").length + i + 1,
         /InvalidOccurrenceName/u,
       )
       expect(error).toContain(`Problem<"InvalidOccurrenceName", "${name}">`)

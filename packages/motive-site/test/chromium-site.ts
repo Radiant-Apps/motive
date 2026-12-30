@@ -7410,7 +7410,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       await ui.click(dual + ' [data-command="' + command + '"]')
       await ready()
     }
-    const refs = () => ui.evaluate(all(dual + " [data-ref]") + ".map(el => el.dataset.ref)")
+    const refs = () => ui.evaluate(all(dual + " [data-ref]") + ".map(el => el.textContent)")
     const choose = async (id: string, text: string, group = false) => {
       const row = group ? ".no-groups" : ".no-presets"
       await ui.click(probe + " " + row + ' [data-command="' + id + '"]')
@@ -7422,8 +7422,19 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       [1440, 900],
       [390, 844],
     ] as const) {
-      for (const theme of ["dark", "light"]) {
-        await ui.viewport(width, height, theme)
+      for (const theme of ["dark", "light", "forced"]) {
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        if (theme === "forced") {
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: polarity },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+          assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), true)
+        }
         await chrome.navigate("/docs/multiplicity/named-occurrences")
         await ready()
         await ui.evaluate("document.fonts.ready.then(() => true)")
@@ -7436,7 +7447,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         assert.equal(
           await ui.evaluate(get('[data-lesson="multiplicity/named-occurrences"]') + ".dataset.polarity"),
-          theme,
+          polarity,
         )
         assert.equal(
           await ui.evaluate(
@@ -7472,7 +7483,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: await ui.evaluate("document.documentElement.scrollHeight"),
           scale: 1,
         })
+        await ui.capture(prefix + "opening", width, height)
         const before = await refs()
+        assert.deepEqual(before, ["Rendering.Hero · armed #1", "Rendering.Thumbnail · armed #1"])
         await fire("Fail:Thumbnail")
         assert.deepEqual(await refs(), before)
         assert.equal(await read(ui, dual + ' [data-site="Thumbnail"] [data-attempt]'), "2 / 2")
@@ -7507,9 +7520,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await choose("child", "DuplicateOccurrence", true)
         await choose("timer", "/Timer/Audit")
         assert.match(await read(ui, probe + " [role=status]"), /\/Activity\/Audit/u)
+        const mounts = probe + " .no-mounts span"
+        const first = await ui.rect(mounts + ":first-child")
+        const second = await ui.rect(mounts + ":last-child")
+        assert.equal(first.left, second.left)
+        assert(first.bottom <= second.top)
+        assert.doesNotMatch(await read(ui, probe), /%2f/iu)
         await picture("timer", probe)
         await choose("resource", "/Provider/Audit")
         await choose("reuse", "OccurrenceMountsAtMostOnce", true)
+        await choose("listener", "AmbiguousInjection")
         await choose("distinct", "Review/Activity/Check")
         await choose("spread", "InvalidOccurrence")
         await choose("spreadPool", "ResourceSiteRequired")
@@ -7517,15 +7537,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
           0,
         )
+        await picture("diagnostics", "#namespaces-and-diagnostics tbody tr:nth-child(7)")
+        await picture("bindings", "#site-identity table")
         assert.deepEqual(chrome.exceptions, [])
       }
     }
-    await ui.send("Emulation.setEmulatedMedia", {
-      features: [
-        { name: "forced-colors", value: "active" },
-        { name: "prefers-reduced-motion", value: "reduce" },
-      ],
-    })
     const selected = probe + ' .no-presets [aria-pressed="true"]'
     await ui.evaluate(get(selected) + ".focus()")
     await ui.key("Tab", 8)

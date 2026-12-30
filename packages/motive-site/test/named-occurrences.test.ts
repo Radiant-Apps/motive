@@ -17,11 +17,14 @@ it("keeps the opening syntax visible and both labs in the reference", () => {
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
   const sources = blocks.filter((b) => b._tag === "Code")
-  expect(sources[0]).toMatchObject({
-    expand: true,
-    code: 'const Hero = RenderAsset.as("Hero")\nconst Thumbnail = RenderAsset.as("Thumbnail")',
-  })
-  expect(sources[1]!.code).toContain(sources[0]!.code)
+  expect(sources[0]).toMatchObject({ expand: true, filename: "render-aliases.ts" })
+  expect(sources).toHaveLength(2)
+  for (const { code } of sources) {
+    expect(code).toContain('const RenderAsset = Activity.make("RenderAsset", {')
+    expect(code).toContain(
+      'const Hero = RenderAsset.as("Hero")\nconst Thumbnail = RenderAsset.as("Thumbnail")',
+    )
+  }
   for (const { filename, code } of sources)
     expect(analyzeChartStyleSource(filename ?? "aliases.ts", code)).toEqual([])
 })
@@ -113,7 +116,7 @@ it.each(["Hero", "Thumbnail"])("settles %s first and stores both files", async (
 })
 
 it("executes every preset and reports the actual stage and violation", () => {
-  expect(groups.map((g) => g.presets.length)).toEqual([6, 3, 4])
+  expect(groups.map((g) => g.presets.length)).toEqual([6, 3, 5])
   for (const [id, tag] of Object.entries({
     reserved: "OccurrenceNameReserved",
     empty: "InvalidOccurrenceName",
@@ -122,6 +125,7 @@ it("executes every preset and reports the actual stage and violation", () => {
     poolDot: "InvalidResourceName",
     child: "DuplicateOccurrence",
     reuse: "OccurrenceMountsAtMostOnce",
+    listener: "AmbiguousInjection",
     spread: "InvalidOccurrence",
     spreadPool: "ResourceSiteRequired",
   })) {
@@ -142,6 +146,7 @@ it("executes every preset and reports the actual stage and violation", () => {
   })) {
     const result = probe(id)
     if (!result.ok) throw new Error(result.message)
+    expect(result.mounts.join(" ")).not.toContain("%2f")
     expect(result.mounts).toHaveLength(paths.length)
     expect(new Set(result.mounts).size).toBe(paths.length)
     for (const path of paths)

@@ -70,9 +70,9 @@ function reuseSite() {
   return Statechart.make(Demo)
 }
 
-function distinctSites() {
+function checks(shared: boolean) {
   const draft = RenderAsset.as("Check")
-  const review = RenderAsset.as("Check")
+  const review = shared ? draft : RenderAsset.as("Check")
   const rules = Rules.of<typeof Demo>()
   class Demo extends State.Compound<Demo>()("Demo") {
     static states = States.make(() => [Draft, Review])
@@ -119,23 +119,39 @@ export const groups: readonly Group[] = [
     label: "Object Identity & Reuse",
     presets: [
       ["reuse", "Draft + Review · same Thumbnail", reuseSite],
-      ["distinct", 'Draft + Review · two .as("Check") calls', distinctSites],
+      ["listener", "Same Check + on(Check.Done)", () => checks(true)],
+      ["distinct", 'Draft + Review · two .as("Check") calls', () => checks(false)],
       ["spread", "{ ...Thumbnail }", () => activity(Thumbnail.name, true)],
       ["spreadPool", "{ ...FastPool }", () => provider(FastPool.name, true)],
     ],
   },
 ] as const
 
+// The compiler escapes the slash between chart and state when nesting a
+// state ID in a mount ID. A root has an empty state path.
+function readablePath(text: string) {
+  return text.replace(/%2f(?=\/)/gu, "").replaceAll("%2f", "/")
+}
+
 export function probe(id: string) {
   const group = groups.find(({ presets }) => presets.some(([key]) => key === id))!
   const [, label, assemble] = group.presets.find(([key]) => key === id)!
   try {
-    const mounts = compile(assemble()).mounts.map((mount) => mount.id)
+    const mounts = compile(assemble()).mounts.map((mount) => readablePath(mount.id))
     return { id, group, label, ok: true, mounts } as const
   } catch (error) {
     if (!(error instanceof Violation)) throw error
     const stage = group === groups[0] ? "Runtime" : "Assembly"
     const literal = error._tag === "OccurrenceNameReserved" || error._tag === "InvalidOccurrenceName"
-    return { id, group, label, ok: false, stage, literal, tag: error._tag, message: error.message } as const
+    return {
+      id,
+      group,
+      label,
+      ok: false,
+      stage,
+      literal,
+      tag: error._tag,
+      message: readablePath(error.message),
+    } as const
   }
 }

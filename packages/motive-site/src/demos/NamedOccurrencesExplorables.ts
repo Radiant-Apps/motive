@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect"
 import { Html } from "effect/ui/html"
-import { breakIdentifier } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
 import { button, instruments, type UI } from "./scopedInstrument.js"
 import { groups, probe } from "./namedOccurrences/probe.js"
@@ -25,8 +24,11 @@ function card(h: UI, entry: Release["cards"][number]) {
         h.dd(JSON.stringify(address.occurrence)),
         h.dt("input"),
         h.dd.class("no-wide").children(describe(entry.input)),
-        h.dt("ref"),
-        h.dd.class("no-wide").attr("data-ref", entry.ref).children(breakIdentifier(h, entry.ref)),
+        h.dt("work ref"),
+        h.dd
+          .class("no-wide")
+          .attr("data-ref", entry.ref)
+          .children(address.statePath + "." + site + " · armed #" + entry.revision),
         h.dt("attempt"),
         h.dd.attr("data-attempt", String(attempt)).children(attempt + " / " + limit),
         h.dt(field),
@@ -92,7 +94,7 @@ export const DualOccurrenceLab: Explorable = {
     "If Thumbnail exhausts its budget, Thumbnail.Error records thumbnailWarning on Rendering and Hero keeps running.",
   ...instrument(
     "dualOccurrenceLab",
-    "Two .as() Occurrences, One Shared Handler",
+    "Shared RenderAsset handler across Hero and Thumbnail",
     () => (h) => renderRelease(h),
     () =>
       Effect.map(
@@ -103,7 +105,7 @@ export const DualOccurrenceLab: Explorable = {
   ),
 }
 
-const title = "Live Occurrence & Namespace Diagnostic Probe"
+const title = "Occurrence and namespace probe"
 
 class Reading extends Schema.Class<Reading, { readonly brand: unique symbol }>("OccurrenceReading")({
   id: Schema.String,
@@ -142,9 +144,7 @@ const Probe = Html.component({
             result.ok
               ? [
                   h.strong.class("no-pass").children("Pass · Statechart.make"),
-                  h.div
-                    .class("no-mounts")
-                    .children(result.mounts.map((mount) => h.span(breakIdentifier(h, mount)))),
+                  h.div.class("no-mounts").children(result.mounts.map((mount) => h.span(mount))),
                 ]
               : [
                   h.strong(result.stage + (result.stage === "Runtime" ? " · .as()" : " · Statechart.make")),

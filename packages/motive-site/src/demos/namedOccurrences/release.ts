@@ -80,6 +80,7 @@ interface Invocation {
   readonly address: { readonly statePath: string; readonly occurrence: string }
   readonly input: typeof RenderAsset.spec.input.Type
   readonly ref: string
+  readonly revision: number
   readonly attempt: number
   readonly limit: number
 }
@@ -94,11 +95,11 @@ export const openRelease = Effect.gen(function* () {
     activities: {
       RenderAsset: RenderAsset.of(({ address, input, subject }) =>
         Effect.gen(function* () {
-          const { ref, attempt } = subject
+          const { ref, revision, attempt } = subject
           const { maxRetries } = yield* Schema.decodeUnknownEffect(RetryRender.spec.input)(
             subject.retryInput,
           ).pipe(Effect.orDie)
-          const call = { address, input, ref, attempt, limit: maxRetries + 1 }
+          const call = { address, input, ref, revision, attempt, limit: maxRetries + 1 }
           const gate = yield* Deferred.make<string, typeof RenderFailed.Type>()
           calls.push(call)
           yield* Queue.offer(pending, { ...call, gate })

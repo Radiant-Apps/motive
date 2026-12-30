@@ -14,9 +14,9 @@ export const namedOccurrences = defineLesson({
   title: "Named Occurrences with .as",
   pageLayout: "reference",
   examplePrefix: "named-occurrences",
-  deck: "Mount one Activity, child state machine, Timer, or Resource provider more than once with .as(name) so each site gets its own inputs, channels, and lifecycle while sharing one handler binding.",
+  deck: "Use `.as(name)` to mount an Activity, child state machine, Timer, or Resource provider in more than one place.",
   summary:
-    "You declare the Activity once, call .as(...) for each named site you want to mount, and still implement the Effect handler only once in chart.toLayer(...).",
+    "Hero and Thumbnail use one RenderAsset handler. Each has its own input, retry budget, and outcome.",
   keywords: ["Hero", "Thumbnail", "singular", "alias", "namespace", "retry", "RenderAsset"],
   symbols: [
     "RenderAsset.as",
@@ -56,12 +56,25 @@ export const namedOccurrences = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "If you need to run the same Activity twice while a single state is active, reach for `.as(name)`. You declare the Activity once, call `.as(...)` for each named site you want to mount, and still implement the Effect handler only once in `chart.toLayer(...)`.",
+          text: "A `Rendering` state needs a hero banner and a thumbnail. Give each render a name so the chart can handle their results separately.",
         },
-        { _tag: "Code", language: "ts", expand: true, code: aliases },
+        {
+          _tag: "Code",
+          filename: "render-aliases.ts",
+          language: "ts",
+          expand: true,
+          code: `import { Activity } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const RenderAsset = Activity.make("RenderAsset", {
+  success: Schema.String,
+})
+
+${aliases}`,
+        },
         {
           _tag: "Paragraph",
-          text: "Say a `Rendering` state needs to produce both a 1600px hero banner and a 320px thumbnail from the same `RenderAsset` Activity. You want different inputs, separate retry budgets, and independent `Done` and `Error` transitions so a thumbnail failure can degrade gracefully while the hero render keeps running. You do not want to duplicate `RenderAsset` or copy-paste its Effect handler.",
+          text: "The full example adds inputs and a modeled failure. `Hero` gets two retries at 1600px. `Thumbnail` gets one at 320px. Fail the thumbnail twice, then resolve the hero. The release reaches `Ready` with a warning and the hero file.",
         },
         {
           _tag: "Code",
@@ -170,27 +183,17 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
 }).pipe(Layer.provideMerge(StatechartEngine.layerMemory))`,
         },
         DualOccurrenceLab,
-        { _tag: "Paragraph", text: "Notice what happens in `AssetReleaseChart.toLayer(...)`:" },
         {
-          _tag: "List",
-          items: [
-            {
-              detail:
-                "There is **no** `activities.Hero` or `activities.Thumbnail` key. Both mounts route through `activities.RenderAsset`, keyed by the base definition tag.",
-            },
-            {
-              detail:
-                'Inside that single handler, `address.occurrence` tells you which mount is running (`"Hero"` or `"Thumbnail"`), and `address.statePath` tells you which state owns it (`"Rendering"`).',
-            },
-            {
-              detail:
-                "`Hero.Done` and `Thumbnail.Done` never cross-talk. If `Thumbnail` fails once, `RetryRender` retries only `Thumbnail` (up to 1 retry) without touching `Hero`'s attempt count or in-flight execution. If `Thumbnail` exhausts its budget, `Thumbnail.Error` records `thumbnailWarning` on `Rendering` and `Hero` keeps running.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: 'Bind both renders once under `activities.RenderAsset` in `AssetReleaseChart.toLayer(...)`. The handler sees `"Rendering"` in `address.statePath` and either `"Hero"` or `"Thumbnail"` in `address.occurrence`.',
         },
         {
           _tag: "Paragraph",
-          text: "You can also mount the base definition directly alongside an alias (for example, `invoke(RenderAsset, ...)` plus `invoke(Thumbnail, ...)`). Every definition doubles as its own default singular occurrence whose name equals its base tag. Giving both sites explicit `.as(...)` names just makes the rules read symmetrically when neither mount is special.",
+          text: "A retry keeps the same work reference and advances only that render’s attempt count. If `Thumbnail` exhausts its budget, `Thumbnail.Error` records `thumbnailWarning` on `Rendering` and `Hero` keeps running.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "The definition itself is the default occurrence. You can pair `invoke(RenderAsset, ...)` with `invoke(Thumbnail, ...)` if only the second render needs an alias.",
         },
       ],
     },
@@ -200,70 +203,68 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Calling `.as(name)` does not create a second definition. It creates a frozen occurrence handle tied back to the original definition. Everything that belongs to **how the work is implemented** stays shared; everything that belongs to **a specific mounted slot in the state machine** is isolated.",
+          text: "Each `.as(name)` call creates a frozen handle for one mount. The definition supplies the schemas and the implementation stays shared. Provide Port and Resource Layers alongside chart registration, outside `chart.toLayer(...)`.",
         },
         {
           _tag: "Table",
           renderCode,
-          headers: ["Concern", "Shared with base definition", "Isolated per `.as()` occurrence"],
+          headers: ["Primitive", "Shared binding", "Per occurrence"],
           rows: [
             [
-              "Handler / registration",
-              "One binding in `chart.toLayer(...)` (`activities`, `timers`, `Resource.toLayer`, `Port.toLayer`, or one child state machine registration)",
-              "Handler receives the alias in `address.occurrence` and owner path in `address.statePath`",
+              "Activity or Port Activity",
+              "`chart.toLayer(...)` binds `activities`. A Port supplies its own Layer.",
+              "The handler gets `address.occurrence`, `address.statePath`, `subject.ref`, and a distinct `idempotencyKey`. Each invocation has its own input and retry budget.",
             ],
             [
-              "Schema contract",
-              "Same `input`, `success`/`output`, `error`, `sends`, `emits`, or Resource key/value/profile schemas",
-              "Each mount supplies its own `input` producer (or Resource `profile`, `capacity`, `discipline`, `exclusive`)",
+              "Child state machine",
+              "One registration for the child chart",
+              "Each site spawns its own instance with separate input, messages, outcomes, and retries.",
             ],
             [
-              "Identity and durability",
-              "Same base `tag` (or child chart name)",
-              "Distinct compiled mount ID (`mount:<stateId>/<space>/<name>`), runtime `ref`, and durable `idempotencyKey`",
+              "Timer",
+              "`chart.toLayer(...)` binds `timers`.",
+              "Each deadline has its own `subject.ref`. The binding gets `address.occurrence` and `address.statePath`, with no `idempotencyKey`.",
             ],
             [
-              "Outcome and control channels",
-              "Same channel shapes",
-              "Separate `.Done`, `.Error`, `.Defect`; separate `Child.events.*` and `Child.emits.*`; separate Timer `.restart()` and `.cancel()`",
-            ],
-            [
-              "Retries, deadlines, and capacity",
-              "One `retries` handler tag if shared",
-              "Independent `.retry(...)` policy, input, and attempt budget; independent Timer deadline; independent Resource capacity pool and ledger",
+              "Resource provider",
+              "`Pool.toLayer(...)` supplies the hooks.",
+              "Each provider owns its capacity and ledger. Hooks receive `provider`, `owner`, `profile`, and `grant`. They have no `address.occurrence` or work member `ref`.",
             ],
           ],
         },
-        { _tag: "Paragraph", text: "That same rule applies across all four mountable primitives:" },
         {
           _tag: "List",
           items: [
             {
-              lead: "Activities (including Port Activities):",
+              lead: "Activities.",
               detail:
-                '`RenderAsset.as("Hero")` and `Gateway.authorize.as("Deposit")` share the single Activity or Port Layer binding while isolating inputs, retries, `idempotencyKey`, and `Done`/`Error`/`Defect` channels.',
+                'Use `RenderAsset.as("Hero")` or `Gateway.authorize.as("Deposit")` for a Port member. Listen for `Hero.Done` or `Deposit.Done` on the alias.',
             },
             {
-              lead: "Child state machines and forward contracts:",
+              lead: "Children.",
               detail:
-                '`ReviewChart.as("Legal")` and `ReviewChart.as("Editorial")` spawn separate child instances of the same registered child state machine. `Legal.events.Approve` sends mail only to the `Legal` child, and `Legal.emits.Progress` tracks only `Legal`\'s emission cursor (`childThrough`).',
+                'With `ReviewChart.as("Legal")` and `ReviewChart.as("Editorial")`, use `Legal.events.Approve` to send to Legal and `Legal.emits.Progress` to hear only its updates. Forward contracts support the same syntax.',
             },
             {
-              lead: "Timers:",
+              lead: "Timers.",
               detail:
-                '`Deadline.as("SoftWarning")` and `Deadline.as("HardTimeout")` share one `timers.Deadline` binding (reading `input` or `address.occurrence` to pick a duration), arm independent deadlines, and let `.cancel(SoftWarning)` or `.restart(SoftWarning)` operate without disturbing `HardTimeout`.',
+                'Arm `Deadline.as("SoftWarning")` and `Deadline.as("HardTimeout")` together. Both `.restart(SoftWarning)` and `.cancel(SoftWarning)` leave `HardTimeout` alone.',
             },
             {
-              lead: "Resource providers:",
+              lead: "Resources.",
               detail:
-                '`Pool.as("Fast")` and `Pool.as("Bulk")` share one `Pool.toLayer(...)` hook recipe, while each `provide(Fast, ...)` and `provide(Bulk, ...)` owns its own capacity, exclusivity flag, scheduling discipline, profile, and `Chart.resource(Fast).ledger` projection. If both providers are active at the same time, use `Pool.slot(...)` with `.using(slot)` or `.bind(Child.Pool, Fast)` so consumers do not hit `AmbiguousResourceProvider`.',
+                'Mount `Pool.as("Fast")` and `Pool.as("Bulk")` with `provide`. On the consumer, `.using(slot)` declares an open requirement. The parent selects a provider with `spawn(Child).bind(Child.Slot, Fast)`. Across roots, bind the destination in `slots` at registration.',
             },
           ],
         },
-        { _tag: "Subheading", text: "Watch out for reentry scope" },
+        { _tag: "Subheading", text: "When both renders restart" },
         {
           _tag: "Paragraph",
-          text: "Mounting two `.as()` occurrences on the **same state** means they share that state's lifetime. Entering `Rendering` starts both; leaving or calling `.reenter()` on `Rendering` cancels and restarts both. If you need to restart `Thumbnail` on its own without cancelling or throwing away `Hero`, place them in sibling regions of a `State.Parallel`, wrapping each side in its own `State.Compound` so `.reenter()` stays local to that side instead of reentering the parallel parent. (For Timers, you do not need separate states just to reset a deadline because `.restart(SoftWarning)` and `.cancel(SoftWarning)` work in place.)",
+          text: "Leaving `Rendering` cancels any outstanding work. Entering it again starts both renders fresh. A self-transition with `.reenter()` does both in one step.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "To restart just `Thumbnail`, put the renders in sibling regions of a `State.Parallel`. Give each region its own `State.Compound` and reenter only the state that owns the thumbnail.",
         },
       ],
     },
@@ -273,7 +274,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "All three share the same single handler binding in `chart.toLayer(...)`. The difference is how many occurrences you have and whether you know their names when you write the state machine:",
+          text: "Do you know the roles when you write the chart? If the keys arrive at runtime, can they change while the state stays active?",
         },
         {
           _tag: "List",
@@ -281,17 +282,17 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
             {
               lead: "Use `.as(name)`",
               detail:
-                "when you have a small, statically known set of distinct roles (`Hero` and `Thumbnail`, `SoftWarning` and `HardTimeout`, `Fast` and `Bulk` pools) and you want dedicated rules, retry budgets, or child mail targets for each one. Works on Activities, child state machines, Timers, and Resource providers.",
+                "for roles you can name in advance, like `Hero` and `Thumbnail`. Activities, children, Timers, and Resource providers all support aliases.",
             },
             {
               lead: "Use `.batch(name)`",
               detail:
-                "when the roster comes from runtime data, you want to freeze that roster once on state entry, and you want one aggregate `Done` barrier carrying `Readonly<Record<string, Exit>>`. Works on Activities and child state machines (not Timers or Resources).",
+                "for a set of Activities or children fixed at state entry. The aggregate `Done` carries an `Exit` for each key.",
             },
             {
               lead: "Use `.each(name)`",
               detail:
-                "when the keyed roster changes while the state stays active and Motive should reconcile additions, removals, and per-key `.restart()` / `.cancel()` continuously. Works on Activities, child state machines, and Timers (not Resources).",
+                "when keys come and go. Activity, child, and Timer families reconcile additions and removals. Only Activity and Timer families support per-key `.restart()` and `.cancel()`. Remove a key to stop its child.",
             },
           ],
         },
@@ -303,7 +304,7 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive checks occurrence names and mounts across three stages: **compile time** (TypeScript types at `.as()` and `Statechart.make`), **declaration runtime** (the `.as()` call itself), and **assembly** (synchronous graph validation inside `Statechart.make`).",
+          text: "TypeScript checks literal names and chart rules. At runtime, `.as()` validates names and `Statechart.make` checks the assembled mounts. The probe runs both runtime checks.",
         },
         { _tag: "Subheading", text: "Namespaces on a single state" },
         {
@@ -332,86 +333,90 @@ export const AssetReleaseLive = AssetReleaseChart.toLayer({
         },
         {
           _tag: "Paragraph",
-          text: 'Across **different states**, the state ID differs, so two states can each mount a separate `.as("Check")` object with the same string name. What you cannot do is mount the **same** occurrence object reference twice in one placement scope: `on(Alias.Done)` and `Simulator.resolve(Alias, ...)` identify a mount by object identity, so reusing one alias on two states fails assembly with `OccurrenceMountsAtMostOnce`. (Inside a `Component`, each placement gets its own projected copy of the component\'s mounts, so two placements of the same component work cleanly; qualify references from outside with `Left.activities.<Name>` or `Left.timers.<Name>` to avoid `AmbiguousInjection`.)',
+          text: 'Two states can each call `.as("Check")`. They get distinct handles with the same name at different paths. Mount the same alias object twice in one scope and `on(Alias.Done)` fails first with `AmbiguousInjection`. Without an ambiguous listener, assembly reports `OccurrenceMountsAtMostOnce`.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Each Component placement has its own mounts. From outside, use a qualified handle like `Left.activities.Render` to pick the placement.",
         },
         OccurrenceProbeLab,
         { _tag: "Subheading", text: "Complete diagnostic reference" },
         {
           _tag: "Table",
           renderCode,
-          headers: ["Trigger / mistake", "Stage in `0.1.3`", "Diagnostic", "How to fix it"],
+          headers: ["Diagnostic", "Stage", "Trigger", "How to fix it"],
           rows: [
             [
-              '`RenderAsset.as("RenderAsset")` (reusing base tag on Activity, child, or Timer)',
-              "Compile time and runtime",
-              "`InvalidOccurrenceName` at compile time and `OccurrenceNameReserved` at runtime",
-              "Pick an alias that differs from the base definition's tag. The base definition itself is already the default occurrence.",
-            ],
-            [
-              'Empty string `""` or dotted name `"hero.thumb"` on Activity, child, or Timer `.as()`',
-              "Compile time (literals) and runtime (dynamic strings / casts)",
               "`InvalidOccurrenceName`",
-              "Use a nonempty, dot-free name.",
+              "Compile + runtime",
+              "An Activity, child, or Timer alias is empty or contains a dot.",
+              "Use a nonempty, dot-free name. TypeScript checks literals and `.as()` checks dynamic strings.",
             ],
             [
-              '`Pool.as("Pool")` on a Resource',
-              "Runtime (`.as()` call)",
+              "`OccurrenceNameReserved`",
+              "Runtime",
+              'An Activity, child, or Timer alias repeats its base name, as in `RenderAsset.as("RenderAsset")`.',
+              "Use the definition directly or choose another name. A literal gives `InvalidOccurrenceName` at compile time.",
+            ],
+            [
               "`ResourceNameReserved`",
-              "Pick a provider alias that differs from `Pool.tag`, or mount `Pool` directly as the default provider.",
+              "Runtime",
+              '`Pool.as("Pool")` repeats the Resource tag.',
+              "Mount `Pool` directly or choose an alias different from `Pool.tag`.",
             ],
             [
-              '`Pool.as("")` or `Pool.as("fast.pool")` on a Resource',
-              "Runtime (`.as()` call)",
               "`InvalidResourceName`",
+              "Runtime",
+              '`Pool.as("")` or `Pool.as("fast.pool")`',
               "Use a nonempty, dot-free provider name.",
             ],
             [
-              "Two mounts on the same state resolving to the same `(state, space, name)`, including an Activity and child sharing a name",
-              "Assembly (`Statechart.make` / component placement)",
               "`DuplicateOccurrence`",
-              "Give one of the mounts a distinct `.as(name)`. Remember Activities and children share one namespace on a state; Timers and Resources have their own.",
+              "Assembly",
+              "Two mounts share a name and namespace on one state.",
+              "Rename one mount. Activities and children share a namespace.",
             ],
             [
-              "Mounting the same occurrence object (base definition or one `.as()` object) on two states in the same scope",
-              "Assembly (`Statechart.make`)",
-              "`OccurrenceMountsAtMostOnce`",
-              "Create a separate `.as(...)` call for each state that mounts the work.",
-            ],
-            [
-              "Spreading an Activity, Timer, or child occurrence (`const copy = { ...Hero }`)",
-              "Assembly (`Statechart.make`)",
-              "`InvalidOccurrence`",
-              "Pass the original definition or `.as()` return value. Motive tracks valid sites internally (`Activity.isActivity`, `Occurrence.isSite`) and rejects copies.",
-            ],
-            [
-              "Spreading a Resource provider (`const copy = { ...Fast }`)",
-              "Assembly (`Statechart.make`)",
-              "`ResourceSiteRequired`",
-              "Pass the original `Resource` or `Resource.as(...)` value (`Resource.isSite`).",
-            ],
-            [
-              "Two different Activity, Timer, or Retry definitions with the same base tag mounted in one state machine",
-              "Assembly (`Statechart.make`)",
-              "`ConflictingDefinition`",
-              "Reuse one definition with `.as(...)` instead of declaring two definitions with the same tag, or give distinct definitions distinct tags.",
-            ],
-            [
-              "Mounting `Thumbnail` without unconditional `on(Thumbnail.Done)` (or `on(Thumbnail.Error)` when it can fail)",
-              "Compile time and assembly (`Statechart.make`)",
-              "`WorkOutcomeNeedsHandler`",
-              "Handle each alias's own outcome channels; a listener on `RenderAsset.Done` does not cover `Thumbnail.Done`.",
-            ],
-            [
-              "Referencing an unqualified component mount when multiple placements of that component exist",
-              "Assembly (`Statechart.make`) or Simulation (`Simulator.resolve` / `fireTimer`)",
               "`AmbiguousInjection`",
-              "Qualify the occurrence through its placement (`Left.activities.Render`, `Left.timers.Reminder`, `Left.children.Worker`, `Left.resources.Pool`).",
+              "Assembly / Simulation",
+              "A listener or simulator call matches several mounts.",
+              "Use a separate alias per state or qualify the placement, as in `Left.timers.Reminder`.",
             ],
             [
-              "Mounting two guaranteed-active `Resource.as()` providers of the same Resource visible to an unqualified consumer",
-              "Assembly (`Statechart.make`)",
+              "`OccurrenceMountsAtMostOnce`",
+              "Assembly",
+              "Two states mount the same occurrence object in one scope without an ambiguous listener.",
+              "Call `.as(...)` separately for each state. You can keep the same name.",
+            ],
+            [
+              "`InvalidOccurrence`",
+              "Assembly",
+              "An Activity, Timer, or child is a spread copy like `{ ...Hero }`.",
+              "Pass the original definition or alias.",
+            ],
+            [
+              "`ResourceSiteRequired`",
+              "Assembly",
+              "A provider is a spread copy like `{ ...Fast }`.",
+              "Pass the original Resource or provider alias.",
+            ],
+            [
+              "`ConflictingDefinition`",
+              "Assembly",
+              "Two definitions of the same kind share an Activity, Timer, or Retry name.",
+              "Use aliases of one Activity or Timer. Reuse the same `Retry` object or give distinct policies distinct names.",
+            ],
+            [
+              "`WorkOutcomeNeedsHandler`",
+              "Compile + assembly",
+              "A required outcome such as `Thumbnail.Done` lacks an unconditional handler.",
+              "Handle each alias’s own outcomes, including `Thumbnail.Error` when failure is possible.",
+            ],
+            [
               "`AmbiguousResourceProvider`",
-              "Introduce a `Resource.slot(...)` and bind each consumer explicitly with `.using(slot)` or `.bind(Child.Slot, Fast)`, or scope each provider to a separate branch.",
+              "Assembly",
+              "Two providers are guaranteed active for one unqualified use.",
+              "Declare an open slot with `.using(slot)`. Bind it on the parent spawn with `.bind(Child.Slot, Fast)` or set a cross-root destination in `slots` at registration.",
             ],
           ],
         },
