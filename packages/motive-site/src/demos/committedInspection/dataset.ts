@@ -10,6 +10,15 @@ const Pick = Schema.TaggedStruct("Pick", {})
 const Label = Schema.TaggedStruct("Label", {})
 const WebhookNotice = Schema.TaggedStruct("WebhookNotice", {})
 const DispatchWebhook = Schema.TaggedStruct("DispatchWebhook", {})
+const record = Schema.fromJsonString(
+  Schema.Struct({
+    head: Inspection.Head,
+    members: Schema.Array(Inspection.Member),
+    steps: Schema.Array(Inspection.Step),
+    duties: Schema.Array(Inspection.Duty),
+    journal: Schema.Array(Inspection.ParkEntry),
+  }),
+)
 const Pack = Activity.make("PackItem", { input: Schema.String, success: Schema.Void }).each("Pack")
 const rules = Rules.of<typeof Fulfillment>()
 class Fulfillment extends State.Compound<Fulfillment>()("Fulfillment") {
@@ -118,15 +127,6 @@ function seed(instanceId: string, park: boolean) {
   }).pipe(Effect.scoped, Effect.timeout("5 seconds"))
 }
 
-const record = Schema.fromJsonString(
-  Schema.Struct({
-    head: Inspection.Head,
-    members: Schema.Array(Inspection.Member),
-    steps: Schema.Array(Inspection.Step),
-    duties: Schema.Array(Inspection.Duty),
-    journal: Schema.Array(Inspection.ParkEntry),
-  }),
-)
 const size = (limit = 100) => (Number.isInteger(limit) ? Math.max(1, Math.min(limit, 1000)) : 100)
 function later(time: DateTime.Utc, id: string, after?: Inspection.TimeCursor) {
   if (!after) return true
