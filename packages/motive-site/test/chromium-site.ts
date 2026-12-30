@@ -1274,7 +1274,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(":is(.ap-lab,.st-lab) button:enabled,.nt-lab :is(button,input)"))
+    if (node.matches(":is(.ap-lab,.st-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button"))
       return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
@@ -8042,6 +8042,150 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async completion({ ui, chrome }) {
+    const path = "/docs/understand/completion-and-terminal-lifecycle"
+    const job = "[data-explorable=terminal-job]"
+    const bench = "[data-explorable=settlement]"
+    const captures: (ReturnType<typeof measure> & { name: string })[] = []
+    const links = []
+    for (const [width, height] of [
+      [320, 800],
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        const prefix = "completion-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs")
+        await chrome.navigate(path)
+        const ready = async () => {
+          await ui.wait(all(".cl-lab [aria-busy=false]") + ".length===2")
+          await ui.evaluate("document.fonts.ready.then(()=>true)")
+          await ui.frames()
+        }
+        await ready()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow,article .ms-lesson") + ".length"), 0)
+        for (const anchor of ["status", "beat-1", "beat-2", "beat-3", "beat-4", "cleanup"]) {
+          assert.equal(await ui.evaluate(all("article #" + anchor) + ".length"), 1)
+        }
+        const capture = async (label: string, region = "article") => {
+          const name = prefix + "-" + label
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          const stats = await activeAudit(ui, region)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".cl-lab,.cl-lab *,article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(e=>e.checkVisibility()&&e.clientWidth&&e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.textContent.slice(0,50)])",
+            ),
+            [],
+          )
+          const bounds = await ui.rect(region)
+          const y = region === "article" ? 0 : Math.floor(bounds.top) - 10
+          const h =
+            region === "article"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(bounds.height) + 20
+          await ui.capture(name, width, h, screenshots, { x: 0, y, width, height: h, scale: 1 })
+          captures.push({ name, ...stats })
+        }
+        const click = async (region: string, command: string, expected: string) => {
+          await ui.click(region + ' [data-command="' + command + '"]')
+          await ui.wait(
+            get(region + " [aria-busy=false]") + "?.textContent.includes(" + JSON.stringify(expected) + ")",
+          )
+        }
+        const ending = (id: string, text: string) => click(job, id, text)
+        const step = (id: string, text: string) => click(bench, id, text)
+        await capture("full")
+        assert.equal(await ui.evaluate(all("article .ms-source-fold:not([open])") + ".length"), 5)
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        await capture("sources")
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=false)")
+        for (const [command, status] of [
+          ["Finish", "Done"],
+          ["Fail", "Error"],
+          ["Crash", "Escalated"],
+          ["Cancel", "Cancelled"],
+          ["unborn", "Interrupted"],
+        ] as const) {
+          await ending(command, status)
+          if (command === "Finish")
+            assert.match(await read(ui, job), /start:exited".*start:exited:terminal"/su)
+          if (command === "unborn") assert.match(await read(ui, job), /seq 1.*\[\].*No root data/su)
+          await ending("send", "InstanceEnded")
+          assert.match(await read(ui, job), /AlreadyTerminal.*committed: false/su)
+          if (command === "Finish") await ending("parent", "SendTargetMustBeRunning")
+          await capture(command, job)
+          if (command === "Finish") {
+            await ending("repeat", "Done · seq")
+            await capture("repeat", job)
+          }
+          await ending("reset", "Running")
+        }
+        await ending("stage", "Publishing")
+        await capture("publishing", job)
+        await ending("Interrupt", "Interrupted")
+        assert.match(await read(ui, job), /pendingPublications · 1/u)
+        await capture("interrupted", job)
+        await ending("confirm", "Stale (Superseded)")
+        await capture("confirmed", job)
+        await step("reject", "Editorial.Rejected")
+        await capture("waiting", bench)
+        await step("approve", 'Exit.Failure("typo")')
+        await capture("joined", bench)
+        await step("batch", "Audit")
+        await step("legal", "Exit.Success")
+        await capture("partial", bench)
+        await step("editorial", 'editorial: Exit.Failure("typo")')
+        await capture("batch", bench)
+        await step("empty", "{  }")
+        await capture("empty", bench)
+        await step("children", "Queue")
+        await step("complete", "Done")
+        await step("cancel", 'status: "cancelled"')
+        await capture("cancelled", bench)
+        await step("retry", "Mail")
+        await step("try", "WaitRetry")
+        await capture("retrying", bench)
+        await step("wake", "attempt 2")
+        await capture("retry", bench)
+        await step("try", 'Fail("unavailable")')
+        await capture("exhausted", bench)
+        await step("reset", "Review")
+        await step("retry", "Mail")
+        await step("die", "Deliver.Defect")
+        await capture("defect", bench)
+        for (const n of [1, 2, 3, 4]) {
+          const id = "completion-and-terminal-lifecycle-0" + n
+          const href = "/playground?example=" + id
+          assert.equal(await ui.evaluate(all('article a[href="' + href + '"]') + ".length"), 1)
+          await chrome.navigate(href)
+          await editorReady(ui, id, false)
+          if (width < 500) await press(ui, '[data-pg-action="simulator"]')
+          await ui.wait(get(".pg-running") + '?.dataset.status==="Running"')
+          assert.equal(await ui.evaluate(all('main a[href="' + path + '"]') + ".length"), 1)
+          await ui.capture(prefix + "-" + id, width, height)
+          const anchor = "#beat-" + n
+          await chrome.navigate(path + anchor)
+          await ready()
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          const box = await ui.rect("article " + anchor)
+          assert(box.top >= 0 && box.top < height, JSON.stringify(box))
+          links.push({ id, width, height, theme, anchor, top: box.top, status: "Running", lesson: path })
+        }
+      }
+    }
+    return { samples: captures, links }
+  },
   async delegatingAuthority({ ui, chrome }) {
     const slug = "delegating-resource-authority-with-attenuation"
     const path = "/docs/resource-boundaries/" + slug
