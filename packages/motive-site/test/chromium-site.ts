@@ -8046,12 +8046,27 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await read(ui, gate),
           /Onboarding, IdentityCheck.*#2 · RunningVerifying.*Timeline length2.*#1 · RunningScreeningchild-/su,
         )
+        assert.equal(
+          await ui.evaluate("getComputedStyle(" + get(gate + " .sp-complete") + ").borderTopWidth"),
+          "0px",
+        )
         await capture("retry", gate)
+        await capture("links", ".ms-pagination")
         await click(gate, "Reset", "Start Onboarding")
         assert.match(await read(ui, gate), /Not started.*Timeline length0/su)
         assert.match(await read(ui, live), /InstanceEnded/u)
 
         if (!forced) continue
+        await activeAudit(ui, "#ownership > p:last-child")
+        await activeAudit(ui, ".ms-pagination")
+        const mobile = width === 390
+        if (mobile) {
+          await press(ui, ".ms-lesson-drawer > summary")
+          await capture("navigation")
+        }
+        const nav = mobile ? ".ms-lesson-drawer" : ".ms-lesson-sidebar"
+        await activeAudit(ui, nav + ' li:has(> a[aria-current="page"])')
+        if (mobile) await press(ui, ".ms-lesson-drawer > summary")
         await click(live, "Reset", "Submitted")
         await ui.evaluate(get(live + " [data-command=Begin]") + ".focus()")
         await ui.key("Enter")

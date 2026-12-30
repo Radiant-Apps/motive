@@ -29,16 +29,16 @@ it("keeps the four reference anchors, both instruments and the live chart source
       section.blocks.filter((b) => b._tag === "Explorable").map(() => section.id),
     ),
   ).toEqual(["outcomes-and-cancellation", "ownership"])
-  const code = lesson.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code" && b.filename)
-  expect(code.map((b) => b._tag === "Code" && b.filename)).toEqual([
+  const code = lesson.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
+  expect(code.map((b) => b.filename)).toEqual([
+    "verifying.ts",
     "identityCheck.ts",
     "onboarding.ts",
     "onboarding.live.ts",
   ])
   for (const block of code) {
-    if (block._tag !== "Code") continue
     expect(analyzeChartStyleSource(block.filename!, block.code)).toEqual([])
-    if (block.filename === "onboarding.live.ts") continue
+    if (block.filename !== "identityCheck.ts" && block.filename !== "onboarding.ts") continue
     const source = readFileSync(new URL("../src/demos/spawn/" + block.filename, import.meta.url), "utf8")
     expect(block.code).toBe(source.trimEnd())
   }

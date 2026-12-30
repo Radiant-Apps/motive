@@ -305,12 +305,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
             continue
           }
-          if (!filename && lesson.id === "child-charts/child-charts-and-spawn") {
-            const parent = lesson.proseSections
-              .flatMap((s) => s.blocks)
-              .find((b) => b._tag === "Code" && b.filename === "onboarding.ts")
-            if (parent?._tag === "Code" && parent.code.includes(code.replace(/^/gmu, "    "))) continue
-          }
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&

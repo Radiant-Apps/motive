@@ -28,8 +28,7 @@ export const styles = `
     .sp-gate + .sp-grid .sp-card { min-block-size: 13em; }
     .sp-gate + .sp-grid .sp-empty + .sp-fact { margin-block-start: auto; }
     .sp-complete {
-      display: grid; place-items: center; min-block-size: 38px; padding-inline: 12px;
-      color: var(--ms-ok); border: 1px solid var(--ms-border); border-radius: 6px;
+      min-block-size: 38px; align-content: center; text-align: end; color: var(--ms-ink-muted);
     }
     .sp-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding-inline: var(--pad); }
     .sp-card {
@@ -50,8 +49,7 @@ export const styles = `
     .sp-fact strong { font-size: 12px; }
     .sp-card .sp-fact { display: grid; grid-template-columns: auto minmax(0, 1fr); }
     .sp-card .sp-fact strong { text-align: end; text-wrap: balance; }
-    .sp-slot summary { color: var(--ms-ink-muted); font-size: 13px; padding-block: 2px; }
-    .sp-slot summary strong { float: inline-end; color: var(--ms-ink); font: 580 12px/1.6 var(--ms-mono); }
+    .sp-slot summary { color: var(--ms-ink-muted); font-size: 13px; padding-block: 3px; }
     .sp-slot code { display: block; margin-block-start: 4px; font-size: 12px; }
     .sp-actions { margin-block-start: auto; padding-block-start: 8px; gap: 8px; }
     .sp-instrument button {
@@ -76,13 +74,24 @@ export const styles = `
       .sp-gate + .sp-grid .sp-card { min-block-size: 10.25em; }
       .sp-actions button { flex-basis: 100%; }
       .sp-gate > :is(button, .sp-complete) { inline-size: 100%; }
+      .sp-complete { text-align: start; }
     }
     @container spawn (width < 420px) {
       .sp-gate ~ .sp-receipt { min-block-size: calc(2lh + 2 * var(--pad)); align-content: center; }
     }
     @media (forced-colors: active) {
-      .sp-badge { color: CanvasText; }
-      .sp-instrument button { border-color: ButtonText; }
+      :scope { color-scheme: light dark; }
+      :is(.ms-prose, .ms-pagination) a, .ms-pagination a span {
+        color: LinkText; text-decoration-color: currentColor;
+      }
+      :scope .ms-doc-section a[aria-current="page"] {
+        forced-color-adjust: none; color: HighlightText; background: Highlight;
+        border-inline-start-color: HighlightText; text-decoration: underline;
+      }
+      .sp-instrument .sp-badge { color: CanvasText; }
+      .sp-instrument :is(button, .sp-gate button, [data-command="Begin"]) {
+        background: ButtonFace; color: ButtonText; border: 1px solid ButtonText;
+      }
       .sp-instrument button:focus-visible { outline-color: Highlight; }
     }
     @media (prefers-reduced-motion: reduce) {

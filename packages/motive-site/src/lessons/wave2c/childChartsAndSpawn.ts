@@ -1,5 +1,5 @@
 import { lifecycle, registration } from "../../demos/spawn/instruments.js"
-import { defineLesson, excerpt } from "../authoring.js"
+import { defineLesson } from "../authoring.js"
 
 const onboarding = `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -117,12 +117,26 @@ export const childChartsAndSpawn = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "If you have work that happens inside a state, Motive gives you three ways to structure it. Picking the right one comes down to what owns the timeline and whether the work needs its own mailbox.",
+          text: "Does the work need its own mailbox? Here `Verifying` spawns the `IdentityCheckChart` defined below and keeps the result in the `Verification` slot.",
         },
         {
           _tag: "Code",
+          filename: "verifying.ts",
           language: "ts",
-          code: excerpt(onboarding, "    spawn(", "    on(Verification.Error").replace(/^    /gmu, ""),
+          code: `import { Rules, State, Statechart } from "@radiantops/motive"
+import { IdentityCheckChart } from "./identityCheck.js"
+
+const Verification = IdentityCheckChart.as("Verification")
+
+class Verifying extends State.Atomic<Verifying>()("Verifying") {
+  static rules = Rules.of<typeof Verifying>()(this, ({ spawn, on }) => [
+    spawn(Verification, () => ({ applicantId: "app-42" })),
+    on(Verification.Done),
+    on(Verification.Error),
+  ])
+}
+
+export const VerifyingChart = Statechart.make(Verifying)`,
         },
         {
           _tag: "Table",
@@ -138,7 +152,7 @@ export const childChartsAndSpawn = defineLesson({
               "`Component`",
               "Folded into the host instance and mailbox",
               "Single atomic macrostep with the host",
-              "Reusable subtrees that must commit or restore history together",
+              "Reusable states that share the host's snapshot",
             ],
             [
               "`spawn(Child)`",
@@ -150,7 +164,7 @@ export const childChartsAndSpawn = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Pick the narrowest boundary that matches the work. An Activity handler runs outside the state tree with no intermediate states or external mailbox, though it can still send progress events back to its parent. A Component folds directly into the host's state tree so placements share one mailbox, one macrostep, and one history bookmark. Use `spawn()` when a sub-workflow needs its own durable identity (`child-...`), mailbox, sequence numbers, and timeline while letting the mounting parent state own when it starts and when it cancels.",
+          text: "Use `invoke(Activity)` for one effectful call, a `Component` for a subtree that commits in the host's macrostep, and `spawn(Child)` for a workflow with its own durable instance and mailbox. Component placements can each keep a history bookmark, or a bookmark on an ancestor can restore them together.",
         },
       ],
     },
@@ -294,7 +308,7 @@ export const IdentityCheckChart = Statechart.make(IdentityCheck, {
         lifecycle,
         {
           _tag: "Paragraph",
-          text: "Child outcomes follow the same discipline as Activity outcomes, enforced at compile time and assembly time:",
+          text: "The child's **root outcome contract** determines whether the parent gets `Verification.Done` or `Verification.Error` channels. A nested `State.Done` or `State.Error` can settle a compound state locally while the child stays `Running`. Those local outcomes alone expose neither channel.",
         },
         {
           _tag: "List",
@@ -303,12 +317,12 @@ export const IdentityCheckChart = Statechart.make(IdentityCheck, {
             {
               lead: "`Verification.Done`",
               detail:
-                "exists whenever the child can reach `State.Done` (or a completable `State.Parallel` root). It carries the decoded terminal result in `event.value`. Because `IdentityCheck` can reach `Verified`, `Onboarding` must handle `Verification.Done` unconditionally on `Verifying`, an ancestor, or a guaranteed parallel peer; leaving it out fails with `WorkOutcomeNeedsHandler`. A child whose output is `never` has no `.Done` channel.",
+                "exists when the root can succeed, including a completable `State.Parallel` root. It carries the decoded result in `event.value`. Here `Verified` settles the root, so `Onboarding` must handle `Verification.Done` unconditionally on `Verifying`, an ancestor, or a guaranteed parallel peer. Omitting it fails with `WorkOutcomeNeedsHandler`. A child whose output is `never` has no `.Done` channel.",
             },
             {
               lead: "`Verification.Error`",
               detail:
-                "exists whenever the child can settle in `State.Error` or forward a modeled failure with `.escalate()`. It delivers the first modeled failure in `event.error` and the full modeled `Cause` in `event.cause`. Just like `.Done`, it requires an unconditional handler (`WorkOutcomeNeedsHandler`).",
+                "exists when the root can fail with a modeled error, including one forwarded by `.escalate()`. It delivers the first modeled failure in `event.error` and the full `Cause` in `event.cause`. It also requires an unconditional handler (`WorkOutcomeNeedsHandler`).",
             },
             {
               lead: "`Verification.Defect`",
@@ -339,7 +353,7 @@ export const IdentityCheckChart = Statechart.make(IdentityCheck, {
         },
         {
           _tag: "Paragraph",
-          text: 'Exiting `Verifying` while `IdentityCheck` is still `Running` triggers **cascading cancellation**. When the applicant sends `WithdrawApplication` while `RunSanctionsCheck` is in flight or while an officer has not acted on `AwaitingOfficerReview` yet, `Onboarding` transitions to `Withdrawn` and the engine delivers `Cancel` to the child. Inside `IdentityCheck`, active states run their exit actions inside-out, running Activities are interrupted, `IdentityCheck` commits terminal status `Cancelled` (distinct from an external root `Interrupted`), and any grandchildren owned by `IdentityCheck` are cancelled in turn. Cancellation does not fire `Verification.Done`, `Verification.Error`, or `Verification.Defect` on `Onboarding`, and any later direct send to the retired child handle fails with `InstanceEnded` (`status: "cancelled"`).',
+          text: 'On `WithdrawApplication`, `Onboarding` commits `Withdrawn` first. If `IdentityCheck` is still `Running`, it runs exit actions inside out and commits `Cancelled`. Only then does the engine interrupt running child Activities and cascade cancellation to grandchildren. An external root interrupt yields `Interrupted`. Cancellation sends no `Done`, `Error`, or `Defect` to the parent. Later sends to the retired child ID fail with `InstanceEnded` (`status: "cancelled"`).',
         },
       ],
     },

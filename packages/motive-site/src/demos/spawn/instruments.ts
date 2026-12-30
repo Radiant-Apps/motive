@@ -93,7 +93,10 @@ function decision(h: UI, child: Frame) {
 
 function gate(h: UI, lab: Lab) {
   if (!lab.parent) return button(h, "Start", 'Start Onboarding ("app-42")')
-  if (lab.child) return h.span.class("sp-complete").children("IdentityCheck spawned")
+  if (lab.child)
+    return h.span
+      .class("sp-complete")
+      .children(h.span.attr("aria-hidden", "true").children("✓"), " IdentityCheck spawned")
   if (lab.registered) return button(h, "Retry", "Retry BeginVerification")
   return lab.receipt && "_tag" in lab.receipt && lab.receipt._tag === "ChartNotRegistered"
     ? button(h, "Register", "Register IdentityCheckChart")
@@ -142,12 +145,11 @@ function draw(h: UI, lab: Lab, mode: Mode) {
           "Parent",
           parent,
           live
-            ? slot
-              ? h.details
-                  .class("sp-slot")
-                  .children(h.summary.children("Verification", h.strong(slot.status)), h.code(slot.ref))
-              : fact(h, "Verification", child ? "Retired" : "Not mounted")
+            ? fact(h, "Verification", slot?.status ?? (child ? "Retired" : "Not mounted"))
             : fact(h, "Timeline length", String(timeline.length)),
+          live &&
+            slot &&
+            h.details.class("sp-slot").children(h.summary("Child reference"), h.code(slot.ref)),
           live && submitted && actions(h, button(h, "Begin", "Begin verification")),
           live && slot && actions(h, button(h, "Withdraw", "Withdraw application")),
         ),
