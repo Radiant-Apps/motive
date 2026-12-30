@@ -3,6 +3,7 @@ import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
 import { childMailAndSend } from "./childMailAndSend.js"
+import { childDone } from "./childDone.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
@@ -115,52 +116,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "child-charts/child-done",
-    title: "Child.Done",
-    deck: "Child completion and parent delivery happen in separate commits; copy any fields you need out of Child.Done into parent state.",
-    summary:
-      "Inspect a terminal RenderJob before its result reaches Publication, then copy the PDF metadata onto Published.",
-    keywords: ["Rendered", "delivery", "output", "Published"],
-    symbols: ["State.Done", "Renderer.Done", "event.value"],
-    diagnostics: ["WorkOutcomeNeedsHandler"],
-    steps: [
-      {
-        program: "done01",
-        title: "Terminal child before parent delivery",
-        body: "Finish rendering and pause before delivery. `RenderJob` is already in `Rendered`, while `Publication` still shows a running slot until you release `Renderer.Done` to settle it in place.",
-        focus: ["on(Renderer.Done)", "on(RenderEdition.Done"],
-        prompt: "Deliver `Renderer.Done` while staying in `Preparing`.",
-        expected: "`Delivery` is `Committed`, `Parent slot` is `Settled`, and `Preparing` stays active.",
-        check: shows({ State: "Preparing", Delivery: "Committed", "Parent slot": "Settled" }),
-      },
-      {
-        program: "done02",
-        title: "Copy event.value into Published",
-        body: "The `Renderer.Done` transition reads `event.value` to populate `Published` with the filename and page count as `Preparing` exits and unmounts `Renderer`.",
-        focus: ["on(Renderer.Done, Published", "RenderResult.fields"],
-        prompt: "Deliver the PDF so `Published` stores the file name and page count.",
-        expected: "`Published` shows `guide.pdf · 12 pages` and `Parent slot` is `Retired`.",
-        check: shows({ Published: "guide.pdf · 12 pages", "Parent slot": "Retired" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "two-commits",
-        heading: "Separate commits for child and parent",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "`RenderEdition` completes inside `RenderJob`, and entering `State.Done` commits the child's output. Delivering that output triggers `Renderer.Done` in a separate parent commit, keeping child completion and parent handling independently inspectable.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "A child with output type `never` has no `.Done` event. For an output-bearing child, copy any data that must outlive the mounting state onto the parent state entered by `.Done`.",
-          },
-        ],
-      },
-    ],
-  }),
+  childDone,
   page({
     id: "child-charts/child-error",
     title: "Child.Error",

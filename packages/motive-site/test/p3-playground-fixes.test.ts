@@ -5,6 +5,7 @@ import { Window } from "happy-dom"
 import ts from "typescript-ts6"
 import { describe, expect, it } from "vitest"
 import { SiteRoute } from "../src/contracts.js"
+import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import { analyzeBrowserChartStyle } from "../src/playground/diagnostics.js"
@@ -39,6 +40,26 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each(["child-done-01", "child-done-02"])(
+    "opens the bookmarked %s and resolves Renderer",
+    async (example) => {
+      const browser = createBrowserCatalog()
+      await browser.loader(SiteRoute.Playground({ search: { example } }))!()
+      const item = browser.catalog.getPlaygroundExample(example)!
+      expect(item).toEqual(catalog.getPlaygroundExample(example))
+      expect(item.beatId).toBeUndefined()
+      expect(item.filename).toBe("child-done.ts")
+      const { initial, step } = session(item.sourceCode)
+      const result = step({
+        type: "resolveChild",
+        ref: initial.runningWork[0]!.ref,
+        payload: { artifact: "guide.pdf", pages: 12 },
+      })
+      expect(result.seq).toBe(2)
+      expect(result.runningWork).toEqual([])
+    },
+  )
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

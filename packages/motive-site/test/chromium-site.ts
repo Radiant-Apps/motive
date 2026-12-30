@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled, .hd-lab button:enabled"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -9474,6 +9475,96 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     )
     assert.deepEqual(chrome.exceptions, [])
     return { samples, focus }
+  },
+  async childDone({ ui, chrome }) {
+    const lab = "[data-explorable=child-done-handoff]"
+    const shapes = "[data-explorable=child-done-never]"
+    const audits: { name: string; stats: ReturnType<typeof measure> }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/child-charts/child-done")
+        await ui.wait(get(lab + " [data-command=render]") + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(get("#beat-1") + ".closest('section').id"), "two-commits")
+        assert.equal(await ui.evaluate(get("#beat-2") + ".closest('section').id"), "copy-or-retain")
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        const prefix = width + "x" + height + "-" + theme + "-"
+        const capture = async (name: string, selector: string) => {
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          const stats = await activeAudit(ui, "article")
+          audits.push({ name: prefix + name, stats })
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article *") +
+                '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
+            ),
+            [],
+          )
+          const region = await ui.rect(selector)
+          const extent = Math.ceil(region.height) + 24
+          await ui.capture(prefix + name, width, extent, screenshots, {
+            x: 0,
+            y: Math.floor(region.top) - 12,
+            width,
+            height: extent,
+            scale: 1,
+          })
+        }
+        const choose = async (action: string, expected: string, panel = lab) => {
+          await press(ui, panel + " [data-command=" + action + "]")
+          await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(expected) + ")")
+        }
+        await ui.frames()
+        await ui.capture(prefix + "opening", width, height)
+        await capture("whole-page", "article")
+        await capture("initial", lab)
+        await choose("render", "Pending delivery")
+        assert.match(await read(ui, ".hd-output"), /"pages": 12/u)
+        assert.match(await read(ui, ".hd-rail"), /RenderJob #2.*Publication #1/su)
+        await capture("pending", lab)
+        await choose("deliver", "Settled")
+        await capture("retained", lab)
+        await choose("publish", "Unmounted")
+        await capture("published", lab)
+        await choose("reenter", "Fresh")
+        await capture("replacement", lab)
+        await choose("replay", "Stale")
+        await capture("stale", lab)
+        await choose("notes", "release-notes.pdf")
+        await choose("render", "Pending delivery")
+        await choose("deliver", "Publication #3")
+        assert.match(await read(ui, ".hd-output"), /release-notes.pdf.*"pages": 4/su)
+        await capture("next-edition", lab)
+        await choose("reset", "Idle")
+        await press(ui, ".ms-source-fold summary")
+        await capture("source", ".ms-source-fold")
+        await capture("copy-or-retain", "#copy-or-retain")
+        await capture("never-output", "#never-output")
+        await choose("nested", "Omitted", shapes)
+        await capture("nested", shapes)
+        await choose("parallel", "Left: Exit", shapes)
+        await capture("parallel", shapes)
+        await choose("open", "Omitted", shapes)
+        await capture("open", shapes)
+        await choose("contract", "LiveSync", shapes)
+        await capture("contract", shapes)
+      }
+    }
+    return { audits }
   },
   async childMail({ ui, chrome }) {
     const one = '[data-explorable="child-envelope"]'

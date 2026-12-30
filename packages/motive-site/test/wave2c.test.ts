@@ -13,8 +13,12 @@ import { valueOf } from "../src/lessons/runtime.js"
 import { modeledErrorAndDefect } from "../src/lessons/supervision/modeledErrorAndDefect.js"
 import { childDefect } from "../src/lessons/supervision/childDefect.js"
 import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
+import { Handoff, editions } from "../src/demos/childDone/model.js"
+import { inspect } from "../src/demos/childDone/shapes.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
+import * as done01 from "../src/lessons/wave2c/charts/done01.js"
+import * as done02 from "../src/lessons/wave2c/charts/done02.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
 import * as retained from "./fixtures/spawn02.js"
 import * as retired from "./fixtures/spawn03.js"
@@ -79,7 +83,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(18)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -184,20 +188,86 @@ it.each(["typescript-ts6", "typescript"])(
   },
   190000,
 )
-it("holds completion outside the parent commit and distinguishes child retention from retirement", () => {
-  for (const key of ["done01", "done02"] as const) {
-    const run = start(key)
-    const id = valueOf(run.snapshot(), "Child instance")
-    const held = run.dispatch("render")
-    expect(held.seq).toBe(1)
-    expect(valueOf(held, "Child sequence")).toBe("2")
-    expect(valueOf(held, "Delivery")).toBe("Held")
-    expect(valueOf(held, "Parent slot")).toBe("Running")
-    const complete = run.dispatch("deliver")
-    expect(complete.seq).toBe(2)
-    expect(valueOf(complete, "Child instance")).toBe(id)
-    expect(valueOf(complete, "Parent slot")).toBe(key === "done01" ? "Settled" : "Retired")
-  }
+it.each(["stay", "publish", "reenter"] as const)(
+  "holds the complete child output until delivery with %s",
+  (mode) => {
+    const run = new Handoff(mode)
+    const first = run.child.frame.instanceId
+    run.finish()
+    expect(run.child.frame).toMatchObject({ seq: 2, _tag: "Done", value: editions.guide })
+    expect(run.parent.frame.seq).toBe(1)
+    expect(run.slot?.status).toBe("Running")
+    expect(run.pending?.packet).toMatchObject({ through: 0, exit: Exit.succeed(editions.guide) })
+    expect(run.saved).toBeUndefined()
+    run.deliver()
+    const after = run.parent.frame
+    expect(after.seq).toBe(2)
+    expect(run.saved).toEqual(editions.guide)
+    expect(run.parent.state).toBe(mode === "publish" ? "Published" : "Preparing")
+    expect(run.slot?.status ?? "Retired").toBe(
+      { stay: "Settled", publish: "Retired", reenter: "Running" }[mode],
+    )
+    expect(run.delivered?.child.frame.instanceId).toBe(first)
+    expect(run.act("replay").replay).toBe("Stale")
+    expect(run.parent.frame).toBe(after)
+    expect(run.child.frame.instanceId === first).toBe(mode !== "reenter")
+    if (mode !== "reenter") return
+    expect(run.child.frame.instanceId).toBe(Identity.child(run.slot!))
+    expect(run.child.frame.seq).toBe(1)
+    run.act("notes").finish()
+    const next = run.pending
+    run.act("replay")
+    expect(run.pending).toBe(next)
+    expect(run.parent.frame).toBe(after)
+    run.deliver()
+    expect(run.saved).toEqual(editions.notes)
+    expect(run.parent.frame.seq).toBe(3)
+  },
+)
+
+it.each([
+  ["stay", done01],
+  ["publish", done02],
+] as const)(
+  "matches the %s simulation against childOption and the terminal child on the memory engine",
+  async (mode, m) => {
+    const run = new Handoff(mode)
+    run.finish()
+    run.deliver()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>()
+        yield* m.RenderJobChart.register({
+          activities: { RenderEdition: () => Effect.as(Deferred.await(release), editions.guide) },
+        })
+        yield* mode === "stay" ? done01.PublicationChart.register() : done02.PublicationChart.register()
+        const parent = (yield* m.PublicationChart.client)(Statechart.id("publication"))
+        yield* parent.start()
+        const first = (yield* parent.snapshot).children[0]!
+        const handle = (yield* m.RenderJobChart.client)(Identity.child(first))
+        yield* Deferred.succeed(release, undefined)
+        const frame = yield* parent.changes.pipe(
+          Stream.filter((f) => f.seq === 2),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        )
+        const site = frame.program.mounts[0]!.site
+        if (site.kind !== "Child") throw new Error("Expected Renderer")
+        const child = yield* parent.childOption(site)
+        expect(Option.isSome(child)).toBe(!!run.slot)
+        expect(frame.configuration).toEqual(run.parent.frame.configuration)
+        expect(frame.children[0]?.exit).toEqual(run.slot?.exit)
+        expect(yield* handle.snapshot).toMatchObject({ _tag: "Done", seq: 2, value: run.saved })
+      }).pipe(Effect.provide(StatechartEngine.layerMemory), Effect.timeout("4 seconds")),
+    )
+  },
+)
+
+it("inspects completion on the child site, including a parallel root with an open region", () => {
+  expect(inspect("direct")).toMatchObject({ present: true, output: "RenderResult" })
+  expect(inspect("parallel")).toMatchObject({ present: true, output: "{ Left: Exit, Right: Exit }" })
+  for (const key of ["nested", "open", "contract"] as const)
+    expect(inspect(key)).toMatchObject({ present: false, output: "Schema.Never" })
 })
 it("separates public validation, child construction and fenced old outcomes", () => {
   const run = start("inputs02")

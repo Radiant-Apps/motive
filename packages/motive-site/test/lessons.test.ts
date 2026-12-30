@@ -2282,27 +2282,55 @@ it("mounts both nested routing instruments without a beat stage", async () => {
   await expect.poll(() => handoff.textContent).toContain("Sam → Ada")
 })
 
-it.each([
-  ["child-done", "render", "Rendered", "Published"],
-  ["child-error", "translate", "RenderFailed", "NeedsRevision"],
-])("tracks the %s diagram through settlement and retirement", async (slug, action, terminal, target) => {
-  const { get, click, selected, seq } = await mount(lesson("child-charts/" + slug))
-  const active = (path: string) => get('[data-state-path="' + path + '"]').dataset.active === "true"
-  const child = () => [active("Rendering"), active(terminal)]
-  for (const retire of [false, true]) {
-    if (retire) click("[data-next]")
-    await expect.poll(selected).toBe(retire ? "beat-2" : "beat-1")
-    expect(child()).toEqual([true, false])
-    click('[data-action="' + action + '"]')
-    await expect.poll(child).toEqual([false, true])
-    expect(active("Preparing")).toBe(true)
-    const before = seq()
-    click('[data-action="deliver"]')
-    await expect.poll(seq).not.toBe(before)
-    expect(active(retire ? target : "Preparing")).toBe(true)
-    expect(child()).toEqual([false, !retire])
-  }
+it("compares the same Child.Done delivery across rules without losing the terminal snapshot", async () => {
+  const { get, click, host } = await mount(lesson("child-charts/child-done"))
+  expect(host.querySelector(".ms-lesson-stage, .ms-exercises")).toBeNull()
+  const lab = get('[data-explorable="child-done-handoff"]')
+  const active = () => [...lab.querySelectorAll("[data-active=true]")].map((node) => node.textContent)
+  const choose = (action: string) => click('[data-command="' + action + '"]')
+  expect(active()).toEqual(["Preparing", "Rendering"])
+  choose("render")
+  await expect.poll(active).toEqual(["Preparing", "Rendered"])
+  expect(lab.textContent).toContain("Pending delivery")
+  expect(lab.textContent).toContain('"pages": 12')
+  choose("deliver")
+  await expect.poll(() => lab.textContent).toContain("Settled")
+  expect(active()).toEqual(["Preparing", "Rendered"])
+  choose("publish")
+  await expect.poll(active).toEqual(["Published", "Rendered"])
+  expect(lab.textContent).toContain("Unmounted")
+  choose("reenter")
+  await expect.poll(active).toEqual(["Preparing", "Rendering"])
+  expect(lab.textContent).toContain("Publication.lastResult")
+  choose("replay")
+  await expect.poll(() => lab.textContent).toContain("Stale")
+  choose("reset")
+  await expect.poll(() => lab.textContent).not.toContain("Stale")
+  expect(get('[data-command="reenter"]').getAttribute("aria-pressed")).toBe("true")
+  choose("nested")
+  await expect.poll(() => get(".hd-check").textContent).toContain("Schema.Never")
 })
+it.each([["child-error", "translate", "RenderFailed", "NeedsRevision"]])(
+  "tracks the %s diagram through settlement and retirement",
+  async (slug, action, terminal, target) => {
+    const { get, click, selected, seq } = await mount(lesson("child-charts/" + slug))
+    const active = (path: string) => get('[data-state-path="' + path + '"]').dataset.active === "true"
+    const child = () => [active("Rendering"), active(terminal)]
+    for (const retire of [false, true]) {
+      if (retire) click("[data-next]")
+      await expect.poll(selected).toBe(retire ? "beat-2" : "beat-1")
+      expect(child()).toEqual([true, false])
+      click('[data-action="' + action + '"]')
+      await expect.poll(child).toEqual([false, true])
+      expect(active("Preparing")).toBe(true)
+      const before = seq()
+      click('[data-action="deliver"]')
+      await expect.poll(seq).not.toBe(before)
+      expect(active(retire ? target : "Preparing")).toBe(true)
+      expect(child()).toEqual([false, !retire])
+    }
+  },
+)
 
 it("clears the retired export worker before the next birth", () => {
   const run = runtime(lesson("child-charts/child-inputs-and-lifecycle"), 2)

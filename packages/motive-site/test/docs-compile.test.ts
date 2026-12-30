@@ -486,6 +486,7 @@ if (p.isPresent(snapshot)) {
       "export-mail.ts",
       "entry-newborn-send.ts",
       "family-mail.ts",
+      "publication.ts",
       "render-emissions.ts",
       "separate-channels.ts",
       "family-emissions.ts",

@@ -126,6 +126,13 @@ it("publishes verified lesson companions and the complete deployment reference",
     }
   }
 
+  const done = catalog.getLesson("child-charts/child-done")!
+  expect(done).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  expect(done.proseSections.map(({ id, headingAlias }) => [id, headingAlias])).toEqual([
+    ["two-commits", "beat-1"],
+    ["copy-or-retain", "beat-2"],
+    ["never-output", undefined],
+  ])
   const deployment = catalog.getLesson("deployment/overview")!
   const deploymentText = deployment.proseSections
     .flatMap((section) =>
