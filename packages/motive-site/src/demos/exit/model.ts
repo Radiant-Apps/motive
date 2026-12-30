@@ -58,11 +58,16 @@ export function inspect({ trace, snapshot }: Run) {
   }
 }
 
+export const initialNote = "Blue vase"
 export const variants = [
   ["bare", "Bare exit()", "exit()"],
-  ["edge", "Transition → Gallery", "on(StepOutside, Courtyard, …).update(Gallery, …)"],
-  ["self", "exit() → Gallery", "exit().update(Gallery, …)"],
-  ["ancestor", "exit() → Museum", "exit().update(Museum, …)"],
+  [
+    "edge",
+    "Transition → Gallery",
+    'on(StepOutside, Courtyard, ({ state }) => ({ saw: state.note })).update(Gallery, () => ({ note: "Bronze lamp" }))',
+  ],
+  ["self", "exit() → Gallery", 'exit().update(Gallery, () => ({ note: "Bronze lamp" }))'],
+  ["ancestor", "exit() → Museum", "exit().update(Museum, ({ state }) => ({ lastNote: state.note }))"],
 ] as const
 
 // Assemble fresh classes so each probe has its own rules and compilation result.
@@ -74,7 +79,7 @@ export function checkRule(choice: string) {
     static states = States.make(() => [Gallery, Courtyard])
   }
   class Gallery extends State.Atomic<Gallery>()("Gallery", {
-    note: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Blue vase"))),
+    note: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(initialNote))),
   }) {
     static rules = rules(this, ({ exit, on }) => {
       const leave = on(StepOutside, Courtyard, ({ state }) => ({ saw: state.note }))

@@ -32,7 +32,12 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-2",
-          text: "Instead, [copy the note once](/playground?example=exit-02) with `exit().update(Museum, ({ state }) => ({ lastNote: state.note }))` on `Gallery`. Every path out runs that action while `state.note` is still readable. `Museum` stays active and keeps the copy.",
+          text: "Instead, [copy the note once](/playground?example=exit-02) in an `exit()` rule on `Gallery`. Every path out runs the rule while `state.note` is still readable. `Museum` stays active and keeps the copy.",
+        },
+        {
+          _tag: "Paragraph",
+          id: "save-note",
+          text: "`exit().update(Museum, ({ state }) => ({ lastNote: state.note }))`",
         },
         {
           _tag: "Paragraph",
@@ -186,11 +191,11 @@ export const MuseumChart = Statechart.make(Museum, {
         },
         {
           _tag: "Paragraph",
-          text: "Where you put [.update()](/docs/actions/update) matters. The transition to `Courtyard` can’t update the `Gallery` it leaves. Motive rejects that rule with `UpdateTargetMustRemainActive`. But `Gallery` can update itself inside `exit()`. The producer for `Courtyard` can read the patch before it disappears.",
+          text: "These checks use a smaller state machine. It declares `StepOutside` directly on `Gallery` instead of `Wing`, so the producer for `Courtyard` can read `state.note`.",
         },
         {
           _tag: "Paragraph",
-          text: "Each check starts with “Blue vase” in `Gallery`. Try changing it to “Bronze lamp” inside `exit()`, then compare that with copying the original note to `Museum`.",
+          text: "The transition leaves `Gallery`, so an [.update()](/docs/actions/update) targeting `Gallery` fails with `UpdateTargetMustRemainActive`. With the same update inside `exit()`, the producer reads the new note before it disappears.",
         },
         checkLab,
       ],

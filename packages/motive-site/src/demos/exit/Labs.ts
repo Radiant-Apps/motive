@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { checkRule, controls, inspect, send, start, variants } from "./model.js"
+import { checkRule, controls, initialNote, inspect, send, start, variants } from "./model.js"
 import { styles } from "./styles.js"
 
 type UI = SiteView<string>
@@ -19,8 +19,10 @@ function button(h: UI, id: string, label: string, enabled = true, pressed?: bool
     .children(label)
 }
 
-function field(h: UI, label: string, value: string | number) {
-  return h.div.key(label).children(h.dt(label), h.dd(String(value)))
+function field(h: UI, label: string, value: string | number, accent = false) {
+  return h.div
+    .key(label)
+    .children(h.dt(label), h.dd.class(accent ? "ex-accent" : "").children(String(value)))
 }
 
 function route(tags: string[]) {
@@ -61,7 +63,7 @@ const Trace = Html.component({
         h.div.class("ex-top").children(h.h3(traceTitle), button(h, "Reset", "Reset")),
         h.div.class("ex-input").children(
           h.label(
-            "Note",
+            "Next note",
             h.input
               .attrs({ type: "text", autocomplete: "off" })
               .value(note)
@@ -83,7 +85,7 @@ const Trace = Html.component({
             h.dl
               .class("ex-steps")
               .children(
-                field(h, "Exited in order", route(data.exits)),
+                field(h, "Exited in order", route(data.exits), data.exits.length > 0),
                 field(h, "Retained ancestors", route(data.retained)),
                 field(h, "Entered in order", route(data.entries)),
               ),
@@ -91,15 +93,13 @@ const Trace = Html.component({
               .class("ex-notes")
               .children(
                 field(h, "Gallery.note", quoted(data.note)),
-                field(h, "Museum.lastNote", quoted(museum.lastNote)),
+                field(h, "Museum.lastNote", quoted(museum.lastNote), museum.lastNote !== ""),
               ),
             h.dl
               .class("ex-counts")
               .children(
                 field(h, "Gallery exits", museum.galleryExits),
                 field(h, "Wing exits", museum.wingExits),
-                field(h, "Gallery entries", museum.galleryEntries),
-                field(h, "Wing entries", museum.wingEntries),
               ),
           ),
       )
@@ -124,6 +124,9 @@ const Check = Html.component({
       .children(
         h.div.class("ex-top").children(h.h3(checkTitle)),
         h.div
+          .class("ex-before")
+          .children("Before StepOutside: ", h.code("Gallery.note = " + quoted(initialNote))),
+        h.div
           .class("ex-choices")
           .children(variants.map(([id, label]) => button(h, id, label, true, id === choice))),
         h.div
@@ -136,7 +139,7 @@ const Check = Html.component({
               ? h.dl
                   .class("ex-steps")
                   .children(
-                    field(h, "Courtyard producer read", quoted(check.saw)),
+                    field(h, "Courtyard read", quoted(check.saw)),
                     field(h, "Gallery.note", quoted(check.note)),
                     field(h, "Museum.lastNote", quoted(check.lastNote)),
                   )

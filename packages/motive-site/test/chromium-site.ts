@@ -9548,6 +9548,19 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await ui.evaluate("getComputedStyle(" + get("#exit-rules tbody tr") + ").display"),
             "block",
           )
+        const spacing = await ui.evaluate(`(() => {
+          const lab = ${get(trace)}.getBoundingClientRect()
+          const fold = ${get(".ms-source-fold")}.getBoundingClientRect()
+          return [fold.top-lab.bottom, ${get("#leaving-owner")}.getBoundingClientRect().top-fold.bottom]
+        })()`)
+        assert.deepEqual(spacing, [10, 40])
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ms-prose p code, .ms-prose li code") +
+              ".filter(el=>el.querySelector('wbr') && el.closest('#save-note')===null && el.offsetHeight>parseFloat(getComputedStyle(el).lineHeight)*1.5).map(el=>el.textContent)",
+          ),
+          [],
+        )
         const full = await ui.evaluate("document.documentElement.scrollHeight")
         await ui.capture(prefix + "-full", width, full, screenshots, {
           x: 0,
@@ -9560,6 +9573,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           if (event !== "Start") await click(trace, event)
           assert.equal(await read(ui, trace + " .ex-route strong"), event)
           assert.deepEqual(await values(trace), expected)
+          assert.deepEqual(
+            await ui.evaluate(all(trace + " .ex-accent") + ".map(el=>el.textContent)"),
+            [expected[0], expected[4]].filter((value) => value !== "None" && value !== '""'),
+          )
           await show(trace, event)
         }
         const blank = '""',
@@ -9567,31 +9584,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           bronze = '"Bronze lamp"',
           custom = '"Ink & paper"'
         const retained = "Museum → Wing"
-        await move("Start", ["None", "None", "Museum → Lobby", "Absent", blank, "0", "0", "0", "0"])
-        await move("EnterGallery", ["Lobby", "Museum", "Wing → Gallery", blank, blank, "0", "0", "1", "1"])
-        await move("WriteNote", ["None", retained, "None", blue, blank, "0", "0", "1", "1"])
-        await move("MoveToArchive", ["Gallery", retained, "Archive", "Absent", blue, "1", "0", "1", "1"])
+        await move("Start", ["None", "None", "Museum → Lobby", "Absent", blank, "0", "0"])
+        await move("EnterGallery", ["Lobby", "Museum", "Wing → Gallery", blank, blank, "0", "0"])
+        await move("WriteNote", ["None", retained, "None", blue, blank, "0", "0"])
+        await move("MoveToArchive", ["Gallery", retained, "Archive", "Absent", blue, "1", "0"])
         await click(trace, "EnterGallery")
         await click(trace, "note:Bronze lamp")
         await click(trace, "WriteNote")
-        await move("ReenterGallery", ["Gallery", retained, "Gallery", blank, bronze, "2", "0", "3", "1"])
+        await move("ReenterGallery", ["Gallery", retained, "Gallery", blank, bronze, "2", "0"])
         await ui.evaluate(
           `(()=>{const el=${get(trace + " input")}; el.value="Ink & paper"; el.dispatchEvent(new Event("input",{bubbles:true}))})()`,
         )
         await ui.frames()
         await click(trace, "WriteNote")
-        await move("StepOutside", [
-          "Gallery → Wing",
-          "Museum",
-          "Courtyard",
-          "Absent",
-          custom,
-          "3",
-          "1",
-          "3",
-          "1",
-        ])
-        await move("ReturnToLobby", ["Courtyard", "Museum", "Lobby", "Absent", custom, "3", "1", "3", "1"])
+        await move("StepOutside", ["Gallery → Wing", "Museum", "Courtyard", "Absent", custom, "3", "1"])
+        await move("ReturnToLobby", ["Courtyard", "Museum", "Lobby", "Absent", custom, "3", "1"])
         await click(trace, "Reset")
         assert.equal(await ui.evaluate(get(trace + " input") + ".value"), "Blue vase")
         for (const [choice, result, fields] of [
@@ -9604,6 +9611,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.equal(await ui.evaluate(get(check + " [aria-pressed=true]") + ".dataset.command"), choice)
           assert.equal(await read(ui, check + " [data-result]"), result)
           assert.deepEqual(await values(check), fields)
+          if (fields.length)
+            assert(
+              await ui.evaluate(
+                get(check + " dd") +
+                  ".offsetHeight <= Math.ceil(parseFloat(getComputedStyle(" +
+                  get(check + " dd") +
+                  ").lineHeight))",
+              ),
+            )
           await show(check, choice)
         }
         await ui.evaluate(get(check + " [data-command=bare]") + ".focus()")
@@ -9620,12 +9636,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     await ui.viewport(1440, 900, "dark")
+    const running = []
     for (const id of ["exit-01", "exit-02"]) {
       await chrome.navigate("/playground?example=" + id)
       await editorReady(ui, id)
-      await ui.capture(id + "-running", 1440, 900)
+      running.push(id)
     }
-    return { samples }
+    return { samples, running }
   },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'
