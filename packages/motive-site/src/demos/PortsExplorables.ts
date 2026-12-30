@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { breakIdentifier } from "../components/Html.js"
 import { button, commandPanel, type Draw, type UI } from "./CommandPanel.js"
-import { openGateway, orders, probe, probes } from "./ports/runtime.js"
+import { openGateway, probe, probes } from "./ports/runtime.js"
 import { styles } from "./ports/styles.js"
 
 type Reading = Effect.Success<ReturnType<Effect.Success<typeof openGateway>>>
@@ -22,16 +22,14 @@ function gateway(s: Reading): Draw {
             }),
           ),
         ),
-      h.div.class("pt-orders").children(
-        ...orders.map((id) => {
-          const started = s.started.includes(id)
-          const status = id === orders[0] && s.interrupted ? "closed" : "running"
-          return button(h, id, started ? id + " " + status : "Start & run " + id, { disabled: started })
-        }),
-        button(h, "interrupt", "Interrupt order-101", {
-          disabled: !s.started.includes(orders[0]) || s.interrupted,
-        }),
-      ),
+      h.div
+        .class("pt-orders")
+        .attrs({ role: "group", "aria-label": "Order instances" })
+        .children(
+          s.slots.map(({ order, id, runs, running }) =>
+            button(h, order, running ? "Interrupt " + id : (runs ? "Restart " : "Start ") + order),
+          ),
+        ),
       h.div.attr("role", "status").children(
         h.dl
           .class("pt-stats")
@@ -42,7 +40,14 @@ function gateway(s: Reading): Draw {
               s.mode === "Sandbox" ? "Static (shared record)" : String(s.activations),
             ),
             metric(h, "Open scopes", s.open.join(", ") || "None"),
-            metric(h, "Finalizers", s.closed.map((id) => "Closed " + id).join(", ") || "None"),
+            h.div.children(
+              h.dt("Finalizers"),
+              h.dd.children(
+                s.closed.length
+                  ? s.closed.map((id) => h.span.class("pt-closed").children("Closed " + id))
+                  : "None",
+              ),
+            ),
           ),
         h.div.class("pt-log").children(
           h.div
@@ -85,32 +90,21 @@ function diagnostic({ key, message }: Effect.Success<ReturnType<typeof probe>>):
         .class("pt-result")
         .attr("role", "status")
         .children(
-          h.dl
+          h.div
             .class("pt-example")
             .children(
-              h.div.children(
-                h.dt("TypeScript example"),
-                h.dd.children(h.code.children(breakIdentifier(h, call))),
+              h.h4("Compile-time (TypeScript)"),
+              h.dl.children(
+                h.div.children(h.dt("Example"), h.dd.children(h.code.children(breakIdentifier(h, call)))),
+                metric(h, "Diagnostic", code + " · " + check),
               ),
             ),
-          h.dl.children(
-            metric(h, "TypeScript check", code + " · " + check),
-            metric(h, "Stage caught", stage),
-            metric(h, "Driver violation", message),
-          ),
-        ),
-      h.div
-        .class("pt-note")
-        .children(
-          "When types are bypassed at the memory engine boundary, ",
-          h.code("PortBindingRequired"),
-          " and ",
-          h.code("DuplicatePortBinding"),
-          " surface inside ",
-          h.code("InvalidRegistrable"),
-          " / ",
-          h.code("ActivationFailed"),
-          ".",
+          h.div
+            .class("pt-runtime")
+            .children(
+              h.h4.children("Runtime (types bypassed)", h.span("Live")),
+              h.dl.children(metric(h, "Stage caught", stage), metric(h, "Runtime violation", message)),
+            ),
         ),
     )
 }

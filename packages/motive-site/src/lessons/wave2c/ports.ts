@@ -299,11 +299,11 @@ export const LiveGateway = Gateway.toLayer(
             },
             {
               detail:
-                "`Statechart.CurrentInstance` (giving `{ chartName, instanceId }`) and `Scope` (from `Effect.addFinalizer` or `Effect.acquireRelease`) are satisfied by the runtime at activation time and stripped from `LiveGateway`'s Layer requirements.",
+                "`Statechart.CurrentInstance` (giving `{ chartName, instanceId }`) and `Scope` (from `Effect.addFinalizer` or `Effect.acquireRelease`) are satisfied by the runtime at activation time and stripped from the `LiveGateway` Layer requirements.",
             },
             {
               detail:
-                'Ordinary Effect services you yield, like `StripeClient`, remain in `LiveGateway`\'s `R` channel (`Layer.Layer<Port.Service<"Gateway">, never, StripeClient>`).',
+                'Ordinary Effect services you yield, like `StripeClient`, remain in the `R` channel of `LiveGateway` (`Layer.Layer<Port.Service<"Gateway">, never, StripeClient>`).',
             },
             {
               detail:
@@ -313,7 +313,7 @@ export const LiveGateway = Gateway.toLayer(
         },
         {
           _tag: "Paragraph",
-          text: "Keep the builder `Effect` infallible (`E = never`). Acquire fallible application infrastructure in its own service Layer (like `StripeClient`'s Layer) and yield that service inside `Gateway.toLayer`.",
+          text: "Keep the builder `Effect` infallible (`E = never`). Acquire fallible application infrastructure in its own service Layer (like the `StripeClient` Layer) and yield that service inside `Gateway.toLayer`.",
         },
       ],
     },
@@ -324,7 +324,7 @@ export const LiveGateway = Gateway.toLayer(
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Here is what TypeScript and the Motive runtime catch when a Port boundary is wired incorrectly:",
+          text: 'The lower-level driver reports `PortBindingRequired` and `DuplicatePortBinding` directly. If you bypass TypeScript, the memory engine can register the chart but fail when the instance starts. It logs the original violation and returns `InvalidRegistrable` with `reason: "ActivationFailed"`.',
         },
         {
           _tag: "Table",
@@ -338,12 +338,12 @@ export const LiveGateway = Gateway.toLayer(
             [
               "Forgetting to provide `Gateway.toLayer(...)` to `OrderChart.toLayer()` or `OrderChart.register()`",
               'Unsatisfied `Port.Service<"Gateway">` requirement on the Layer or Effect',
-              "`PortBindingRequired` (surfaced inside `ActivationFailed` / `InvalidRegistrable` at the engine boundary)",
+              "`PortBindingRequired` at driver activation",
             ],
             [
               "Binding `Gateway.authorize` or `Gateway.audit` directly inside `OrderChart.toLayer({ activities, emits })`",
-              "Disallowed key (Port members are stripped from `chart.toLayer`'s handler map)",
-              "`DuplicatePortBinding` (surfaced inside `ActivationFailed` / `InvalidRegistrable` at the engine boundary)",
+              "The handler map for `chart.toLayer` excludes Port members",
+              "`DuplicatePortBinding` at driver activation",
             ],
             [
               "Naming a member `_tag`, `name`, `members`, `of`, or `toLayer` in `Port.make(...)`",
@@ -353,11 +353,11 @@ export const LiveGateway = Gateway.toLayer(
             [
               'Defining two separate `Port.make("Gateway", ...)` objects and mixing them or providing the other Layer',
               "Both produce the same named Port service type",
-              "`EventAddressConflict` when mixed in one chart; `PortDefinitionConflict` when supplying the other Layer",
+              'Overlapping fact addresses fail assembly with `EventAddressConflict`. With distinct facts, registration fails with `law: "PortDefinitionConflict"`. Supplying the other Port’s Layer raises `PortDefinitionConflict` at driver activation.',
             ],
             [
               'Empty Port name (`Port.make("", ...)`) or object-spread member copy (`{ ...Gateway.authorize }`)',
-              "Accepted by TypeScript (non-literal string / structural copy)",
+              "Accepted by TypeScript",
               "`PortNeedsName` at `Port.make`; `InvalidOccurrence` on mount or `InvalidPortMember` at registration",
             ],
           ],

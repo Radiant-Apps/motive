@@ -1,6 +1,6 @@
 import { Port, Statechart, StatechartEngine, Violation } from "@radiantops/motive"
 import { activation } from "@radiantops/motive/driver"
-import { Cause, Context, Deferred, Effect, Exit, Layer, Queue, Scope } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Queue, Scope } from "effect"
 import { handlers, Gateway, OrderChart, SplitOrderChart } from "./charts.js"
 
 type Audit = Pick<typeof Gateway.audit.Type, "stage" | "detail">
@@ -12,12 +12,11 @@ function openOrders(parent: Scope.Scope, mode: Mode) {
     const scope = yield* Scope.fork(parent)
     const open = new Set<string>()
     const closed: string[] = []
-    const started = new Set<string>()
+    const slots = orders.map((order) => ({ order, id: String(order), runs: 0, running: false }))
     const audit: Audit[] = []
     const deliveries = yield* Queue.bounded<Audit>(4)
-    const finalized = yield* Deferred.make<void>()
+    const finalized = yield* Queue.bounded<string>(orders.length)
     let activations = 0
-    let interrupted = false
 
     const record = (event: Audit) => Effect.asVoid(Queue.offer(deliveries, event))
     const SandboxGateway = Gateway.toLayer(handlers("sandbox", record))
@@ -26,13 +25,7 @@ function openOrders(parent: Scope.Scope, mode: Mode) {
         const { instanceId } = yield* Statechart.CurrentInstance
         activations++
         open.add(instanceId)
-        yield* Effect.addFinalizer(() =>
-          Effect.gen(function* () {
-            open.delete(instanceId)
-            closed.push(instanceId)
-            if (instanceId === orders[0]) yield* Deferred.succeed(finalized, undefined)
-          }),
-        )
+        yield* Effect.addFinalizer(() => Effect.asVoid(Queue.offer(finalized, instanceId)))
         return handlers(instanceId, record)
       }),
     )
@@ -43,18 +36,24 @@ function openOrders(parent: Scope.Scope, mode: Mode) {
     const context = yield* Layer.buildWithScope(live, scope)
     const bind = yield* SplitOrderChart.client.pipe(Effect.provideContext(context))
     const run = Effect.fnUntraced(function* (action: string) {
-      const id = orders.find((order) => order === action)
-      if (id && !started.has(id)) {
-        const client = bind(Statechart.id(id))
+      const slot = slots.find(({ order }) => order === action)
+      if (slot?.running) {
+        yield* bind(Statechart.id(slot.id)).interrupt
+        if (mode === "Per-Instance") {
+          const id = yield* Queue.take(finalized)
+          open.delete(id)
+          closed.push(id)
+        }
+        slot.running = false
+      } else if (slot) {
+        // A repeated start on an interrupted ID returns AlreadyStarted.
+        slot.runs++
+        slot.id = slot.runs === 1 ? slot.order : slot.order + "." + slot.runs
+        const client = bind(Statechart.id(slot.id))
         yield* client.start({ depositCents: 2500, balanceCents: 7500 })
-        started.add(id)
+        slot.running = true
         // Consume deliveries in order without assuming which alias settles first.
         for (let i = 0; i < 4; i++) audit.push(yield* Queue.take(deliveries))
-      }
-      if (action === "interrupt" && started.has(orders[0]) && !interrupted) {
-        yield* bind(Statechart.id(orders[0])).interrupt
-        if (mode === "Per-Instance") yield* Deferred.await(finalized)
-        interrupted = true
       }
       return {
         mode,
@@ -62,8 +61,7 @@ function openOrders(parent: Scope.Scope, mode: Mode) {
         open: [...open],
         closed: [...closed],
         audit: [...audit],
-        started: [...started],
-        interrupted,
+        slots: slots.map((slot) => ({ ...slot })),
       }
     })
     return { scope, mode, run }
@@ -93,14 +91,14 @@ export const probes = {
   },
   direct: {
     label: "Bind Gateway.authorize directly on OrderChart",
-    stage: "Activation",
+    stage: "Driver activation",
     code: "TS2345",
     check: `Argument of type '{ activities: { "Gateway.authorize": () => Effect.Effect<{ authId: string; }, never, never>; }; }' is not assignable to parameter of type 'undefined'.`,
     call: 'OrderChart.toLayer({ activities: { "Gateway.authorize": authorize } })',
   },
   missing: {
     label: "Omit Gateway Layer at activation",
-    stage: "Activation",
+    stage: "Driver activation",
     code: "TS2379",
     check: `Type 'Port.Service<"Gateway">' is not assignable to type 'never'.`,
     call: "Effect.runPromise(OrderChart.register().pipe(Effect.provide(StatechartEngine.layerMemory)))",
@@ -114,23 +112,24 @@ export const probes = {
   },
 } as const
 
-// Only deliberately invalid inputs cross the type boundary. Keep the
-// resulting registration and the driver's activation fully typed.
+// Only deliberately invalid inputs cross the type boundary. Use the same
+// registration for the live driver probe and the memory engine test.
+const authorize = () => Effect.succeed({ authId: "test" })
+export function probeRegistration(key: "direct" | "missing") {
+  return key === "direct"
+    ? OrderChart.registration({ activities: { "Gateway.authorize": authorize } } as never).pipe(
+        Effect.provide(Gateway.toLayer(Gateway.of({ authorize, audit: () => Effect.void }))),
+      )
+    : OrderChart.registration().pipe(
+        Effect.provideContext(Context.makeUnsafe<Port.Service<"Gateway">>(new Map())),
+      )
+}
+
 export function probe(key: keyof typeof probes) {
   const attempt = Effect.gen(function* () {
-    const authorize = () => Effect.succeed({ authId: "test" })
     if (key === "audit") return Gateway.of({ authorize } as never)
     if (key === "reserved") return Port.make("Bad", { of: Port.emit({}) } as never)
-    const SandboxGateway = Gateway.toLayer(Gateway.of({ authorize, audit: () => Effect.void }))
-    const registration =
-      key === "direct"
-        ? OrderChart.registration({ activities: { "Gateway.authorize": authorize } } as never).pipe(
-            Effect.provide(SandboxGateway),
-          )
-        : OrderChart.registration().pipe(
-            Effect.provideContext(Context.makeUnsafe<Port.Service<"Gateway">>(new Map())),
-          )
-    const reg = yield* registration
+    const reg = yield* probeRegistration(key)
     const scope = yield* Scope.fork(yield* Effect.scope)
     return yield* activation(
       reg,

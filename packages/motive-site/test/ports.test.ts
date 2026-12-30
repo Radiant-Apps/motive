@@ -1,6 +1,7 @@
-import { Effect } from "effect"
+import { StatechartEngine as Engine } from "@radiantops/motive"
+import { Effect, Layer, Logger } from "effect"
 import { expect, it } from "vitest"
-import { openGateway, orders, probe } from "../src/demos/ports/runtime.js"
+import { openGateway, orders, probe, probeRegistration } from "../src/demos/ports/runtime.js"
 import { ports } from "../src/lessons/wave2c/ports.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { buildSearchIndex } from "../src/search/index.js"
@@ -37,18 +38,25 @@ it("uses the same two aliases across Layer swaps and closes only the interrupted
         const first = yield* run("Start")
         expect(first).toMatchObject({ mode: "Per-Instance", activations: 1, open: [orders[0]], closed: [] })
         check(first.audit, orders[0])
-        expect(yield* run(orders[0])).toEqual(first)
         const both = yield* run(orders[1])
         expect(both).toMatchObject({ activations: 2, open: orders, closed: [] })
         expect(both.audit.slice(0, 4)).toEqual(first.audit)
         check(both.audit.slice(4), orders[1])
-        const after = yield* run("interrupt")
+        const after = yield* run(orders[0])
         expect(after).toMatchObject({
           activations: 2,
           open: [orders[1]],
           closed: [orders[0]],
           audit: both.audit,
         })
+        const restarted = yield* run(orders[0])
+        expect(restarted).toMatchObject({
+          activations: 3,
+          open: [orders[1], "order-101.2"],
+          closed: [orders[0]],
+        })
+        check(restarted.audit.slice(8), "order-101.2")
+        expect(yield* run(orders[1])).toMatchObject({ open: ["order-101.2"], closed: orders })
         expect(yield* run("Sandbox")).toMatchObject({
           mode: "Sandbox",
           open: [],
@@ -59,7 +67,7 @@ it("uses the same two aliases across Layer swaps and closes only the interrupted
         const sandbox = yield* run(orders[0])
         expect(sandbox).toMatchObject({ activations: 0, open: [], closed: [] })
         check(sandbox.audit, "sandbox")
-        expect(yield* run("Per-Instance")).toMatchObject({ audit: [], started: [], activations: 0 })
+        expect(yield* run("Per-Instance")).toMatchObject({ audit: [], open: [], activations: 0 })
       }),
     ),
   )
@@ -72,4 +80,29 @@ it.each([
   ["reserved", "ReservedPortMember", "of"],
 ] as const)("reports the runtime violation for %s", async (key, tag, detail) => {
   expect(await Effect.runPromise(probe(key))).toEqual({ key, tag, message: tag + " (" + detail + ")" })
+})
+
+it.each([
+  ["direct", "DuplicatePortBinding"],
+  ["missing", "PortBindingRequired"],
+] as const)("logs %s binding violations only on memory engine activation", async (key, violation) => {
+  const log: string[] = []
+  const logger = Logger.layer([
+    Logger.map(Logger.formatStructured, (entry) => {
+      log.push(JSON.stringify(entry))
+    }),
+  ])
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const engine = yield* Engine.StatechartEngine
+      yield* engine.register(yield* probeRegistration(key))
+      expect(log.join("")).not.toContain(violation)
+      const failure = yield* Effect.flip(
+        engine.start("Order", orders[0], Engine.StartInput.make({ input: { amountCents: 2500 } })),
+      )
+      expect(failure).toMatchObject({ _tag: "InvalidRegistrable", reason: "ActivationFailed" })
+      expect(JSON.stringify(failure)).not.toContain(violation)
+      expect(log.join("")).toContain(violation)
+    }).pipe(Effect.provide(Engine.layerMemory.pipe(Layer.provideMerge(logger)))),
+  )
 })
