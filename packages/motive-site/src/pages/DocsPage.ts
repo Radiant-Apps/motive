@@ -45,6 +45,7 @@ function blockView<Msg>(
       lessonId === "observability/explorer" ||
       lessonId === "recipes/overview" ||
       lessonId === "recipes/build-a-machine" ||
+      lessonId === "effect-ui/overview" ||
       lessonId === "recipes/nested-routing"
     )
       return renderInline(h, text, "identifiers")

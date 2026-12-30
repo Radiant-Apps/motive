@@ -20,7 +20,6 @@ import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import { buildSearchIndex } from "../src/search/index.js"
 import { querySearchIndex } from "../src/search/query.js"
-import { panel } from "../src/lessons/wave2f/effect-ui.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
 import { referenceDocLinks } from "../src/demos/referenceDocLinks.js"
@@ -99,7 +98,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2, 2, 0]
+const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0]
 it("publishes all nineteen pages in curriculum order with their reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -453,6 +452,7 @@ it.each([
     mkdirSync(modules, { recursive: true })
     symlinkSync(join(workspace, "packages/motive-rpc"), join(modules, "motive-rpc"), "dir")
     const ui = new Map<string, string>()
+    write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
     const prose = new Set<string>()
     for (const { lesson, examples } of wave2fLessons) {
       for (const example of examples) {
@@ -469,7 +469,7 @@ it.each([
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const name = block.filename!
-          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+\.ts$/u)
+          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+(?:\.test)?\.ts$/u)
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
@@ -496,8 +496,10 @@ it.each([
       expect([...ui.keys()]).toEqual([
         "routing-routes-and-surface.ts",
         "routing-chartui-wiring.ts",
-        "effect-ui-01",
-        "effect-ui-02",
+        "ticket-view-panel.ts",
+        "mounted-and-children.ts",
+        "projected-view-and-ssr.ts",
+        "ticket-panel.test.ts",
       ])
       const filename = (id: string) => (id.endsWith(".ts") ? id : id + ".ts")
       for (const [id, code] of ui) write(filename(id), code)
@@ -554,7 +556,7 @@ Effect.gen(function* () {
   365000,
 )
 
-it("executes the introduction, comparison and diagnostic listings against installed Effect and Motive", () => {
+it("executes the introduction, comparison, Effect UI, and diagnostic listings against installed Effect and Motive", () => {
   const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-run-"))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   for (const { lesson } of wave2fLessons)
@@ -563,6 +565,12 @@ it("executes the introduction, comparison and diagnostic listings against instal
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(join(dir, block.filename!), block.code)
       }
+  writeFileSync(
+    join(dir, "triage.js"),
+    ts.transpileModule(readFileSync(join(root, "../../demos/effectUi/model.ts"), "utf8"), {
+      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+    }).outputText,
+  )
   // The listings import the compiled definition by its .js filename.
   writeFileSync(
     join(dir, "deploy-gate.js"),
@@ -576,7 +584,16 @@ it("executes the introduction, comparison and diagnostic listings against instal
       "--input-type=module",
       "-e",
       `
- import { Effect, PrimaryKey } from "effect"
+ import { Effect, Layer, PrimaryKey } from "effect"
+ import { StatechartEngine } from "@radiantops/motive"
+ import { layer, play, TestHost } from "@radiantops/motive-ui-effect/testing"
+ import { Note, cards } from "./mounted-and-children.ts"
+ const panels = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+   const note = yield* play(Note, {})
+   const group = yield* play(yield* cards, {})
+   yield* TestHost.settle
+   return [note.root.text(), group.root.text()]
+ })).pipe(Effect.provide(StatechartEngine.layerMemory.pipe(Layer.provideMerge(layer)))))
  import { WorkflowEngine } from "effect/workflow"
  import { program } from "./run-memory.ts"
  import { simulate } from "./simulate-gate.ts"
@@ -607,6 +624,7 @@ it("executes the introduction, comparison and diagnostic listings against instal
  const deploy = Effect.runSync(verifyDeploy)
  const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
  console.log(JSON.stringify({
+   panels,
    gates: await Effect.runPromise(program),
    simulation: Effect.runSync(simulate),
    resumed,
@@ -625,6 +643,7 @@ it("executes the introduction, comparison and diagnostic listings against instal
   expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
+    panels: ["Empty", "Unassigned"],
     gates: {
       first: "Started",
       repeat: "AlreadyStarted",
@@ -1041,21 +1060,7 @@ it("bundles the entire wave without host or editor dependencies", async () => {
   expect(files.has("wave.js")).toBe(true)
 }, 30000)
 
-it("proves independent component lifetimes through Scene and Play", async () => {
-  const actual = await Effect.runPromise(panel.compare)
-  expect(actual.initial).toBe(actual.untouched)
-  expect(actual).toMatchObject({
-    model: null,
-    restore: false,
-    mounted: "Sam",
-    stopped: ["Interrupted"],
-    frame: { _tag: "Running", seq: 2 },
-  })
-  const ui = runtime("effect-ui-01")
-  expect(valueOf(ui.snapshot(), "Visible text")).toBe("Loading")
-  expect(valueOf(ui.dispatch("absent"), "Visible text")).toBe("Assign")
-  expect(valueOf(ui.dispatch("present"), "Visible text")).toBe("Sam")
-  expect(valueOf(ui.dispatch("failure"), "Visible text")).toBe("Unavailable")
+it("rejects a positioned read for the wrong ticket", () => {
   expect(valueOf(runtime("views-and-rpc-01").dispatch("wrong"), "Positioned read")).toBe("PositionMismatch")
 })
 
@@ -1131,7 +1136,7 @@ it("executes the new browser chart listings in the Playground sandbox adapter", 
   const listings = wave2fLessons
     .slice(15)
     .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
-  expect(listings).toHaveLength(3)
+  expect(listings.map(({ id }) => id)).toEqual(["views-and-rpc-01"])
   const result = spawnSync(
     process.execPath,
     [

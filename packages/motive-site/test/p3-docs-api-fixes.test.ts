@@ -168,14 +168,16 @@ it("renders both incident instruments on the server without the old host exercis
 })
 
 it("labels action groups, companion diagrams and reference links in the rendered guides", async () => {
-  for (const [path, labels] of [["effect-ui", ["Read state", "Chart action"]]] as const) {
-    const page = await render("/docs/" + path + "/overview")
-    const groups = page.querySelectorAll('.ms-lesson-action-group[role="group"]')
-    expect([...groups].map((group) => group.getAttribute("aria-label"))).toEqual(labels)
-    expect([...groups].map((group) => group.querySelector(".ms-lesson-group-label")?.textContent)).toEqual(
-      labels,
-    )
-  }
+  const engines = await render("/docs/run-and-observe/engines")
+  const groups = engines.querySelectorAll('.ms-lesson-action-group[role="group"]')
+  const labels = ["Action", "Failure mode"]
+  expect([...groups].map((group) => group.getAttribute("aria-label"))).toEqual(labels)
+  expect([...groups].map((group) => group.querySelector(".ms-lesson-group-label")?.textContent)).toEqual(
+    labels,
+  )
+  const effect = await render("/docs/effect-ui/overview")
+  expect(effect.querySelectorAll("[data-explorable]")).toHaveLength(3)
+  expect(effect.querySelector(".ms-lesson-action-group, article .ms-eyebrow")).toBeNull()
   const routing = await render("/docs/recipes/nested-routing")
   expect(routing.querySelector('[data-page-layout="hub"]')).not.toBeNull()
   expect(routing.querySelector('[data-explorable="routing-lifetimes"]')).not.toBeNull()

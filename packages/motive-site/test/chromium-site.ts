@@ -6860,6 +6860,88 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { exceptions: chrome.exceptions }
   },
+  async effectUi({ ui, chrome }) {
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["light", "dark"] as const) {
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/effect-ui/overview")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const name = "effect-ui-" + width + "-" + theme
+        for (const id of ["lifetimes", "views", "testing"]) {
+          const lab = '[data-explorable="eui-' + id + '"]'
+          const settled = get(lab + ' [aria-busy="false"]') + " != null"
+          await ui.wait(settled)
+          const click = async (action: string, proof: string) => {
+            await press(ui, lab + ' [data-command="' + action + '"]')
+            await ui.wait(
+              settled + " && " + get(lab) + ".textContent.includes(" + JSON.stringify(proof) + ")",
+            )
+          }
+          const capture = async (step: string) => {
+            await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+            await ui.frames()
+            assert.deepEqual(
+              await ui.evaluate(
+                `[...document.querySelectorAll("article a, article button, article summary")].filter(e=>e.checkVisibility() && (e.offsetWidth<24 || e.offsetHeight<24)).map(e=>e.textContent)`,
+              ),
+              [],
+            )
+            assert.equal(
+              await ui.evaluate(
+                "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+              ),
+              0,
+            )
+            await ui.capture(name + "-" + id + "-" + step, width, height)
+          }
+          await capture("initial")
+          if (id === "lifetimes") {
+            await click("fresh", "Active changes streams2")
+            await click("A", "Active changes streams1")
+            await click("B", "Active changes streams0")
+            await click("C", "Interrupted")
+          } else if (id === "views") {
+            await click("assign", "Sam · present")
+            await click("audit", "0 extra stream frames")
+            await click("drop", "waiting: true")
+            await click("offline", "Server handled Assign #4")
+            await click("30", "failure")
+            await click("restore", "Ada · present")
+            await ui.wait(get(lab) + '.textContent.includes("Last readAfter: seq #3")')
+            await click("revoke", "retries after revoke (10s): 0")
+            await ui.wait(get(lab) + '.textContent.includes("Use Reset to start a fresh session")')
+            await capture("revoked")
+            await click("server", "DOM button: adopted")
+            await ui.wait(get(lab) + '.textContent.includes("Server frame: seq #2 (closed)")')
+            await capture("adopted")
+            await click("fail", "RuntimeStopped")
+            await ui.wait(get(lab) + '.textContent.includes("adopted, then replaced by failure")')
+            await capture("stopped")
+            await click("denied", "AccessDenied")
+            await ui.wait(get(lab) + '.textContent.includes("adopted, then replaced by failure")')
+          } else {
+            await ui.wait(get(lab) + '.textContent.includes("Forward {")')
+            await ui.wait(get(lab) + '.textContent.includes("Closed · Handled")')
+            await click("absent", "Inactive")
+            await click("scene", "Forward {")
+            await click("wrong", "Wrong")
+            await click("leak", "Pending UI work")
+            assert.equal(
+              await ui.evaluate(
+                `[...${get(lab)}.querySelectorAll("dd[data-failed=true]")].filter(e => e.scrollWidth <= e.clientWidth).length`,
+              ),
+              2,
+            )
+          }
+          await capture("interacted")
+        }
+      }
+    }
+    return { exceptions: chrome.exceptions }
+  },
   async routing({ ui, chrome }) {
     const path = "/docs/recipes/nested-routing"
     const lifetime = '[data-explorable="routing-lifetimes"]'

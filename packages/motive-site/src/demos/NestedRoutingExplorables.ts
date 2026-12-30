@@ -1,11 +1,10 @@
 import { Statechart, StatechartEngine } from "@radiantops/motive"
 import { ChartUI, fromClient } from "@radiantops/motive-ui-effect"
-import { Cause, Effect, Exit, Layer, type Option, Queue, Schema, Stream, type Scope } from "effect"
-import { type AsyncResult, AtomRegistry } from "effect/reactivity"
-import { Command, Component, type View } from "effect/ui"
-import { Html, HtmlHead } from "effect/ui/html"
+import { Effect, Exit, Layer, type Option } from "effect"
+import { type AsyncResult } from "effect/reactivity"
+import { type View } from "effect/ui"
+import { button, instruments, type Draw, type UI, type Content } from "./scopedInstrument.js"
 import type { SiteView } from "../components/Html.js"
-import type { Explorable } from "../contracts.js"
 import { hydrateTicket, initialServer, serverPass } from "./nestedRouting/hydration.js"
 import {
   createRoutingSession,
@@ -18,123 +17,7 @@ import {
 import { Routes, type AppRoute } from "./nestedRouting/routesAndSurface.js"
 import { styles } from "./nestedRouting/styles.js"
 
-type UI = SiteView<string>
-type Content = View.Content<string>
-type Draw = (h: UI) => View.Content<string, AtomRegistry.AtomRegistry>
-type Panel = Pick<Explorable, "title" | "render">
-
-// A command stream owns the session. Reset replaces that stream and exiting
-// the page closes it. The static preview owns no subscriptions or engines.
-function instrument<E, F>(
-  id: string,
-  title: string,
-  preview: () => Draw,
-  open: (
-    notify: (event: string) => Effect.Effect<void>,
-  ) => Effect.Effect<(action: string) => Effect.Effect<Draw, E>, F, Scope.Scope>,
-): Panel {
-  class Frame extends Schema.Class<Frame, { readonly brand: unique symbol }>("RoutingFrame/" + id)({}) {
-    draw = preview()
-    // One navigation, the editor's send result and its release can coincide.
-    readonly inbox = Effect.runSync(Queue.bounded<string>(3))
-    error?: string
-  }
-  // Start in update, after hydration has chosen the cursor that owns clicks.
-  class Start extends Command.Service<Start>()("motive-site/start/" + id, {
-    args: {},
-    success: Schema.Literal("open"),
-  }) {}
-  class Run extends Command.Service<Run>()("motive-site/" + id, {
-    args: { frame: Frame },
-    success: Schema.String,
-    stream: true,
-    mode: "switch",
-  }) {}
-  const live = Run.toLayer(({ frame }) =>
-    Stream.unwrap(
-      Effect.map(
-        open((event) =>
-          Effect.sync(() => {
-            Queue.offerUnsafe(frame.inbox, event)
-          }),
-        ),
-        (dispatch) =>
-          Stream.fromQueue(frame.inbox).pipe(
-            Stream.mapEffect(dispatch),
-            Stream.map((draw) => {
-              frame.draw = draw
-              return "updated"
-            }),
-          ),
-      ),
-    ).pipe(
-      Stream.catchCause((cause) => {
-        frame.error = Cause.pretty(cause)
-        return Stream.succeed("updated")
-      }),
-    ),
-  )
-  const Panel = Component.provide(
-    Html.component({
-      name: "NestedRouting-" + id,
-      props: Schema.Struct({}),
-      model: Schema.Struct({ frame: Frame, busy: Schema.Boolean }),
-      message: Schema.String,
-      restore: false,
-    }).make({
-      init: ($) => $.set({ frame: new Frame(), busy: true }).run(Start.make({})),
-      update($, event) {
-        if (event === "updated") return { ...$.model, busy: false }
-        if (event === "open" || event === "Reset") {
-          const frame = event === "open" ? $.model.frame : new Frame()
-          Queue.offerUnsafe(frame.inbox, "start")
-          return $.set({ frame, busy: true }).run(Run.make({ frame }))
-        }
-        const { frame, busy } = $.model
-        if (busy || !Queue.offerUnsafe(frame.inbox, event)) return $.model
-        return { frame, busy: true }
-      },
-      head: () => (id === "routing-lifetimes" ? [HtmlHead.style(styles)] : []),
-      view(h, { frame, busy }) {
-        return h.section
-          .class("nr-instrument")
-          .attrs({ "data-explorable": id, "aria-label": title })
-          .children(
-            h.div.class("nr-bar", "nr-heading").children(h.h3(title), button(h, "Reset", "Reset")),
-            frame.error
-              ? h.div.attr("role", "alert").children(frame.error)
-              : h.div.attr("aria-busy", busy ? "true" : "false").children(frame.draw(h)),
-          )
-      },
-    }),
-    Layer.mergeAll(
-      AtomRegistry.layer,
-      live,
-      Start.toLayer(() => Effect.succeed("open" as const)),
-    ),
-  )
-  return { title, render: (h, key) => Panel(h, { key, props: {} }) }
-}
-function button(
-  h: UI,
-  command: string,
-  label: string,
-  enabled = true,
-  pressed?: boolean,
-  current?: boolean,
-) {
-  return h.button
-    .key(command)
-    .attrs({
-      type: "button",
-      "data-command": command,
-      "aria-current": current ? "page" : undefined,
-      "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
-    })
-    .disabled(!enabled)
-    .on("click", () => (current ? undefined : command))
-    .children(label)
-}
+const instrument = instruments("NestedRouting", "nr", "routing-lifetimes", styles)
 type Tone = "neutral" | "ok" | "warn" | "error"
 function fact<M>(h: SiteView<M>, label: string, value: string | View.Content<M>, tone?: Tone) {
   return h.div.class("nr-fact").children(h.dt(label), h.dd.attr("data-tone", tone).children(value))

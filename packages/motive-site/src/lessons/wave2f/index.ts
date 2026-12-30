@@ -1,3 +1,4 @@
+import { effectUi } from "./effect-ui.js"
 import { recipes } from "./overview.js"
 import { gallery } from "./build-a-machine.js"
 import { routing } from "./nested-routing.js"
@@ -23,6 +24,7 @@ export const wave2fLessons = [
     recipes,
     gallery,
     routing,
+    effectUi,
   }),
   lint,
 ] as const

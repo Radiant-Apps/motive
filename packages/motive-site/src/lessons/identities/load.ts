@@ -17,13 +17,8 @@ export const load = {
   components: () => import("./components.js"),
   "run-and-observe": () => import("./run-and-observe.js"),
   observability: () => import("./observability.js"),
-  operations: () => import("./operations.js"),
   "versioning-and-migrations": () => import("./versioning-and-migrations.js"),
   understand: () => import("./understand.js"),
-  recipes: () => import("./recipes.js"),
-  reference: () => import("./reference.js"),
   "views-and-rpc": () => import("./views-and-rpc.js"),
-  "effect-ui": () => import("./effect-ui.js"),
   deployment: () => import("./deployment.js"),
-  lint: () => import("./lint.js"),
 }

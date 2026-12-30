@@ -49,7 +49,7 @@ const { lesson } = defineLesson({
             [
               "**Keep drafts and server state alive across Back navigation**",
               "Pressing `Back` keeps a `ChartUI.view` draft alive, interrupts a route-scoped `ChartUI.mounted` draft, and leaves the server `TicketChart` in `Assigned`.",
-              "[Nested Routing](/docs/recipes/nested-routing#three-lifetimes) [Effect UI & ChartUI](/docs/effect-ui/overview#lifetime)",
+              "[Nested Routing](/docs/recipes/nested-routing#three-lifetimes) [Effect UI & ChartUI](/docs/effect-ui/overview#lifetimes-and-sharing)",
             ],
             [
               "**Verify required input and virtual retry timers**",
@@ -582,7 +582,7 @@ export function mountTicketPage(
             {
               lead: "Mount and tear down on the page:",
               detail:
-                "Call `const unmount = mountTicketPage({ status, error, form, input })` with your DOM elements, and call `await unmount()` when leaving the view. If you are building components with `@radiantops/motive-ui-effect`, wrap the remote handle with `fromView` and render it with `ChartUI.view` instead of wiring DOM listeners manually (see [Effect UI & ChartUI](/docs/effect-ui/overview#lifetime) and [Nested Routing](/docs/recipes/nested-routing#wiring-the-routes)).",
+                "Call `const unmount = mountTicketPage({ status, error, form, input })` with your DOM elements, and call `await unmount()` when leaving the view. If you are building components with `@radiantops/motive-ui-effect`, wrap the remote handle with `fromView` and render it with `ChartUI.view` instead of wiring DOM listeners manually (see [Effect UI & ChartUI](/docs/effect-ui/overview#lifetimes-and-sharing) and [Nested Routing](/docs/recipes/nested-routing#wiring-the-routes)).",
             },
           ],
         },

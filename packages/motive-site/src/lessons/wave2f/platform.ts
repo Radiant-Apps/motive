@@ -6,7 +6,6 @@ import { topology } from "./state-topology-and-history.js"
 import { completion } from "./completion-and-terminal-lifecycle.js"
 import { reference } from "./reference.js"
 import { viewsAndRpc } from "./views-and-rpc.js"
-import { effectUi } from "./effect-ui.js"
 
 // Only the static catalog supplies lessons with their own browser chunks.
 export function platformLessons(extras?: {
@@ -19,6 +18,7 @@ export function platformLessons(extras?: {
   readonly recipes: PublishedLesson
   readonly gallery: PublishedLesson
   readonly routing: PublishedLesson
+  readonly effectUi: PublishedLesson
 }): readonly PublishedLesson[] {
   return [
     introduction,
@@ -32,6 +32,6 @@ export function platformLessons(extras?: {
     ...(extras ? [extras.recipes, extras.gallery, extras.routing] : []),
     reference,
     viewsAndRpc,
-    effectUi,
+    ...(extras ? [extras.effectUi] : []),
   ]
 }

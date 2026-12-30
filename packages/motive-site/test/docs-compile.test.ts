@@ -268,6 +268,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     mkdirSync(join(dir, "migrations"))
     const files = new Map<string, string>()
     const ui = new Map<string, string>()
+    write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
     for (const lesson of catalog.lessons) {
       for (const { blocks } of lesson.proseSections) {
         for (const block of blocks) {
@@ -411,8 +412,10 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
       expect([...ui.keys()]).toEqual([
         "routing-routes-and-surface.ts",
         "routing-chartui-wiring.ts",
-        "effect-ui-01",
-        "effect-ui-02",
+        "ticket-view-panel.ts",
+        "mounted-and-children.ts",
+        "projected-view-and-ssr.ts",
+        "ticket-panel.test.ts",
       ])
       const filename = (id: string) => (id.endsWith(".ts") ? id : "program-" + id + ".ts")
       for (const [id, code] of ui) write(filename(id), code)
@@ -481,6 +484,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "motive-cluster/dist/index",
     "motive-rpc/dist/index",
     "motive-ui-effect/dist/index",
+    "motive-ui-effect/dist/testing",
     "motive-lint/dist/index",
     "motive-rpc/dist/http",
     "motive-workbench/dist/Scrubber",
