@@ -36,6 +36,13 @@ import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
 import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
 import { ReceiverChart } from "../src/demos/eventsSelection/receiver.js"
+import { DeployGate } from "../src/lessons/wave2f/charts/deployGate.js"
+import {
+  createGateLab,
+  dispatchGateLab,
+  disposeGateLab,
+  type Command,
+} from "../src/demos/deployGate/runtime.js"
 import { SwitchRuntime } from "../src/lessons/wave2f/switchRuntime.js"
 
 const root = join(import.meta.dirname, "../src/lessons/wave2f")
@@ -92,7 +99,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 0, 0, 0, 2, 2, 0]
+const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 0, 0, 0, 2, 2, 0]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -111,7 +118,12 @@ it("publishes all nineteen pages in curriculum order with nine reserved story ID
   )
   expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual(["views-and-rpc-02"])
   expect(new Set(examples.map((e) => e.sourceCode))).toEqual(
-    new Set([...Object.values(sources).filter((source) => source !== sources.switch), hostSource]),
+    new Set([
+      ...Object.values(sources).filter(
+        (source) => source !== sources.switch && source !== sources.deployGate,
+      ),
+      hostSource,
+    ]),
   )
 })
 
@@ -164,32 +176,85 @@ for (const { lesson, examples } of wave2fLessons) {
   })
 }
 
-it("keeps memory scopes isolated and repeats a start without publishing", () => {
+it("keeps switch memory scopes isolated", () => {
   const a = SwitchRuntime()
   const b = SwitchRuntime()
   onTestFinished(() => a.dispose?.())
   onTestFinished(() => b.dispose?.())
   expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
   expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
-  const pair = runtime("introduction-03")
-  expect(valueOf(pair.snapshot(), "StartAck")).toBe("Started")
-  expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
-  expect(pair.snapshot().seq).toBe(1)
-  expect(valueOf(runtime("introduction-05").dispatch("Paint"), "East now")).toBe("pine #2")
 })
 
-it.each(["introduction-05", "introduction-06"])("repaints only east in %s", (id) => {
-  const run = runtime(id)
-  const actions = run.snapshot().actions
-  expect(actions.map((a) => a.label)).toEqual(["Paint east cobalt", "Paint east amber", "Paint east sage"])
-  for (const [i, paint] of actions.entries()) {
-    const current = run.dispatch(paint.id)
-    const color = id === "introduction-05" ? "pine" : paint.label.split(" ").at(-1)
-    expect(valueOf(current, "East now")).toBe(color + " #" + (i + 2))
-    expect(valueOf(current, "Saved east")).toBe("pine #1")
-    expect(valueOf(current, "West")).toBe("pine #1")
+it("keeps independent live gates, idempotent starts and pinned snapshots across commits", () => {
+  let lab = createGateLab()
+  onTestFinished(() => disposeGateLab(lab))
+  function dispatch(command: Command) {
+    lab = dispatchGateLab(lab, command)
+    return lab.log[0]!
   }
-  expect(valueOf(run.reset(), "East now")).toBe("pine #1")
+  const first = lab.savedBilling
+  const search = lab.searchCurrent
+  const position = { chart: "DeployGate", instance: "billing", seq: 1 }
+  expect(lab.billingAck).toEqual({ outcome: "Started", position })
+  expect(lab.searchAck).toEqual({ outcome: "Started", position: { ...position, instance: "search" } })
+  expect(lab.log.map(({ call }) => call)).toEqual(["search.start()", "billing.start()"])
+  expect(first.program).toBe(search.program)
+  expect(first.program.manifest.accepts).toEqual(["SetMode"])
+  expect(Object.isFrozen(first)).toBe(true)
+  expect(Option.getOrThrow(first.at(DeployGate))).toBeInstanceOf(DeployGate)
+  expect(dispatch("billing:start").result).toEqual({ outcome: "AlreadyStarted", position })
+  expect(lab.billingCurrent).toBe(first)
+  expect(dispatch("billing:frozen")).toEqual({
+    call: 'billing.send.SetMode({ mode: "frozen", reason: "Incident #412" })',
+    result: { _tag: "Handled", outcome: "Handled", position: { ...position, seq: 2 } },
+  })
+  const frozen = lab.billingCurrent
+  expect(frozen).not.toBe(first)
+  expect(lab.savedBilling).toBe(first)
+  expect(Option.getOrThrow(first.at(DeployGate))).toMatchObject({ mode: "open", reason: "Ready" })
+  expect(lab.searchCurrent).toBe(search)
+  expect(dispatch("billing:start").result).toEqual({
+    outcome: "AlreadyStarted",
+    position: { ...position, seq: 2 },
+  })
+  expect(lab.billingCurrent).toBe(frozen)
+  dispatch("billing:pin")
+  expect(lab.savedBilling).toBe(frozen)
+  dispatch("search:canary")
+  expect(dispatch("search:start").result).toEqual({
+    outcome: "AlreadyStarted",
+    position: { chart: "DeployGate", instance: "search", seq: 2 },
+  })
+  expect(Option.getOrThrow(lab.searchCurrent.at(DeployGate))).toMatchObject({
+    mode: "canary",
+    reason: "25% traffic",
+  })
+  expect(lab.billingCurrent).toBe(frozen)
+  dispatch("billing:canary")
+  expect(Option.getOrThrow(lab.billingCurrent.at(DeployGate))).toMatchObject({
+    mode: "canary",
+    reason: "10% traffic",
+  })
+  expect(lab.billingCurrent.seq).toBe(3)
+  expect(lab.searchCurrent.seq).toBe(2)
+  dispatch("search:open")
+  dispatch("billing:open")
+  for (const frame of [lab.searchCurrent, lab.billingCurrent])
+    expect(Option.getOrThrow(frame.at(DeployGate))).toMatchObject({ mode: "open", reason: "All clear" })
+  expect(lab.savedBilling).toBe(frozen)
+  expect(Option.getOrThrow(frozen.at(DeployGate))).toMatchObject({
+    mode: "frozen",
+    reason: "Incident #412",
+  })
+  expect(lab.log).toHaveLength(5)
+  const old = lab
+  dispatch("reset")
+  expect(old.scope.state._tag).toBe("Closed")
+  expect(lab.billing).not.toBe(old.billing)
+  expect(lab.savedBilling).not.toBe(first)
+  expect(lab.billingCurrent).toBe(lab.savedBilling)
+  expect([lab.billingCurrent.seq, lab.searchCurrent.seq]).toEqual([1, 1])
+  expect(lab.log).toHaveLength(2)
 })
 
 it("routes walkthroughs to the gallery with links to published guides and both starters", async () => {
@@ -439,7 +504,19 @@ it.each([
       for (const id of ui.keys()) rmSync(join(dir, filename(id)))
     }
     if (compiler === "typescript-ts6") checkPeer()
-    write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))
+    const privateGate = sources.deployGate.replace(", {\n  accepts: [SetMode],\n}", "")
+    expect(privateGate).toContain("Statechart.make(DeployGate)")
+    write(
+      "private-listener.ts",
+      privateGate +
+        `
+Effect.gen(function* () {
+  const billing = (yield* DeployGateChart.client)(Statechart.id("billing"))
+  // @ts-expect-error A listener missing from accepts is private.
+  yield* billing.send.SetMode({ mode: "open", reason: "Ready" })
+})
+`,
+    )
     const witnesses = [
       [
         "invalid-anchor.ts",
@@ -472,7 +549,7 @@ it.each([
   365000,
 )
 
-it("executes the comparison and diagnostic listings against installed Effect and Motive", () => {
+it("executes the introduction, comparison and diagnostic listings against installed Effect and Motive", () => {
   const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-run-"))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   for (const { lesson } of wave2fLessons)
@@ -481,6 +558,13 @@ it("executes the comparison and diagnostic listings against installed Effect and
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(join(dir, block.filename!), block.code)
       }
+  // The listings import the compiled definition by its .js filename.
+  writeFileSync(
+    join(dir, "deploy-gate.js"),
+    ts.transpileModule(sources.deployGate, {
+      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+    }).outputText,
+  )
   const result = spawnSync(
     process.execPath,
     [
@@ -489,6 +573,8 @@ it("executes the comparison and diagnostic listings against installed Effect and
       `
  import { Effect, PrimaryKey } from "effect"
  import { WorkflowEngine } from "effect/workflow"
+ import { program } from "./run-memory.ts"
+ import { simulate } from "./simulate-gate.ts"
  import { step } from "./effect-machine.ts"
  import { FulfillOrder, FulfillOrderLive } from "./workflow.ts"
  import { assign } from "./handle-faults.ts"
@@ -516,6 +602,8 @@ it("executes the comparison and diagnostic listings against installed Effect and
  const deploy = Effect.runSync(verifyDeploy)
  const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
  console.log(JSON.stringify({
+   gates: await Effect.runPromise(program),
+   simulation: Effect.runSync(simulate),
    resumed,
    result,
    issues: findings,
@@ -532,6 +620,15 @@ it("executes the comparison and diagnostic listings against installed Effect and
   expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
+    gates: {
+      first: "Started",
+      repeat: "AlreadyStarted",
+      sameObject: false,
+      saved: { seq: 1, mode: "open" },
+      billingNow: { seq: 2, mode: "frozen" },
+      searchNow: { seq: 1, mode: "open" },
+    },
+    simulation: { savedMode: "open", nextMode: "frozen", searchMode: "open" },
     resumed: { _tag: "Assigned", assignee: "Ada" },
     result: { receiptId: "charge-42-3500:shipment-42" },
     issues: [{ _tag: "ListenerAlwaysPreempted", context: [{ _tag: "ListenerAlwaysPreempted" }] }],
