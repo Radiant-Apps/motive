@@ -45,11 +45,11 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-1",
-          text: "You send `Begin`. Checkout stops in `Preparing` at sequence 2 until you send `Continue` to reach `Ready` at sequence 3. But nobody clicked a second button and no timer rang.",
+          text: "You send `Begin`. Checkout stops in `Preparing` until you send `Continue`. What if there’s nothing to wait for?",
         },
         {
           _tag: "Paragraph",
-          text: "Replace `on(Continue, Ready)` with `always(Ready)`. The state machine takes that edge inside the same [macrostep](/docs/understand/macrostep), before committing anything to subscribers.",
+          text: "In the rule builder for `Preparing`, change `{ on }` to `{ always }` and `on(Continue, Ready)` to `always(Ready)`. Remove `Continue` from `accepts`. Now the state machine reaches `Ready` in the same [macrostep](/docs/understand/macrostep) as `Begin`.",
         },
         checkoutLab,
         {
@@ -135,8 +135,12 @@ const { lesson } = defineLesson({
           text: "A guarded `.when(guard, (then) => then.update(...))` arm can stay in place. Make sure the update actually flips the guard condition or you’ll hit the microstep cap.",
         },
         {
+          _tag: "Subheading",
+          text: "Why `event` is `never` in `always` callbacks",
+        },
+        {
           _tag: "Paragraph",
-          text: "An `always` callback gets `state` and `meta`. Its `event` type is `never`. A `Query` that calls `Query.event(...)` in an eventless guard, producer, or action fails with `QueryEventMustMatchTrigger` in TypeScript and `QueryEventReadRequiresStepContext` at runtime. Copy what you need from the event into state data on the `on(...)` transition first.",
+          text: "An `always` callback gets `state` and `meta`. No event triggered the transition, so there’s no payload to read. TypeScript reports `QueryEventMustMatchTrigger` if you use `Query.event(...)` in an eventless guard, producer, or action. Motive also rejects the read at runtime. Copy the fields you need into state on the `on(...)` transition first.",
         },
       ],
     },
@@ -181,7 +185,7 @@ const { lesson } = defineLesson({
     },
     {
       id: "settling",
-      heading: "Transient states and the 256-microstep guard",
+      heading: "Cycles, settling, and the 256-microstep limit",
       blocks: [
         {
           _tag: "Paragraph",
@@ -189,7 +193,11 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Motive caps every macrostep at **256 microsteps**. On the 257th decision the kernel aborts the fold with `MicrostepLimitExceeded`, carrying `{ chart, limit: 256, trigger }`. Nothing commits. Motive discards every in-flight update and emission, and the snapshot stays at `#1 Idle`.",
+          text: "Each macrostep has a budget of **256 counted microsteps**. In this cycle, `Begin` and every `always` transition count. On the 257th counted decision the kernel aborts the fold with `MicrostepLimitExceeded`, carrying `{ chart, limit: 256, trigger }`. Nothing commits. Motive discards every in-flight update and emission, and the snapshot stays at `#1 Idle`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "A trace can show more than 256 microsteps. Handling a `MemberAdded` or `MemberRemoved` notification from a dynamic `.each` family only counts if the handler itself adds or removes members.",
         },
         {
           _tag: "Paragraph",
@@ -213,7 +221,7 @@ const { lesson } = defineLesson({
             ],
             [
               "`MicrostepLimitExceeded`",
-              "Follow the enabled edges. Which one can still run after 256 microsteps?",
+              "Follow the enabled edges. Which one can still run after 256 counted microsteps?",
             ],
             ["`UnconditionalSelfLoop`", "Check whether `always(Self)` can ever stop."],
             [

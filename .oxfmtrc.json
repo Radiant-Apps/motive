@@ -16,6 +16,7 @@
     },
     {
       "files": [
+        "packages/motive-site/src/demos/always/checkout.ts",
         "packages/motive-site/src/lessons/charts/{checkout,approval,orderChart,chargeSimulation}.ts"
       ],
       "options": { "printWidth": 76 }

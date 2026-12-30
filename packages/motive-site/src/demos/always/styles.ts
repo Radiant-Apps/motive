@@ -45,13 +45,12 @@ export const styles = `
     position: relative; color: var(--ms-accent); border-color: currentColor;
     background: var(--ms-accent-subtle); box-shadow: inset 0 -3px currentColor;
   }
-  .aw button:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .aw-choice button:hover, .aw-actions button[data-command=Reset]:hover { text-decoration: underline; text-underline-offset: 3px; }
   .aw button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; position: relative; z-index: 1; }
   .aw-actions { align-items: center; padding: 0 var(--pad) var(--pad); gap: 8px; flex-wrap: wrap; }
   .aw-actions button:enabled:not([data-command=Reset]) { background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent); }
-  .aw-actions button:disabled { color: var(--ms-ink-muted); border-style: dashed; opacity: 1; cursor: default; }
+  .aw-actions button:disabled { color: var(--ms-ink-muted); border-color: var(--ms-border); opacity: 1; cursor: default; }
   .aw-actions button[data-command=Reset] { margin-inline-start: auto; }
-  .aw-actions code { order: 1; flex-basis: 100%; }
   .aw-summary { background: var(--ms-well); padding: 11px var(--pad); border-block: 1px solid var(--ms-border); }
   .aw-split { display: grid; grid-template-columns: 1.35fr 1fr; }
   .aw-split > div { padding: var(--pad); }
@@ -102,14 +101,17 @@ export const styles = `
     .aw :is(dl, .aw-guards code) { font-size: 12px; }
     .aw-commit { padding: 9px; }
     .aw-step { padding-inline-start: 32px; }
-    .aw-guards > div { display: grid; gap: 0; }
+    .aw-guards { gap: 8px; }
+    .aw-guards > div { display: grid; gap: 2px; }
   }
   @media (forced-colors: active) {
-    .aw button, .aw-actions button:enabled:not([data-command=Reset]), .aw button[aria-pressed=true] {
+    .aw button, .aw-actions button:enabled:not([data-command=Reset]) {
       color: ButtonText; background: ButtonFace; border-color: ButtonText; box-shadow: none;
     }
-    .aw button[aria-pressed=true] { border: 3px double ButtonText; padding-block: 6px; padding-inline: 4px; }
-    .aw button:disabled { border-color: GrayText; }
+    .aw button[aria-pressed=true] {
+      forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: ButtonText;
+    }
+    .aw button:disabled { forced-color-adjust: none; color: GrayText; border-color: GrayText; background: Canvas; }
     .aw button:focus-visible { outline-color: ButtonText; }
     .aw-step::before, .aw :is(.aw-index,.aw-commit,.aw-guards,.aw-error,.aw-summary) { border-color: CanvasText; }
     .aw-commit:last-child { border-inline-start: 5px double CanvasText; }

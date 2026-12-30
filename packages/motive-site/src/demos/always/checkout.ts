@@ -21,14 +21,31 @@ const isHighValueOrder = Query.gen(function* () {
 })
 
 export const fields = {
-  totalCents: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(12_000))),
-  addressVerified: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(true))),
-  prepared: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-  stampedIn: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("none"))),
+  totalCents: Schema.Int.pipe(
+    Schema.withConstructorDefault(Effect.succeed(12_000)),
+  ),
+  addressVerified: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(true)),
+  ),
+  prepared: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false)),
+  ),
+  stampedIn: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed("none")),
+  ),
 }
 
-export class Checkout extends State.Compound<Checkout>()("Checkout", fields) {
-  static states = States.make(() => [Idle, Preparing, Validating, Ready, ManualReview])
+export class Checkout extends State.Compound<Checkout>()(
+  "Checkout",
+  fields,
+) {
+  static states = States.make(() => [
+    Idle,
+    Preparing,
+    Validating,
+    Ready,
+    ManualReview,
+  ])
 }
 
 export class Idle extends State.Atomic<Idle>()("Idle") {
@@ -55,19 +72,26 @@ export class Preparing extends State.Atomic<Preparing>()("Preparing") {
 export class Validating extends State.Atomic<Validating>()("Validating") {
   static rules = rules(this, ({ always, on }) => [
     always(Ready).when(isStandardOrder),
-    always(ManualReview, () => ({ reason: "Order over $500" })).when(isHighValueOrder),
+    always(ManualReview, () => ({ reason: "Order over $500" })).when(
+      isHighValueOrder,
+    ),
     on(VerifyAddress).update(Checkout, () => ({ addressVerified: true })),
     on(StampOrder).update(Checkout, () => ({ stampedIn: "Validating" })),
   ])
 }
 
 export class Ready extends State.Atomic<Ready>()("Ready") {
-  static rules = rules(this, ({ on }) => [on(StampOrder).update(Checkout, () => ({ stampedIn: "Ready" }))])
+  static rules = rules(this, ({ on }) => [
+    on(StampOrder).update(Checkout, () => ({ stampedIn: "Ready" })),
+  ])
 }
 
-export class ManualReview extends State.Atomic<ManualReview>()("ManualReview", {
-  reason: Schema.NonEmptyString,
-}) {
+export class ManualReview extends State.Atomic<ManualReview>()(
+  "ManualReview",
+  {
+    reason: Schema.NonEmptyString,
+  },
+) {
   static rules = rules(this, ({ on }) => [
     on(StampOrder).update(Checkout, () => ({ stampedIn: "ManualReview" })),
   ])

@@ -36,29 +36,25 @@ function fold(h: UI, { rows, error }: Evidence) {
             h.code(leaf),
           ),
         trigger === "VerifyAddress" && h.code(".update(Checkout, …)"),
-        h.span
-          .class("aw-queue")
-          .attr("data-delivered", delivered ? "true" : undefined)
-          .children(
-            delivered
-              ? trigger + " delivered"
-              : queued
-                ? queued + (trigger === "always" ? " waiting" : " queued")
-                : "Queue empty",
-          ),
-        guards.length > 0 &&
-          h.div
-            .class("aw-guards")
+        (delivered || queued) &&
+          h.span
+            .class("aw-queue")
+            .attr("data-delivered", delivered ? "true" : undefined)
             .children(
-              guards.map(({ name, target, result }) =>
-                h.div
-                  .key(name)
-                  .children(
-                    h.code(name, " → ", h.wbr, target),
-                    h.strong.attr("data-verdict", result).children(result),
-                  ),
-              ),
+              delivered ? trigger + " delivered" : queued + (trigger === "always" ? " waiting" : " queued"),
             ),
+        guards.length > 0 &&
+          h.div.class("aw-guards").children(
+            h.strong("Validating guards"),
+            guards.map(({ name, target, result }) =>
+              h.div
+                .key(name)
+                .children(
+                  h.code(name, " → ", h.wbr, target),
+                  h.strong.attr("data-verdict", result).children(result),
+                ),
+            ),
+          ),
       ),
   )
 }
@@ -87,7 +83,9 @@ function summary({ commits, transient, error }: Evidence, loop: boolean) {
   const last = commits.at(-1)!
   if (error) return "0 new commits. #" + last.seq + " " + last.leaf + " is unchanged."
   if (last.leaf === "Idle")
-    return loop ? "Send Begin to try the cycle." : "Send Begin to see which state handles StampOrder."
+    return loop
+      ? "Send Begin to try the cycle."
+      : "Send Begin to watch Preparing and Validating fold into one commit."
   const note = transient.length ? " 0 snapshots for " + transient.join(" or ") + "." : ""
   return last.leaf + " committed at #" + last.seq + "." + note
 }
@@ -149,8 +147,6 @@ const Panel = Html.component({
             button(h, "Begin", "Begin", leaf === "Idle"),
             button(h, "VerifyAddress", "VerifyAddress", leaf === "Validating"),
             button(h, "Reset", "Reset"),
-            leaf === "Validating" && h.code("VerifyAddress → .update(Checkout, …)"),
-            loop && h.code("Validating → always(Preparing)"),
           ),
         h.div
           .class("aw-summary")
@@ -184,6 +180,6 @@ const Panel = Html.component({
 export const checkoutLab: Explorable = {
   _tag: "Explorable",
   title,
-  outcome: "Follow the automatic transitions and the queued StampOrder event inside one checkout commit.",
+  outcome: "Follow automatic transitions inside one checkout commit.",
   render: (h, key) => Panel(h, { key, props: {} }),
 }

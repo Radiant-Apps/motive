@@ -8086,8 +8086,36 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           if (theme !== "forced") assert.equal(stats.polarity, theme)
           assert.equal(stats.overflow, 0, name + state)
+          // The system palette owns disabled text contrast. Only exempt actual
+          // disabled actions painted with GrayText, and keep the raw measurements.
+          const disabled: string[] =
+            theme === "forced"
+              ? await ui.evaluate(`(() => {
+                  const probe = document.createElement("span")
+                  probe.style.cssText = "forced-color-adjust:none;color:HighlightText;background:Highlight;border:1px solid GrayText"
+                  document.body.append(probe)
+                  const { color, backgroundColor, borderTopColor } = getComputedStyle(probe)
+                  probe.remove()
+                  const selected = document.querySelectorAll(".aw-choice [aria-pressed=true]")
+                  if (selected.length !== 3) throw new Error("Expected a selection in each group")
+                  for (const button of selected) {
+                    const style = getComputedStyle(button)
+                    if (style.color !== color || style.backgroundColor !== backgroundColor)
+                      throw new Error("Missing system highlight on " + button.textContent)
+                  }
+                  return [...document.querySelectorAll(".aw-actions button:disabled")].map(button => {
+                    const style = getComputedStyle(button)
+                    if (style.color !== borderTopColor || style.borderTopColor !== borderTopColor)
+                      throw new Error("Missing GrayText on " + button.textContent)
+                    return button.textContent
+                  })
+                })()`)
+              : []
+          const faint = stats.faint.filter(
+            ([tag, , label]) => tag !== "button" || !disabled.includes(label!),
+          )
           assert.deepEqual(
-            [stats.small, stats.faint, stats.faintControls],
+            [stats.small, faint, stats.faintControls],
             [[], [], []],
             JSON.stringify({ name, state, stats }),
           )
@@ -8104,6 +8132,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("opening")
         assert((await ui.rect(lab + " [data-command=Begin]")).bottom <= height, name)
         assert.deepEqual(await values(".aw-head code"), ["#1 Idle"])
+        assert.deepEqual(await values(".aw-queue"), [])
+        assert.doesNotMatch(await read(ui, ".aw-summary"), /StampOrder/u)
+        const actionHeight = (await ui.rect(".aw-actions")).height
         await capture("idle", lab)
         await command("Begin")
         assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 Ready"])
@@ -8113,6 +8144,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           "StampOrder waiting",
           "StampOrder delivered",
         ])
+        assert.deepEqual(await values(".aw-guards > strong"), ["Validating guards"])
         assert.deepEqual(await values("[data-verdict]"), ["passed", "skipped"])
         assert.deepEqual(await values(".aw-count"), [
           "Microsteps in last commit: 4",
@@ -8138,11 +8170,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await command("Begin")
         assert.deepEqual(await values("[data-verdict]"), ["declined", "declined"])
         assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 Validating"])
+        assert.equal((await ui.rect(".aw-actions")).height, actionHeight)
         await capture("missing", lab)
         await command("VerifyAddress")
         assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 Validating", "#3 Ready"])
         assert.deepEqual(await values(".aw-commit:last-child dd"), ["true", "true", '"Validating"'])
         assert.deepEqual(await values(".aw-event code"), ["VerifyAddress", "always"])
+        assert.deepEqual(await values(".aw-queue"), [])
         await capture("verified", lab)
         await command("Reset")
         assert.equal(await ui.evaluate(get(lab + " [data-command=missing]") + ".ariaPressed"), "true")
@@ -8150,6 +8184,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await command("Begin")
         assert.deepEqual(await values(".aw-head code"), ["#1 Idle"])
         assert.match(await read(ui, ".aw-error"), /MicrostepLimitExceeded.*256.*always/u)
+        assert.equal((await ui.rect(".aw-actions")).height, actionHeight)
         await capture("rollback", lab)
         await command("normal")
         await command("verified")
