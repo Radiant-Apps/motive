@@ -6914,7 +6914,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await click("revoke", "retries after revoke (10s): 0")
             await ui.wait(get(lab) + '.textContent.includes("Use Reset to start a fresh session")')
             await capture("revoked")
-            await click("server", "Same DOM button adopted: true")
+            await click("server", "DOM button: adopted")
             await ui.wait(get(lab) + '.textContent.includes("Server frame: seq #2 (closed)")')
             await capture("adopted")
             await click("fail", "RuntimeStopped")

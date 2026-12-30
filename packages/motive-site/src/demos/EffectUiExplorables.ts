@@ -208,7 +208,7 @@ function handoff(h: UI, s: Hydrated) {
         h.span(
           s.adopted && !s.sameNode && !s.seq
             ? "DOM button: adopted, then replaced by failure"
-            : "Same DOM button adopted: " + s.sameNode,
+            : "DOM button: " + (s.sameNode ? "adopted" : "replaced"),
         ),
         h.span("Scratchpad births · Server: " + s.serverBirths + " → Client: " + s.clientBirths),
       ),
@@ -250,7 +250,7 @@ function testingView(scene: Scene, play: Play, snapshot: string, live: string): 
       return h.dl
         .attr("role", "status")
         .children(
-          fact(h, "Rendered button text", result.text),
+          fact(h, "Rendered text", result.text),
           h.div.children(
             h.dt.children(
               label,

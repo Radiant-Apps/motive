@@ -112,7 +112,7 @@ export const effectUi = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Each `ChartUI.mounted` gets a fresh private memory engine. `Layer.fresh` and an independent `Layer.makeMemoMap` let you reuse the same registration layer you built outside the component. Pass an open layer like `TriageNoteChart.toLayer()`. Supplying the engine yourself fails the `MountedLayerMustRequireStatechartEngine` check. On unmount the component interrupts the instance only if this mount started it.",
+          text: "Each `ChartUI.mounted` gets a fresh private memory engine. `Layer.fresh` and an independent `Layer.makeMemoMap` let you reuse the same registration layer you built outside the component. Pass a layer like `TriageNoteChart.toLayer()` that still requires `StatechartEngine`. Supplying the engine yourself fails the `MountedLayerMustRequireStatechartEngine` check. On unmount the component interrupts the instance only if this mount started it.",
         },
         {
           _tag: "List",
@@ -187,7 +187,7 @@ export const effectUi = defineLesson({
             [
               "Effect defect (`Stream.die`)",
               "An uncaught defect inside the View stream rather than a typed failure.",
-              "Crashes the root (`RootCrashed`) without invoking the `failure` branch.",
+              "Fails the watching component without invoking the `failure` branch. A root component failure surfaces as `RootCrashed` in tests.",
             ],
           ],
         },
