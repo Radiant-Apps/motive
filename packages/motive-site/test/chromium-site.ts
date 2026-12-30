@@ -8033,6 +8033,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
+      [320, 800],
     ] as const) {
       for (const mode of ["light", "dark", "forced"]) {
         const name = "identity-" + width + "x" + height + "-" + mode
@@ -8067,6 +8068,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const active = rollout + " .gi-diff [aria-current=true] strong"
         assert.equal(await read(ui, active), "− Broken")
         const tree = () => ui.evaluate(all(rollout + " .gi-topology code") + ".map(el=>el.textContent)")
+        const highlights = () =>
+          ui.evaluate(all(rollout + " .gi-topology [data-conflict]") + ".map(el=>el.textContent)")
         const baseline = await tree()
         assert(baseline.includes("Security.Pending") && baseline.includes("Platform.Pending"))
         assert(baseline.includes("Platform/Approve") && baseline.includes("Security/Approve"))
@@ -8082,7 +8085,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.deepEqual(
             await ui.evaluate(
               all(".gi-lab,.gi-lab *, .ms-table-scroll,.ms-code-scroll") +
-                ".filter(el=>!el.matches('details pre') && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
             ),
             [],
             name,
@@ -8094,7 +8097,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               ? await ui.evaluate("document.documentElement.scrollHeight")
               : Math.ceil(box.height) + 20
           const pageHeight = await ui.evaluate("document.documentElement.scrollHeight")
-          assert(pageHeight < 16384, name + " " + state + " " + pageHeight)
+          // Chrome can tile the top of the page again past its capture limit.
+          // The expanded manifest only needs the lab's own bounds.
+          assert(y + extent < 16384, name + " " + state + " " + (y + extent))
           await ui.capture(name + "-" + state, width, extent, screenshots, {
             x: 0,
             y,
@@ -8162,31 +8167,49 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
                   ".some(el=>el.textContent.includes('Escalated'))",
               ),
             )
+            assert.deepEqual(
+              await ui.evaluate(all(deployment + " .gi-lineage > div") + ".map(el=>el.textContent)"),
+              ["Reads Candidate messages: No", "Reads Baseline messages: Yes"],
+            )
+            assert.deepEqual(
+              await ui.evaluate(
+                all(deployment + " pre") + ".map(el=>JSON.parse(el.textContent).lineage.readsMessagesFrom)",
+              ),
+              [[], [{ release: "1", build: "gate-1" }]],
+            )
             await capture(deployment, "canonical")
             await press(ui, deployment + " summary")
           }
         }
-        for (const [key, expected] of Object.entries({
-          sibling: "SiblingTagsMustBeDistinct",
-          mount: "StateMountsAtMostOnce",
-          event: "EventAddressConflict",
-          activity: "ConflictingDefinition",
-          shadow: "HostArmMustNotShadowDefinitionArm",
-        })) {
+        const confirmations = new Set<string>()
+        for (const [key, expected, affected] of [
+          ["sibling", "SiblingTagsMustBeDistinct", ["Security", "Platform"]],
+          ["mount", "StateMountsAtMostOnce", ["Security.Pending"]],
+          ["event", "EventAddressConflict", ["Platform/Approve"]],
+          ["activity", "ConflictingDefinition", ["RecordSignoff", "RecordSignoff"]],
+          ["shadow", "HostArmMustNotShadowDefinitionArm", ["Platform/Approve → Platform.Approved"]],
+        ] as const) {
           await click(rollout, key, expected)
           assert.equal(await read(ui, active), "− Broken")
           assert.equal(await read(ui, rollout + " .gi-topology > strong"), "Baseline tree")
+          assert.deepEqual(await highlights(), affected)
+          assert.equal(await read(ui, rollout + " [data-action=fix]"), "Apply fix")
           await capture(rollout, "rollout-" + key)
           await click(rollout, "toggle", "Inject fault")
           assert.equal(await read(ui, rollout + " [role=status] strong"), "Accepted")
           assert.equal(await ui.evaluate(all(rollout + " .gi-branch") + ".length"), 2)
           assert.equal(await read(ui, active), "+ Fixed")
           assert.equal(await read(ui, rollout + " .gi-topology > strong"), "Assembled tree")
+          assert.deepEqual(await highlights(), [])
+          assert.equal(await read(ui, rollout + " [data-action=inject]"), "Inject fault")
+          confirmations.add(await read(ui, rollout + " [role=status] span"))
           await capture(rollout, "fixed-" + key)
           await click(rollout, "toggle", expected)
+          assert.deepEqual(await highlights(), affected)
           assert.equal(await read(ui, active), "− Broken")
           await click(rollout, "toggle", "Inject fault")
         }
+        assert.equal(confirmations.size, 5)
       }
     }
     await ui.viewport(1440, 900, "light")

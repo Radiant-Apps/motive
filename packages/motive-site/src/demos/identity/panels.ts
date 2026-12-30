@@ -32,9 +32,11 @@ function controls(
     )
 }
 
-// Offer line breaks at path boundaries without changing the copied identifier.
+// Wrap at path separators and call arguments without changing copied text.
 const identifier = (h: UI, value: string) =>
-  value.split(/(?<=[./]|%2f)/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
+  value
+    .split(/(?<=[:/]|%2f)(?=[A-Za-z])|(?<=\()(?=["A-Za-z])/u)
+    .flatMap((part, i) => (i ? [h.wbr, part] : [part]))
 
 // Keep canonical key order and give each array item its own line. Inserting a
 // state should not mark every subsequent state as changed.
@@ -43,9 +45,11 @@ function jsonView(h: UI, value: string, other: string, change: "remove" | "add")
   const fields: Record<string, unknown> = JSON.parse(value)
   const peer: Record<string, unknown> = JSON.parse(other)
   const entries = Object.entries(fields)
-  const field = (text: string, changed: boolean) =>
-    changed ? h.span.attr("data-change", change).children(text) : text
-  return h.pre.attr("tabindex", "0").children(
+  const field = (item: unknown, changed: boolean) => {
+    const text = JSON.stringify(item, null, 2).replaceAll("\n", "\n    ")
+    return h.span.attr("data-change", changed ? change : undefined).children(identifier(h, text))
+  }
+  return h.pre.children(
     "{\n",
     entries.flatMap(([key, item], i) => {
       const previous = peer[key]
@@ -57,10 +61,9 @@ function jsonView(h: UI, value: string, other: string, change: "remove" | "add")
           prefix,
           "{\n",
           ...parts.flatMap(([name, value], j) => {
-            const text = JSON.stringify(value)
             return [
               '    "' + name + '": ',
-              field(text, text !== JSON.stringify(previous[name])),
+              field(value, JSON.stringify(value) !== JSON.stringify(previous[name])),
               j === parts.length - 1 ? "\n" : ",\n",
             ]
           }),
@@ -74,15 +77,13 @@ function jsonView(h: UI, value: string, other: string, change: "remove" | "add")
           prefix,
           "[\n",
           ...item.flatMap((x, j) => {
-            const text = JSON.stringify(x)
-            return ["    ", field(text, !known.has(text)), j === item.length - 1 ? "\n" : ",\n"]
+            return ["    ", field(x, !known.has(JSON.stringify(x))), j === item.length - 1 ? "\n" : ",\n"]
           }),
           "  ]",
           end,
         ]
       }
-      const text = JSON.stringify(item)
-      return [prefix, field(text, text !== JSON.stringify(previous)), end]
+      return [prefix, field(item, JSON.stringify(item) !== JSON.stringify(previous)), end]
     }),
     "}",
   )
@@ -127,7 +128,10 @@ const Inspector = Html.component({
           )
           .children(
             h.strong("Declared lineage compatibility"),
-            h.div(before ? "Candidate → baseline" : "Baseline → candidate", h.b(same(compatible))),
+            h.div(
+              before ? "Reads Candidate messages: " : "Reads Baseline messages: ",
+              h.b(same(compatible)),
+            ),
           ),
         h.span("State IDs"),
         h.div
@@ -174,17 +178,14 @@ const Inspector = Html.component({
           ].map(([name, value]) => h.div(h.span(name), h.strong(value))),
         ),
         h.div.class("gi-pair").children(column(baseline, true), column(candidate, false)),
-        h.div
-          .class("gi-note")
-          .children(
-            "Compiled manifests predict Cluster lineage compatibility without opening storage or decoding a checkpoint.",
-          ),
         h.details.children(
           h.summary("Canonical JSON"),
-          h.strong("Baseline"),
-          jsonView(h, baseline.canonical, candidate.canonical, "remove"),
-          h.strong("Candidate"),
-          jsonView(h, candidate.canonical, baseline.canonical, "add"),
+          h.div
+            .class("gi-pair")
+            .children(
+              h.div(h.strong("Baseline"), jsonView(h, baseline.canonical, candidate.canonical, "remove")),
+              h.div(h.strong("Candidate"), jsonView(h, candidate.canonical, baseline.canonical, "add")),
+            ),
         ),
       )
   },
@@ -208,6 +209,9 @@ const Bench = Html.component({
     const result = assemble(choice, repaired)
     const current = result.manifest ?? baselineTree
     const edit = faults[choice]
+    const conflict = result.issue ? choice : undefined
+    const locus = (value: string, fault?: Fault) =>
+      h.code.attr("data-conflict", fault === conflict ? conflict : undefined).children(identifier(h, value))
     const row = (fixed: boolean) => {
       const active = repaired === fixed
       return h.div
@@ -217,7 +221,7 @@ const Bench = Html.component({
         })
         .children(
           h.strong(fixed ? "+ Fixed" : "− Broken"),
-          h.code(fixed ? edit.fixed : edit.broken),
+          h.code(identifier(h, fixed ? edit.fixed : edit.broken)),
           active && h.b("Active"),
         )
     }
@@ -230,7 +234,7 @@ const Bench = Html.component({
         h.div.class("gi-operation").children(
           h.div.class("gi-diff").children(row(false), row(true)),
           h.button
-            .attrs({ type: "button", "data-command": "toggle" })
+            .attrs({ type: "button", "data-command": "toggle", "data-action": repaired ? "inject" : "fix" })
             .on("click", "toggle")
             .children(repaired ? "Inject fault" : "Apply fix"),
         ),
@@ -238,12 +242,10 @@ const Bench = Html.component({
           .class("gi-verdict")
           .attrs({ role: "status", "data-failed": result.issue ? "true" : "false" })
           .children(
-            h.strong(result.issue ?? "Accepted"),
-            h.span(
-              result.issue
-                ? edit.reason
-                : "Security and Platform each have their own Approve address and share one RecordSignoff handler.",
+            h.strong(
+              result.issue ? result.issue.split(/(?=[A-Z])/u).flatMap((word) => [h.wbr, word]) : "Accepted",
             ),
+            h.span(result.issue ? edit.reason : edit.accepted),
           ),
         h.div.class("gi-topology").children(
           h.strong(result.manifest ? "Assembled tree" : "Baseline tree"),
@@ -260,15 +262,32 @@ const Bench = Html.component({
                     .children(
                       current.states
                         .filter((s) => s.path === region || s.path.startsWith(region + "."))
-                        .map((s) => h.code(s.path)),
+                        .map((s) =>
+                          locus(
+                            s.path,
+                            s.path === region
+                              ? "sibling"
+                              : s.path === "Security.Pending"
+                                ? "mount"
+                                : undefined,
+                          ),
+                        ),
                     ),
+                  h.span("Activity"),
+                  locus(m.definition, "activity"),
                   h.span("Mount ID"),
                   h.code(identifier(h, m.id)),
                 )
             }),
           ),
           h.span("Accepted events"),
-          h.div.class("gi-events").children(current.accepts.map((addr) => h.code(addr))),
+          h.div
+            .class("gi-events")
+            .children(
+              current.accepts.map((addr) => locus(addr, addr === "Platform/Approve" ? "event" : undefined)),
+            ),
+          h.span(conflict === "shadow" ? "Gate rule hidden by the host" : "Platform gate rule"),
+          locus("Platform/Approve → Platform.Approved", "shadow"),
         ),
       )
   },

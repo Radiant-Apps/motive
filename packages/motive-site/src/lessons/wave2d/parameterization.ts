@@ -4,49 +4,41 @@ import identity02 from "./charts/identity02.js"
 import identity03 from "./charts/identity03.js"
 import identity04 from "./charts/identity04.js"
 import { sources } from "./sources.js"
-import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { deploymentSource, rolloutSource } from "./identitySources.js"
 
 const prefix = "parameterization-safety-and-identity"
-const rebuild = `import { Migration } from "@radiantops/motive"
+const rebuild = `import { Migration, type Statechart } from "@radiantops/motive"
 import { compile } from "@radiantops/motive/driver"
-import { assembleDeployment, standardCanonical, standardDeployment } from "./release-gate-factory.js"
 
-const freshDeployment = assembleDeployment("standard")
-
-export const sameRootReference = freshDeployment.root === standardDeployment.root // false
-
-export const sameCanonicalManifest =
-  Migration.canonical(compile(freshDeployment).manifest) === standardCanonical // true`
+export function compareRebuild(
+  assembleDeployment: (mode: "standard") => Statechart.AnyStatechart,
+) {
+  const first = assembleDeployment("standard")
+  const fresh = assembleDeployment("standard")
+  return {
+    sameRoot: first.root === fresh.root,
+    sameManifest:
+      Migration.canonical(compile(first).manifest) ===
+      Migration.canonical(compile(fresh).manifest),
+  }
+}`
 const lineage = `import { Migration } from "@radiantops/motive"
-import { compile, ruleDigest } from "@radiantops/motive/driver"
-import { assembleDeployment, standardDeployment } from "./release-gate-factory.js"
 
-const v1Stamp = { release: "1", build: "gate-1" } as const
-const v2Stamp = { release: "2", build: "gate-2" } as const
+const v1Stamp = { release: "1", build: "gate-1" }
+const v2Stamp = { release: "2", build: "gate-2" }
 
-const v1Program = compile(standardDeployment)
-const escalatedDeployment = assembleDeployment("escalated")
-const v2Program = compile(escalatedDeployment)
-
-export const v1Manifest = Migration.versioned(v1Program.manifest, v1Stamp)
-
-export const v2Manifest = Migration.versioned(v2Program.manifest, {
-  ...v2Stamp,
-  readsMessagesFrom: [v1Stamp],
-})
-
-export const addedStates = v2Manifest.states
-  .filter((s) => !v1Manifest.states.some((prev) => prev.id === s.id))
-  .map((s) => s.path) // ["ReleaseApproval.Escalated"]
-
-export const addedAccepts = v2Manifest.accepts.filter(
-  (addr) => !v1Manifest.accepts.includes(addr),
-) // ["Confirm"]
-
-export const v2ReadsV1Messages = Migration.readsMessages(v2Manifest, v1Stamp) // true
-export const v1ReadsV2Messages = Migration.readsMessages(v1Manifest, v2Stamp) // false
-export const digestsDiffer = ruleDigest(v1Program) !== ruleDigest(v2Program) // true`
+export function stampReleases(v1: Migration.Manifest, v2: Migration.Manifest) {
+  const baseline = Migration.versioned(v1, v1Stamp)
+  const candidate = Migration.versioned(v2, {
+    ...v2Stamp,
+    readsMessagesFrom: [v1Stamp],
+  })
+  return {
+    v2ReadsV1: Migration.readsMessages(candidate, v1Stamp), // true
+    v1ReadsV2: Migration.readsMessages(baseline, v2Stamp), // false
+  }
+}`
 const { lesson } = defineLesson({
   id: "components/parameterization-safety-and-identity",
   title: "Parameterization Safety and Identity",
@@ -128,20 +120,18 @@ const { lesson } = defineLesson({
         {
           _tag: "Code",
           language: "ts",
-          code: excerpt(deploymentSource, "export function signoffGate", "export const DeploymentInput"),
+          filename: "gate-inputs.ts",
+          code: `import { Schema } from "effect"
+
+export const GateMode = Schema.Literals(["standard", "escalated"])
+export const DeploymentInput = Schema.Struct({ changeId: Schema.NonEmptyString })
+
+export const mode = Schema.decodeUnknownSync(GateMode)("escalated")
+export const input = DeploymentInput.make({ changeId: "deploy-42" })`,
         },
         {
           _tag: "Paragraph",
-          text: "Notice where `AssignApprover` writes the name. It stays on `Deployment` while the gate moves from `Pending` to `Escalated`. Changing the approver doesn’t rebuild the gate.",
-        },
-        {
-          _tag: "Code",
-          language: "ts",
-          code: excerpt(
-            deploymentSource,
-            '  class Deployment extends State.Compound<Deployment>()("Deployment", {\n    changeId',
-            "  class ReleaseApproval extends",
-          ),
+          text: "In the factory below, `AssignApprover` updates `Deployment`. The name survives the move from `Pending` to `Escalated` inside `ReleaseApproval`.",
         },
         {
           _tag: "Paragraph",
@@ -159,11 +149,6 @@ const { lesson } = defineLesson({
           text: "To inspect the durable manifest, import `compile` from `@radiantops/motive/driver` and pass `compile(machine).manifest` to `Migration.canonical`.",
         },
         {
-          _tag: "Code",
-          language: "ts",
-          code: excerpt(deploymentSource, "export const standardDeployment"),
-        },
-        {
           _tag: "Paragraph",
           text: "The manifest records the format version, machine name, release lineage, states, work mounts, Resource slots and event addresses. By default, a state ID comes from its path and a mount ID includes its owner. `Migration.canonical` sorts object keys and preserves array order.",
         },
@@ -177,12 +162,11 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: 'Call `assembleDeployment("standard")` twice. Each call creates fresh classes, but the paths and mount IDs stay the same.',
         },
-        { _tag: "Code", language: "ts", code: excerpt(rebuild, "const freshDeployment") },
         {
           _tag: "Code",
           language: "ts",
           filename: "deterministic-rebuild.ts",
-          expand: false,
+          expand: true,
           code: rebuild,
         },
         { _tag: "Paragraph", text: "If the manifests differ, check these inputs." },
@@ -279,9 +263,10 @@ const { lesson } = defineLesson({
         {
           _tag: "Code",
           language: "ts",
-          code: excerpt(lineage, "export const v2Manifest", "export const addedStates"),
+          filename: "release-lineage.ts",
+          expand: true,
+          code: lineage,
         },
-        { _tag: "Code", language: "ts", filename: "release-lineage.ts", expand: false, code: lineage },
         {
           _tag: "List",
           items: [
@@ -323,9 +308,10 @@ const { lesson } = defineLesson({
         {
           _tag: "Code",
           language: "ts",
-          code: excerpt(rolloutSource, "const Gate = gate", "const accepts"),
+          filename: "rollout.ts",
+          expand: true,
+          code: rolloutSource,
         },
-        { _tag: "Code", language: "ts", filename: "rollout.ts", expand: false, code: rolloutSource },
         {
           _tag: "Paragraph",
           text: "[Try a shared Approve event in the Reviews Playground](/playground?example=parameterization-safety-and-identity-04)",
@@ -338,7 +324,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Choose a fault and compare the broken line with its replacement. **Apply fix** assembles the corrected machine. **Inject fault** restores the same error.",
+          text: "Choose a fault to see which part of the rollout it affects.",
         },
         bench,
         { _tag: "Subheading", text: "State identity across branches" },
@@ -370,21 +356,21 @@ export class PlatformWaiting extends State.Atomic<
         { _tag: "Subheading", text: "Sharing work and routing commands" },
         {
           _tag: "Paragraph",
-          text: "Bind one handler for `RecordSignoff` in `rollout.toLayer`. Each placement gets its own mount ID. The same distinction between definition and occurrence applies to timers and retries.",
+          text: "Pass the handler below to `rollout.toLayer({ activities })`. Both gates use it. Each placement gets its own mount ID. The same distinction between definition and occurrence applies to timers and retries.",
         },
         {
           _tag: "Code",
           language: "ts",
           filename: "bind-signoff.ts",
-          expand: false,
-          code: `import { Effect } from "effect"
-import { rollout } from "./rollout.js"
+          expand: true,
+          code: `import type { Activity } from "@radiantops/motive"
+import { Effect, type Schema } from "effect"
 
-export const Live = rollout.toLayer({
-  activities: {
-    RecordSignoff: ({ address }) => Effect.log("Signoff requested", address),
-  },
-})`,
+type Signoff = Activity.Handler<{ success: typeof Schema.Void }, never>
+
+export const activities = {
+  RecordSignoff: ({ address }) => Effect.log("Signoff requested", address),
+} satisfies { RecordSignoff: Signoff }`,
         },
         {
           _tag: "Paragraph",

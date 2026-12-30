@@ -15,45 +15,54 @@ import { gate, RecordSignoff, Reset } from "./rollout.js"
 export const faults = {
   sibling: {
     label: "Duplicate sibling tag",
-    broken: 'Gate.as<Duplicate>()("Security")',
-    fixed: 'Gate.as<Platform>()("Platform")',
+    accepted: "Security and Platform have distinct sibling tags.",
+    broken: 'PlatformGate.as<Platform>()("Security")',
+    fixed: 'PlatformGate.as<Platform>()("Platform")',
     reason: "Both gates use the tag Security under Rollout. Give Platform its own tag.",
   },
   mount: {
     label: "Reuse placed state",
+    accepted: "Security.Pending appears only under Security.",
     broken: "[Security, Platform, Security.Pending]",
     fixed: "[Security, Platform]",
     reason: "Security already owns Pending. Remove the second mount at the root.",
   },
   event: {
     label: "Split schema",
-    broken: 'on(Namespace.make("Platform", [Schema.TaggedStruct("Approve", {})]).Approve)',
+    accepted: "Platform/Approve uses the same schema in both rules.",
+    broken: 'on(Motive.Namespace.make("Platform", [Schema.TaggedStruct("Approve", {})]).Approve)',
     fixed: "on(Platform.events.Approve)",
     reason: "Two schemas claim Platform/Approve. Use the event from the placement.",
   },
   activity: {
     label: "Split activity",
-    broken: 'gate(Activity.make("RecordSignoff", { success: Schema.Void }))',
-    fixed: "gate(RecordSignoff)",
+    accepted: "Both gates share one RecordSignoff definition.",
+    broken:
+      'const SecurityGate = gate(RecordSignoff)\nconst PlatformGate = gate(Activity.make("RecordSignoff", { success: Schema.Void }))',
+    fixed: "const SecurityGate = gate(RecordSignoff)\nconst PlatformGate = gate(RecordSignoff)",
     reason: "Two activities share the tag RecordSignoff. Pass the same definition to both gates.",
   },
   shadow: {
     label: "Shadow rule",
-    broken: "on(Platform.events.Approve, Platform.Pending)",
+    accepted: "The host handles Reset and leaves Approve to the gate.",
+    broken: "on(Platform.events.Approve, Platform.Pending), on(Reset, Platform.Pending)",
     fixed: "on(Reset, Platform.Pending)",
-    reason: "The host intercepts Platform/Approve before the gate can approve. Reset needs its own event.",
+    reason: "The host takes Approve first. Keep only Reset on the host.",
   },
 }
 export type Fault = keyof typeof faults
 
 function buildRollout(fault?: Fault) {
-  const first = gate(RecordSignoff)
-  const Gate = gate(
+  const SecurityGate = gate(RecordSignoff)
+  const PlatformGate = gate(
     fault === "activity" ? Activity.make("RecordSignoff", { success: Schema.Void }) : RecordSignoff,
   )
   const host = Rules.of<typeof Rollout>()
   class Rollout extends State.Parallel<Rollout>()("Rollout") {
-    static states = States.make(() => [Security, Platform])
+    static states = States.make(() =>
+      // @ts-expect-error SiblingTagsMustBeDistinct when Platform takes Security's tag.
+      fault === "mount" ? [Security, Platform, Security.Pending] : [Security, Platform],
+    )
     static rules = host(this, ({ on }) => [
       on(
         fault === "event"
@@ -62,20 +71,15 @@ function buildRollout(fault?: Fault) {
       ),
     ])
   }
-  class Security extends first.as<Security>()("Security") {}
-  class Platform extends Gate.as<Platform>()("Platform") {
-    static rules = host(this, ({ on }) => [
-      on(fault === "shadow" ? Platform.events.Approve : Reset, Platform.Pending),
-    ])
+  class Security extends SecurityGate.as<Security>()("Security") {}
+  class Platform extends PlatformGate.as<Platform>()(fault === "sibling" ? "Security" : "Platform") {
+    static rules = host(this, ({ on }) =>
+      fault === "shadow"
+        ? [on(Platform.events.Approve, Platform.Pending), on(Reset, Platform.Pending)]
+        : [on(Reset, Platform.Pending)],
+    )
   }
-  if (fault === "sibling") {
-    class Duplicate extends Gate.as<Duplicate>()("Security") {}
-    // @ts-expect-error SiblingTagsMustBeDistinct. Exercise the runtime check too.
-    Object.assign(Rollout, { states: States.make(() => [Security, Duplicate]) })
-  }
-  if (fault === "mount") {
-    Object.assign(Rollout, { states: States.make(() => [Security, Platform, Security.Pending]) })
-  }
+  // @ts-expect-error StateMountsAtMostOnce when Pending is also a direct child.
   return Statechart.make(Rollout, {
     accepts: [Security.events.Approve, Platform.events.Approve, Reset],
   })

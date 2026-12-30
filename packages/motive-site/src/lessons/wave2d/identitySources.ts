@@ -112,9 +112,10 @@ export function assembleDeployment(rawMode: unknown): Statechart.AnyStatechart {
 export const standardDeployment = assembleDeployment("standard")
 export const standardManifest = compile(standardDeployment).manifest
 export const standardCanonical = Migration.canonical(standardManifest)`
-export const rolloutSource = `import { Activity, Component, Rules, State, Statechart, States } from "@radiantops/motive"
+export const rolloutSource = `import * as Motive from "@radiantops/motive"
 import { Schema } from "effect"
 
+const { Activity, Component, Rules, State, States } = Motive
 const Approve = Schema.TaggedStruct("Approve", {})
 export const Reset = Schema.TaggedStruct("Reset", {})
 export const RecordSignoff = Activity.make("RecordSignoff", { success: Schema.Void })
@@ -135,19 +136,23 @@ export function gate(record = RecordSignoff) {
   })
 }
 
-const Gate = gate(RecordSignoff)
+const SecurityGate = gate(RecordSignoff)
+const PlatformGate = gate(RecordSignoff)
 const host = Rules.of<typeof Rollout>()
 class Rollout extends State.Parallel<Rollout>()("Rollout") {
   static states = States.make(() => [Security, Platform])
   static rules = host(this, ({ on }) => [on(Platform.events.Approve)])
 }
-class Security extends Gate.as<Security>()("Security") {}
-class Platform extends Gate.as<Platform>()("Platform") {
+class Security extends SecurityGate.as<Security>()("Security") {}
+class Platform extends PlatformGate.as<Platform>()("Platform") {
   static rules = host(this, ({ on }) => [on(Reset, Platform.Pending)])
 }
 
 const accepts = [Security.events.Approve, Platform.events.Approve, Reset] as const
-export const rollout: Statechart.ChartOf<typeof Rollout, typeof accepts> = Statechart.make(Rollout, {
-  accepts,
-})
+export const rollout: Motive.Statechart.ChartOf<typeof Rollout, typeof accepts> = Motive.Statechart.make(
+  Rollout,
+  {
+    accepts,
+  },
+)
 export default rollout`

@@ -5,16 +5,18 @@ import { SiteRoute } from "../src/contracts.js"
 import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { Migration } from "@radiantops/motive"
 import { compile } from "@radiantops/motive/driver"
+import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { expect, it } from "vitest"
 import ts from "typescript-ts6"
-import { assemble } from "../src/demos/identity/collisions.js"
+import { assemble, faults } from "../src/demos/identity/collisions.js"
 import { baselineTree, compare } from "../src/demos/identity/model.js"
 import { rollout } from "../src/demos/identity/rollout.js"
 import { assembleDeployment } from "../src/demos/identity/deployment.js"
 import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 import * as versions from "../src/lessons/wave2d/charts/identity03.js"
 import { parameterization } from "../src/lessons/wave2d/parameterization.js"
-import { createSandboxSession } from "../src/playground/sandboxWorker.js"
+import { rolloutSource } from "../src/lessons/wave2d/identitySources.js"
+import { createSandboxSession, executeTranspiledModule } from "../src/playground/sandboxWorker.js"
 
 it("prints the modules used by both labs verbatim", async () => {
   const modules = ["deployment", "rollout"].map((name) => {
@@ -33,6 +35,17 @@ it("prints the modules used by both labs verbatim", async () => {
   await expect(
     "// Generated from the live gate examples by parameterization.test.ts --update.\n" + modules.join(""),
   ).toMatchFileSnapshot("../src/lessons/wave2d/identitySources.ts")
+})
+
+it("keeps each copied module independent of its neighbors", () => {
+  for (const { blocks } of parameterization.lesson.proseSections) {
+    for (const block of blocks) {
+      if (block._tag !== "Code" || block.language !== "ts") continue
+      expect(block.code).toMatch(/^import /u)
+      expect(block.code).not.toMatch(/from ["']\./u)
+      expect(analyzeChartStyleSource(block.filename!, block.code)).toEqual([])
+    }
+  }
 })
 
 it("separates root identity, structural compatibility and rule numbering", () => {
@@ -67,6 +80,12 @@ it("rejects malformed modes, lineage and unknown providers before comparison", (
 it("binds the shared activity once and repairs every placement to the same baseline", () => {
   expect(rollout.toLayer({ activities: { RecordSignoff: () => Effect.void } })).toBeDefined()
   expect(baselineTree.accepts).toEqual(["Platform/Approve", "Reset", "Security/Approve"])
+  function fromExample(source: string) {
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+    })
+    return compile(executeTranspiledModule(outputText)).manifest
+  }
   for (const [choice, tag, detail] of [
     ["sibling", "SiblingTagsMustBeDistinct", "Security"],
     ["mount", "StateMountsAtMostOnce", "Security.Pending & Pending"],
@@ -75,7 +94,12 @@ it("binds the shared activity once and repairs every placement to the same basel
     ["shadow", "HostArmMustNotShadowDefinitionArm", "Platform"],
   ] as const) {
     expect(assemble(choice, false)).toMatchObject({ issue: tag, detail: expect.stringContaining(detail) })
+    const edit = faults[choice]
+    expect(rolloutSource.split(edit.fixed)).toHaveLength(2)
+    const broken = rolloutSource.replace(edit.fixed, edit.broken)
+    expect(() => fromExample(broken)).toThrow(expect.objectContaining({ _tag: tag }))
     const fixed = assemble(choice, true).manifest!
+    expect(fromExample(broken.replace(edit.broken, edit.fixed))).toEqual(fixed)
     expect(new Set(fixed.mounts.map((m) => m.id)).size).toBe(2)
     expect(fixed).toEqual(baselineTree)
   }

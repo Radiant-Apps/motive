@@ -304,15 +304,6 @@ it.each(["typescript-ts6", "typescript"])(
           if (block._tag !== "Code" || block.language !== "ts") continue
           // docs-compile verifies the unnamed excerpts against their complete modules.
           if (!block.filename && lesson === durableKeys.lesson) continue
-          if (!block.filename && lesson.id === "components/parameterization-safety-and-identity") {
-            if (
-              !lesson.proseSections
-                .flatMap((s) => s.blocks)
-                .some((full) => full._tag === "Code" && full.filename && full.code.includes(block.code))
-            )
-              throw new Error("Gate excerpt missing from its module: " + block.code)
-            continue
-          }
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
@@ -331,6 +322,21 @@ it.each(["typescript-ts6", "typescript"])(
         execFileSync(process.execPath, [name], { cwd: dir, timeout: 10000 })
       }
     }
+    // Also check the calls linking the independent examples in the article.
+    writeFileSync(
+      join(dir, "use-gates.ts"),
+      `import { rollout } from "./rollout.js"
+import { activities } from "./bind-signoff.js"
+import { assembleDeployment, standardManifest } from "./release-gate-factory.js"
+import { compareRebuild } from "./deterministic-rebuild.js"
+import { stampReleases } from "./release-lineage.js"
+import { compile } from "@radiantops/motive/driver"
+
+rollout.toLayer({ activities })
+compareRebuild(assembleDeployment)
+stampReleases(standardManifest, compile(assembleDeployment("escalated")).manifest)
+`,
+    )
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({

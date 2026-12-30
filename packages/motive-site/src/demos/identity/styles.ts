@@ -60,27 +60,32 @@ export const styles = `
   .gi-pair { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
   .gi-build,.gi-branch { background:var(--ms-well); padding:var(--pad); border-radius:var(--ms-inner); }
   .gi-build > strong,.gi-topology > strong { display:block; margin-block-end:6px; font-size:16px; }
-  .gi-pair span,.gi-topology > span { display:block; margin-block:12px 2px; font-weight:620; }
+  .gi-build > span,.gi-branch > span,.gi-topology > span { display:block; margin-block:12px 2px; font-weight:620; }
   .gi-events { display:flex; flex-wrap:wrap; gap:2px 12px; }
   .gi-lab [data-change] { font-weight:580; background:color-mix(in srgb,currentColor 7%,transparent); }
   .gi-lab summary { cursor:pointer; padding-block:14px 4px; color:var(--ms-accent); font-weight:600; }
-  .gi-lab pre { margin:8px 0 16px; padding:12px; background:var(--ms-well); overflow-x:auto; white-space:pre; overflow-wrap:normal; }
-  .gi-note { margin-block-start:12px; color:var(--ms-ink-muted); text-wrap:pretty; }
+  .gi-lab pre { margin:8px 0 16px; padding:10px; background:var(--ms-well); white-space:pre-wrap; }
+  .gi-lab pre span { box-decoration-break:clone; }
   .gi-lineage { margin-block-start:12px; padding:8px 10px; background:var(--ms-surface); }
-  .gi-lineage > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; }
   .gi-lineage[data-change] { border-inline-start:3px solid currentColor; }
   .gi-diff { display:grid; gap:4px; }
   .gi-diff [data-change] {
-    display:grid; grid-template-columns:5em 1fr 3.5em; align-items:baseline; gap:8px;
+    display:grid; grid-template-columns:5em 1fr 4em; align-items:baseline; gap:8px;
     padding:8px 10px; border-inline-start:3px solid currentColor;
   }
   .gi-diff [aria-current=false] { background:var(--ms-well); color:var(--ms-ink-muted); border-inline-start-color:transparent; }
-  .gi-diff b { justify-self:end; font-size:12px; text-decoration:underline; text-underline-offset:3px; }
+  .gi-diff b { justify-self:end; font-size:12px; padding:1px 6px; border:1px solid currentColor; border-radius:999px; }
   .gi-operation { display:grid; grid-template-columns:minmax(0,1fr) 8rem; align-items:center; gap:12px; margin-block:14px; }
-  .gi-operation button:enabled { color:var(--ms-on-accent); border-color:var(--ms-accent); background:var(--ms-accent); }
-  .gi-operation button:enabled:hover { color:var(--ms-ink); }
+  .gi-operation [data-action=fix]:enabled { color:var(--ms-on-accent); border-color:var(--ms-accent); background:var(--ms-accent); }
+  .gi-operation [data-action=fix]:enabled:hover { background:var(--ms-accent); text-decoration:underline; }
+  .gi-operation [data-action=inject] { background:transparent; }
   .gi-topology { padding-block-start:16px; }
   .gi-topology .gi-pair { margin-block-start:10px; }
+  .gi-topology [data-conflict] {
+    width:fit-content; max-inline-size:100%; color:var(--ms-error); font-weight:680;
+    background:color-mix(in srgb,currentColor 10%,transparent);
+    outline:1px dashed currentColor; outline-offset:1px;
+  }
   .gi-branch { border-inline-start:3px solid var(--ms-accent); border-start-start-radius:0; border-end-start-radius:0; }
   .gi-ids,.gi-mounts,.gi-paths { font:13px/1.55 var(--ms-mono); }
   .gi-ids { min-block-size:6lh; }
@@ -102,6 +107,11 @@ export const styles = `
     [data-explorable=rollout] .gi-verdict { min-block-size:7.5em; }
     .gi-lab :is(.gi-verdict,.gi-lineage) { padding-inline:9px; }
   }
+  @container gates (width < 370px) {
+    .ms-prose .ms-code-scroll { line-height:18px; }
+    .ms-lesson-prose .ms-prose .ms-code-line { min-block-size:1lh; }
+    .gi-lab pre { padding:6px; font-size:12px; }
+  }
   @media (forced-colors:active) {
     .gi-lab {
       forced-color-adjust:none; box-shadow:none;
@@ -120,6 +130,8 @@ export const styles = `
     .gi-diff [aria-current=true] { outline:2px solid CanvasText; outline-offset:-2px; }
     .gi-diff [aria-current=false] { border-inline-start-color:Canvas; }
     .gi-lab pre [data-change] { border:0; padding:0; text-decoration:underline; }
+    .gi-build,.gi-lineage,.gi-diff b { border:1px solid CanvasText; }
+    .gi-topology [data-conflict] { color:Canvas; background:CanvasText; outline:1px dashed CanvasText; }
     .gi-branch { border:1px solid CanvasText; border-inline-start-width:4px; border-radius:0; }
     .gi-verdict[data-failed=true] { border-inline-start-style:double; }
   }

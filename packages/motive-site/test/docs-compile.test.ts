@@ -404,22 +404,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             )
           )
             continue
-          // Each gate excerpt is copied verbatim from a complete module compiled below.
-          if (!filename && lesson.id === "components/parameterization-safety-and-identity") {
-            if (
-              !lesson.proseSections
-                .flatMap((s) => s.blocks)
-                .some(
-                  (full) =>
-                    full._tag === "Code" &&
-                    full.language === "ts" &&
-                    full.filename &&
-                    full.code.includes(code),
-                )
-            )
-              throw new Error("Gate excerpt missing from its module: " + code)
-            continue
-          }
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&
