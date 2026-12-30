@@ -580,7 +580,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     if (root === "ops") return roots.get("Engine")!.some((s) => resolves(s, ["Ops", ...parts]))
     if (root === "client" && parts.length === 1)
       return roots.get("RootClient")!.some((s) => resolves(s, parts))
-    if (root === "run" || root === "simulator")
+    if (root === "run" || root === "sim" || root === "simulator")
       return roots.get("Simulator")!.some((s) => resolves(s, ["Simulator", ...parts]))
     // Non-exported aliases in a checked program (for example Renderer.Done)
     // are local bindings, even when another package exports a like-named type.
@@ -611,6 +611,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "Simulator.advanceTo",
     "Simulator.fireTimer",
     "run.missing",
+    "sim.missing",
     "ops.missing",
     "client.missing",
   ])

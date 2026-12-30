@@ -99,8 +99,8 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 1, 0, 0, 1, 0, 0, 0, 2, 2, 0]
-it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
+const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2, 2, 0]
+it("publishes all nineteen pages in curriculum order with their reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
   )
@@ -120,7 +120,8 @@ it("publishes all nineteen pages in curriculum order with nine reserved story ID
   expect(new Set(examples.map((e) => e.sourceCode))).toEqual(
     new Set([
       ...Object.values(sources).filter(
-        (source) => source !== sources.switch && source !== sources.deployGate,
+        (source) =>
+          source !== sources.switch && source !== sources.deployGate && source !== sources.deadline,
       ),
       hostSource,
     ]),
