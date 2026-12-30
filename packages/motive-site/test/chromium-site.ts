@@ -9187,8 +9187,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     function borders(ratio: typeof contrastRatio) {
       const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
       return Math.min(
-        ...[...document.querySelectorAll(".em-lab :is(button,input,.em-state)")].map((el) => {
-          ctx.fillStyle = getComputedStyle(el.closest(".em-result,.em-live,.em-lab")!).backgroundColor
+        ...[...document.querySelectorAll(".em-lab :is(button,input,.em-state,[data-flag])")].map((el) => {
+          ctx.fillStyle = getComputedStyle(
+            el.closest(".em-result,.em-live,.em-log,.em-lab")!,
+          ).backgroundColor
           ctx.fillRect(0, 0, 2, 1)
           ctx.fillStyle = getComputedStyle(el).borderTopColor
           ctx.fillRect(1, 0, 1, 1)
@@ -9268,24 +9270,76 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
           samples.push({ name, state, border, ...stats })
         }
+        assert.deepEqual(
+          await ui.evaluate(
+            all("#emit-raise-invoke table a") +
+              ".map(el=>[el.pathname,el.querySelector('code')?.textContent])",
+          ),
+          [
+            ["/docs/actions/raise", ".raise(E)"],
+            ["/docs/side-effects/activities-and-invoke", "invoke(Activity)"],
+          ],
+        )
+        if (theme === "forced") {
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".em-lab [data-command=approve]") + ".map(el=>getComputedStyle(el).borderStyle)",
+            ),
+            ["double", "double"],
+          )
+        }
         await capture("full", "article")
         assert.deepEqual(await texts(lab + " .em-intent strong"), ["0 Emit intents", "1 Emit intent"])
-        assert.deepEqual(await texts(lab + " .em-state"), ["Approved", "Approved"])
+        assert.deepEqual(await texts(lab + " .em-state"), ["Approved", "Approved", "Approved"])
+        assert.match(await read(ui, ".em-live"), /ReceiptRequested.*order-42/u)
+        assert.deepEqual(await texts(".em-log dd"), ["1", "1"])
+        const compact = (key: string) => key.slice(0, 8) + "..." + key.slice(-8)
+        const initialKey = (await texts(".em-live dd"))[2]
+        assert.match(initialKey, /^[0-9a-f]{64}$/u)
+        assert.equal(await read(ui, ".em-key"), "Fresh key · " + compact(initialKey))
+        await capture("initial")
+        await click("reclaimed")
+        assert.deepEqual(await texts(".em-log dd"), ["2", "1"])
+        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + compact(initialKey))
         await edit("child-invalid")
         assert.equal(await ui.evaluate(get("[data-command=approve]") + ".disabled"), true)
+        assert.match(await read(ui, ".em-invalid"), /^Error: .*Order ID/u)
+        if (theme === "forced")
+          assert.equal(
+            await ui.evaluate("getComputedStyle(" + get(".em-invalid") + ").borderStyle"),
+            "double",
+          )
         await capture("invalid")
         await edit("order-43")
         assert.match(await read(ui, lab + " .em-result:last-child"), /order-43/u)
+        assert.deepEqual(await texts(".em-log dd"), ["2", "1"])
+        await capture("edited")
         await click("unbound")
         await click("approve")
         assert.match(await read(ui, ".em-live"), /Approved.*No handler ran/u)
+        assert.deepEqual(await texts(".em-log dd"), ["2", "1"])
+        assert.equal(await ui.evaluate(get("[data-command=reclaimed]") + ".disabled"), true)
         await capture("unbound")
         await click("bound")
         await click("approve")
         assert.match(await read(ui, ".em-live"), /ReceiptRequested.*order-43/u)
-        assert.equal(await read(ui, "[data-command=second]"), "Approve order-44")
-        await capture("edited")
+        const nextKey = (await texts(".em-live dd"))[2]
+        assert.notEqual(nextKey, initialKey)
+        assert.deepEqual(await texts(".em-log dd"), ["3", "2"])
+        assert.deepEqual(await texts(".em-key"), [
+          "Fresh key · " + compact(initialKey),
+          "Same key · " + compact(initialKey),
+          "Fresh key · " + compact(nextKey),
+        ])
+        await capture("second")
+        await click("reclaimed")
+        assert.match(await read(ui, ".em-call:last-child"), /order-43.*reclaimed.*Already issued/u)
+        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + compact(nextKey))
+        await capture("second-replay")
         await click("reset")
+        assert.deepEqual(await texts(".em-call"), [])
+        assert.match(await read(ui, ".em-live"), /Waiting for Approve/u)
+        await capture("reset")
         await click("approve")
         const [flag, stamp, key] = await texts(".em-live dd")
         assert.equal(flag, '"fresh"')
@@ -9295,34 +9349,41 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture("fresh")
         await click("reclaimed")
         assert.deepEqual(await texts(".em-log dd"), ["2", "1"])
-        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + key)
+        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + compact(key))
         assert.match(await read(ui, ".em-call:last-child"), /reclaimed.*Already issued/u)
         await capture("reclaimed")
         await click("naive")
         assert.deepEqual(await texts(".em-log dd"), ["2", "2"])
-        assert.equal(await read(ui, "[data-duplicate]"), "Duplicate receipt")
+        assert.equal(await read(ui, "[data-receipt=duplicate]"), "Duplicate receipt")
         await capture("naive")
         await click("idempotent")
         await click("redriven")
         assert.deepEqual(await texts(".em-log dd"), ["3", "1"])
         assert.match(await read(ui, ".em-call:last-child"), /redriven.*Already issued/u)
-        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + key)
+        assert.equal(await read(ui, ".em-call:last-child .em-key"), "Same key · " + compact(key))
         await capture("redriven")
-        await click("second")
+        await edit("order-123")
+        await click("approve")
         assert.deepEqual(await texts(".em-log dd"), ["4", "2"])
-        assert.match(await read(ui, ".em-call:last-child"), /order-43.*fresh.*Receipt issued/u)
-        assert.notEqual(await read(ui, ".em-call:last-child .em-key"), "Fresh key · " + key)
-        await capture("second")
+        assert.match(await read(ui, ".em-call:last-child"), /order-123.*fresh.*Receipt issued/u)
+        assert.match(await read(ui, ".em-live"), /ReceiptRequested.*order-123/u)
+        await capture("appended")
+        assert.deepEqual(await texts(compare + " .em-state"), ["Pending", "Pending"])
+        assert.deepEqual(await texts(compare + " button"), ["Send Approve to both", "Reset"])
         await capture("pending", compare)
-        await click("emit", compare)
-        assert.deepEqual(await texts(compare + " .em-state"), ["Approved", "Pending"])
-        await capture("emit", compare)
-        await click("raise", compare)
+        await click("approve", compare)
         assert.deepEqual(await texts(compare + " .em-state"), ["Approved", "ReceiptLogged"])
         assert.deepEqual(await texts(compare + " .em-intent strong"), ["1 Emit intent", "0 Emit intents"])
         assert.match(await read(ui, compare + " .em-result:last-child"), /Approved → ReceiptLogged/u)
-        await capture("raise", compare)
+        await capture("both", compare)
+        await click("reset", compare)
+        assert.deepEqual(await texts(compare + " .em-state"), ["Pending", "Pending"])
+        await click("approve", compare)
         await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        assert.equal(
+          await ui.evaluate(all("article .ms-source-fold .ms-file") + ".some(el=>el.checkVisibility())"),
+          false,
+        )
         await capture("expanded", "article")
         for (const [id, fragment] of [
           ["emit-01", "#beat-2"],
@@ -9333,7 +9394,6 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           if (width < 560) await ui.click('[data-pg-action="simulator"]')
           await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
           const status = await read(ui, ".pg-running")
-          await ui.capture(name + "-" + id, width, height)
           programs.push({ name, id, status })
           await enter(fragment)
         }

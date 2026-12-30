@@ -1,7 +1,7 @@
 import { Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
 import { Deferred, Effect, Layer, Schema } from "effect"
 import * as plain from "../../lessons/wave2b/charts/emit01.js"
-import { Approve, OrderChart, ReceiptRequested, type Delivery } from "../../lessons/wave2b/charts/emit02.js"
+import { Approve, OrderChart, ReceiptRequested } from "../../lessons/wave2b/charts/emit02.js"
 import { send, start } from "../../lessons/wave2b/trials.js"
 
 function listeningOrder(action: "emit" | "raise") {
@@ -49,9 +49,16 @@ export function simulate(mode: Mode, orderId: string) {
 
 export const validId = Schema.is(Statechart.RootInstanceId)
 
-export interface Envelope extends Delivery {
-  readonly stamp: { readonly seq: number; readonly actionIndex: number }
-}
+// The first delivery crosses the same hydration boundary as the controls.
+export const Envelope = Schema.Struct({
+  event: ReceiptRequested,
+  stamp: Schema.Struct({ seq: Schema.Int, actionIndex: Schema.Int }),
+  idempotencyKey: Schema.String,
+  redelivery: Schema.Literals(["fresh", "reclaimed", "redriven"]),
+  origin: Schema.Unknown,
+  provenance: Schema.Unknown,
+})
+type Envelope = typeof Envelope.Type
 
 // Keep the entire handler argument, including origin and provenance. Replays
 // below change only redelivery. No outbox reclamation runs in the browser.

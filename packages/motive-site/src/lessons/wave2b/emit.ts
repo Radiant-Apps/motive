@@ -58,7 +58,7 @@ export const OrderLive = OrderChart.toLayer({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Plain `emits` handlers are optional. Register `OrderChart.toLayer()` and the order still commits with the same intent. With no destination, there’s no outbox delivery. Bind `{ emits: { ReceiptRequested: handler } }` and the handler receives the decoded event after commit.",
+          text: "Handlers for plain `.emit()` events are optional. Register `OrderChart.toLayer()` and the order still commits with the same intent. With no destination, there’s no outbox delivery. Bind `{ emits: { ReceiptRequested: handler } }` and the handler receives the decoded event after commit.",
         },
         {
           _tag: "Paragraph",
@@ -90,14 +90,17 @@ export const OrderLive = OrderChart.toLayer({
             ],
             [
               "`redelivery`",
-              '`"fresh"` on first delivery, `"reclaimed"` when a worker takes over, or `"redriven"` after an operator calls `redriveOutbox`.',
+              '`"fresh"` on first delivery, `"reclaimed"` on automatic retry or recovery (including worker takeover), or `"redriven"` after an operator calls `redriveOutbox`.',
             ],
             [
               "`stamp`",
               "`{ seq, actionIndex }` identifies the committed step and the action slot within it.",
             ],
             ["`origin`", "Where the emit came from in the state tree or an Activity."],
-            ["`provenance`", "The causal chain that led to the step."],
+            [
+              "`provenance`",
+              "One causal reference. In memory, it points to the committed emit itself. On Cluster and in the browser, it’s the provenance of the step that planned the emit.",
+            ],
           ],
         },
         {
@@ -117,6 +120,13 @@ export const OrderLive = OrderChart.toLayer({
         {
           _tag: "Table",
           headers: ["Use", "When you need", "What happens"],
+          renderCode: (h, code) => {
+            const label = h.code.class("ms-inline-code").children(code)
+            if (code === ".raise(E)") return h.a.attr("href", "/docs/actions/raise").children(label)
+            if (code === "invoke(Activity)")
+              return h.a.attr("href", "/docs/side-effects/activities-and-invoke").children(label)
+            return label
+          },
           rows: [
             [
               "`.emit(E)`",
@@ -124,12 +134,12 @@ export const OrderLive = OrderChart.toLayer({
               "The state machine commits and keeps going. A parent can subscribe with `on(Child.emits.E)`.",
             ],
             [
-              "[`.raise(E)`](/docs/actions/raise)",
+              "`.raise(E)`",
               "Another rule in the same state machine to handle the event.",
               "The queue drains in the same macrostep before commit. Assembly requires a listener somewhere in the state machine.",
             ],
             [
-              "[`invoke(Activity)`](/docs/side-effects/activities-and-invoke)",
+              "`invoke(Activity)`",
               "The result of outside work to drive the next state.",
               "Handle `Done`, `Error` or `Defect`, retry the work or settle a Resource.",
             ],
@@ -137,7 +147,7 @@ export const OrderLive = OrderChart.toLayer({
         },
         {
           _tag: "Paragraph",
-          text: "Both state machines below use the same `ReceiptRequested` schema. Both have `on(ReceiptRequested, ReceiptLogged)` on `Approved`. Send `Approve` to each one. Only `.raise()` reaches the local listener. An emit never loops back into the state machine that sent it.",
+          text: "Both state machines below use the same `ReceiptRequested` schema. Both have `on(ReceiptRequested, ReceiptLogged)` on `Approved`. Send `Approve` to both. Only `.raise()` reaches the local listener. An emit never loops back into the state machine that sent it.",
         },
         comparisonLab,
         {
