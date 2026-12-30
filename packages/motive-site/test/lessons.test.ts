@@ -1184,14 +1184,15 @@ it.each(catalog.lessons.filter((item) => item.beats.length))(
   async (item) => {
     const { click, host, selected, panel } = await mount(item)
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
-    click(".ms-lesson-preview button")
+    click(item.bench ? ".ms-lesson-tabs button:nth-child(2)" : ".ms-lesson-preview button")
     await expect.poll(panel).toBe("Source")
     for (const [index, frame] of item.beats.entries()) {
-      if (index) click("[data-next]")
+      if (item.bench) click('[data-select-beat="' + frame.id + '"]')
+      else if (index) click("[data-next]")
       await expect.poll(selected).toBe(frame.id)
       const program = catalog.getPlaygroundExample(frame.playgroundExampleId)!.sourceCode
       await expandImports(host)
-      const lines = [...host.querySelectorAll(".ms-lesson-source .ms-code-line")]
+      const lines = [...host.querySelectorAll(".ms-lesson-panel[data-panel=Source] .ms-code-line")]
       const source = (line: Element) => element(line, ".ms-source").textContent
       expect(lines.map(source).join("\n")).toBe(program)
       const excerpt = frame.sourceCode.split("\n")
@@ -1750,6 +1751,96 @@ it("keeps parallel-region wire data in Evidence and separates Reset from Reset d
     '{"Door":{"_tag":"Door"},"Payment":{"_tag":"Payment"}}',
   )
 })
+
+it("shares one locker trace between the bench and all four Reset trials", async () => {
+  const { get, click, selected, seq, host } = await mount(lesson("state-modeling/parallel-states"))
+  expect(selected()).toBe("beat-3")
+  const explorer = "#test-the-topology "
+  const checked = () => host.querySelectorAll(".ms-exercises [data-passed=true]").length
+  const tested = () => host.querySelectorAll(explorer + "[data-tested=true]").length
+  expect(tested()).toBe(0)
+  for (const [position, before, after, exits, winners, entries] of [
+    [
+      "Open / Paid",
+      "3",
+      "4",
+      "Payment.Paid, Door.Open",
+      "Door.Open, Payment.Paid",
+      "Door.Closed, Payment.Unpaid",
+    ],
+    ["Open / Unpaid", "2", "3", "Door.Open", "Door.Open", "Door.Closed"],
+    ["Closed / Paid", "2", "3", "Payment.Paid", "Payment.Paid", "Payment.Unpaid"],
+    ["Closed / Unpaid", "1", "1", "None", "None", "None"],
+  ] as const) {
+    click(explorer + '[data-position="' + position + '"]')
+    await expect.poll(() => get(explorer + ".ps-current").textContent).toContain(position)
+    expect(seq()).toBe(before)
+    click((before === "3" ? ".ms-lesson " : explorer) + '[data-action="Reset"]')
+    await expect
+      .poll(() => get(explorer + ".ps-commit [data-outcome]").dataset.outcome)
+      .toBe(before === after ? "Refused" : "Handled")
+    expect(seq()).toBe(after)
+    expect([...host.querySelectorAll(".ms-lesson .ps-phases dd")].map((node) => node.textContent)).toEqual([
+      exits,
+      winners,
+      entries,
+    ])
+  }
+  expect(checked()).toBe(2)
+  expect(tested()).toBe(4)
+  click(explorer + ".ms-reset")
+  await expect.poll(checked).toBe(0)
+  expect(tested()).toBe(0)
+  expect(seq()).toBe("1")
+})
+
+it("highlights the actual flat rule and compares a third switch", async () => {
+  const { get, click, selected } = await mount(lesson("state-modeling/parallel-states"))
+  click("#beat-1")
+  await expect.poll(selected).toBe("beat-1")
+  for (const [event, source] of [
+    ["OpenDoor", "ClosedUnpaid"],
+    ["Pay", "OpenUnpaid"],
+    ["CloseDoor", "OpenPaid"],
+    ["OpenDoor", "ClosedPaid"],
+  ]) {
+    click('[data-action="' + event + '"]')
+    await expect.poll(() => get(".ps-copies [data-won=true] span").textContent).toBe(source)
+  }
+  expect(get(".ps-counts").textContent).toBe("Flat4 leaves, 8 rulesParallel4 leaves, 4 rules")
+  click("[data-command=Latch]")
+  await expect
+    .poll(() => get(".ps-counts").textContent)
+    .toBe("Flat8 leaves, 24 rulesParallel6 leaves, 6 rules")
+})
+
+it.each(["Settle", "Decline"] as const)(
+  "waits for both regional Exits with %s in either order",
+  async (payment) => {
+    const { get, click } = await mount(lesson("state-modeling/parallel-states"))
+    const read = () => get(".ps-results").textContent
+    for (const [first, last] of [
+      ["Collect", payment],
+      [payment, "Collect"],
+    ]) {
+      click("[data-command=" + first + "]")
+      await expect.poll(read).toContain("seq 2 · Fulfilling · Running")
+      click("[data-command=" + last + "]")
+      await expect
+        .poll(read)
+        .toContain(
+          "seq 3 · State.done(Fulfilling) → " + (payment === "Settle" ? "Completed" : "NeedsReview"),
+        )
+      expect(read()).toContain("Door: Exit.succeed(undefined)")
+      expect(read()).toContain(
+        payment === "Settle" ? "Payment: Exit.succeed(undefined)" : 'Payment: Exit.fail("card_declined")',
+      )
+      expect(get("[data-explorable=settlement] .ps-leaf").textContent).toBe("Collected")
+      click("[data-explorable=settlement] [data-command=restart]")
+      await expect.poll(read).toContain("seq 1")
+    }
+  },
+)
 
 it("shows the timer generation in Topology and keeps the complete occurrence in Evidence", async () => {
   const { get, click, selected, panel, seq } = await mount(lesson("completion-and-history/deep-history"))

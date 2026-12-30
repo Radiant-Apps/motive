@@ -53,11 +53,22 @@ export interface TelemetryEntry {
   readonly tone: "neutral" | "active" | "ok" | "warn" | "error"
 }
 
+/** An inline experiment can drive the same cursor and exercise checks as the main bench. */
+export interface LessonControls<Msg> {
+  readonly runtime: LessonBeatRuntime
+  readonly send: (id: string) => Msg
+  readonly reset: Msg
+}
+
 export interface Explorable {
   readonly _tag: "Explorable"
   readonly title: string
   readonly outcome: string
-  readonly render: <Msg>(view: SiteView<Msg>, key: string) => View.Content<Msg>
+  readonly render: <Msg>(
+    view: SiteView<Msg>,
+    key: string,
+    controls?: LessonControls<Msg>,
+  ) => View.Content<Msg>
 }
 
 export type DocBlock =
@@ -241,6 +252,15 @@ export interface LessonExercise {
 }
 
 export interface LessonDefinition extends CurriculumPageRef {
+  readonly bench?: {
+    readonly initial: string
+    readonly labels: readonly string[]
+    readonly render: <Msg>(
+      h: SiteView<Msg>,
+      beat: LessonBeat,
+      controls: LessonControls<Msg>,
+    ) => View.Content<Msg>
+  }
   readonly opening?: readonly string[]
   readonly pageLayout?: "story" | "hub" | "explorer" | "reference"
   readonly sectionId: SectionId

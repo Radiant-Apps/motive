@@ -568,9 +568,9 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(29)
+    expect(files.size).toBe(30)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
-    for (const name of ["packing-list.ts", "packing-queries.ts"])
+    for (const name of ["packing-list.ts", "packing-queries.ts", "fulfilling.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
     expect(witnesses).toHaveLength(7)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })

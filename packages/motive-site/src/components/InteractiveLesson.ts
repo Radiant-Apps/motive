@@ -1,4 +1,5 @@
 import { anatomyFor, buildLayoutRequest, performLayout } from "@radiantops/motive-workbench/Diagram"
+import { CodeFrame } from "./CodeFrame.js"
 import { TactileCall, callAction } from "./TactileCall.js"
 import { Layout, ReadModel } from "@radiantops/motive-ui"
 import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
@@ -12,6 +13,7 @@ import {
   type LessonBeat,
   type LessonBeatReadout,
   type LessonBeatRuntime,
+  type LessonControls,
   type LessonBeatSnapshot,
   type LessonDefinition,
   type TerminologyEntry,
@@ -158,7 +160,7 @@ export interface InteractiveLessonProps {
   readonly lesson: LessonDefinition
   readonly catalog: SiteCatalog
   readonly polarity?: ResolvedPolarity
-  readonly renderProse?: <Msg>(h: SiteView<Msg>) => View.Content<Msg>
+  readonly renderProse?: <Msg>(h: SiteView<Msg>, controls?: LessonControls<Msg>) => View.Content<Msg>
 }
 
 // A fresh session on hydration keeps executable objects out of the wire
@@ -260,8 +262,8 @@ const Message = Schema.Union([
   Copied,
   Schema.TaggedStruct("Fold", { key: Schema.String }),
   Schema.TaggedStruct("Tab", { tab: Tab }),
-  Schema.TaggedStruct("Dispatch", { id: Schema.String }),
-  Schema.TaggedStruct("Reset", {}),
+  Schema.TaggedStruct("Dispatch", { id: Schema.String, beat: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct("Reset", { beat: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct("Copy", {}),
 ])
 type Message = typeof Message.Type
@@ -1027,8 +1029,23 @@ function stage(
   hasInteractiveBeats: boolean,
   expanded: readonly string[],
   previous: LessonBeat | undefined,
+  controls?: LessonControls<Message>,
 ) {
-  const { preview, example } = lessonSource(props, beat, snapshot)
+  const bench = props.lesson.bench
+  const { preview, example, full } = lessonSource(props, beat, snapshot)
+  const source = bench && tab === "Source" ? full() : undefined
+  const custom =
+    bench && controls && tab === "Topology"
+      ? bench.render(h, beat, controls)
+      : source
+        ? CodeFrame(h, {
+            code: source.sourceCode,
+            filename: example?.filename ?? "chart.ts",
+            highlightLines: source.highlightLines,
+            changedLines: source.changedLines,
+            showLabels: false,
+          })
+        : undefined
   // The call animation uses declaration boundaries specific to the authored file.
   const morph = preview === beat ? morphStates.get(beat.playgroundExampleId) : undefined
   const href = SiteRoute.Playground.href({ search: { example: preview.playgroundExampleId } })
@@ -1049,6 +1066,7 @@ function stage(
                 : (destinationOf(snapshot?.trace.at(-1))?.name ?? beat.chart?.name ?? beat.eyebrow),
             ),
           tab === "Source" &&
+            !bench &&
             h.button
               .class("ms-copy")
               .attrs({ type: "button", "aria-label": "Copy code", "aria-live": "polite" })
@@ -1059,7 +1077,8 @@ function stage(
             .attrs({ href, "aria-label": "Open in Playground" })
             .children(h.span("Open in "), "Playground →"),
         ),
-      snapshot &&
+      !bench &&
+        snapshot &&
         (snapshot.actions.length > 0
           ? transport(h, snapshot, false)
           : hasInteractiveBeats && transport(h, snapshot, true)),
@@ -1095,44 +1114,45 @@ function stage(
           "data-panel": tab,
         })
         .children(
-          tab === "Topology"
-            ? [
-                topology(h, beat, snapshot, live, hovered, props.polarity ?? "light", stableNested),
-                h.div
-                  .key("preview")
-                  .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")
-                  .attr("data-language", "ts")
-                  .children(
-                    h.div
-                      .class("ms-code-head")
-                      .children(
-                        h.span
-                          .class("ms-file")
-                          .children(
-                            h.span.class("ms-file-type").children("TS"),
-                            example?.filename ?? "chart.ts",
-                          ),
-                        morphBadge(h, morph),
-                        h.button
-                          .attr("type", "button")
-                          .on("click", { _tag: "Tab", tab: "Source" })
-                          .children("Full source →"),
-                      ),
-                    h.lazy(sourceLines, props.catalog, preview, true, hovered, expanded, previous),
-                  ),
-              ]
-            : tab === "Evidence"
-              ? snapshot
-                ? evidence(h, snapshot, beat)
-                : h.p("Static source step (no runtime attached).")
-              : h.div
-                  .key("source")
-                  .attr("class", "ms-code-frame ms-lesson-source")
-                  .attr("data-language", "ts")
-                  .children(
-                    morphBadge(h, morph),
-                    h.lazy(sourceLines, props.catalog, preview, false, hovered, expanded, previous),
-                  ),
+          custom ??
+            (tab === "Topology"
+              ? [
+                  topology(h, beat, snapshot, live, hovered, props.polarity ?? "light", stableNested),
+                  h.div
+                    .key("preview")
+                    .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")
+                    .attr("data-language", "ts")
+                    .children(
+                      h.div
+                        .class("ms-code-head")
+                        .children(
+                          h.span
+                            .class("ms-file")
+                            .children(
+                              h.span.class("ms-file-type").children("TS"),
+                              example?.filename ?? "chart.ts",
+                            ),
+                          morphBadge(h, morph),
+                          h.button
+                            .attr("type", "button")
+                            .on("click", { _tag: "Tab", tab: "Source" })
+                            .children("Full source →"),
+                        ),
+                      h.lazy(sourceLines, props.catalog, preview, true, hovered, expanded, previous),
+                    ),
+                ]
+              : tab === "Evidence"
+                ? snapshot
+                  ? evidence(h, snapshot, beat)
+                  : h.p("Static source step (no runtime attached).")
+                : h.div
+                    .key("source")
+                    .attr("class", "ms-code-frame ms-lesson-source")
+                    .attr("data-language", "ts")
+                    .children(
+                      morphBadge(h, morph),
+                      h.lazy(sourceLines, props.catalog, preview, false, hovered, expanded, previous),
+                    )),
         ),
     )
 }
@@ -1162,6 +1182,21 @@ function initialTab(beat: LessonBeat | undefined): typeof Tab.Type {
   return beat?.chart || beat?.relatedCharts?.length || beat?.createRuntime ? "Topology" : "Source"
 }
 
+function initialIndex(lesson: LessonDefinition) {
+  return Math.max(
+    0,
+    lesson.beats.findIndex(({ id }) => id === lesson.bench?.initial),
+  )
+}
+
+function controls(session: Session, beat: LessonBeat): LessonControls<Message> {
+  return {
+    runtime: session.get(beat)!,
+    send: (id) => ({ _tag: "Dispatch", id, beat: beat.id }),
+    reset: { _tag: "Reset", beat: beat.id },
+  }
+}
+
 export const InteractiveLesson = Component.provide(
   Html.component({
     name: "MotiveInteractiveLesson",
@@ -1188,10 +1223,10 @@ export const InteractiveLesson = Component.provide(
         session: new Session(),
         live: false,
         hovered: null,
-        index: 0,
+        index: initialIndex($.props.lesson),
         previous: -1,
         expanded: [],
-        tab: initialTab($.props.lesson.beats[0]),
+        tab: initialTab($.props.lesson.beats[initialIndex($.props.lesson)]),
         revision: 0,
         copy: "Copy",
       }).run(ConnectDiagram.make({})),
@@ -1208,7 +1243,7 @@ export const InteractiveLesson = Component.provide(
         case "Live": {
           // Hydration decodes the model separately from init commands. Attach
           // the lifetime of the adopted session to the mounted subscription.
-          model.session.setCharts(beats)
+          if (!props.lesson.bench) model.session.setCharts(beats)
           const commands = [
             Fragments.make({ session: model.session, firstId: beats[0]!.id }),
             ...(action.enabled && model.session.charts.length > 0
@@ -1228,7 +1263,7 @@ export const InteractiveLesson = Component.provide(
           const index =
             action._tag === "Anchor"
               ? action.id === ""
-                ? 0
+                ? initialIndex(props.lesson)
                 : beats.findIndex((item) => item.id === action.id)
               : action.index
           const next = beats[index]
@@ -1288,8 +1323,10 @@ export const InteractiveLesson = Component.provide(
           return beat.id + ":" + model.revision === action.id ? { ...model, copy: action.status } : model
         case "Dispatch":
         case "Reset": {
-          if (action._tag === "Reset") model.session.reset(beat)
-          else model.session.dispatch(props.lesson, beat, action.id)
+          const target = action.beat ? beats.find(({ id }) => id === action.beat) : beat
+          if (!target) return model
+          if (action._tag === "Reset") model.session.reset(target)
+          else model.session.dispatch(props.lesson, target, action.id)
           return { ...model, copy: "Copy", revision: model.revision + 1 }
         }
       }
@@ -1299,18 +1336,27 @@ export const InteractiveLesson = Component.provide(
       const beat = lesson.beats[index]
       if (!beat) return h.div.class("ms-lesson-body").children(renderProse?.(h))
       const snapshot = session.get(beat)?.snapshot()
-      const stableNested = lesson.beats.some(
-        (item) => item.chart && !item.relatedCharts?.length && chartLayoutKind(item.chart) === "nested",
-      )
-      const hasInteractiveBeats = lesson.beats.some(
-        (item) =>
-          Boolean(item.createRuntime) &&
-          Boolean(item.chart) &&
-          anatomyFor(chartReadModel(item.chart!)).edges.some((edge) => edge.fact !== undefined),
-      )
+      const stableNested =
+        !lesson.bench &&
+        lesson.beats.some(
+          (item) => item.chart && !item.relatedCharts?.length && chartLayoutKind(item.chart) === "nested",
+        )
+      const hasInteractiveBeats =
+        !lesson.bench &&
+        lesson.beats.some(
+          (item) =>
+            Boolean(item.createRuntime) &&
+            Boolean(item.chart) &&
+            anatomyFor(chartReadModel(item.chart!)).edges.some((edge) => edge.fact !== undefined),
+        )
       const layout = lesson.pageLayout ?? "story"
       const proseFirst = proseLeads(lesson)
-      const prose = renderProse && h.lazy(renderProse<Message>)
+      const bench = lesson.bench
+      const prose =
+        renderProse &&
+        (bench
+          ? renderProse(h, controls(session, lesson.beats[initialIndex(lesson)]!))
+          : h.lazy(renderProse<Message>))
       return h.div.class("ms-lesson-body").children(
         proseFirst && prose,
         h.section
@@ -1325,7 +1371,26 @@ export const InteractiveLesson = Component.provide(
                   : "Interactive lesson",
           })
           .children(
-            editorial(h, lesson, index, session),
+            bench
+              ? h.nav
+                  .class("ms-lesson-progress")
+                  .attr("aria-label", "Example model")
+                  .children(
+                    lesson.beats.map((item, i) =>
+                      h.button
+                        .attrs({
+                          type: "button",
+                          id: item.id,
+                          "data-select-beat": item.id,
+                          "data-selected": String(index === i),
+                          "aria-current": index === i ? "step" : undefined,
+                          "aria-controls": h.id("stage"),
+                        })
+                        .on("click", select(i))
+                        .children(bench.labels[i]),
+                    ),
+                  )
+              : editorial(h, lesson, index, session),
             stage(
               h,
               h.props,
@@ -1339,7 +1404,24 @@ export const InteractiveLesson = Component.provide(
               hasInteractiveBeats,
               expanded,
               lesson.beats[previous],
+              bench && controls(session, beat),
             ),
+            bench &&
+              h.div.class("ms-lesson-beats").children(
+                lesson.beats.map((item, i) =>
+                  h.section
+                    .key(item.id)
+                    .attr("data-selected", String(index === i))
+                    .children(
+                      h.h2(item.title),
+                      item.body.split("\n\n").map((text) => h.p(renderInline(h, text, "identifiers"))),
+                      session.note(item) &&
+                        h.p
+                          .class("ms-lesson-note")
+                          .children(renderInline(h, session.note(item)!, "identifiers")),
+                    ),
+                ),
+              ),
           ),
         !proseFirst && prose,
         lesson.exercises.length > 0 &&

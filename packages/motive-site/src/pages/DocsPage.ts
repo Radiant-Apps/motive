@@ -10,6 +10,7 @@ import {
   type CurriculumSectionMeta,
   type DocBlock,
   type LessonDefinition,
+  type LessonControls,
   type SectionId,
   type SiteCatalog,
   type WorkbenchScenarioId,
@@ -31,6 +32,7 @@ function blockView<Msg>(
   heading: string,
   layout: NonNullable<LessonDefinition["pageLayout"]>,
   lessonId: string,
+  controls?: LessonControls<Msg>,
 ): View.Content<Msg> {
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
@@ -66,6 +68,7 @@ function blockView<Msg>(
       lessonId === "run-and-observe/engines" ||
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "state-modeling/atomic-states" ||
+      lessonId === "state-modeling/parallel-states" ||
       lessonId === "lint/overview" ||
       lessonId === "understand/testing-simulation-and-conformance" ||
       lessonId === "capacity-and-settlement/contention-and-weighted-capacity" ||
@@ -195,7 +198,7 @@ function blockView<Msg>(
         ),
       )
     case "Explorable":
-      return block.render(h, key)
+      return block.render(h, key, controls)
   }
 }
 
@@ -229,7 +232,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
   function workbenchAction<M>(view: SiteView<M>) {
     return workbench && view.div.class("ms-doc-actions").children(workbenchLink(view, workbench))
   }
-  function renderProse<M>(view: SiteView<M>) {
+  function renderProse<M>(view: SiteView<M>, controls?: LessonControls<M>) {
     const cards = [
       ...BoundaryDiagramCards(view, lesson.boundaryCards ?? []),
       lesson.applications?.length
@@ -254,6 +257,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 section.heading,
                 layout,
                 lesson.id,
+                controls,
               ),
             ),
             section === workbenchSection && workbenchAction(view),

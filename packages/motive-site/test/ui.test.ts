@@ -739,14 +739,19 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     expect(text(".ms-prose ol strong")).toBe("Assign.")
     expect(text(".ms-prose ul strong")).toBe("Resume.")
     expect(Boolean(host.querySelector(".ms-lesson"))).toBe(lesson.beats.length > 0)
-    const first = lesson.beats[0]
+    const first = lesson.bench
+      ? lesson.beats.find((item) => item.id === lesson.bench?.initial)
+      : lesson.beats[0]
     expect(Boolean(host.querySelector(".ms-lesson-stage"))).toBe(Boolean(first))
     expect(Boolean(host.querySelector(".ms-lesson-playground"))).toBe(Boolean(first))
     expect(host.querySelector<HTMLElement>(".ms-lesson")?.dataset.beat).toBe(first?.id)
     expect(host.querySelector(".ms-lesson-playground")?.getAttribute("href")).toBe(
       first && "/playground?example=" + first.playgroundExampleId,
     )
-    expect(Boolean(host.querySelector(".ms-lesson-topology [data-motive-chart]"))).toBe(Boolean(first))
+    const topology = lesson.bench
+      ? ".ms-lesson-stage [data-explorable]"
+      : ".ms-lesson-topology [data-motive-chart]"
+    expect(Boolean(host.querySelector(topology))).toBe(Boolean(first))
     expect(Boolean(host.querySelector(".ms-doc-actions .ms-fork"))).toBe(Boolean(lesson.companionScenario))
   }
   click('.ms-pagination [rel="prev"]')

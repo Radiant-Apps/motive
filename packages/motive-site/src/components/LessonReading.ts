@@ -67,7 +67,8 @@ export class LessonReading {
       this.#frame = 0
       const target = document.getElementById(id)
       if (!target) return this.#release()
-      if (focus) target.querySelector("button")?.focus({ preventScroll: true })
+      if (focus)
+        (target.matches("button") ? target : target.querySelector("button"))?.focus({ preventScroll: true })
       if (target.closest('[data-page-layout]:not([data-page-layout="story"])')) {
         target.scrollIntoView({ block: "nearest" })
         return this.#release()

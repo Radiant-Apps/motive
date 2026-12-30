@@ -284,6 +284,7 @@ export interface CodeFrameProps<Msg> {
   readonly language?: Language
   readonly filename?: string
   readonly highlightLines?: readonly SourceHighlightRange[]
+  readonly changedLines?: readonly number[]
   readonly revealLine?: number
   readonly headerAction?: View.Content<Msg>
   readonly showLabels?: boolean
@@ -331,6 +332,7 @@ export function CodeFrame<Msg>(h: SiteView<Msg>, props: CodeFrameProps<Msg>): Vi
         "data-line": String(line),
         "data-reveal": reveal === line ? "" : undefined,
         "data-highlight": range ? "" : undefined,
+        "data-changed": props.changedLines?.includes(line) ? "" : undefined,
       })
       .children(
         h.span.class("ms-line-number").attr("aria-hidden", "true").children(String(line)),
