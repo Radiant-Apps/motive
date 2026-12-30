@@ -1,5 +1,9 @@
 import { admissionLab, routingLab } from "../../demos/eventSchemas/panels.js"
-import { defineLesson } from "../authoring.js"
+import { playgroundSummary } from "../../playground/PlaygroundExamples.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { BoardChart as RefreshBoard } from "./charts/eventSchemas01.js"
+import { BoardChart as MessageBoard } from "./charts/eventSchemas02.js"
+import { sources } from "./sources.js"
 
 const deck = "An event schema tells a state machine which `_tag` to match and how to decode its fields."
 
@@ -133,7 +137,7 @@ const value = Approve.make({ reviewer: "ada" })
 sim.send(Namespace.prepare(Finance.Approve, value))
 sim.send(Namespace.prepare(Legal.Approve, value))`
 
-export const eventSchemas = defineLesson({
+const { lesson } = defineLesson({
   id: "events-and-transitions/event-schemas",
   title: "Event Schemas",
   pageLayout: "reference",
@@ -161,7 +165,6 @@ export const eventSchemas = defineLesson({
     "Schema.DateTimeUtcFromString",
     "Namespace.make",
     "Namespace.prepare",
-    "Namespace.isPrepared",
     "Statechart.make",
     "Simulator.make",
   ],
@@ -169,13 +172,14 @@ export const eventSchemas = defineLesson({
     "StateCannotBeEvent",
     "EventAddressConflict",
     "AcceptedEventMustBelongToChart",
-    "EventVocabularyUnionMustRetainMembers",
+    "Conflict",
+    "ReceiptExpired",
+    "KeyTooLong",
     "MalformedEvent",
     "EventTagMustBelongToChartAlphabet",
     "DuplicateAcceptedEvent",
     "RaisedEventNeedsListener",
     "ActivitySendNeedsListener",
-    "InternalEventCannotBeAccepted",
     "SingleLiteralTagRequired",
     "ReservedEventPrefix",
     "AmbiguousEventAddress",
@@ -205,39 +209,18 @@ export const eventSchemas = defineLesson({
           expand: true,
           code: events,
         },
+        { _tag: "Subheading", id: "beat-1", text: "Which tag identifies the event?" },
         {
           _tag: "Paragraph",
-          text: "Each event has one string literal `_tag`. The constructor fills it in when you call `.make(...)`. Raw JSON must include it. The same schema types `client.send` and the decoded `event` your rules receive.",
+          text: "Each event has one string literal `_tag`. The constructor fills it in when you call `.make(...)`. Raw JSON must include it. State classes also carry a tag, but Motive rejects them as events (`StateCannotBeEvent`).",
         },
         {
           _tag: "Paragraph",
-          text: "Admission applies the checks and transforms you declare. Here `Schema.Trim` trims `memo` before `Schema.isNonEmpty()` checks it. A whitespace-only `requestId` passes `Schema.NonEmptyString` because it still has characters. Only `releaseAt` uses `Schema.DateTimeUtcFromString` to decode a timestamp into a `DateTime.Utc`.",
+          text: "Export each schema once. Rules, `accepts` and `.raise(...)` must share the same object. Two listeners that claim the same address with separate schemas cause `EventAddressConflict`, even if every field matches.",
         },
         {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              detail:
-                "State classes (`State.Atomic`, `State.Compound`, and the rest) are backed by `Schema.TaggedClass` and carry a `_tag`, so it is tempting to pass one to `on(...)`. Motive rejects that at both typecheck and assembly with `StateCannotBeEvent`. Keep state snapshots and event stimuli separate.",
-              lead: "A state class cannot double as an event.",
-            },
-            {
-              detail:
-                'During `Statechart.make`, Motive maps each event address to one canonical Schema by reference identity. Defining two separate `Schema.TaggedStruct("AuthorizePayout", ...)` objects in different modules, even with identical fields, fails assembly with `EventAddressConflict`. Passing a clone to `accepts` while a rule listens to the original fails with `AcceptedEventMustBelongToChart`. Export each event schema once and import that reference in rules, `accepts`, `.raise(...)`, and callers.',
-              lead: "Reuse the exact same Schema object everywhere.",
-            },
-            {
-              detail:
-                "`accepts` flattens nested arrays, namespaces, `Schema.Union` and `Schema.TaggedUnion`, skipping `Schema.Never`. Keep the member schemas available. A transform that hides them can cause `EventVocabularyUnionMustRetainMembers`.",
-              lead: "Keep union membership intact.",
-            },
-            {
-              detail:
-                "Pass one trigger to `on(...)` or a flat tuple of at least two, such as `on([Approve, Reject])`. Passing a plain `Schema.Union` directly selects the `.except(...)` builder. It handles the members left after you exclude those covered by sibling rules.",
-              lead: "Group listeners with a flat tuple.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "`Schema.Trim` strips leading and trailing whitespace from `memo` before the nonempty check, so a blank memo fails. A whitespace-only `requestId` passes because `Schema.NonEmptyString` counts spaces.",
         },
       ],
     },
@@ -247,51 +230,40 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When you await `engine.send(chart.name, instanceId, raw)` on a running instance, the engine checks the raw message before it looks for an active rule.",
+          text: "Follow a raw `engine.send(chart.name, instanceId, raw)` through the four stages of the inspector. It runs an `Invoice` in the memory engine.",
         },
         {
           _tag: "List",
           ordered: true,
           items: [
             {
-              detail:
-                "The payload must be a JSON-encodable object with a string `_tag`. Anything else fails immediately with `MalformedEvent`.",
-              lead: "Envelope check.",
+              lead: "Wire envelope.",
+              detail: "Send a JSON object with a string `_tag`.",
             },
             {
+              lead: "Public alphabet.",
               detail:
-                "Motive looks up `raw._tag` in the state machine's `accepts` table. If the tag is unknown, uses a reserved prefix, omits a required namespace prefix, or belongs to a private internal event, admission fails with `EventTagMustBelongToChartAlphabet` before decoding.",
-              lead: "Public alphabet check.",
+                "Motive looks up the full tag in `accepts`. An unknown or private tag stops here, before decoding.",
             },
             {
+              lead: "Schema decode & transforms.",
               detail:
-                "Motive strips any namespace prefix from `_tag` and decodes the payload with the event's schema (using the registration's services). Transforms like `Schema.Trim` and `Schema.DateTimeUtcFromString`, along with checks like `Schema.isGreaterThan(0)` and `Schema.isNonEmpty()`, all run here.",
-              lead: "Schema decode, transforms, and refinements.",
-              points: [
-                'If decoding fails, Motive returns `MalformedEvent` with `address` and, when the schema declares a concrete path, `field` (for example `"amountCents"` or `"lines.0.quantity"`). Motive intentionally omits the rejected input value, the raw schema message, and dynamic record keys so caller secrets do not leak into error logs.',
-                '**Decoding runs even when the active state has no listener for that command.** Sending `{ _tag: "AuthorizePayout", amountCents: -50, ... }` while `Invoice` is still in `Draft` fails with `MalformedEvent` before rule selection.',
-              ],
+                "Motive removes any namespace prefix and decodes the fields with the registered schema and services. Even in `Draft`, a negative payout fails here. A valid payout gives the rule a trimmed `memo`, a `DateTime.Utc` for `releaseAt` and the method `event.isLarge()`.",
             },
             {
+              lead: "Receipt check, rule selection & commit.",
               detail:
-                "For a keyed command, a supplied `messageId` must match the decoded `PrimaryKey`. Raw `engine.send` reports a mismatch as `MalformedEvent` with `field` set to `PrimaryKey.symbol`. An oversized key fails with `KeyTooLong`. While a receipt is available, changing the payload under the same address and key gives `Conflict`.",
-              lead: "Key and receipt checks.",
-            },
-            {
-              detail:
-                "For a fresh command, the engine evaluates the active rules and guards. They receive the decoded event, so a payout rule can call `event.isLarge()` and read the trimmed `event.memo`.",
-              lead: "Rule selection on decoded values.",
-            },
-            {
-              detail:
-                "If the state machine is running and the command passed admission, but no active state listens for it (or every matching rule's guard returns `false`), the step is `Refused`. No exit, transition, or entry actions run. Sequence (`seq`) does not advance, no timeline row is recorded, and `changes` / `observe` emit nothing.",
-              lead: "Valid command with no enabled rule (`Refused`).",
+                "For a keyed command, the engine checks the key and looks for a receipt. A replay skips the rules. For a fresh command, it evaluates the active rules and guards. If none match, `Refused` leaves the sequence, timeline and observers unchanged.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "RPC and HTTP authorize the send first, then check the address against the exposed View’s send vocabulary. After decoding, they report a mismatched `messageId` as `ProviderIdentityHeaderViolation`.",
+          text: "For `AuthorizePayout`, the primary key is `requestId`. In memory, a different `messageId` fails with `MalformedEvent` (`field: PrimaryKey.symbol`). An oversized key gives `KeyTooLong`. Reusing a retained key at the same address with a different canonical wire payload gives `Conflict`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "On Cluster, if the derived key has changed, the engine checks for a receipt under the submitted key before rejecting the mismatch. It can replay the receipt or return `Conflict` or `ReceiptExpired`.",
         },
         {
           _tag: "Table",
@@ -307,7 +279,7 @@ export const eventSchemas = defineLesson({
               "`MalformedEvent`",
               "Envelope, decode or identity check",
               "No",
-              "Payload is not a valid object with a string `_tag`, failed schema decoding/refinements, or mismatched `PrimaryKey` / `messageId`. Runs even if no rule is active.",
+              "Bad envelope, invalid fields or a key mismatch. Decode errors name the address and, when known, the declared field path. They omit the rejected value, schema message and dynamic record keys.",
             ],
             [
               "`Refused` (or `Unhandled` in `Simulator`, `EventRefused` in `View`)",
@@ -332,8 +304,13 @@ export const eventSchemas = defineLesson({
         {
           _tag: "Callout",
           tone: "note",
-          title: "`client.send` vs raw `engine.send` vs `Simulator.send`",
-          text: "`client.send` takes the TypeScript constructor props (without `_tag`), encodes them on the caller side (mapping schema errors to `MalformedEvent`), attaches any namespace prefix, and forwards the encoded JSON to the engine. Raw `engine.send` expects already-encoded wire JSON with a string `_tag`. Passing an already-decoded class instance whose wire shape differs (such as a `DateTime.Utc` instead of an ISO string) fails with `MalformedEvent`. `Simulator.send` works in memory on already-constructed event values (or `Namespace.prepare(address, value)`), so invalid inputs fail when you construct the event value rather than at wire decode.",
+          title: "Which value should you send?",
+          text: "`client.send` takes constructor props without `_tag` and encodes them for you. Raw `engine.send` expects wire JSON, including the full tag and an ISO string for `releaseAt`. `Simulator.send` takes a constructed event or a value addressed with `Namespace.prepare`.",
+        },
+        { _tag: "Subheading", id: "beat-2", text: "Try a payout in Draft" },
+        {
+          _tag: "Paragraph",
+          text: "Send **Authorize payout** in `Draft`. Then **Submit for review** and send the same payout again. Compare the decoded fields and the outcome.",
         },
         admissionLab,
       ],
@@ -344,58 +321,23 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Listing an event in `on(...)` does not expose it to external callers. `Statechart.make(Root, { accepts: [...] })` is the explicit allowlist for outside commands.",
+          text: "`Invoice` accepts `SubmitForReview` and `AuthorizePayout`. The payout rule moves the invoice from `InReview` to `Scheduled` and raises `RecordAudit`. The parent handles it in the same step, so `auditCount` and `seq` each advance once.",
         },
         {
           _tag: "Code",
           filename: "invoice-chart.ts",
           language: "ts",
-          expand: true,
+          expand: false,
+          foldLabel: "Complete chart and events",
           code: invoice,
         },
         {
           _tag: "Paragraph",
-          text: "The payout rule raises `RecordAudit` privately.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "`Invoice` listens for `RecordAudit`, and `InReview` raises it internally with `.raise(RecordAudit, ...)`, so both microsteps commit in one macrostep (`seq` advances once and `auditCount` increments).",
-            },
-            {
-              detail:
-                'Because `RecordAudit` is **not** in `accepts`, TypeScript omits it from `client.send`, and any external caller trying to inject `{ _tag: "RecordAudit", reason: "spoof" }` through `engine.send` gets `EventTagMustBelongToChartAlphabet`. The same holds for events sent privately by a mounted Activity via `sends`.',
-            },
-            {
-              detail:
-                "If you omit `accepts` completely (`Statechart.make(Invoice)`), the state machine accepts **no** external commands at all. Every listener is private.",
-            },
-          ],
+          text: "Leave `RecordAudit` out of `accepts` and it stays private. There’s no `client.send.RecordAudit`, and the inspector rejects **Spoof RecordAudit** at stage 2. Omit `accepts` entirely and `Statechart.make(Invoice)` exposes no external commands.",
         },
         {
           _tag: "Paragraph",
-          text: "Motive checks these declarations at assembly.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "Every entry in `accepts` must have a listener somewhere in the state machine (`AcceptedEventMustBelongToChart`) and appear only once (`DuplicateAcceptedEvent`).",
-            },
-            {
-              detail:
-                "Every `.raise(...)` and Activity `sends` entry must have a listener (`RaisedEventNeedsListener`, `ActivitySendNeedsListener`).",
-            },
-            {
-              detail:
-                "Import `internal` from `@radiantops/motive/experimental` to mark a listener private. With `on(internal(RecordAudit))`, adding that address to `accepts` fails assembly with `InternalEventCannotBeAccepted`. For opt-in command inference, import `event` and `infer` from the same module and call `infer(Root)`.",
-            },
-          ],
+          text: "`accepts` flattens nested arrays, namespaces and unions with visible members, skipping `Schema.Never`. List each address once, using the listener’s schema. Motive also checks that each accepted event, private raise and Activity `sends` entry has a listener somewhere in the chart.",
         },
       ],
     },
@@ -405,44 +347,34 @@ export const eventSchemas = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Ordinary event `_tag` literals must be non-empty strings with no `/` (`SingleLiteralTagRequired`). Motive also reserves **13 prefixes** for runtime, completion, and family lifecycle channels. Neither an unqualified event `_tag` nor the **first segment** of a namespace path can start with any of them, or assembly / `Namespace.make` fails with `ReservedEventPrefix`.",
+          text: "Use nonempty tags and namespace segments without `/`. Motive reserves these 13 prefixes at the start of an unqualified tag or the first namespace segment.",
         },
         {
           _tag: "Table",
           headers: ["Prefix", "Reserved for"],
           rows: [
-            ["`motive.`", "Core Motive runtime and internal system signals"],
+            ["`motive.`", "Internal runtime signals"],
             ["`done.`", "State, Activity, Timer and child completion"],
             ["`error.`", "Typed state, Activity and child failures"],
-            ["`defect.`", "Unhandled defect scopes and escalations"],
-            [
-              "`retrying.`",
-              "Reserved for retries. `Retrying` is a member status, with no listener notification.",
-            ],
+            ["`defect.`", "Activity and child defects, including `State.defect(scope)`."],
+            ["`retrying.`", "Retries. `Retrying` is a status only."],
             ["`memberadded.`", "Dynamic family member creation"],
             ["`memberremoved.`", "Dynamic family member removal"],
             ["`memberdone.`", "Individual family member completion"],
             ["`membererror.`", "Individual family member typed failure"],
             ["`memberdefect.`", "Individual family member defect"],
-            ["`empty.`", "Dynamic family transitioning to zero mounted members"],
-            ["`settled.`", "Dynamic family reaching all mounted members settled"],
-            [
-              "`emit.`",
-              "Child emissions received through subscriptions such as `on(Child.emits.Progress)`. Activity `.emit()` produces an outward intent.",
-            ],
+            ["`empty.`", "Mounted member count drops to zero"],
+            ["`settled.`", "Unsettled member count drops to zero"],
+            ["`emit.`", "Subscribed child emissions, such as `Child.emits.Progress`."],
           ],
         },
         {
           _tag: "Subheading",
-          text: "Sharing one event class across addresses with `Namespace.make` and `Namespace.prepare`",
+          text: "One event class, two addresses",
         },
         {
           _tag: "Paragraph",
-          text: "Real state machines often reuse the same event schema in two places: for example, both Finance and Compliance/Legal need to send `Approve` and `Reject` on the same invoice, or two placements of a reusable component expose their own `Reset` event. You do not want to copy-paste `Approve` into `FinanceApprove` and `LegalApprove` just to separate their wire tags.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "`Namespace.make` attaches a slash-qualified wire prefix to an existing set of event schemas (an array, a `Schema.Union`, or a `Schema.TaggedUnion`) without changing the underlying decoded class:",
+          text: "Finance and Legal can both approve an invoice. `Namespace.make` gives each team a distinct wire address while keeping a single `Approve` class.",
         },
         {
           _tag: "Code",
@@ -453,27 +385,11 @@ export const eventSchemas = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Here is how a namespace behaves at every boundary:",
+          text: "`on(Finance)` matches both Finance events. `on(Finance.Approve)` matches only `Finance/Approve`. Expose both teams with `accepts: [Finance, Legal]` or list individual members.",
         },
         {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                '`on(Finance)` matches every event in `Finance`, and `on(Finance.Approve)` matches only `"Finance/Approve"`. Pass `[Finance, Legal]` (or individual members like `Finance.Approve`) in `accepts`.',
-              lead: "In rules and `accepts`:",
-            },
-            {
-              detail:
-                '`"Finance/Approve"` and `"Compliance/Legal/Approve"` are distinct wire `_tag`s. When decoding, Motive strips the prefix (`"Finance/"` or `"Compliance/Legal/"`) and decodes with `Approve`. Inside your rule, `event` is still a real `Approve` instance: `event._tag` is `"Approve"`, `event instanceof Approve` is `true`, and `event.badge()` works. Encoding back through `Finance` or `Legal` re-attaches that namespace\'s prefix.',
-              lead: "On the wire and in decoders:",
-            },
-            {
-              detail: "Slash-qualified addresses turn into nested methods automatically:",
-              lead: "On `StatechartClient`:",
-            },
-          ],
+          _tag: "Paragraph",
+          text: 'Both `Finance/Approve` and `Compliance/Legal/Approve` decode to an `Approve` instance. Inside the rule, `event._tag` is `"Approve"` and `event.badge()` works. The client uses nested methods to choose the address.',
         },
         {
           _tag: "Code",
@@ -483,15 +399,8 @@ export const eventSchemas = defineLesson({
           code: client,
         },
         {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                'Because a decoded `Approve` instance carries only `_tag: "Approve"`, calling `sim.send(Approve.make({ reviewer: "ada" }))` when both `Finance/Approve` and `Compliance/Legal/Approve` are accepted fails with `AmbiguousEventAddress`. Wrap the decoded value with `Namespace.prepare`:',
-              lead: "In `Simulator` and Activity `send`:",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "With both addresses accepted, a bare `Approve` leaves `Simulator.send` unable to choose a team (`AmbiguousEventAddress`). Use `Namespace.prepare` to pair the decoded value with its address. The bare tags must match.",
         },
         {
           _tag: "Code",
@@ -500,12 +409,36 @@ export const eventSchemas = defineLesson({
           expand: false,
           code: simulator,
         },
-        {
-          _tag: "Paragraph",
-          text: "`Namespace.prepare(address, value)` checks that `value._tag` matches the address's bare tag (otherwise `EventAddressMismatch`) and returns a `WeakSet`-tracked pair (`Namespace.isPrepared`) that cannot be forged by spreading `{ ...prepared }`.",
-        },
         routingLab,
       ],
     },
   ],
 })
+
+// Keep the published Board programs runnable independently of the reference page.
+export const eventSchemas: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      id: "event-schemas-01",
+      title: "Event Schemas · Handle a Refresh event",
+      chart: RefreshBoard,
+      sourceCode: sources.eventSchemas01,
+    },
+    {
+      id: "event-schemas-02",
+      title: "Event Schemas · Receive transformed schema values",
+      chart: MessageBoard,
+      sourceCode: sources.eventSchemas02,
+    },
+  ].map((program) => {
+    const example = {
+      ...program,
+      lessonId: lesson.id,
+      filename: "event-schemas.ts",
+      mode: "browser",
+      summary: deck,
+    } as const
+    return { ...example, summary: playgroundSummary(example) }
+  }),
+}

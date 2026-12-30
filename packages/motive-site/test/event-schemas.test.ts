@@ -147,6 +147,8 @@ it("stops at the key or receipt check after successful decoding", () => {
   run.send(json(payout.raw))
   for (const [expected, change] of [
     ["Conflict", { amountCents: 100 }],
+    // Same decoded memo, different wire payload.
+    ["Conflict", { memo: payout.raw.memo.trim() }],
     ["KeyTooLong", { requestId: "x".repeat(1100) }],
   ] as const) {
     const result = run.send(json({ ...payout.raw, ...change }))

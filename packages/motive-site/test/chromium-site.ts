@@ -6883,7 +6883,19 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
       assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
       assert.equal(await ui.evaluate(all("#reserved-prefixes-and-namespaces tbody tr") + ".length"), 13)
       assert.equal(await ui.evaluate(all("article figure") + ".length"), 5)
-      if (width === 1440) assert.equal(await checkCodeWidth(ui, "article .ms-code-scroll"), 3)
+      if (width === 1440) {
+        const invoice = "#public-vs-private details"
+        await ui.evaluate(get(invoice) + ".open = true")
+        assert.equal(await checkCodeWidth(ui, "article .ms-code-scroll"), 3)
+        await ui.evaluate(get(invoice) + ".open = false")
+        assert.equal((await ui.rect("#decoded-values .ms-callout")).width, (await ui.rect(admission)).width)
+      } else {
+        const row = "#reserved-prefixes-and-namespaces tbody tr:first-child"
+        assert.equal(
+          (await ui.rect(row + " td:first-child")).top,
+          (await ui.rect(row + " td:last-child")).top,
+        )
+      }
       const audits = [await activeAudit(ui, "article")]
       const focus: number[] = []
       await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
@@ -6979,7 +6991,7 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
         text: await ui.evaluate(get(admission + " textarea") + '.value.replace("125000","125001")'),
       })
       await send("edit", ["Pass", "Pass", "Pass", "Fail"])
-      assert.match(await read(ui, admission), /Conflict.*different payout/su)
+      assert.match(await read(ui, admission), /Conflict.*different payload/su)
       await capture(admission, "conflict")
       await press(ui, control(admission, "reset"))
       assert.match(await read(ui, admission + " .ev-summary"), /Draft.*seq 1.*auditCount 0/su)
@@ -7003,6 +7015,22 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
       }
       results.push({ width, height, theme, audits, focus })
     }
+  }
+  await ui.viewport(1440, 900, "light")
+  for (const [id, tag] of [
+    ["event-schemas-01", "Refresh"],
+    ["event-schemas-02", "ChangeMessage"],
+  ] as const) {
+    await chrome.navigate("/playground?example=" + id)
+    await editorReady(ui, id)
+    await ui.wait(get('[data-pg-event="' + tag + '"]') + "?.checkVisibility()")
+    const anchor = "#beat-" + id.slice(-1)
+    await chrome.navigate(path + anchor)
+    await ui.wait(get(anchor) + "?.checkVisibility()")
+    await ui.soon(async () => {
+      const top = (await ui.rect(anchor)).top
+      assert(top >= (await ui.rect(".ms-header")).bottom && top < 900)
+    })
   }
   return { path, results }
 }

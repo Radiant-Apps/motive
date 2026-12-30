@@ -92,27 +92,31 @@ function outcome(h: UI, result: string) {
   return h.strong.class("ev-outcome").attr("data-tone", tone).children(result)
 }
 
+function arrow(h: UI) {
+  return h.span.class("ev-arrow").children("→")
+}
+
 function decision(h: UI, last: Admission) {
   const { error, before, after, decoded } = last
   if (error?._tag === "Conflict")
-    return h.span("This requestId already has a receipt for a different payout. No rule ran.")
+    return h.span("This requestId already has a receipt for a different payload. No rule ran.")
   if (error?._tag === "KeyTooLong")
     return h.span("The encoded requestId exceeds the " + error.limit + "-byte key limit. No rule ran.")
   if (last.replay) return h.span("The engine returned the original receipt. No rule ran again.")
   if (last.outcome === "Refused" && decoded)
     return [
       h.span("No rule handles " + decoded._tag + " while in " + before.state + "."),
-      h.code("Draft → InReview → Scheduled"),
+      h.code("Draft ", arrow(h), " InReview ", arrow(h), " Scheduled"),
     ]
   if (before.state === after.state) return
   return h.div
     .class("ev-changes")
     .children(
-      h.code(before.state + " → " + after.state),
+      h.code(before.state, " ", arrow(h), " ", after.state),
       after.review && h.code("submittedBy: " + after.review.submittedBy),
       after.scheduled && h.code("flaggedLarge: " + after.scheduled.flaggedLarge),
       before.auditCount !== after.auditCount &&
-        h.code("Invoice.auditCount: " + before.auditCount + " → " + after.auditCount),
+        h.code("Invoice.auditCount: " + before.auditCount, " ", arrow(h), " " + after.auditCount),
     )
 }
 
@@ -121,11 +125,17 @@ function transforms(h: UI, { decoded, raw }: Admission) {
   const fields = (key: string, value: string) =>
     h.div
       .class("ev-pair")
-      .children(h.span(key), h.code(JSON.stringify(Reflect.get(raw, key))), h.code(value))
+      .children(
+        h.span(key),
+        h.code(JSON.stringify(Reflect.get(raw, key))),
+        h.code.class("ev-decoded").children(arrow(h), value),
+      )
   return h.div
     .class("ev-values")
     .children(
-      h.div.class("ev-pair").children(h.strong("Field"), h.strong("Wire JSON"), h.strong("Decoded Type")),
+      h.div
+        .class("ev-pair")
+        .children(h.strong("Field"), h.strong("Wire JSON"), arrow(h), h.strong("Decoded Type")),
       decoded instanceof AuthorizePayout
         ? [
             fields("memo", JSON.stringify(decoded.memo)),
@@ -180,10 +190,13 @@ export const admissionLab = panel(
         }
         return h.div.children(
           h.div.class("ev-compose").children(
-            h.div
-              .class("ev-presets")
-              .attrs({ role: "group", "aria-label": "JSON presets" })
-              .children(presets.map(({ id, label }) => button(h, id, label, selected === id))),
+            h.div.class("ev-options").children(
+              h.span("Presets"),
+              h.div
+                .class("ev-presets")
+                .attrs({ role: "group", "aria-label": "JSON presets" })
+                .children(presets.map(({ id, label }) => button(h, id, label, selected === id))),
+            ),
             h.div.class("ev-editor").children(
               h.label.children(
                 h.span("Wire JSON"),
@@ -206,7 +219,7 @@ export const admissionLab = panel(
             .attr("role", "status")
             .children(
               h.strong(state),
-              h.code("seq " + (last ? last.before.seq + " → " : "") + seq),
+              h.code("seq ", last && [String(last.before.seq), " ", arrow(h), " "], String(seq)),
               h.code("Invoice.auditCount " + auditCount),
               last && outcome(h, last.outcome),
             ),
@@ -251,7 +264,7 @@ export const admissionLab = panel(
 
 function invocation(last: Routing) {
   const { mode, raw, prepared } = last
-  if (mode === "wire") return JSON.stringify(raw).replace(",", ",\n ")
+  if (mode === "wire") return pretty(raw)
   const reviewer = JSON.stringify(raw.reviewer.trim())
   const make = "Approve.make({ reviewer: " + reviewer + " })"
   return prepared

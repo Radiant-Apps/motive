@@ -50,9 +50,10 @@ const references = [
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
+const standalone = ["update", "event-schemas"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
-  if (references.includes(slug) && slug !== "update") return []
+  if (references.includes(slug) && !standalone.includes(slug)) return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -76,38 +77,38 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(26)
+  expect(examples).toHaveLength(28)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(26)
+  expect(Object.keys(sources)).toHaveLength(28)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
       .sort(),
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
-    const count = references.includes(lesson.slug) ? 0 : triples.includes(lesson.slug) ? 3 : 2
+    const size = triples.includes(lesson.slug) ? 3 : 2
+    const count = references.includes(lesson.slug) ? 0 : size
     expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
-    expect(programs).toHaveLength(lesson.slug === "update" ? 3 : count)
+    expect(programs).toHaveLength(standalone.includes(lesson.slug) ? size : count)
     expect(lesson.beats).toHaveLength(count)
-    for (const program of programs) {
-      const key = program.id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
+    for (const [index, program] of programs.entries()) {
+      const id = lesson.slug + "-0" + (index + 1)
+      const key = id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
       const source = readFileSync(join(root, "charts", key + ".ts"), "utf8").trimEnd()
       expect(sources).toHaveProperty(key, source)
-      expect(program.sourceCode).toBe(source)
+      expect(program.id).toBe(id)
       expect(program.mode).toBe("browser")
+      expect(program.sourceCode).toBe(source)
       expect(program.lessonId).toBe(lesson.id)
+      expect(source).toMatch(/^import /u)
       expect(Statechart.isStatechart(program.chart)).toBe(true)
       expect(issues(program.chart!)).toEqual([])
-      expect(source).toMatch(/^import /u)
-    }
-    for (const [index, beat] of lesson.beats.entries()) {
-      const id = lesson.slug + "-0" + (index + 1)
-      const program = programs[index]!
+      const beat = lesson.beats[index]
+      expect(program.beatId).toBe(beat?.id)
+      if (!beat) continue
       expect(beat.playgroundExampleId).toBe(id)
-      expect(program.id).toBe(id)
-      expect(beat.sourceCode).toBe(program.sourceCode)
+      expect(beat.sourceCode).toBe(source)
       expect(program.chart).toBe(beat.chart)
-      expect(program.beatId).toBe(beat.id)
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)

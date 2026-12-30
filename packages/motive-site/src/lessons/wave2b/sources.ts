@@ -142,6 +142,36 @@ export function approve(orderId: string, bound: boolean) {
     return { desk, snapshot }
   })
 }`,
+  eventSchemas01: `import { Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Refresh = Schema.TaggedStruct("Refresh", {})
+
+const rules = Rules.of<typeof Board>()
+
+export class Board extends State.Atomic<Board>()("Board") {
+  static rules = rules(this, ({ on }) => [on(Refresh)])
+}
+
+export const BoardChart = Statechart.make(Board, { accepts: Refresh })`,
+  eventSchemas02: `import { Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const ChangeMessage = Schema.TaggedStruct("ChangeMessage", {
+  message: Schema.Trim.check(Schema.isNonEmpty()),
+})
+
+const rules = Rules.of<typeof Board>()
+
+export class Board extends State.Atomic<Board>()("Board", {
+  message: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Welcome"))),
+}) {
+  static rules = rules(this, ({ on }) => [
+    on(ChangeMessage).update(Board, ({ event }) => ({ message: event.message })),
+  ])
+}
+
+export const BoardChart = Statechart.make(Board, { accepts: ChangeMessage })`,
   exit01: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
