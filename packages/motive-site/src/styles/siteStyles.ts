@@ -1074,6 +1074,23 @@ ${machineStyles}
       .ms-lesson-tabs button { padding-inline: 5px; }
     }
     @media (width < 1024px) {
+      /* Let the whole inspector scroll with the page. Only the pager sticks below the header.
+         The compact call monitor already fits inside its pinned stage. */
+      .ms-lesson:has(.ms-lesson-configuration):not(:has(.ms-call)) {
+        --stage-bottom: var(--ms-header);
+        --reading-height: 0px;
+        --step-selection: manual;
+        gap: 8px;
+        & .ms-lesson-stage { position: static; block-size: auto; max-block-size: none; }
+        & .ms-lesson-panel { flex: none; }
+        & .ms-lesson-facts { padding-inline: 8px; column-gap: 4px; }
+        & .ms-lesson-configuration { display: flex; flex-wrap: wrap; padding-block: 8px; }
+        & .ms-lesson-configuration :is(h3,.ms-lesson-paths) { margin-block-end: 6px; }
+        & .ms-lesson-readouts { flex-basis: 100%; }
+        & .ms-lesson-readouts > div {
+          display: flex; flex-wrap: wrap; justify-content: space-between; padding-block: 2px;
+        }
+      }
       .ms-lesson-beats:has(.ms-lesson-progress) {
         --step-offset: calc(var(--stage-bottom) + 45px);
       }
@@ -1139,6 +1156,9 @@ ${machineStyles}
     @media (forced-colors: active) {
       :is(.ms-lesson-tabs button[aria-selected="true"],.ms-lesson-beats button[aria-current]) { text-decoration: underline 2px; }
       .ms-lesson-badge, .ms-lesson-paths code { border: 1px solid CanvasText; }
+      :scope[data-polarity] .ms-lesson-actions button:disabled {
+        forced-color-adjust: none; color: GrayText; border-color: GrayText; background: ButtonFace;
+      }
       .ms-code-line[data-changed] .ms-line-number span { color: CanvasText; }
     }
     .ms-prose table {

@@ -5959,6 +5959,28 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       await checkCommittedInspection(ui, chrome)
       await checkViewsRpc(ui, chrome)
     }
+    await chrome.navigate("/docs/run-and-observe/model-checking")
+    await ui.wait(get(".ms-lesson-configuration .ms-lesson-paths code") + "?.checkVisibility()")
+    await ui.evaluate("document.fonts.ready.then(()=>true)")
+    await ui.frames()
+    assert(
+      await ui.evaluate(`(() => {
+        const panel = document.querySelector(".ms-lesson-panel")
+        const inspector = panel.querySelector(".ms-lesson-configuration")
+        const pager = document.querySelector(".ms-lesson-progress")
+        return panel.scrollHeight <= panel.clientHeight &&
+          inspector.getBoundingClientRect().bottom <= pager.getBoundingClientRect().top
+      })()`),
+      "Clipped Active leaves inspector at " + width,
+    )
+    await press(ui, ".ms-lesson [data-next]")
+    await ui.wait(`(() => {
+      const step = document.querySelector("#beat-2")
+      return Math.abs(step.getBoundingClientRect().top - parseFloat(getComputedStyle(step).scrollMarginTop)) < 1
+    })()`)
+    await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
+    await ui.settleLesson()
+    assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), "beat-2")
     await chrome.navigate("/docs/recipes/overview")
     await ui.wait(get("#dynamic-watchers [data-explorable]") + " != null")
     assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 1)
@@ -6319,8 +6341,24 @@ async function playgroundProof(ui: UI, chrome: Chrome, width: number, height: nu
   )
   await ui.rect('[data-pg-action="run"] svg')
   await ui.rect(".pg-ts")
-  if (mobile) await ui.capture("playground-code-forced-" + width, width, height)
+  const checkPane = async (pane: string) => {
+    assert(
+      await ui.evaluate(`(() => {
+        const selected = document.querySelector('.pg-switch [aria-pressed="true"]')
+        const active = getComputedStyle(selected)
+        const inactive = getComputedStyle(document.querySelector('.pg-switch [aria-pressed="false"]'))
+        return selected.dataset.pgAction === "${pane}" && active.textDecorationLine === "underline" &&
+          active.backgroundColor !== inactive.backgroundColor && active.color !== inactive.color
+      })()`),
+      "Forced colors must distinguish " + pane + " at " + width,
+    )
+  }
+  if (mobile) {
+    await checkPane("code")
+    await ui.capture("playground-code-forced-" + width, width, height)
+  }
   await simulator()
+  if (mobile) await checkPane("simulator")
   await checkDiagramFit(ui, ".pg-topology")
   await ui.capture("playground-simulator-forced-" + width, width, height)
   await ui.viewport(width, height, theme)

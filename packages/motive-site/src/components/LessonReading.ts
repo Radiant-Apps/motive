@@ -108,6 +108,8 @@ export class LessonReading {
       const height = window.innerHeight
       // Progress sticks below the stage, or directly below the header on short screens.
       const bar = narrow.matches ? progress?.getBoundingClientRect() : undefined
+      // Returning to an unpinned inspector must not select the preceding steps on the way up.
+      if (bar && getComputedStyle(column).getPropertyValue("--step-selection").trim() === "manual") return
       const readingTop = bar?.bottom ?? 0
       const bounds = column.getBoundingClientRect()
       // Tabbing back to an unpinned stage scrolls the whole column below its controls.

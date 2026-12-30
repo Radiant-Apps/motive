@@ -456,6 +456,7 @@ export const homeStyles = `
     }
     @media (forced-colors: active) {
       .ms-install, .ms-hero-actions .ms-button { border-color: ButtonText; }
+      .ms-footer nav a { color: LinkText; text-decoration: underline; }
       .iso :is(.iso-wall, .iso-top, .iso-pane, .iso-screen, .iso-paper-top, .iso-paper-side) { fill: Canvas; stroke: CanvasText; }
       .iso :is(.iso-sheen, .iso-shadow, .iso-under, .iso-lip) { display: none; }
       .iso-engraving { fill: CanvasText; }
