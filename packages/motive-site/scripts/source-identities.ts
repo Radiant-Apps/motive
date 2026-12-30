@@ -217,7 +217,13 @@ export function sourceFiles(catalog: SiteCatalog) {
       }
       for (const example of catalog.playgroundExamples) {
         if (example.lessonId !== lesson.id || !example.lessonAnchor) continue
-        if (!lesson.proseSections.some((section) => section.id === example.lessonAnchor))
+        if (
+          !lesson.proseSections.some(
+            (section) =>
+              section.id === example.lessonAnchor ||
+              section.blocks.some((block) => "id" in block && block.id === example.lessonAnchor),
+          )
+        )
           throw new Error("Missing lesson anchor for " + example.id)
         rows.push('  "' + example.id + '": "' + encodeSource(example.sourceCode, keys) + '",')
       }

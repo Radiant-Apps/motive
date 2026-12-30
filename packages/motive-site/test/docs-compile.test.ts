@@ -439,6 +439,13 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         }
       }
     }
+    expect(files.get("order-wall.ts")).toBe(
+      readFileSync(
+        join(import.meta.dirname, "../src/demos/atomicPublication/order-wall.ts"),
+        "utf8",
+      ).trimEnd(),
+    )
+    expect(files.get("order-delivery.ts")).toContain("ops.redriveOutbox")
     const tracing = catalog.getLesson("observability/provenance-causation-and-tracing")!
     const listings = tracing.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
     expect(listings).toHaveLength(12)

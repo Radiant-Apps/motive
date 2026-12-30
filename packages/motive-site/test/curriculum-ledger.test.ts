@@ -142,7 +142,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["understand/introduction", 0],
   ["understand/honest-comparison", 0],
   ["understand/macrostep", 2],
-  ["understand/macrosteps-and-atomic-publication", 3],
+  ["understand/macrosteps-and-atomic-publication", 0],
   ["understand/events-selection-and-refusal", 0],
   ["understand/state-topology-and-history", 2],
   ["understand/completion-and-terminal-lifecycle", 4],
@@ -207,6 +207,9 @@ const programIds = [
   "account-01",
   "account-02",
   "account-03",
+  "macrosteps-and-atomic-publication-01",
+  "macrosteps-and-atomic-publication-02",
+  "macrosteps-and-atomic-publication-03",
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(

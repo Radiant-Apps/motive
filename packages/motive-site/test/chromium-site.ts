@@ -8073,6 +8073,163 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     const pages = await crawl(ui, chrome, manifest, [path])
     return { pages, examples }
   },
+  async atomicPublication({ ui, chrome }) {
+    const path = "/docs/understand/macrosteps-and-atomic-publication"
+    const wall = "#beat-3"
+    const retry = '[data-explorable="order-retry"]'
+    const anchors = [
+      "beat-1",
+      "beat-2",
+      "rollback",
+      "beat-3",
+      "commit-wall",
+      "pre-commit-aborts",
+      "post-commit-failure",
+      "diagnostics",
+    ]
+    const links: { anchor: string; top: number }[] = []
+    const measurements: { label: string; text: number; controls: number; target: number[] }[] = []
+    const reveal = async (selector: string) => {
+      await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
+      await ui.frames()
+      assert((await ui.rect(selector)).top >= (await ui.rect(".ms-header")).bottom, selector)
+    }
+    const act = async (panel: string, command: string, proof: string) => {
+      await ui.click(panel + ' [data-command="' + command + '"]')
+      await ui.wait(get(panel) + "?.textContent.includes(" + JSON.stringify(proof) + ")")
+      if (panel === retry) await ui.wait(get(retry + ' [aria-busy="false"]') + " !== null")
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        const name = "atomic-" + width + "x" + height + "-" + mode
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        const fragment = anchors[links.length] ?? "beat-3"
+        // A hash-only navigation would reuse the preceding lab session.
+        if (links.length) await chrome.navigate("/docs")
+        await chrome.navigate(path + "#" + fragment)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.wait(get(retry + ' [aria-busy="false"]') + " !== null")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        for (const anchor of anchors) assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        assert.equal(await ui.evaluate(all(".ms-lesson-stage,.ms-exercises,.ms-eyebrow") + ".length"), 0)
+        const capture = async (panel: string, state: string) => {
+          const label = name + "-" + state
+          await reveal(panel)
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.frames()
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            label,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-table-scroll,.ms-code-scroll,.cw-instrument,.cw-instrument *") +
+                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            label,
+          )
+          const audit = await activeAudit(ui, panel)
+          measurements.push({
+            label,
+            text: audit.textContrast,
+            controls: audit.controlContrast,
+            target: audit.minTarget,
+          })
+          await ui.capture(label, width, height)
+          if ((await ui.rect(panel)).bottom > height) {
+            const clip = await ui.evaluate(
+              "(()=>{const r=" +
+                get(panel) +
+                ".getBoundingClientRect();return {x:0,y:Math.floor(r.y+scrollY)-6,width:innerWidth,height:Math.ceil(r.height)+12,scale:1}})()",
+            )
+            await ui.capture(label + "-panel", undefined, undefined, screenshots, clip)
+          }
+        }
+        await ui.soon(async () => {
+          const { top } = await ui.rect("#" + fragment)
+          assert.equal(await ui.evaluate("location.hash"), "#" + fragment)
+          assert(top >= (await ui.rect(".ms-header")).bottom && top < 160, fragment + " landed at " + top)
+          links.push({ anchor: fragment, top })
+        })
+        await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+        await ui.frames()
+        await ui.capture(name + "-intro", width, height)
+        await ui.click(".ms-source-fold summary")
+        await reveal(".ms-source-fold summary")
+        assert.equal(
+          await ui.evaluate(all(".ms-code-scroll") + ".every(el=>el.scrollWidth<=el.clientWidth+1)"),
+          true,
+        )
+        if (mode !== "forced") await activeAudit(ui, ".ms-prose")
+        await ui.capture(name + "-source", width, height)
+        await ui.click(".ms-source-fold summary")
+        assert.match(await read(ui, wall), /UpdateTargetMustRemainActive/u)
+        assert.match(await read(ui, wall), /0 frames/u)
+        assert.equal(
+          await ui.evaluate("getComputedStyle(" + get(".cw-discarded code") + ").textDecorationLine"),
+          "line-through",
+        )
+        await capture(wall, "rush")
+        await act(wall, "Confirm", "Committed atomically")
+        assert.match(await read(ui, wall), /Start: DispatchDeadline \(\+15m\)/u)
+        assert.match(await read(ui, wall), /1 frame/u)
+        await capture(wall, "committed")
+        await act(wall, "Empty", "SchemaError")
+        assert.match(await read(ui, wall), /0 emits, 0 timers armed/u)
+        await capture(wall, "schema")
+        await act(wall, "Reset", "Scratchpad")
+        await act(wall, "Rush", "UpdateTargetMustRemainActive")
+        await reveal(retry)
+        await act(retry, "Confirm", "Retrying (attempt 1 of 4 failed)")
+        assert.match(await read(ui, retry), /send.ConfirmOrder → Handled/u)
+        assert.match(await read(ui, retry), /redelivery: "fresh"/u)
+        await capture(retry, "failed")
+        await act(retry, "Healthy", "Retrying")
+        await act(retry, "Retry", "Delivered")
+        assert.match(await read(ui, retry), /redelivery: "reclaimed"/u)
+        assert.match(await read(ui, retry), /Head #2 stands/u)
+        for (const selector of [".cw-key", ".cw-phase code:nth-of-type(2)"]) {
+          const values = await ui.evaluate(all(retry + " " + selector) + ".map(el=>el.textContent)")
+          assert.equal(values.length, 2)
+          assert.equal(values[0], values[1])
+        }
+        await capture(retry, "delivered")
+        await act(retry, "Reset", "Empty")
+        await act(retry, "Confirm", "Retrying")
+        for (const proof of ["attempt 2", "attempt 3", "Exhausted (4/4)"]) await act(retry, "Retry", proof)
+        assert.match(await read(ui, retry), /Head #2 stands/u)
+        assert.equal(await ui.evaluate(get(retry + " [data-command=Retry]") + ".disabled"), true)
+        await capture(retry, "exhausted")
+        await reveal("#diagnostics")
+        await ui.capture(name + "-diagnostics", width, height)
+      }
+    }
+    await ui.viewport(1440, 900, "dark")
+    for (const suffix of ["01", "02", "03"]) {
+      const id = "macrosteps-and-atomic-publication-" + suffix
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      assert.match(await read(ui, ".pg-topology"), /Reviewing/u)
+      await ui.wait(get('a[href="' + path + "#beat-" + suffix.at(-1) + '"]') + " !== null")
+      assert.equal(await read(ui, ".pg-diagnostics .pg-count"), "0", id)
+    }
+    return { path, links, measurements }
+  },
   async provenance({ ui, chrome }) {
     const path = "/docs/observability/provenance-causation-and-tracing"
     const chain = '[data-explorable="capture-trace"]'

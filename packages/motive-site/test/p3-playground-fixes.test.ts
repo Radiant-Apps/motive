@@ -39,6 +39,20 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("runs each saved order program without a lesson step", () => {
+    for (const suffix of ["01", "02", "03"]) {
+      const id = "macrosteps-and-atomic-publication-" + suffix
+      const example = catalog.getPlaygroundExample(id)!
+      expect(example.beatId).toBeUndefined()
+      expect(example.lessonId).toBe("understand/macrosteps-and-atomic-publication")
+      expect(example.lessonAnchor).toBe("beat-" + suffix.at(-1))
+      const { send } = session(source(id))
+      expect(send("ConfirmOrder", suffix === "01" ? {} : { orderId: "A17" }).activePaths).toEqual([
+        "",
+        "Confirmed",
+      ])
+    }
+  })
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!
