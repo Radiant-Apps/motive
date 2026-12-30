@@ -14,7 +14,7 @@ const { lesson } = defineLesson({
   exercises: [],
   deck: "You can leave a simulator sitting in a variable for ten minutes and `sim.now` will not budge by a millisecond.",
   summary:
-    "Advance to a tied deadline, fire a retired timer ref and compare the time left after a crash and a fork.",
+    "Advance to a tied deadline, fire a retired timer ref, and compare the time left after a crash and a fork.",
   keywords: [
     "virtual clock",
     "UTC",
@@ -61,7 +61,7 @@ const { lesson } = defineLesson({
           _tag: "Code",
           filename: "serviceWindow.ts",
           language: "ts",
-          foldLabel: "Tied deadlines, restart and recovery",
+          foldLabel: "Tied deadlines, restart, and recovery",
           expand: false,
           code:
             sources.serviceWindow +
@@ -104,7 +104,7 @@ export const staggered = Simulator.make(ServiceWindowChart, {
           'If your state machine mounts timers, including Resource expiration timers, TypeScript requires a `timers` record. The keys are the base timer definition tags. Both `Deadline.as("LeftDeadline")` and `Deadline.as("RightDeadline")` use the same binding, `{ Deadline: "5 seconds" }`. A family created with `.each(name)` shares its base tag too.',
         ),
         paragraph(
-          "For a different delay per occurrence or input, pass a synchronous function. In `serviceWindow.ts`, the `staggered` example checks `address.occurrence`. The function also receives `input`, `subject` and the step’s `meta`. Live bindings can return Effects. The simulator has no I/O.",
+          "For a different delay per occurrence or input, pass a synchronous function. In `serviceWindow.ts`, the `staggered` example checks `address.occurrence`. The function also receives `input`, `subject`, and the step’s `meta`. Live bindings can return Effects. The simulator has no I/O.",
         ),
         paragraph(
           'Return a `Duration.Input` for `Timer.relative`, like `5000` milliseconds or `"5 seconds"`. Zero is allowed. For `Timer.absolute`, return a `DateTime.Utc`. Here the desk opens at 09:00 UTC and the cutoff is 17:00 UTC.',
@@ -157,7 +157,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
             },
             {
               detail:
-                "Take the first timer, set the clock to the later of its deadline and the current instant, and run one step. Record the step, settle any internal Resource wakes or publications and check again.",
+                "Take the first timer, set the clock to the later of its deadline and the current instant, and run one step. Record the step, settle any internal Resource wakes or publications, and check again.",
             },
             { detail: "Once nothing else is due, set `sim.now` to the target." },
           ],
@@ -169,7 +169,7 @@ export const desk = Simulator.make(Statechart.make(Desk), {
           "Checking again matters. If the first firing exits a parallel parent, the other timer is no longer running. And a timer armed partway through the advance can fire in the very same call.",
         ),
         paragraph(
-          "Switch to Heartbeat. With `on(Beat.Done).restart(Beat)` and a 100 ms delay, `sim.advanceTo(DateTime.makeUnsafe(310))` fires three times, at 100, 200 and 300 ms. The fourth beat is due at 400 ms. The clock stops at 310 ms.",
+          "Switch to Heartbeat. With `on(Beat.Done).restart(Beat)` and a 100 ms delay, `sim.advanceTo(DateTime.makeUnsafe(310))` fires three times, at 100, 200, and 300 ms. The fourth beat is due at 400 ms. The clock stops at 310 ms.",
         ),
         {
           _tag: "Subheading",
@@ -220,6 +220,34 @@ export const desk = Simulator.make(Statechart.make(Desk), {
         paragraph(
           "A stale firing is a valid observation you can assert on. A bad target returns a failed `Result` and appends nothing to the trace. For a timer family, use `sim.fireTimer(site, { key, ref })` to identify a member and its particular arming.",
         ),
+      ],
+    },
+    {
+      id: "fork-vs-recovery",
+      headingAlias: "beat-1",
+      heading: "Exploratory forks vs. durable crash recovery",
+      blocks: [
+        paragraph(
+          "Suppose the server crashes at `09:00:04Z`. Both timers have one second left. Should a new runner get another five seconds?",
+        ),
+        paragraph(
+          "Durable recovery keeps the committed deadline. On Cluster or in a browser worker with durable storage, the checkpoint still says `09:00:05Z`, even if the successor wakes up late. In a test, `early.crash()` preserves the snapshot, clock, and deadlines, advances the owner epoch, and records `crash · Noop`.",
+        ),
+        paragraph(
+          "A fork asks a different question. `Simulator.fromSnapshot` validates the snapshot against the compiled state machine and starts with an empty trace. It resolves running timers and Resource expiration timers again from `startAt`, or the Unix epoch if you leave it out. Relative timers get their full duration. Absolute timers resolve to the UTC instant their binding returns.",
+        ),
+        paragraph(
+          "Fork at `09:00:04Z` and the five-second timers are now due at `09:00:09Z`. Advance all three runs by one second. The original and the recovered run have expired. The fork has four seconds left.",
+        ),
+        paragraph(
+          "Use a fork to [try another command sequence](/docs/run-and-observe/simulation-and-trace) without running real handlers. Use `sim.crash()` to check that a deadline survives owner loss, then [test persistence on the engine](/docs/understand/testing-simulation-and-conformance).",
+        ),
+      ],
+    },
+    {
+      id: "simulator-diagnostics",
+      heading: "Simulator diagnostics",
+      blocks: [
         {
           _tag: "Table",
           headers: ["Diagnostic", "What happened"],
@@ -239,30 +267,12 @@ export const desk = Simulator.make(Statechart.make(Desk), {
             ["`RelativeTimerRequiresDuration`", "A relative binding returned a UTC instant."],
             ["`AbsoluteTimerRequiresUTC`", "An absolute binding returned a duration."],
             ["`InvalidTimerDeadline`", "The relative delay was negative or non-finite."],
+            [
+              "`SimulatorDefect`",
+              "A timer binding was missing or the simulator caught an unexpected error.",
+            ],
           ],
         },
-      ],
-    },
-    {
-      id: "fork-vs-recovery",
-      headingAlias: "beat-1",
-      heading: "Exploratory forks vs. durable crash recovery",
-      blocks: [
-        paragraph(
-          "Suppose the server crashes at `09:00:04Z`. Both timers have one second left. Should a new runner get another five seconds?",
-        ),
-        paragraph(
-          "Durable recovery keeps the committed deadline. On Cluster or in a browser worker with durable storage, the checkpoint still says `09:00:05Z`, even if the successor wakes up late. In a test, `early.crash()` preserves the snapshot, clock and deadlines, advances the owner epoch and records `crash · Noop`.",
-        ),
-        paragraph(
-          "A fork asks a different question. `Simulator.fromSnapshot` validates the snapshot against the compiled state machine and starts with an empty trace. It resolves running timers and Resource expiration timers again from `startAt`, or the Unix epoch if you leave it out. Relative timers get their full duration. Absolute timers resolve to the UTC instant their binding returns.",
-        ),
-        paragraph(
-          "Fork at `09:00:04Z` and the five-second timers are now due at `09:00:09Z`. Advance all three runs by one second. The original and the recovered run have expired. The fork has four seconds left.",
-        ),
-        paragraph(
-          "Use a fork to [try another command sequence](/docs/run-and-observe/simulation-and-trace) without running real handlers. Use `sim.crash()` to check that a deadline survives owner loss, then [test persistence on the engine](/docs/understand/testing-simulation-and-conformance).",
-        ),
       ],
     },
   ],

@@ -13,31 +13,35 @@ function draw(clock: Clock): Draw {
   const right = service && currentRight(clock.sim)
   const live = timeline(sim)
   const runs = compare ? [sim, compare.fork, compare.recovered] : [sim]
-  const horizon = Math.max(now, ...runs.flatMap((run) => run.snapshot.timers.map((t) => t.deadline!)))
+  const pending = runs.some((run) => run.snapshot.timers.length > 0)
+  const horizon = Math.max(
+    now,
+    ...live.bars.map((bar) => bar.member.deadline!),
+    ...(compare?.fork.snapshot.timers.map((t) => t.deadline!) ?? []),
+  )
   const span = service ? Math.max(1, Math.ceil((horizon - base) / 10000)) * 10000 : 400
   const offset = (ms: number) => (service ? "+" + ms / 1000 + "s" : "+" + ms + "ms")
-  const position = (at: number) => (100 * (at - base)) / span + "%"
+  const scale = (duration: number) => (100 * duration) / span + "%"
+  const position = (at: number) => scale(at - base)
   const count = service ? 10 : 4
+  const ticks = Array.from({ length: count + 1 }, (_, i) => (span * i) / count)
 
   function ruler(h: UI) {
     return h.div
       .class("vt-axis")
       .attr("aria-hidden", "true")
-      .children(
-        Array.from({ length: count + 1 }, (_, i) =>
-          h.span.style({ left: (100 * i) / count + "%" }).children(offset((span * i) / count)),
-        ),
-      )
+      .children(ticks.map((tick) => h.span.style({ left: scale(tick) }).children(offset(tick))))
   }
 
   function lane(h: UI, bar: Interval, ghost = false) {
     const { member, name, end } = bar
     const due = member.deadline!
+    const early = !ghost && end && end.time < due
     const remaining = service ? ((due - now) / 1000).toFixed(1) + "s" : due - now + "ms"
     const status = ghost
       ? "Superseded"
       : end
-        ? (service ? "Expired" : "Fired") + " #" + end.seq
+        ? (service && !early ? "Expired" : "Fired") + " #" + end.seq
         : remaining + " left"
     const until = !ghost && end ? end.time : due
     return h.div
@@ -61,14 +65,35 @@ function draw(clock: Clock): Draw {
           .class("vt-track")
           .attr("aria-hidden", "true")
           .children(
-            h.span
-              .class("vt-bar")
-              .style({ left: position(bar.start), right: "calc(100% - " + position(until) + ")" })
-              .children(),
+            ticks.map((tick) =>
+              h.span
+                .class("vt-tick")
+                .style({ left: scale(tick) })
+                .children(),
+            ),
+            (!early || until > bar.start) &&
+              h.span
+                .class("vt-bar")
+                .style({ left: position(bar.start), width: scale(until - bar.start) })
+                .children(),
+            early && [
+              h.span
+                .class("vt-remainder")
+                .style({ left: position(until), width: scale(due - until) })
+                .children(),
+              h.span
+                .class("vt-fired")
+                .style({ left: position(until) })
+                .children(),
+            ],
           ),
         h.div
           .class("vt-due")
-          .children(h.strong(status), h.span((end && !ghost ? "at " : "due ") + offset(until - base))),
+          .children(
+            h.strong(status),
+            h.span((end && !ghost ? "at " : "due ") + offset(until - base)),
+            early && h.span("was due " + offset(due - base)),
+          ),
       )
   }
 
@@ -86,6 +111,7 @@ function draw(clock: Clock): Draw {
           h.strong(title),
           h.span(last ? last.op + " · " + last.outcome + " · #" + run.snapshot.seq : "trace: []"),
         ),
+      ruler(h),
       timeline(run, seed)
         .bars.filter((bar) => !bar.end?.superseded)
         .map((bar) => lane(h, bar)),
@@ -126,9 +152,9 @@ function draw(clock: Clock): Draw {
         service
           ? [
               button(h, "one", "+1s"),
-              button(h, "four", "+4s"),
+              button(h, "four", "+4s", { active: !compare && elapsed === 0 && sim.snapshot.seq === 1 }),
               button(h, "until", "To 09:00:05", { disabled: elapsed >= 5000 }),
-              button(h, "reverse", "Reverse to 09:00:02", { disabled: elapsed <= 2000 }),
+              elapsed > 2000 && button(h, "reverse", "Reverse to 09:00:02"),
             ]
           : [
               h.div
@@ -137,7 +163,8 @@ function draw(clock: Clock): Draw {
                   button(h, "regular", "100 ms", { pressed: clock.duration === 100 }),
                   button(h, "immediate", "0 ms", { pressed: clock.duration === 0 }),
                 ),
-              button(h, "pulse", clock.duration === 100 ? "Advance to +310ms" : "advance(0)", {
+              button(h, "pulse", clock.duration === 100 ? "Advance to +310ms" : "Advance 0 ms", {
+                active: true,
                 disabled: elapsed === 310,
               }),
             ],
@@ -152,7 +179,7 @@ function draw(clock: Clock): Draw {
           ),
       h.div
         .class("vt-chart")
-        .style({ "--now": position(now), "--step": 100 / count + "%" })
+        .style({ "--now": position(now) })
         .children(
           ruler(h),
           live.bars.filter((bar) => !bar.end?.superseded).map((bar) => lane(h, bar)),
@@ -179,12 +206,13 @@ function draw(clock: Clock): Draw {
                 .attrs({
                   type: "button",
                   "data-command": "compare",
+                  "data-active": !compare && pending && elapsed === 4000 ? "true" : undefined,
                   "aria-expanded": compare ? "true" : "false",
                 })
                 .disabled(!compare && sim.snapshot.timers.length === 0)
                 .on("click", "compare")
                 .children("Compare crash() vs. fromSnapshot"),
-              compare && button(h, "all", "Advance all +1s"),
+              compare && button(h, "all", "Advance all +1s", { active: pending }),
             ),
           compare && [
             branch(h, "sim.crash()", compare.recovered),
@@ -202,7 +230,7 @@ function draw(clock: Clock): Draw {
               .children(
                 h.span(row.op),
                 h.strong(row.outcome + (row.reason ? " · " + row.reason : "")),
-                h.span(offset(row.from - base) + " → " + offset(row.to - base)),
+                h.span.children(offset(row.from - base), " ", h.b("→"), " ", offset(row.to - base)),
                 row.step && h.span((live.fired.get(row) ?? "") + " #" + row.step.snapshot.seq),
               ),
           ),

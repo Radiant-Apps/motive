@@ -1253,8 +1253,24 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // Monaco uses a virtual list, hidden textareas and synthetic controls.
   // Exclude its implementation details from the page's target-size audit.
   const pageElement = (node: Element) => !node.closest(".monaco-editor")
+  // WCAG 1.4.3 exempts inactive controls. Report the system's GrayText
+  // separately, and still check both the disabled label and its outline.
+  const inactive = new Set<Element>()
+  if (selector === ".vt-lab" && matchMedia("(forced-colors: active)").matches) {
+    const probe = document.createElement("span")
+    probe.style.cssText = "forced-color-adjust: none; color: GrayText"
+    document.body.append(probe)
+    const gray = getComputedStyle(probe).color
+    probe.remove()
+    for (const button of visible("button:disabled")) {
+      const style = getComputedStyle(button)
+      if (style.color !== gray || style.borderColor !== gray) throw new Error("Expected system GrayText")
+      inactive.add(button)
+    }
+  }
   const texts = visible("*")
     .filter(pageElement)
+    .filter((el) => !inactive.has(el))
     .filter(
       (el) =>
         !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
@@ -1309,6 +1325,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     minTarget: [Math.min(...targets.map((r) => r.width)), Math.min(...targets.map((r) => r.height))],
     textContrast: Math.min(...ratios),
     textCount: texts.length,
+    ...(inactive.size && { inactiveTextContrast: [...inactive].map((el) => contrast(el)) }),
     controlCount: controls.length,
     controlContrast: Math.min(...controlRatios),
     faintControls: controls.filter((_, i) => controlRatios[i]! < 3).map(bad),
@@ -8066,7 +8083,20 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
         if (mode !== "forced")
           assert.equal(await ui.evaluate("document.documentElement.dataset.polarity"), mode)
-        for (const id of ["binding", "bounds", "beat-1", "beat-2", "beat-3"]) await ui.rect("#" + id)
+        for (const id of ["binding", "bounds", "beat-1", "beat-2", "beat-3", "simulator-diagnostics"])
+          await ui.rect("#" + id)
+        const primary = () =>
+          ui.evaluate(all(".vt-lab button[data-active]:enabled") + ".map(b=>b.dataset.command)")
+        const reverse = '.vt-lab [data-command="reverse"]'
+        assert.deepEqual(await primary(), ["four"])
+        assert.equal(await ui.evaluate(get(reverse)), null)
+        const grid = () =>
+          ui.evaluate(
+            all(".vt-chart > [data-timer=LeftDeadline] .vt-tick") +
+              ".map(t=>getComputedStyle(t).borderLeft)",
+          )
+        const openingGrid = await grid()
+        assert.equal(openingGrid.length, 11)
         assert.equal(await ui.evaluate(all("article .ms-eyebrow, .ms-lesson-stage") + ".length"), 0)
         await ui.capture(prefix + "opening", width, height)
         const page = await ui.evaluate("document.documentElement.scrollHeight")
@@ -8101,17 +8131,37 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await step("", "5.0s left", "start")
         await step("four", "1.0s left")
+        assert.deepEqual(await primary(), ["compare"])
+        assert.deepEqual(await grid(), openingGrid)
         await step("reverse", "CannotReverseClock")
         assert.equal(await ui.evaluate(all(".vt-trace > div") + ".length"), 2)
         await step("compare", "trace: []")
+        assert.deepEqual(await primary(), ["all"])
         await step("all", "4.0s left", "advance-all")
         assert.equal(await ui.evaluate(all('.vt-branch [data-phase="past"]') + ".length"), 2)
         await step("compare", "Expired #3", "close")
+        assert.deepEqual(await primary(), [])
         await step("reset", "5.0s left")
+        await step("one", "4.0s left", "one-second")
+        await step("one", "3.0s left", "two-seconds")
+        assert.equal(await ui.evaluate(get(reverse)), null)
+        await step("one", "2.0s left", "three-seconds")
+        await ui.rect(reverse)
+        await step("reset", "5.0s left", "reset-clock")
         await step("four", "1.0s left", "before-restart")
         await step("restart", "due +9s")
         await step("old", "Stale · Superseded", "superseded")
         await step("fire", "RightExpired")
+        const marker = await ui.rect(".vt-fired")
+        const ghost = await ui.rect(".vt-remainder")
+        const track = await ui.rect('.vt-lane[data-timer="RightDeadline"] .vt-track')
+        assert(marker.width >= 12 && Math.abs(marker.left + marker.width / 2 - ghost.left) < 1)
+        assert(Math.abs(ghost.left - track.left - track.width * 0.4) < 1)
+        assert(Math.abs(ghost.right - track.left - track.width * 0.9) < 1)
+        assert.match(
+          await read(ui, '.vt-lane[data-timer="RightDeadline"] .vt-due'),
+          /Fired #3.*was due \+9s/u,
+        )
         await step("old", "Stale · NotArmed", "not-armed")
         await step("one", "LeftExpired")
         await step("reset", "5.0s left", "before-tie")
@@ -8124,7 +8174,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all(".vt-trace > div") + ".length"), 1)
         await step("regular", "100ms left")
         await step("window", "5.0s left")
-        for (const id of ["binding", "bounds", "targeted-firing", "fork-vs-recovery"])
+        for (const id of [
+          "binding",
+          "bounds",
+          "targeted-firing",
+          "fork-vs-recovery",
+          "simulator-diagnostics",
+        ])
           await capture(id, "#" + id)
         for (const file of ["serviceWindow", "heartbeat"]) {
           const fold = '.ms-source-fold:has([aria-label="' + file + '.ts"])'

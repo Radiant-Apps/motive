@@ -35,14 +35,15 @@ export const styles = `
     cursor: pointer; color: var(--ms-ink); font: 590 14px/1.4 var(--ms-font);
     font-variant-numeric: tabular-nums; scroll-margin-block: calc(var(--ms-header) + 12px) 12px;
   }
-  .vt-lab button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); cursor: default; border-style: dashed; }
+  .vt-lab button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); cursor: default; border: 1px dashed currentColor; }
+  :where(:scope[data-polarity=dark]) .vt-lab button:disabled { color: var(--ms-border); }
   .vt-lab button:enabled:hover { text-decoration: underline; text-underline-offset: 3px; border-color: var(--ms-accent); }
   .vt-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; z-index: 2; }
   .vt-group { display: flex; }
   .vt-group button { border-radius: 0; }
   .vt-group button:first-child { border-radius: 20px 0 0 20px; }
   .vt-group button:last-child { border-radius: 0 20px 20px 0; }
-  .vt-lab button[aria-pressed=true],.vt-lab button:is([data-command=four],[data-command=pulse],[data-command=all]):enabled {
+  .vt-lab button[aria-pressed=true],.vt-lab button[data-active=true]:enabled {
     background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent); font-weight: 680;
   }
   .vt-clock,.vt-chart,.vt-trace,.vt-failure { font: 500 13px/1.5 var(--ms-mono); color: var(--ms-ink-muted); }
@@ -66,19 +67,20 @@ export const styles = `
   .vt-label,.vt-due { display: grid; align-content: center; padding-block: 10px; font-size: 12px; }
   .vt-label strong,.vt-due strong,.vt-branch strong { color: var(--ms-ink); font-size: 14px; }
   .vt-due { text-align: end; }
-  .vt-track {
-    background: linear-gradient(to right, var(--ms-border) 1px, transparent 1px) 0 0 / var(--step) 100%;
-    border-right: 1px solid var(--ms-border);
-  }
-  .vt-track::before,.vt-track::after { content: ""; position: absolute; inset-block: 0; }
-  .vt-track::before { left: 50%; border-left: 1px dashed var(--ms-ink-muted); }
-  .vt-track::after { left: var(--now); border-left: 2px solid var(--ms-warn); outline: 1px solid var(--ms-surface); }
-  .vt-bar {
+  .vt-tick,.vt-track::after { position: absolute; inset-block: 0; }
+  .vt-tick { border-left: 1px solid var(--ms-border); }
+  .vt-track::after { content: ""; left: var(--now); border-left: 2px solid var(--ms-warn); outline: 1px solid var(--ms-surface); }
+  .vt-bar,.vt-remainder {
     position: absolute; top: calc(50% - 9px); height: 18px; min-width: 3px;
     background: var(--ms-accent); border-radius: 3px; border: 2px solid var(--ms-accent);
   }
   .vt-bar::after { content: ""; position: absolute; inset-block: -5px; right: -2px; border-right: 3px solid var(--ms-accent); }
   [data-phase=past] .vt-bar { background: var(--ms-accent-subtle); }
+  .vt-remainder { background: var(--ms-surface); border: 1px dashed var(--ms-ink-muted); }
+  .vt-fired {
+    position: absolute; top: 50%; transform: translate(-50%,-50%) rotate(45deg); z-index: 1;
+    width: 14px; height: 14px; background: var(--ms-accent); outline: 2px solid var(--ms-surface);
+  }
   [data-phase=old] .vt-bar { border: 1px dashed var(--ms-ink-muted); background: transparent; }
   [data-phase=old] .vt-bar::after { inset: 50% 0 auto; border: 0; border-top: 1px solid var(--ms-ink-muted); }
   [data-phase=old] .vt-label { text-align: start; }
@@ -88,14 +90,16 @@ export const styles = `
     .vt-chart > .vt-actions:not(.vt-compare),.vt-retired { text-align: end; justify-content: end; }
   }
   .vt-compare,.vt-branch,.vt-trace { border-block-start: 1px solid var(--ms-border); padding-block-start: 12px; }
-  .vt-compare button:first-child { color: var(--ms-accent); border-color: var(--ms-accent); background: var(--ms-accent-subtle); }
+  .vt-compare button:first-child:enabled:not([data-active]) { color: var(--ms-accent); border-color: var(--ms-accent); background: var(--ms-accent-subtle); }
   .vt-compare button:first-child::before { content: "+ "; }
   .vt-compare button[aria-expanded=true]::before { content: "− "; }
   .vt-branch { margin-block-start: 12px; }
   .vt-branch .vt-line { margin-bottom: 4px; }
-  .vt-branch:last-child .vt-bar { --ms-accent: var(--ms-ok); }
+  .vt-branch .vt-axis { display: none; }
+  .vt-branch:last-child :is(.vt-bar,.vt-fired) { --ms-accent: var(--ms-ok); }
   .vt-trace { font-size: 12px; }
-  .vt-trace > div { display: flex; gap: 2px 8px; align-items: baseline; flex-wrap: wrap; padding: 6px 10px; background: var(--ms-well); border-radius: var(--ms-inner); }
+  .vt-trace > div { display: flex; gap: 2px 8px; align-items: baseline; flex-wrap: wrap; padding: 5px 9px; background: var(--ms-well); border: 1px solid transparent; border-radius: var(--ms-inner); }
+  .vt-trace b { font: 650 15px/1 var(--ms-font); color: var(--ms-ink); }
   .vt-trace strong { color: var(--ms-ink); }
   .vt-trace > div:last-child strong { color: var(--ms-accent); }
   @media (prefers-reduced-motion: no-preference) {
@@ -116,6 +120,10 @@ export const styles = `
     .vt-lab button { padding-inline: 9px; }
     .vt-actions { gap: 6px; }
     .vt-actions > button { flex: auto; }
+    .vt-retired button { inline-size: 100%; margin-block-start: 6px; }
+    .vt-branch .vt-line { row-gap: 2px; margin-bottom: 10px; }
+    .vt-branch .vt-axis { display: block; }
+    .vt-branch .vt-axis > :not(:first-child,:last-child,:nth-child(6)) { display: none; }
   }
   @container clock (width < 410px) {
     .vt-group button,.vt-presets button { font-size: 13px; padding-inline: 8px; }
@@ -128,15 +136,18 @@ export const styles = `
     .vt-chart,.vt-clock { font-size: 12px; }
     .vt-label strong,.vt-due strong { font-size: 13px; }
     .vt-chart .vt-due { max-inline-size: 12ch; }
+    .vt-branch .vt-line { flex-direction: column; align-items: start; }
   }
   @media (forced-colors: active) {
     .ms-lesson-article { --ms-accent: CanvasText; }
-    .vt-lab { --ms-warn: CanvasText; --ms-accent: CanvasText; --ms-error: CanvasText; --ms-ok: CanvasText; --ms-ink-muted: CanvasText; }
-    .vt-lab button:is([data-command=four],[data-command=pulse],[data-command=all]):enabled {
-      forced-color-adjust: none; background: ButtonFace; color: ButtonText; border-color: ButtonText;
+    .vt-lab { --ms-warn: CanvasText; --ms-accent: CanvasText; --ms-error: CanvasText; --ms-ok: CanvasText; --ms-ink-muted: CanvasText; --ms-border: CanvasText; --ms-surface: Canvas; }
+    .vt-lab button[data-active=true]:enabled {
+      forced-color-adjust: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: inset 0 0 0 2px Canvas, inset 0 0 0 3px CanvasText;
     }
+    :scope .vt-lab button:disabled { forced-color-adjust: none; background: Canvas; color: GrayText; border-color: GrayText; }
+    .vt-trace > div { border-color: CanvasText; }
     .vt-lab button[aria-pressed=true] { forced-color-adjust: none; background: ButtonText; color: ButtonFace; border-color: ButtonText; }
-    .vt-bar,.vt-axis::after,.vt-track::after { forced-color-adjust: none; }
+    .vt-bar,.vt-fired,.vt-axis::after,.vt-track::after { forced-color-adjust: none; }
     [data-phase=past] .vt-bar { background: Canvas; }
     .vt-track::after { outline-color: Canvas; }
   }

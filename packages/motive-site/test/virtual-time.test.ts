@@ -53,6 +53,14 @@ it("keeps quiet advances, failures and tied steps separate", () => {
   expect(first.sim.snapshot.seq).toBe(1)
 })
 
+it("indexes each documented failure in the Simulator diagnostics table", () => {
+  const { proseSections, diagnostics } = virtualTime.lesson
+  const section = proseSections.find((s) => s.id === "simulator-diagnostics")
+  expect(section?.heading).toBe("Simulator diagnostics")
+  const table = section?.blocks.find((b) => b._tag === "Table")
+  expect(table?.rows.map(([name]) => name)).toEqual(diagnostics.map((name) => "`" + name + "`"))
+})
+
 it("retains a retired ref across targeted firing without changing the other timer", () => {
   const restart = windowRun("four", "restart")
   const current = currentRight(restart.sim)!
@@ -65,6 +73,11 @@ it("retains a retired ref across targeted firing without changing the other time
   const fired = operate(stale, "fire")
   expect(fired.sim.snapshot.configuration).toContain("Right.RightExpired")
   expect(fired.sim.snapshot.timers).toMatchObject([{ deadline: origin + 5000 }])
+  expect(timeline(fired.sim).bars.find((bar) => bar.member.ref === current.ref)).toMatchObject({
+    start: origin + 4000,
+    end: { time: origin + 4000, seq: 3, superseded: false },
+    member: { deadline: origin + 9000 },
+  })
   expect(fired.sim.trace.at(-1)).toMatchObject({ op: "fireTimer", from: origin + 4000, to: origin + 4000 })
   expect(operate(fired, "old").sim.trace.at(-1)?.reason).toBe("NotArmed")
 })
