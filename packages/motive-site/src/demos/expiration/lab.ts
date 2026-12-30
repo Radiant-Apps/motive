@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { button, commandPanel, type UI } from "../CommandPanel.js"
-import { bench, scenarios, type View } from "./bench.js"
+import { bench, retentionScenarios, wireScenarios, type View } from "./bench.js"
 import { styles } from "./styles.js"
 
 const ms = (n: number) => n + " ms"
@@ -26,6 +26,12 @@ function timeline(h: UI, s: View) {
       .class("ex-axis")
       .attr("aria-hidden", "true")
       .children(
+        Array.from({ length: 4 }, (_, i) =>
+          h.span
+            .class("ex-tick")
+            .style({ left: (i + 1) * 20 + "%" })
+            .children(),
+        ),
         last &&
           h.span
             .class("ex-life")
@@ -61,20 +67,14 @@ function timeline(h: UI, s: View) {
 }
 
 function wire(h: UI, s: View) {
+  const current = s.cell?._tag === "Published" ? s.cell.value : undefined
+  const diverged = current !== s.naive
   return h.div.class("ex-wire").children(
     h.div
-      .class("ex-row")
-      .children(
-        h.h4("Settlement wire"),
-        h.div
-          .class("ex-modes")
-          .children(
-            button(h, "auto", "Auto-deliver", { pressed: !s.held }),
-            button(h, "hold", "Hold in wire", { pressed: s.held }),
-          ),
-      ),
-    s.packets.length === 0 && h.div.class("ex-empty").children("Hold calls to deliver them in any order."),
-    s.packets.map(({ call, deliveries }) => {
+      .class("ex-actions")
+      .children(wireScenarios.map(([id, label]) => button(h, id, label, { pressed: id === s.scenario }))),
+    s.packets.map(({ call, deliveries, material }) => {
+      const split = call.commit.id.indexOf(",") + 1
       const name = call._tag + " #" + call.order
       return h.div
         .key(call.commit.id)
@@ -84,10 +84,16 @@ function wire(h: UI, s: View) {
           h.div.children(
             h.strong(name),
             deliveries ? " · Delivered" : " · Pending",
+            deliveries > 1 && " ×" + deliveries,
             " · ",
-            h.code(call.key),
-            call.evidence && h.code(" · " + JSON.stringify(call.evidence)),
-            h.div.class("ex-id").children("commit.id ", h.code(call.commit.id)),
+            h.code(material ?? call.key),
+            call.evidence && h.div.children("Evidence ", h.code(JSON.stringify(call.evidence))),
+            h.div
+              .class("ex-id")
+              .children(
+                "commit.id ",
+                h.code(call.commit.id.slice(0, split), h.wbr, call.commit.id.slice(split)),
+              ),
           ),
           button(h, "deliver-" + call.order, (deliveries ? "Replay " : "Deliver ") + name),
         )
@@ -95,19 +101,33 @@ function wire(h: UI, s: View) {
     h.div
       .class("ex-stores")
       .attr("role", "status")
+      .attr("aria-atomic", "true")
       .children(
-        h.div.children(h.strong("Checks commit.id only"), h.code(s.naive ?? "Empty")),
+        h.div
+          .attr("data-diverged", String(diverged))
+          .children(
+            h.strong("Checks commit.id only"),
+            h.code(s.naive ?? "Empty"),
+            diverged && h.b(s.naive ? "Restored the deleted code" : "Deleted the new code"),
+          ),
         h.div.children(
           h.strong("Resource.orderedSettlement"),
-          h.code(s.cell ? JSON.stringify(s.cell, null, 2) : "Empty"),
-          h.span("loadMaterial calls · ", h.b(String(s.loads))),
+          h.code(current ?? "Empty"),
+          s.cell &&
+            h.span(
+              s.cell._tag,
+              " · order ",
+              String(s.cell.order),
+              " · ",
+              h.span("loadMaterial calls " + s.loads),
+            ),
         ),
-        s.decision && h.div.class("ex-decision").children(s.decision),
+        h.div.class("ex-decision").children(s.decision),
       ),
   )
 }
 
-function draw(h: UI, s: View) {
+function retention(h: UI, s: View) {
   const interrupted = s.state === "Interrupted"
   return h.div.class("ex-body").children(
     timeline(h, s),
@@ -122,14 +142,15 @@ function draw(h: UI, s: View) {
       ),
       h.div
         .class("ex-result")
+        .attr("data-outcome", s.readOutcome)
         .attr("role", "status")
         .children(
-          h.strong(s.admission ? "Last read · " + s.admission : "No read yet"),
-          h.span(s.readers + " active · acquire calls " + s.acquired + " · handler runs " + s.handler),
+          h.strong(s.readOutcome ? "Last read · " + s.readOutcome : "No read yet"),
+          h.span(s.readers + " active · acquire " + s.acquired + " · handler " + s.handler),
           s.release && h.b("Grant released · " + s.release),
         ),
       h.div
-        .class("ex-actions")
+        .class("ex-actions ex-secondary")
         .children(
           button(h, "tick", "Advance +40 ms"),
           button(h, "expire", "Jump to deadline", { disabled: !s.live }),
@@ -148,24 +169,35 @@ function draw(h: UI, s: View) {
     h.div
       .class("ex-presets")
       .children(
-        h.strong("Start from a scenario"),
-        h.div.class("ex-actions").children(scenarios.map(([id, label]) => button(h, id, label))),
+        h.strong("Scenarios"),
+        h.div.class("ex-actions").children(retentionScenarios.map(([id, label]) => button(h, id, label))),
       ),
-    wire(h, s),
+  )
+}
+
+function instrument(draw: typeof retention, initial: string) {
+  return Effect.map(
+    Effect.sync(bench),
+    (step) => (action: string) =>
+      Effect.sync(() => {
+        const view = step(action === "Start" ? initial : action)
+        return (h: UI) => draw(h, view)
+      }),
   )
 }
 
 export const expirationLab = commandPanel(
   "retention-timeline",
   "Retention timeline",
-  "An unpublished key fails admission as Expired. Republish while live to keep the first deadline. Deliver an old Expire after a new Publish to compare both stores.",
-  Effect.map(
-    Effect.sync(bench),
-    (step) => (action) =>
-      Effect.sync(() => {
-        const view = step(action)
-        return (h: UI) => draw(h, view)
-      }),
-  ),
+  "An unpublished key fails admission as Expired. Republishing a live key keeps its first deadline.",
+  instrument(retention, "Start"),
   { prefix: "ex", loading: "Starting Venue…", styles },
+)
+
+export const settlementWire = commandPanel(
+  "settlement-wire",
+  "Settlement wire",
+  "Deliver a late Expire or Publish to compare a store that checks only commit.id with Resource.orderedSettlement.",
+  instrument(wire, "late-expire"),
+  { prefix: "ex", loading: "Preparing calls…" },
 )

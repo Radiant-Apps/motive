@@ -19,13 +19,17 @@ interface Generation {
   end?: number
 }
 
-export const scenarios = [
-  ["unpublished", "Unpublished key", ["read"]],
+export const retentionScenarios = [
+  ["soft", "Soft expiry", ["publish", "tick", "tick", "read", "expire"]],
   ["detached", "Republish and exit", ["publish", "tick", "publish", "plus20", "close"]],
   ["race", "Ack vs. old alarm", ["publish", "tick", "ack", "publish"]],
+] as const
+export const wireScenarios = [
   ["late-expire", "Late Expire", ["publish", "hold", "expire", "plus20", "publish", "deliver-3"]],
   ["late-publish", "Late Publish", ["hold", "publish", "tick", "ack", "deliver-2"]],
 ] as const
+
+const scenarios = [...retentionScenarios, ...wireScenarios]
 
 function simulation(consume: boolean) {
   const { VenueChart, Check, Issue } = venue(consume)
@@ -45,7 +49,7 @@ function simulation(consume: boolean) {
   let held = false
   let version = 0
   let notice = ""
-  let admission = ""
+  let readOutcome = ""
   let acquired = 0
   let handler = 0
   let reader: { start: number; value: string } | undefined
@@ -145,9 +149,9 @@ function simulation(consume: boolean) {
     }
     if (refusal !== undefined) {
       const error = Schema.decodeUnknownSync(Resource.Unavailable(AccessCode))(refusal)
-      admission = error._tag + ' · reason: "' + error.reason + '"'
+      readOutcome = error.reason
     } else {
-      admission = provider().ledger.entries[0]!.status
+      readOutcome = provider().ledger.entries[0]!.status
       check(Effect.runSync(readerHooks.acquire({ ...request(run.snapshot) })))
     }
   }
@@ -221,7 +225,7 @@ function simulation(consume: boolean) {
       open: provider().open,
       live: retained(),
       state: run.snapshot._tag === "Running" ? run.snapshot.configuration.at(-1) : run.snapshot._tag,
-      admission,
+      readOutcome,
       acquired,
       handler,
       reader,
@@ -243,12 +247,16 @@ function simulation(consume: boolean) {
 export function bench() {
   let consume = false
   let step = simulation(consume)
+  let scenario = ""
   return (action: string) => {
     const preset = scenarios.find(([id]) => id === action)
     if (action === "policy") consume = !consume
     if (preset || action === "policy") step = simulation(consume)
-    if (preset) for (const command of preset[2]) step(command)
-    return step(action)
+    if (preset) {
+      scenario = action
+      for (const command of preset[2]) step(command)
+    }
+    return { ...step(action), scenario }
   }
 }
 export type View = ReturnType<ReturnType<typeof bench>>

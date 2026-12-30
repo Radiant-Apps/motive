@@ -5,6 +5,7 @@ export const styles = `
   .ms-prose :is(p,li) a { padding-block: 3px; }
   .ms-prose h2 { line-height: 1.25; margin-block: 1.2em .5em; text-wrap: balance; }
   .ms-prose > section > h3 { margin-block: 1.7em .5em; text-wrap: balance; line-height: 1.35; }
+  .ms-prose h3 > span[id] { display: block; scroll-margin-block-start: calc(var(--ms-header) + 20px); }
   .ms-prose .ms-inline-code { overflow-wrap: anywhere; white-space: normal; box-decoration-break: slice; }
   .ms-prose .ms-code-line { grid-template-columns: auto minmax(0,1fr); }
   .ms-prose .ms-code-line .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -31,13 +32,14 @@ export const styles = `
       }
     }
   }
+  :scope[data-polarity="dark"] .ms-lesson-article { --ms-ink-muted: oklch(.82 .02 256); }
   .ex-lab {
     container: retention / inline-size; --pad: clamp(12px,2.4cqi,20px);
     margin-block: 22px 30px; border: 1px solid var(--ms-border); border-radius: var(--ms-radius);
     font: 14px/1.5 var(--ms-font); background: var(--ms-surface); color: var(--ms-ink);
     text-wrap: wrap; overflow-wrap: anywhere; scroll-margin-block: calc(var(--ms-header) + 12px);
   }
-  .ex-lab :is(h3,h4) { margin: 0; font-size: 18px; line-height: 1.3; }
+  .ex-lab h3 { margin: 0; font-size: 18px; line-height: 1.3; }
   .ex-lab :is(button,code), .ex-body { font-variant-numeric: tabular-nums lining-nums; }
   .ex-lab code { white-space: pre-wrap; font-size: 13px; }
   .ex-lab button {
@@ -48,12 +50,12 @@ export const styles = `
   .ex-lab button:disabled { background: var(--ms-well); border-style: dashed; color: var(--ms-ink-muted); }
   .ex-lab button:enabled:hover { border-color: var(--ms-accent); text-decoration: underline; text-underline-offset: 3px; }
   .ex-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 2; }
-  .ex-lab button:is([aria-pressed=true],[data-command=read]):enabled {
+  .ex-lab button:is([aria-pressed=true],[data-command=read]):enabled, .ex-packet[data-held=true] button {
     background: var(--ms-accent); border-color: var(--ms-accent); color: var(--ms-on-accent);
   }
   .ex-lab [data-command=policy]::before { content: "○ " / ""; }
   .ex-lab [data-command=policy][aria-pressed=true]::before { content: "✓ " / ""; }
-  .ex-head,.ex-row,.ex-actions,.ex-modes,.ex-result,.ex-history,.ex-packet {
+  .ex-head,.ex-row,.ex-actions,.ex-result,.ex-history,.ex-packet {
     display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   }
   .ex-head,.ex-packet { justify-content: space-between; }
@@ -68,9 +70,9 @@ export const styles = `
   .ex-alarm[data-detached=true] { border-style: dashed; color: var(--ms-warn); }
   .ex-axis {
     position: relative; margin: 31px 3px 6px; height: 22px; border-block: 1px solid var(--ms-ink-muted);
-    background: repeating-linear-gradient(to right,var(--ms-ink-muted) 0 1px, transparent 1px 20%);
   }
   .ex-axis > span { position: absolute; }
+  .ex-tick { inset-block: 0; border-inline-start: 1px solid var(--ms-ink-muted); }
   .ex-life { top: 4px; height: 6px; background: var(--ms-accent); }
   .ex-life[data-ended=true] { background: transparent; border-top: 3px dashed var(--ms-ink-muted); }
   .ex-reader { bottom: 2px; min-width: 4px; border-bottom: 5px double var(--ms-ok); }
@@ -86,22 +88,48 @@ export const styles = `
   .ex-scale span:nth-child(5) { left: 80%; }
   .ex-history { margin-top: 10px; }
   .ex-history strong { color: var(--ms-ok); }
-  .ex-result { border-inline-start: 3px solid var(--ms-accent); padding-inline-start: 10px; margin-block: 13px; }
+  .ex-result {
+    --tone: var(--ms-ink-muted);
+    border-inline-start: 4px solid var(--tone); padding: 8px 12px; margin-block: 12px;
+    background: color-mix(in oklab, var(--tone) 8%, var(--ms-surface));
+  }
+  .ex-result strong { color: var(--tone); }
+  .ex-result[data-outcome=Granted] { --tone: var(--ms-ok); }
+  .ex-result[data-outcome=Expired] { --tone: var(--ms-warn); }
+  .ex-result[data-outcome=Closed] { --tone: var(--ms-error); }
+  .ex-result[data-outcome=Granted] strong::before { content: "✓ " / ""; }
+  .ex-result:is([data-outcome=Closed],[data-outcome=Expired]) { border-inline-start-style: double; }
+  .ex-result:is([data-outcome=Closed],[data-outcome=Expired]) strong::before { content: "⚠︎ " / ""; }
+  .ex-lab .ex-secondary button, .ex-lab .ex-packet[data-held=false] button {
+    font-size: 13px; font-weight: 500; background: transparent;
+  }
+  .ex-lab .ex-secondary button { min-block-size: 34px; }
+  .ex-lab .ex-secondary button:enabled { color: var(--ms-ink-muted); }
   .ex-controls > .ex-row { margin-top: 12px; }
   .ex-controls > [role=status]:not(.ex-result):not(:empty) { margin-top: 10px; color: var(--ms-ok); font-weight: 600; }
-  .ex-presets,.ex-wire,.ex-packet { border-block-start: 1px solid var(--ms-border); }
-  .ex-presets .ex-actions { margin-top: 8px; }
-  .ex-wire .ex-row { justify-content: space-between; margin-bottom: 10px; }
+  .ex-presets,.ex-packet { border-block-start: 1px solid var(--ms-border); }
+  .ex-presets { display: flex; align-items: center; gap: 10px 24px; flex-wrap: wrap; }
+  .ex-presets .ex-actions { flex: 1 1 420px; }
+  .ex-wire { padding-top: 0; }
+  .ex-wire > .ex-actions { margin-bottom: 12px; }
+  .ex-packet button { min-inline-size: 184px; }
   .ex-packet { padding-block: 10px; }
   .ex-packet[data-held=true] strong { color: var(--ms-warn); }
-  .ex-id, .ex-empty, .ex-controls .ex-row span { color: var(--ms-ink-muted); font-size: 13px; }
+  .ex-id, .ex-controls .ex-row span { color: var(--ms-ink-muted); font-size: 13px; }
   .ex-stores { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); margin-top: 10px; border-radius: var(--ms-inner); }
   .ex-stores > div { padding: 12px; display: grid; gap: 6px; align-content: start; }
   .ex-stores > div:nth-child(2) { border-inline-start: 1px solid var(--ms-border); }
   .ex-stores > div:nth-child(2) strong { color: var(--ms-accent); }
+  .ex-stores span span { display: inline-block; }
+  .ex-stores [data-diverged=true] {
+    border-inline-start: 4px double var(--ms-error);
+    background: color-mix(in oklab, var(--ms-error) 9%, var(--ms-well));
+  }
+  .ex-stores [data-diverged=true] b { color: var(--ms-error); }
+  .ex-stores [data-diverged=true] b::before { content: "⚠︎ " / ""; }
   .ex-decision { grid-column: 1/-1; border-top: 1px solid var(--ms-border); }
   @container retention (width < 550px) {
-    .ex-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .ex-actions { display: grid; align-items: stretch; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .ex-actions button:last-child:nth-child(odd) { grid-column: 1/-1; }
     .ex-row { gap: 6px 10px; }
     .ex-alarm { margin: 0; }
@@ -109,23 +137,37 @@ export const styles = `
     .ex-stores > div:nth-child(2) { border-inline-start: 0; border-top: 1px solid var(--ms-border); }
     .ex-scale span:not(:first-child,:last-child) { display: none; }
     .ex-lab button { padding-inline: 6px; }
-    .ex-modes { width: 100%; }
-    .ex-modes button { flex: 1; }
+    .ex-packet button { width: 100%; }
+    .ex-packet { gap: 6px; padding-block: 8px; }
+    .ex-id code { display: block; }
+    .ex-result { gap: 3px; }
+    .ex-result span { width: 100%; font-size: 13px; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .ex-now { transition: left 170ms ease-out; }
     .ex-reader { transition: width 170ms ease-out; }
   }
   @media (forced-colors: active) {
-    .ex-lab { border-color: CanvasText; --ms-accent: CanvasText; --ms-on-accent: Canvas; --ms-ok: CanvasText; --ms-warn: CanvasText; }
-    .ex-lab button:is([aria-pressed=true],[data-command=read]):enabled {
-      forced-color-adjust: none; background: ButtonText; color: ButtonFace; border-color: ButtonText;
+    .ex-lab {
+      --ms-ink: CanvasText; --ms-well: Canvas; --ms-surface: Canvas;
+      --ms-border: CanvasText; --ms-ink-muted: CanvasText; --ms-accent: CanvasText;
+      --ms-ok: CanvasText; --ms-warn: CanvasText; --ms-error: CanvasText;
+      border-color: CanvasText;
     }
-    .ex-lab button { border-color: ButtonText; }
-    .ex-lab button:disabled { border-color: GrayText; color: GrayText; }
-    .ex-lab button[aria-pressed=true], .ex-packet[data-held=true] button { border: 3px double ButtonText; text-decoration: underline; }
+    .ex-lab button { forced-color-adjust: none; background: Canvas; color: CanvasText; border-color: ButtonBorder; }
+    .ex-lab button:disabled {
+      color: GrayText;
+      color: color-mix(in srgb, CanvasText 62%, Canvas);
+      border-color: currentColor; background: Canvas;
+    }
+    .ex-lab button:is([aria-pressed=true],[data-command=read]):enabled, .ex-packet[data-held=true] button {
+      background: CanvasText; color: Canvas; border-color: CanvasText;
+    }
+    .ex-lab button[aria-pressed=true], .ex-packet[data-held=true] button { text-decoration: underline; }
+    .ex-result, .ex-stores [data-diverged=true] { background: Canvas; }
     .ex-life { border-block-start: 5px solid CanvasText; }
-    .ex-now { border-color: CanvasText; }
+    .ex-now::before { forced-color-adjust: none; border-block-start-color: CanvasText; }
+    .ex-now,.ex-tick { border-color: CanvasText; }
     .ex-pin,.ex-reader { border-color: LinkText; }
     .ex-lab button:focus-visible { outline-color: LinkText; }
   }

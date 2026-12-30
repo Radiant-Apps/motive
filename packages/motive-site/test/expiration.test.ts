@@ -1,18 +1,33 @@
 import { readFileSync } from "node:fs"
+import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { bench } from "../src/demos/expiration/bench.js"
+import { codeStore } from "../src/demos/expiration/code-store.js"
 import { expiry } from "../src/lessons/wave2d/expiry.js"
 
-it("publishes one live bench, its verbatim sources and four standalone programs", () => {
+it("places each lab at its teaching section and preserves all six fragment targets", () => {
   const { lesson, examples } = expiry
   expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
   expect(lesson.proseSections.map((section) => section.id)).toEqual(["expiry-boundary", "settlement-order"])
   const blocks = lesson.proseSections.flatMap((section) => section.blocks)
-  expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(1)
+  expect(
+    lesson.proseSections.map(({ id, headingAlias, blocks }) => ({
+      anchors: [
+        id,
+        headingAlias,
+        ...blocks.flatMap((b) => (b._tag === "Subheading" && b.headingAlias ? [b.headingAlias] : [])),
+      ],
+      labs: blocks.flatMap((b) => (b._tag === "Explorable" ? [b.title] : [])),
+    })),
+  ).toEqual([
+    { anchors: ["expiry-boundary", "beat-1", "beat-2", "beat-3"], labs: ["Retention timeline"] },
+    { anchors: ["settlement-order", "beat-4"], labs: ["Settlement wire"] },
+  ])
   for (const name of ["venue.ts", "code-store.ts"]) {
     const text = readFileSync(new URL("../src/demos/expiration/" + name, import.meta.url), "utf8")
     expect(blocks.find((b) => b._tag === "Code" && b.filename === name)).toMatchObject({
       code: text.trimEnd(),
+      foldLabel: expect.any(String),
     })
   }
   expect(examples).toHaveLength(4)
@@ -30,7 +45,7 @@ it("publishes one live bench, its verbatim sources and four standalone programs"
 it("refuses an unpublished code and keeps its first deadline across publication, exit, re-entry and interruption", () => {
   const step = bench()
   expect(step("read")).toMatchObject({
-    admission: 'ResourceUnavailable · reason: "Expired"',
+    readOutcome: "Expired",
     acquired: 0,
     handler: 0,
   })
@@ -38,7 +53,7 @@ it("refuses an unpublished code and keeps its first deadline across publication,
   step("tick")
   expect(step("publish")).toMatchObject({ now: 40, live: { generation: first.generation, deadline: 100 } })
   expect(step("close")).toMatchObject({ open: false, live: { detached: true } })
-  expect(step("read").admission).toContain("Closed")
+  expect(step("read").readOutcome).toContain("Closed")
   expect(step("close")).toMatchObject({ open: true, live: { detached: true, deadline: 100 } })
   expect(step("interrupt").live?.detached).toBe(true)
   const expired = step("expire")
@@ -57,7 +72,7 @@ it.each(["expire", "ack", "finish"])("keeps a single winner when %s happens firs
   step("publish")
   step("tick")
   step("tick")
-  expect(step("read")).toMatchObject({ readers: 1, acquired: 1, handler: 1, admission: "Granted" })
+  expect(step("read")).toMatchObject({ readers: 1, acquired: 1, handler: 1, readOutcome: "Granted" })
   const winner = step(first)
   expect(winner.live).toBeUndefined()
   expect(winner.readers).toBe(first === "finish" ? 0 : 1)
@@ -69,7 +84,7 @@ it.each(["expire", "ack", "finish"])("keeps a single winner when %s happens firs
     first === "expire" ? "Expire" : first === "ack" ? "Acknowledge" : "Consume",
   ])
   expect(after.cell).toEqual({ _tag: "Deleted", order: 3 })
-  expect(step("read").admission).toContain("Expired")
+  expect(step("read").readOutcome).toContain("Expired")
 })
 it("releases an ordinary reader without consuming and cancels an exiting reader", () => {
   const step = bench()
@@ -113,4 +128,35 @@ it("keeps the tombstone and never loads a stale publication", () => {
   expect(tombstone).toEqual({ _tag: "Deleted", order: 2 })
   expect(step("deliver-1")).toMatchObject({ naive: "code-1 (v1)", loads: 0 })
   expect(step("deliver-1").cell).toBe(tombstone)
+})
+
+it("abandons every staged path for the cancelled grant and publishes sibling paths independently", () => {
+  const { hooks, staged } = codeStore()
+  const step = bench()
+  const first = step("publish").packets[0]!.call
+  const second = step("publish").packets[1]!.call
+  for (const op of [first, second]) {
+    Effect.runSync(hooks.prepare({ ...op, material: "code" }))
+    Effect.runSync(hooks.prepare({ ...op, path: ["copy"], material: "copy" }))
+  }
+  expect(first.path).toEqual(["code"])
+  expect(staged.get(first.grant.id)?.size).toBe(2)
+  Effect.runSync(hooks.abandon({ ...first, path: [] }))
+  Effect.runSync(hooks.abandon({ ...first, path: [] }))
+  expect(staged.has(first.grant.id)).toBe(false)
+  expect(staged.get(second.grant.id)?.size).toBe(2)
+  Effect.runSync(hooks.settle(second))
+  expect([...staged.get(second.grant.id)!.values()]).toEqual(["copy"])
+  Effect.runSync(hooks.settle({ ...second, path: ["copy"], order: second.order + 1 }))
+  expect(staged.size).toBe(0)
+})
+
+it("keeps the soft expiry reader alive while a separate wire replays a late publication", () => {
+  const timeline = bench()
+  const wire = bench()
+  expect(timeline("soft")).toMatchObject({ now: 100, readOutcome: "Granted", readers: 1, live: undefined })
+  wire("late-publish")
+  expect(wire("deliver-1").naive).toBe("code-1 (v1)")
+  expect(timeline("finish").release).toBe("Succeeded")
+  expect(timeline("read").readOutcome).toBe("Expired")
 })

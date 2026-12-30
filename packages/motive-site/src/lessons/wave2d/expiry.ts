@@ -1,4 +1,4 @@
-import { expirationLab } from "../../demos/expiration/lab.js"
+import { expirationLab, settlementWire } from "../../demos/expiration/lab.js"
 import { venueSource, storeSource } from "../../demos/expiration/source.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { chart as first } from "./charts/expiry01.js"
@@ -53,12 +53,14 @@ const { lesson } = defineLesson({
   proseSections: [
     {
       id: "expiry-boundary",
+      headingAlias: "beat-1",
       heading: "When can a reader get a code?",
       blocks: [
         {
           _tag: "Paragraph",
           text: 'Try reading `"code-1"` before and after you publish it.',
         },
+        expirationLab,
         {
           _tag: "Code",
           filename: "venue.ts",
@@ -66,7 +68,6 @@ const { lesson } = defineLesson({
           code: venueSource,
           foldLabel: "See the rules",
         },
-        expirationLab,
         {
           _tag: "Paragraph",
           text: 'Without an expiry policy an Activity can ask for a key from outside the state machine, like a draft ID on an HTTP command. Once you add `Resource.expires(Expirations)`, Motive checks the provider’s retention table. Is there a live entry for `"code-1"`?',
@@ -75,31 +76,27 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: 'On that first read, there isn’t. `Venue` enters `Reading`, but `Check.Error` gets a modeled `ResourceUnavailable` with `reason: "Expired"`. You can match it with `Resource.Unavailable(AccessCode)`. Neither the provider’s `acquire` hook nor the Activity handler runs.',
         },
-        {
-          _tag: "Paragraph",
-          text: "The lab runs `Simulator.make(VenueChart, { timers: { Retention: 100 } })`. `Issue` publishes the same key each time. On a grant, the lab runs a small reader hook and lets you finish `Check` yourself. Both stores receive the same settlements. Holding a call delays the write without changing admission.",
-        },
         { _tag: "Subheading", text: "Why the deadline stays at 100 ms" },
         {
           _tag: "Paragraph",
-          text: 'Publish at 0 ms. Motive opens a **generation** for `"code-1"`, records a deadline of `receivedAt + 100` and commits `Publish`. The timer handler gets the canonical key as `input`. It resolves the deadline once, when that generation opens.',
+          text: 'Publishing `"code-1"` at 0 ms opens a **generation** and commits `Publish`. The timer handler gets the canonical key as `input`. With a duration of 100 ms, Motive records a deadline of `receivedAt + 100` when the generation opens.',
         },
         {
           _tag: "Paragraph",
-          text: "Advance 40 ms and republish. Your store gets another `Publish` with fresh material. Look at the deadline, though. It still says **100 ms**. The key was already live, so Motive keeps the generation and its one alarm. A reader arriving at exactly 100 ms gets `Expired` even if the alarm is still waiting to run. The admission check uses `deadline <= now`.",
+          text: "Republishing at 40 ms gives the store fresh material under the same key. The deadline stays at **100 ms** because the generation is still live. A reader arriving at exactly 100 ms gets `Expired` even if the alarm is still waiting to run. Admission checks `deadline <= now`.",
         },
         {
           _tag: "Paragraph",
           text: 'Use a timer family such as `Timer.relative(...).each("Expirations")` or `Timer.absolute(...).each("Expirations")`. A singular timer fails the family check (`ExpiryRequiresTimerFamily`). TypeScript also checks that the timer input type matches the Resource key type (`ExpiryTimerNeedsResourceKey`). Bind `Retention` under `timers` in `VenueChart.toLayer(...)` even if the only rule that needs it is `provide(Codes)`.',
         },
-        { _tag: "Subheading", text: "What survives exit and interruption?" },
+        { _tag: "Subheading", headingAlias: "beat-2", text: "What survives exit and interruption?" },
         {
           _tag: "Paragraph",
-          text: "Choose **Republish and exit**. At 60 ms, leaving `Open` closes the `Codes` provider. Independent waiters get `Closed`. The lab can still probe the closed ledger with a reader claim. Look at the alarm. It now says **Detached**.",
+          text: "In **Republish and exit**, `Venue` leaves `Open` at 60 ms. The `Codes` provider closes. Independent waiters get `Closed`, and the alarm detaches from the state that armed it.",
         },
         {
           _tag: "Paragraph",
-          text: "Re-enter `Open`. The provider reopens, but the alarm stays detached. Now interrupt `Venue` and jump to the deadline. Even with the snapshot marked `Interrupted`, Motive commits `Expire` at 100 ms. On the memory engine, a scoped provider stays alive until that detached expiry settles. Then its finalizers run.",
+          text: "Re-entering `Open` reopens the provider. The alarm stays detached. Even if you interrupt `Venue`, Motive commits `Expire` at 100 ms. On the memory engine, a scoped provider stays alive until that detached expiry settles. Then its finalizers run.",
         },
         {
           _tag: "Paragraph",
@@ -107,9 +104,9 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Reset, publish and advance twice. Start a reader at 80 ms, jump to the deadline and finish the reader. This is **soft expiry**. `Expire` stops new admissions, but the reader already has its handle. It can finish normally, with scoped `release` and a durable `releaseGrant` disposition of `"Succeeded"`. Exiting the state that owns the reader would cancel that local Activity.',
+          text: 'A reader admitted at 80 ms can still finish after the 100 ms deadline. This is **soft expiry**. `Expire` blocks new readers while the current one keeps its handle. If it finishes normally, the provider gets a scoped `release` and a durable `releaseGrant` with disposition `"Succeeded"`. Exiting the state that owns the reader would cancel that local Activity.',
         },
-        { _tag: "Subheading", text: "Acknowledging a scan at gate A" },
+        { _tag: "Subheading", headingAlias: "beat-3", text: "Acknowledging a scan at gate A" },
         {
           _tag: "Paragraph",
           text: 'Suppose a guest arrives at 40 ms. Your app sends `CodeAdmitted.make({ key: "code-1", evidence: { gate: "A" } })`. The rule on `Open` calls `.acknowledge(Codes, ...)`. Motive validates the evidence against `AdmissionReceipt`, removes the entry, cancels the alarm and commits `Acknowledge` with the receipt.',
@@ -129,11 +126,11 @@ const { lesson } = defineLesson({
         { _tag: "Subheading", text: "Which decision closes a generation?" },
         {
           _tag: "Paragraph",
-          text: "Turn on **Consume on success** to add `Resource.consumeOnSuccess`. Publish, get a reader and finish it. Success now commits `Consume` and cancels the alarm. Run it again and acknowledge the scan or reach the deadline before you finish. Whichever of `Consume`, `Acknowledge` and `Expire` commits first removes the entry. The other two have nothing left to settle.",
+          text: "With `Resource.consumeOnSuccess`, a successful read commits `Consume` and cancels the alarm if the entry is still live. Whichever of `Consume`, `Acknowledge` and `Expire` commits first removes the entry. The other two have nothing left to settle.",
         },
         {
           _tag: "Paragraph",
-          text: "Even at 110 ms, `Open` can handle a late scan after expiry without emitting another settlement. Publishing again opens a fresh generation. Choose **Ack vs. old alarm** and inject the old alarm. The kernel compares its generation with the live entry and returns `Stale`, even when probed at the replacement deadline. The new code stays live.",
+          text: "After expiry, `Open` can handle a late scan without emitting another settlement. Publishing again opens a fresh generation. In **Ack vs. old alarm**, the kernel compares the old alarm’s generation with the live entry and returns `Stale` even at the replacement deadline. The new code stays live.",
         },
         {
           _tag: "Paragraph",
@@ -143,6 +140,7 @@ const { lesson } = defineLesson({
     },
     {
       id: "settlement-order",
+      headingAlias: "beat-4",
       heading: "What if the store gets the calls out of order?",
       blocks: [
         {
@@ -151,8 +149,9 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try **Late Expire** in the [timeline](#expiry-boundary). The store saw `Publish` at order 1. At 100 ms the code expired, but order 2 stalled. By 120 ms, another `Publish` at order 3 had already written version 2. Now deliver `Expire #2`.",
+          text: "In **Late Expire**, the store saw `Publish #1`. At 100 ms the code expired, but `Expire #2` stalled. By 120 ms, `Publish #3` had written version 2. Deliver the pending call to both stores.",
         },
+        settlementWire,
         {
           _tag: "Paragraph",
           text: "Why did the first store delete the new code? It had never seen that `commit.id`. The ID catches an exact retry. It tells you nothing about whether another decision has already replaced this one.",
@@ -198,12 +197,11 @@ const { lesson } = defineLesson({
           filename: "code-store.ts",
           language: "ts",
           code: storeSource,
-          expand: true,
-          caption: "The ordered store in the lab. The map keeps the watermark even when the value is gone.",
+          foldLabel: "See the ordered store",
         },
         {
           _tag: "Paragraph",
-          text: "There are two separate cleanups here. Keep the `Deleted` cell or an old publication can bring the code back. Reclaim the staged material even when a stale `Publish` skips the callback. Delete only the preparation identified by `(grant.id, path)`. Another output on the same grant can still need its copy.",
+          text: "Keep the `Deleted` cell so a late publication can’t bring the code back. Even when `Publish` skips the load, reclaim the staged material for that `(grant.id, path)` only. Other outputs on the grant may still need their copies. If preparation fails or the attempt is cancelled before commit, `abandon` receives an empty path and clears every preparation for that grant.",
         },
         { _tag: "Subheading", text: "Which writes need a watermark?" },
         {
