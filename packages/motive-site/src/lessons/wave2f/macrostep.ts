@@ -11,7 +11,7 @@ const { lesson } = defineLesson({
   title: "Macrosteps and Microsteps",
   examplePrefix: "macrostep",
   pageLayout: "reference",
-  deck: "The mental model is straightforward. Motive treats the entire chain of reactions to one external event as a single **macrostep**. Each individual hop inside that chain is a **microstep**.",
+  deck: "Motive treats the entire chain of reactions to one external event as a single **macrostep**. Each individual hop inside that chain is a **microstep**.",
   summary:
     "Trace three microsteps inside one Drain macrostep, then trigger the 256-microstep loop guard with an eventless cycle.",
   keywords: ["drain", "internal queue", "stabilization", "FIFO", "commit wall", "redelivery"],
@@ -27,21 +27,12 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-1",
-          text: "Now send `Drain` and watch two things side by side: the **published head** (what every subscriber sees) and the **internal queue** inside the fold.",
+          text: "Send `Drain` and compare the **published head** at the top with the **internal queue** inside the fold below.",
         },
         bench,
         {
-          _tag: "Code",
-          code: sources.drain,
-          filename: "macrostep.ts",
-          language: "ts",
-          expand: false,
-          foldLabel: "drain.ts",
-          caption: "[Open in Playground](/playground?example=macrostep-01)",
-        },
-        {
           _tag: "Paragraph",
-          text: "Take the `Pipeline` state machine (`macrostep-01`). It starts at rest in `Ready #1`:",
+          text: "Take the `Pipeline` state machine. It starts at rest in `Ready #1`.",
         },
         {
           _tag: "List",
@@ -50,6 +41,14 @@ const { lesson } = defineLesson({
             { detail: "`FirstHop` has an eventless rule: `always(SecondHop)`." },
             { detail: "`SecondHop` handles `Finish` and moves to `Settled`." },
           ],
+        },
+        {
+          _tag: "Code",
+          code: sources.drain,
+          filename: "drain.ts",
+          language: "ts",
+          expand: false,
+          caption: "[Open in Playground](/playground?example=macrostep-01)",
         },
         {
           _tag: "Paragraph",
@@ -69,7 +68,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Now the fold enters its `drain()` loop. Here is the ordering rule that surprises people when they guess instead of checking: **the kernel does not pop `Finish` yet.** On every pass of `drain()`, Motive checks its lanes in strict priority order:",
+          text: "The fold enters `drain()` with `Finish` at the front of the queue. **Why does `Finish` wait?** On every pass, Motive checks three kinds of work in order.",
         },
         {
           _tag: "List",
@@ -97,7 +96,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Now `SecondHop` has no `always` rule and there are no `.each` families to reconcile. The kernel pops `Finish` from the front of the queue. `SecondHop` handles `on(Finish, Settled)`, exits `SecondHop`, and enters `Settled`.",
+          text: "`SecondHop` has no `always` rule and there are no `.each` families to reconcile. The kernel pops `Finish` from the front of the queue. `SecondHop` handles `on(Finish, Settled)`, exits `SecondHop`, and enters `Settled`.",
         },
         {
           _tag: "Paragraph",
@@ -105,7 +104,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Think about what happens if you remove `always(SecondHop)` from `FirstHop`. After Round 1 enters `FirstHop` with `[Finish]` in the queue, Round 2 pops `Finish` while `FirstHop` is still active. `FirstHop` has no listener for `Finish`. Does that refuse or roll back the macrostep? No. An unmatched `.raise(...)` is silently skipped while the queue drains, preserving Round 1, so the state machine commits at `FirstHop #2`. That is a deliberate difference from an unmatched external event, which refuses the whole step and leaves `seq` unchanged.",
+          text: "Turn off `always(SecondHop)` on the bench. After the first microstep, the fold pops `Finish` while `FirstHop` is still active. No rule matches, so the fold skips the raise without counting another microstep and commits at `FirstHop #2`. An unmatched external event would instead be refused, leaving `seq` unchanged.",
         },
 
         { _tag: "Subheading", text: "How completions share the exact same internal queue" },
@@ -146,7 +145,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Motive caps every macrostep at `microstepLimit = 256` in `Kernel.ts`. Take the broken loop version of `Pipeline` (`macrostep-02`), where `SecondHop` points back to `FirstHop` with `always(FirstHop)`. Send `Drain`:",
+          text: "Motive limits each macrostep to 256 counted microsteps. In the looping version of `Pipeline`, `SecondHop` points back to `FirstHop` with `always(FirstHop)`. Send `Drain` to start the cycle.",
         },
         {
           _tag: "List",
@@ -164,16 +163,15 @@ const { lesson } = defineLesson({
         {
           _tag: "Code",
           code: sources.loop,
-          filename: "macrostep.ts",
+          filename: "loop.ts",
           language: "ts",
           expand: false,
-          foldLabel: "loop.ts",
           caption: "[Open in Playground](/playground?example=macrostep-02)",
         },
         jump,
         {
           _tag: "Paragraph",
-          text: "If you ever inspect a borderline trace near `256`, the verified `0.1.2` / `0.1.3` behavior in `Kernel.ts` and `Workset.ts` explains why trace length (`microsteps` / `trace.length`) and the limit counter are not always identical:",
+          text: "The trace records each microstep, including some that do not count toward the limit. To tell how close a run came to 256, check which rows the counter includes.",
         },
         {
           _tag: "List",
@@ -181,7 +179,7 @@ const { lesson } = defineLesson({
             {
               lead: "Initial boot counts as microstep 1.",
               detail:
-                "`Kernel.boot` charges the counter when entering initial states. A state machine that boots into an `always` countdown can take `255` follow-up `always` microsteps (`256` total decisions) and succeed, while a `256`th follow-up hits decision `257` and aborts birth with `MicrostepLimitExceeded`.",
+                "`Kernel.boot` charges the counter when entering initial states. A state machine that boots into an `always` countdown can take `255` follow-up `always` microsteps (`256` total decisions) and succeed, while a 256th follow-up hits decision `257` and aborts birth with `MicrostepLimitExceeded`.",
             },
             {
               lead: "Terminal root cleanup is uncharged.",
@@ -189,9 +187,9 @@ const { lesson } = defineLesson({
                 'When the root settles into `Done` or `Error`, `finish()` runs terminal exits and appends a `"terminal"` row to the trace without charging the `256` counter. A macrostep that settles cleanly on microstep `256` records `257` trace rows and still succeeds.',
             },
             {
-              lead: "Open `.each` family `MemberAdded` and `MemberRemoved` handlers are exempt unless they mutate membership.",
+              lead: "Membership notifications can add uncounted rows.",
               detail:
-                "An open `.each` family can hold up to `4,096` keyed members (`maximumDynamicOccurrencesPerInstance`). If observing each `MemberAdded` event charged the `256` counter, mounting `300` members at startup would blow up immediately. In `Kernel.ts` and `Workset.ts`, `MemberAdded` and `MemberRemoved` signals carry `member: true`, so handling them advances `this.index` (the trace index) without charging `this.counted` (the `256` cap). The moment a `MemberAdded` handler adds or removes another member, triggers a `reconcile` pass that changes membership, or re-enters its state, `this.counted` is charged normally. Observing `4,096` member additions succeeds, while a `MemberAdded` loop that keeps appending new keys still aborts with `MicrostepLimitExceeded`.",
+                "Handling `MemberAdded` or `MemberRemoved` adds a trace row. It only counts toward the limit if the handler itself adds or removes members. A later `reconcile` pass that changes membership counts separately. This lets a state machine observe 300 new members at startup while still bounding a loop that keeps adding keys. The separate limit on keyed occurrences defaults to 4,096 across the entire instance. You can configure it with `maximumDynamicOccurrencesPerInstance`.",
             },
           ],
         },
@@ -207,7 +205,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "This is the boundary that matters most once you put a state machine in front of real I/O. Compare a failure **inside the fold** against a failure **after the commit wall**.",
+          text: "The Commit Wall adds `.emit(PipelineSettled)` to the transition into `Settled`. In the abort scenario, an eventless cycle starts there while the emit is still staged. In the emit failure scenario, the webhook fails after commit. Select **Retry delivery** to advance the demo clock to the next scheduled attempt.",
         },
         wall,
 
@@ -239,26 +237,34 @@ const { lesson } = defineLesson({
               "Redrive outbound delivery",
             ],
             [
-              "Post-commit Activity failure",
-              "`Settled #2`",
-              "`#2`, then `#3`",
+              "Activity failure after commit",
+              "`Settled #2` at commit",
+              "`#2`, then a new frame if handled",
               "Activity armed",
               "`Handled`",
-              "`Activity.Error` or `Activity.Defect`",
+              "Handle `Activity.Error` or `Activity.Defect`",
             ],
             [
-              "Post-commit export or codec failure",
+              "Timeline export failure",
               "`Settled #2`",
               "`#2 Settled`",
               "Plan committed",
-              "`StepDefect` (Export) or reply decoding failure",
-              "Fix the codec and retry a keyed command",
+              "`StepDefect` (Export) on read",
+              "Fix the codec and retry the read",
+            ],
+            [
+              "Lost reply to a keyed command",
+              "`Settled #2`",
+              "`#2 Settled`",
+              "Plan committed",
+              "No usable reply",
+              "Replay the same command while its receipt is valid",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "When `MicrostepLimitExceeded` fires (or a guard throws, returns a non-boolean, or an `.update()` targets a departing state), the fold has never committed anything. Motive throws away the scratchpad.",
+          text: "The fold discards all staged work if it hits `MicrostepLimitExceeded`, a guard throws or returns a non-boolean, or a transition action calls `.update()` on a departing state. An exit action can still update its own departing state.",
         },
         {
           _tag: "List",
@@ -278,38 +284,41 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Now suppose the drain succeeds and transitions to `Settled #2`, with `.emit(PipelineSettled)` attached to the transition. Once `drain()` reaches rest, the engine crosses the commit wall: it installs `Settled #2` as the new head, records the receipt and timeline row, notifies `changes` and `observe` subscribers, and only then enacts the committed `plan`.",
+          text: "When the drain succeeds, the engine installs `Settled #2`, records the timeline entry and queues the subscriber frame. It launches outbound delivery independently. Both versions of `Pipeline` use an unkeyed `Drain`, so neither stores a replayable command receipt.",
         },
         {
           _tag: "Paragraph",
-          text: "Now suppose the `PipelineSettled` emit handler calls a webhook that returns HTTP `503`.",
+          text: "Suppose the `PipelineSettled` webhook returns HTTP `503`.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "Does `Settled #2` roll back to `Ready #1`? No.",
-              detail: "The macrostep already landed.",
-            },
-            { detail: "`client.send.Drain()` has already returned `Handled`." },
-            { detail: "Subscribers have already received `Settled #2`." },
-            {
+              lead: "The committed head stays at `Settled #2`.",
               detail:
-                "Recovery happens on the delivery side, not by unwinding state. In `StatechartEngine.layerMemory`, the recovery runner retries outbound duties according to the state machine's `redelivery` policy using the same `idempotencyKey` (and logs exhaustion if retries run out); on durable engines, the outbox row persists in storage so operators can inspect `outboxPending` and trigger `redriveOutbox`.",
+                "The outcome of `client.send.Drain()` is `Handled`. The webhook can fail before the caller receives the reply or subscribers consume the frame.",
             },
             {
               detail:
-                "If the state machine itself needs to react to whether the external call succeeded or failed, model the call as an **Activity** rather than `.emit()`. Even then, commit `#2` stays landed with the Activity armed, and the external failure arrives later as a separate macrostep (`#3`) on `Activity.Error` or `Activity.Defect`.",
+                "Retry the delivery without sending `Drain` again. In `StatechartEngine.layerMemory`, the recovery runner follows the `redelivery` policy, reuses the same `idempotencyKey` and logs exhaustion if retries run out. On durable engines, operators can inspect `outboxPending` and trigger `redriveOutbox`.",
             },
             {
               detail:
-                'The same wall applies to post-commit serialization or codec errors (`StepDefect { phase: "Export" }` or a reply decoding failure after commit): `#2` has already landed, so fixing the codec and retrying a keyed command recovers the committed receipt without re-running the transition.',
+                "Use an **Activity** when the state machine needs to react to the result. Retries can delay the outcome. If the state machine handles `Activity.Error` or `Activity.Defect` and no other commit intervenes, that reaction publishes `#3`. An unhandled defect parks the root instance before it publishes a new frame.",
+            },
+            {
+              detail:
+                'A timeline read can fail with `StepDefect { phase: "Export" }` after commit. Fix the codec and retry the read. The original send already succeeded.',
+            },
+            {
+              detail:
+                "Only successful keyed commands retain receipts. If a reply gets lost or cannot be decoded, replaying the same command with the same key and content returns its existing, unexpired receipt without running the transition again. Neither unkeyed `Drain` example has that guarantee.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "The practical design rule follows directly: keep pure state routing inside microsteps so multi-hop decisions are atomic and rollbackable, and put I/O behind `.emit()` or Activities so you never confuse a rollbackable decision bug with an external delivery failure.",
+          text: "Keep routing inside the fold. Put I/O behind `.emit()` for outbound notifications or an Activity for work whose outcome the state machine needs to handle.",
         },
       ],
     },
@@ -348,7 +357,7 @@ const examples: PlaygroundExample[] = [
     sourceCode: sources.drain,
     summary: "Send Drain and watch FirstHop and SecondHop give way to Settled in one commit.",
     lessonId: lesson.id,
-    filename: "macrostep.ts",
+    filename: "drain.ts",
     mode: "browser",
   },
   {
@@ -359,7 +368,7 @@ const examples: PlaygroundExample[] = [
     sourceCode: sources.loop,
     summary: lesson.summary,
     lessonId: lesson.id,
-    filename: "macrostep.ts",
+    filename: "loop.ts",
     mode: "browser",
   },
 ]

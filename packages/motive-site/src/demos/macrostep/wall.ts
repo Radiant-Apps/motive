@@ -1,6 +1,6 @@
 import { Statechart, StatechartEngine, type Frame } from "@radiantops/motive"
 import { Deferred, Effect, Layer, Logger, Result, Stream } from "effect"
-import { PipelineChart } from "../../lessons/wave2f/charts/loop.js"
+import * as TestClock from "effect/testing/TestClock"
 import { head } from "./bench.js"
 import { delivery } from "./delivery.js"
 
@@ -19,39 +19,30 @@ export interface Reading {
   readonly fault?: string
 }
 
+const clock = TestClock.layer({ warningDelay: Infinity })
+
 // One engine, subscriber and outbound retry per run. The stream owns this
 // scope, so leaving the lesson or switching modes interrupts pending delivery.
-export function runWall(mode: Mode, show: (reading: Reading) => void, delay = 850) {
+export function runWall(mode: Mode, show: (reading: Reading) => void, retry: Effect.Effect<void>) {
   return Effect.gen(function* () {
     const attempts: Attempt[] = []
     const frames: string[] = []
-    const landed = yield* Deferred.make<void>()
-    const delivered = yield* Deferred.make<void>()
-    if (mode === modes[0]) yield* PipelineChart.register()
-    else
-      yield* delivery.register(
-        {
-          emits: {
-            PipelineSettled: ({ idempotencyKey, redelivery }) =>
-              Effect.gen(function* () {
-                // Simulate only the webhook. Let the client and observer record the
-                // commit before the first response arrives, regardless of scheduling.
-                yield* Deferred.await(landed)
-                const status = mode === modes[1] && !attempts.length ? 503 : 200
-                attempts.push({ key: idempotencyKey, redelivery, status })
-                if (status === 503) {
-                  publish()
-                  return yield* Effect.die(new Error("HTTP 503"))
-                }
-                yield* Deferred.succeed(delivered, undefined)
-              }),
-          },
+    const delay = 200
+    yield* delivery.register(
+      {
+        emits: {
+          PipelineSettled: ({ idempotencyKey, redelivery }) =>
+            Effect.suspend(() => {
+              const status = mode === modes[1] && !attempts.length ? 503 : 200
+              attempts.push({ key: idempotencyKey, redelivery, status })
+              return status === 503 ? Effect.die(new Error("HTTP 503")) : Effect.void
+            }),
         },
-        { redelivery: { maxAttempts: 2, schedule: () => delay } },
-      )
-    const id = Statechart.id("drain")
-    const client = mode === modes[0] ? (yield* PipelineChart.client)(id) : (yield* delivery.client)(id)
-    yield* client.start()
+      },
+      { redelivery: { maxAttempts: 2, schedule: () => delay } },
+    )
+    const client = (yield* delivery.client)(Statechart.id("drain"))
+    yield* client.start(mode === modes[0])
     const current = yield* Deferred.make<void>()
     const next = yield* Deferred.make<void>()
     const changes: Stream.Stream<Frame, unknown> = client.changes
@@ -64,12 +55,13 @@ export function runWall(mode: Mode, show: (reading: Reading) => void, delay = 85
     )
     yield* Deferred.await(current)
     const sent = yield* Effect.result(client.send.Drain())
-    const published = head(yield* client.snapshot)
+    // Collect the independently scheduled observations before drawing the panel.
+    yield* TestClock.adjust(0)
     if (Result.isFailure(sent)) {
       const error = sent.failure
       if (error._tag !== "StepDefect") return yield* error
       show({
-        published,
+        published: head(yield* client.snapshot),
         frames,
         attempts,
         caller: error._tag + ' { phase: "' + error.phase + '", law: "' + error.law + '" }',
@@ -80,17 +72,19 @@ export function runWall(mode: Mode, show: (reading: Reading) => void, delay = 85
     const ack = sent.success
     if (ack.outcome !== "Handled") return yield* Effect.die(new Error(ack.outcome))
     const caller = ack.outcome + " (#" + ack.position.seq + ")"
-    function publish() {
+    function publish(published: string) {
       show({ published, frames: [...frames], attempts: [...attempts], caller })
     }
     yield* Deferred.await(next)
-    yield* Deferred.succeed(landed, undefined)
-    yield* Deferred.await(delivered)
-    publish()
+    publish(head(yield* client.snapshot))
+    if (attempts[0]?.status === 503) {
+      yield* retry
+      yield* TestClock.adjust(delay)
+      publish(head(yield* client.snapshot))
+    }
   }).pipe(
-    Effect.timeout("6 seconds"),
     Effect.scoped,
-    Effect.provide(Layer.fresh(StatechartEngine.layerMemory)),
+    Effect.provide(Layer.fresh(StatechartEngine.layerMemory.pipe(Layer.provideMerge(clock)))),
     Effect.provideService(Logger.CurrentLoggers, new Set()),
   )
 }

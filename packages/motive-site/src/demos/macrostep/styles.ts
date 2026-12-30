@@ -57,8 +57,8 @@ export const styles = `@layer site-components {
   .dp-lab button:disabled { background:var(--ms-well); color:var(--ms-ink-muted); border-style:dashed; opacity:1; cursor:default }
   .dp-lab button:enabled:is(:hover,:focus-visible),.dp-jump:hover { border-color:var(--ms-accent); color:var(--ms-accent); background:var(--ms-accent-subtle) }
   .dp-lab button:focus-visible,.dp-jump:focus-visible { outline:2px solid var(--ms-accent); outline-offset:3px }
-  .dp-lab button[data-command=send]:enabled { background:var(--ms-accent); color:var(--ms-on-accent); border-color:var(--ms-accent) }
-  .dp-lab button[data-command=send]:hover { text-decoration:underline; text-underline-offset:3px }
+  .dp-lab button:is([data-command=send],[data-command=retry]):enabled { background:var(--ms-accent); color:var(--ms-on-accent); border-color:var(--ms-accent) }
+  .dp-lab button:is([data-command=send],[data-command=retry]):hover { text-decoration:underline; text-underline-offset:3px }
   .dp-settings { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:12px; padding:0 var(--pad) 14px }
   .dp-settings > div { padding:0 }
   .dp-choices { padding-block-start:0 }
@@ -83,6 +83,9 @@ export const styles = `@layer site-components {
   .dp-frames .dp-zero { margin-inline-start:auto; border-inline-start:1px solid var(--ms-ink-muted); padding-inline-start:10px }
   .dp-stops { display:flex; padding-inline:var(--pad); gap:6px; flex-wrap:wrap }
   .dp-stops button { flex:1 1 96px; padding:8px 4px; display:grid; align-content:start; gap:3px; font-size:13px }
+  @container drain (width >= 740px) {
+    .dp-stops:has(> :nth-child(6)) { display:grid; grid-template-columns:1fr 1.4fr 1.4fr 1.55fr 1fr 1fr }
+  }
   .dp-stops button[aria-pressed=true] { border-block-end-width:3px; padding-block-end:6px }
   .dp-stops small { font:500 12px/1.45 var(--ms-mono) }
   .dp-details { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr) }
@@ -103,6 +106,9 @@ export const styles = `@layer site-components {
   .dp-wall strong { font-size:16px }
   .dp-wall code { font-size:13px }
   .dp-wall > div[data-failed=true] { border-block-start:3px solid var(--ms-error) }
+  .dp-wall > div[data-inactive=true] { background:var(--ms-well); color:var(--ms-ink-muted) }
+  .dp-wall [data-inactive=true] b { font-weight:400 }
+  .dp-recovery button { margin-inline-start:auto }
   .dp-divider { display:flex; align-items:center; gap:8px; writing-mode:vertical-rl }
   .dp-divider::before,.dp-divider::after { content:""; flex:1; border-inline-start:2px solid var(--ms-ink-muted); width:2px; background:var(--ms-ink-muted) }
   .dp-recovery { border-block-start:1px solid var(--ms-hairline) }
@@ -113,11 +119,12 @@ export const styles = `@layer site-components {
     .dp-details { padding-block-start:6px }
     .dp-details > div { padding-block:9px; display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px }
     .dp-details > div + div { border-inline-start:0; padding-inline-start:0; border-block-start:1px solid var(--ms-hairline) }
-    .dp-priority { display:flex; gap:5px 10px; flex-wrap:wrap }
+    .dp-priority { margin-inline-start:auto }
     .dp-priority b { font-size:12px }
     .dp-divider { writing-mode:horizontal-tb }
     .dp-divider::before,.dp-divider::after { height:2px }
     .dp-stops { margin-block-end:8px }
+    .dp-stops:has(> :nth-child(4):last-child) { display:grid; grid-template-columns:repeat(2,1fr); grid-auto-rows:1fr }
     .dp-stops button { flex-basis:28% }
     .dp-stops button :is(b,small) { font-size:12px }
     .dp-lab button { padding-inline:8px }
@@ -139,7 +146,6 @@ export const styles = `@layer site-components {
     .dp-details > div { padding-block:6px }
     .dp-details { padding-block:4px }
     .dp-priority b { gap:4px }
-    .dp-priority b[data-active=false] > span { display:none }
     .dp-queue { gap:3px }
     .dp-queue b { font-size:12px; padding:3px 6px }
     .dp-choices { gap:6px }
@@ -149,7 +155,7 @@ export const styles = `@layer site-components {
     .dp-frames b { font-size:13px }
     .dp-lab .dp-stops button { flex-basis:29% }
     .dp-lab .dp-stops:has(> :nth-child(6)) button { flex-basis:43% }
-    .dp-details > div > span { flex-basis:100% }
+    .dp-details > div:not(:has(.dp-priority)) > span { flex-basis:100% }
   }
   @container drain (width < 330px) {
     .dp-rule code { font-size:12px }

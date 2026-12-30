@@ -1,4 +1,4 @@
-import { Cause, Effect, Queue, Schema, Stream } from "effect"
+import { Cause, Deferred, Effect, Queue, Schema, Stream } from "effect"
 import { Command, Component } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { Explorable } from "../../contracts.js"
@@ -173,6 +173,7 @@ const Bench = Html.component({
                           abort.limit +
                           " · trigger: " +
                           JSON.stringify(abort.trigger) +
+                          (abort.trigger === "" ? " (eventless)" : "") +
                           " · committed: false",
                       ),
                       h.span("Motive throws away the scratchpad."),
@@ -253,12 +254,13 @@ export const jump: Explorable = {
         control?.closest("section")?.scrollIntoView({ block: "start" })
         return undefined
       })
-      .children("Eventless cycle ↑"),
+      .children("Load Eventless cycle in Drain Bench ↑"),
 }
 
 class Session extends Schema.Class<Session, { readonly brand: unique symbol }>("CommitWallSession")({
   mode: Schema.Literals(modes),
 }) {
+  readonly retry = Deferred.makeUnsafe<void>()
   reading?: Reading
   error?: string
 }
@@ -272,10 +274,14 @@ const live = Run.toLayer(({ session, send }) =>
   !send
     ? Stream.empty
     : Stream.callback<string>((queue) =>
-        runWall(session.mode, (reading) => {
-          session.reading = reading
-          Queue.offerUnsafe(queue, "update")
-        }).pipe(
+        runWall(
+          session.mode,
+          (reading) => {
+            session.reading = reading
+            Queue.offerUnsafe(queue, "update")
+          },
+          Deferred.await(session.retry),
+        ).pipe(
           Effect.catchCause((cause) =>
             Effect.sync(() => {
               if (!Cause.hasInterruptsOnly(cause)) {
@@ -300,20 +306,24 @@ const Wall = Component.provide(
     init: () => ({ session: new Session({ mode: modes[0] }), busy: false, revision: 0 }),
     update($, action) {
       if (action === "update") return { ...$.model, busy: false, revision: $.model.revision + 1 }
+      if (action === "retry") {
+        Deferred.doneUnsafe($.model.session.retry, Effect.void)
+        return { ...$.model, busy: true }
+      }
       const session = new Session({ mode: modes.find((m) => m === action) ?? $.model.session.mode })
       const send = action === "send"
       return $.set({ session, busy: send, revision: 0 }).run(Run.make({ session, send }))
     },
     view(h, { session: { mode, reading, error }, busy }) {
       const attempts = reading?.attempts ?? []
-      const failed = attempts.some((a) => a.status === 503)
+      const failed = attempts.at(-1)?.status === 503
       const fault = reading?.fault
       const retry = attempts[1]
       return h.section
         .class("dp-lab")
         .attrs({ "data-explorable": "commit-wall", "aria-label": wallTitle })
         .children(
-          bar(h, wallTitle, !busy),
+          bar(h, wallTitle, !busy && !failed),
           choices(h, modes, mode),
           error
             ? h.div.attr("role", "alert").children(error)
@@ -337,11 +347,11 @@ const Wall = Component.provide(
                       ),
                     ),
                   h.div.class("dp-divider").children(h.span("Commit wall")),
-                  h.div.attr("data-failed", String(failed)).children(
-                    h.strong("Enactment (already landed)"),
-                    h.b("PipelineSettled"),
+                  h.div.attrs({ "data-failed": String(failed), "data-inactive": String(!!fault) }).children(
+                    h.strong("Enactment"),
+                    h.b(fault ? "No plan enacted" : "PipelineSettled"),
                     h.span("Emit handler attempts"),
-                    !attempts.length && h.code(fault ? "0 (never crossed commit wall)" : "0"),
+                    !attempts.length && h.code(fault ? "0 · PipelineSettled not emitted" : "0"),
                     attempts.map((a, i) =>
                       h.code
                         .attr("data-failed", String(a.status === 503))
@@ -355,22 +365,23 @@ const Wall = Component.provide(
                             (a.status === 503 ? "HTTP 503" : "delivered"),
                         ),
                     ),
-                    retry &&
-                      h.small(
-                        retry.key === attempts[0]!.key ? "Same idempotencyKey" : "Different idempotencyKey",
-                      ),
                   ),
                 ),
                 reading &&
                   h.div
                     .class("dp-recovery")
                     .children(
-                      h.strong("Recovery path"),
+                      h.strong(fault ? "Recovery path" : failed ? "Delivery pending" : "Outcome"),
                       fault
                         ? "Fix the cycle and resend"
                         : failed
-                          ? "Head #2 stands; redrive outbound delivery"
-                          : "Healthy commit",
+                          ? "Settled #2 stands"
+                          : retry
+                            ? "Delivered on attempt 2 with " +
+                              (retry.key === attempts[0]!.key ? "the same" : "a different") +
+                              " idempotencyKey"
+                            : "No recovery needed",
+                      failed && button(h, "retry", "Retry delivery", !busy),
                     ),
               ),
         )
@@ -381,6 +392,6 @@ const Wall = Component.provide(
 export const wall: Explorable = {
   _tag: "Explorable",
   title: wallTitle,
-  outcome: "Recovery happens on the delivery side, not by unwinding state.",
+  outcome: "Retry the failed emit while the published head stays at Settled #2.",
   render: (h, key) => Wall(h, { key, props: {} }),
 }

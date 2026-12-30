@@ -328,7 +328,7 @@ it("projects the private queue from Pipeline winners, including a skipped raise 
 it("subscribes before sending and reclaims a failed emit without a second commit", async () => {
   const run = async (mode: (typeof modes)[number]) => {
     const readings: Reading[] = []
-    await Effect.runPromise(runWall(mode, (r) => readings.push(r), 1))
+    await Effect.runPromise(runWall(mode, (r) => readings.push(r), Effect.void))
     return readings
   }
   expect(await run(modes[0])).toMatchObject([
@@ -519,7 +519,7 @@ it.each([
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const name = lesson.id === "understand/macrostep" ? block.foldLabel! : block.filename!
+          const name = block.filename!
           expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+(?:\.test)?\.ts$/u)
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)

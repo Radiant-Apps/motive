@@ -40,16 +40,16 @@ function session(code: string) {
 
 describe("Playground instructions", () => {
   it("keeps both Pipeline programs runnable without lesson steps", () => {
-    for (const [id, lessonAnchor] of [
-      ["macrostep-01", "beat-1"],
-      ["macrostep-02", "beat-2"],
+    for (const [id, lessonAnchor, filename] of [
+      ["macrostep-01", "beat-1", "drain.ts"],
+      ["macrostep-02", "beat-2", "loop.ts"],
     ] as const) {
       const item = catalog.getPlaygroundExample(id)!
       expect(item).toMatchObject({
         lessonAnchor,
         lessonId: "understand/macrostep",
         mode: "browser",
-        filename: "macrostep.ts",
+        filename,
       })
       expect(item.beatId).toBeUndefined()
       expect(item.summary).toContain("Drain")

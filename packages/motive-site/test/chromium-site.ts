@@ -8191,34 +8191,47 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await waitFor(bench, "Abort at 257")
         assert.match(
           await read(ui, bench + " .dp-abort"),
-          /MicrostepLimitExceeded.*limit: 256.*trigger: "".*committed: false/su,
+          /MicrostepLimitExceeded.*limit: 256.*trigger: "" \(eventless\).*committed: false/su,
         )
         assert.doesNotMatch(await read(ui, bench + " .dp-head"), /#2/u)
         await capture(bench, "abort")
         await click(wall, "send")
         await waitFor(wall, "MicrostepLimitExceeded")
+        assert.match(await read(ui, wall), /No plan enacted.*0 · PipelineSettled not emitted/su)
         await capture(wall, "rollback")
         await click(wall, "Post-commit emit failure")
         await click(wall, "send")
         await waitFor(wall, "HTTP 503")
         assert.match(await read(ui, wall), /Settled #2.*Ready #1.*Settled #2.*Handled.*HTTP 503/su)
         await capture(wall, "emit-failure")
-        await waitFor(wall, "Same idempotencyKey")
+        assert.equal(await ui.evaluate(get(wall + ' [data-command="send"]') + ".disabled"), true)
+        assert.doesNotMatch(await read(ui, wall), /Attempt 2/u)
+        await click(wall, "retry")
+        await waitFor(wall, "Delivered on attempt 2 with the same idempotencyKey")
+        assert.equal(await ui.evaluate(all(wall + ' .dp-wall > [data-failed="true"]') + ".length"), 0)
         assert.match(await read(ui, wall), /Settled #2.*Handled.*503.*reclaimed.*delivered/su)
         await capture(wall, "retry")
         await click(wall, "reset")
         assert.doesNotMatch(await read(ui, wall), /#2/u)
+        // Reset must also close a run that is waiting for the reader to retry.
+        await click(wall, "send")
+        await waitFor(wall, "HTTP 503")
+        await click(wall, "reset")
+        assert.equal(await ui.evaluate(all(wall + ' [data-command="retry"]') + ".length"), 0)
         await click(wall, "Healthy commit")
         await click(wall, "send")
         await waitFor(wall, "delivered")
         assert.doesNotMatch(await read(ui, wall), /503|reclaimed/u)
+        assert.match(await read(ui, wall), /No recovery needed/u)
         await capture(wall, "healthy")
-        for (const [section, id] of [
-          ["drain-order", "macrostep-01"],
-          ["limit", "macrostep-02"],
+        for (const [section, id, filename] of [
+          ["drain-order", "macrostep-01", "drain.ts"],
+          ["limit", "macrostep-02", "loop.ts"],
         ] as const) {
           const fold = "#" + section + " .ms-source-fold"
+          assert.equal(await read(ui, fold + " summary code"), filename)
           await ui.click(fold + " summary")
+          assert((await read(ui, fold + " .ms-code-head")).includes(filename))
           assert.equal(
             await ui.evaluate(get(fold + " a") + ".getAttribute('href')"),
             "/playground?example=" + id,
@@ -8227,20 +8240,18 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         // The old beat links now target paragraphs. Check the Playground's
         // return address and that the fixed header clears the first line.
-        if (mode === "light") {
-          for (const index of [1, 2]) {
-            const id = "macrostep-0" + index
-            const anchor = "#beat-" + index
-            const path = "/docs/understand/macrostep" + anchor
-            await chrome.navigate("/playground?example=" + id)
-            await ui.wait(get('[data-playground="' + id + '"] a[href="' + path + '"]') + " !== null")
-            await chrome.navigate(path)
-            await ui.evaluate("document.fonts.ready.then(()=>true)")
-            await ui.frames()
-            const { top } = await ui.rect(anchor)
-            assert(top >= (await ui.rect(".ms-header")).bottom && top < height / 3, path + " at " + top)
-            await ui.capture(name + "-return-" + id, width, height)
-          }
+        for (const index of [1, 2]) {
+          const id = "macrostep-0" + index
+          const anchor = "#beat-" + index
+          const path = "/docs/understand/macrostep" + anchor
+          await chrome.navigate("/playground?example=" + id)
+          await ui.wait(get('[data-playground="' + id + '"] a[href="' + path + '"]') + " !== null")
+          await chrome.navigate(path)
+          await ui.evaluate("document.fonts.ready.then(()=>true)")
+          await ui.frames()
+          const { top } = await ui.rect(anchor)
+          assert(top >= (await ui.rect(".ms-header")).bottom && top < height / 3, path + " at " + top)
+          await ui.capture(name + "-return-" + id, width, height)
         }
       }
     }
