@@ -9489,6 +9489,161 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     await ui.wait(get(race + " .ht-table") + '.textContent.includes("19:05:00Z")')
     return { frames }
   },
+  async exit({ ui, chrome }) {
+    const trace = "[data-explorable=exit-trace]"
+    const check = "[data-explorable=exit-check]"
+    const samples = []
+    const anchors = ["beat-1", "beat-2", "leaving-owner"]
+    const click = (panel: string, id: string) => ui.click(panel + ' [data-command="' + id + '"]')
+    const values = (panel: string) => ui.evaluate(all(panel + " dd") + ".map(el => el.textContent)")
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const [index, theme] of ["forced", ...themes].entries()) {
+        const prefix = "exit-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        const fragment = "#" + anchors[index]
+        await chrome.navigate("/docs/actions/exit" + fragment)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.rect(check)
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        for (const anchor of anchors) assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        await ui.soon(async () => {
+          const { top } = await ui.rect(fragment)
+          assert(top >= 48 && top < 150, fragment + " landed at " + top)
+          assert.equal(await ui.evaluate("location.hash"), fragment)
+        })
+        await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+        await ui.frames()
+        const show = async (panel: string, state: string) => {
+          const name = prefix + "-" + state
+          await ui.evaluate(get(panel) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          if (width === 320 && panel === trace)
+            await ui.evaluate('window.scrollBy({top:-24,behavior:"instant"})')
+          samples.push({ name, ...(await activeAudit(ui, panel)) })
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ex-lab,.ex-lab *:not(input),.ms-table-scroll") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            name,
+          )
+          await ui.capture(name, width, height)
+        }
+        samples.push({ name: prefix, ...(await activeAudit(ui, ".ms-lesson-article")) })
+        if (width < 560)
+          assert.equal(
+            await ui.evaluate("getComputedStyle(" + get("#exit-rules tbody tr") + ").display"),
+            "block",
+          )
+        const spacing = await ui.evaluate(`(() => {
+          const lab = ${get(trace)}.getBoundingClientRect()
+          const fold = ${get(".ms-source-fold")}.getBoundingClientRect()
+          return [fold.top-lab.bottom, ${get("#leaving-owner")}.getBoundingClientRect().top-fold.bottom]
+        })()`)
+        assert.deepEqual(spacing, [10, 40])
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ms-prose p code, .ms-prose li code") +
+              ".filter(el=>el.querySelector('wbr') && el.closest('#save-note')===null && el.offsetHeight>parseFloat(getComputedStyle(el).lineHeight)*1.5).map(el=>el.textContent)",
+          ),
+          [],
+        )
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(prefix + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const move = async (event: string, expected: string[]) => {
+          if (event !== "Start") await click(trace, event)
+          assert.equal(await read(ui, trace + " .ex-route strong"), event)
+          assert.deepEqual(await values(trace), expected)
+          assert.deepEqual(
+            await ui.evaluate(all(trace + " .ex-accent") + ".map(el=>el.textContent)"),
+            [expected[0], expected[4]].filter((value) => value !== "None" && value !== '""'),
+          )
+          await show(trace, event)
+        }
+        const blank = '""',
+          blue = '"Blue vase"',
+          bronze = '"Bronze lamp"',
+          custom = '"Ink & paper"'
+        const retained = "Museum → Wing"
+        await move("Start", ["None", "None", "Museum → Lobby", "Absent", blank, "0", "0"])
+        await move("EnterGallery", ["Lobby", "Museum", "Wing → Gallery", blank, blank, "0", "0"])
+        await move("WriteNote", ["None", retained, "None", blue, blank, "0", "0"])
+        await move("MoveToArchive", ["Gallery", retained, "Archive", "Absent", blue, "1", "0"])
+        await click(trace, "EnterGallery")
+        await click(trace, "note:Bronze lamp")
+        await click(trace, "WriteNote")
+        await move("ReenterGallery", ["Gallery", retained, "Gallery", blank, bronze, "2", "0"])
+        await ui.evaluate(
+          `(()=>{const el=${get(trace + " input")}; el.value="Ink & paper"; el.dispatchEvent(new Event("input",{bubbles:true}))})()`,
+        )
+        await ui.frames()
+        await click(trace, "WriteNote")
+        await move("StepOutside", ["Gallery → Wing", "Museum", "Courtyard", "Absent", custom, "3", "1"])
+        await move("ReturnToLobby", ["Courtyard", "Museum", "Lobby", "Absent", custom, "3", "1"])
+        await click(trace, "Reset")
+        assert.equal(await ui.evaluate(get(trace + " input") + ".value"), "Blue vase")
+        for (const [choice, result, fields] of [
+          ["bare", "EntryExitNeedsActions", []],
+          ["edge", "UpdateTargetMustRemainActive", []],
+          ["self", "Accepted", [bronze, "Absent", blank]],
+          ["ancestor", "Accepted", [blue, "Absent", blue]],
+        ] as const) {
+          if (choice !== "bare") await click(check, choice)
+          assert.equal(await ui.evaluate(get(check + " [aria-pressed=true]") + ".dataset.command"), choice)
+          assert.equal(await read(ui, check + " [data-result]"), result)
+          assert.deepEqual(await values(check), fields)
+          if (fields.length)
+            assert(
+              await ui.evaluate(
+                get(check + " dd") +
+                  ".offsetHeight <= Math.ceil(parseFloat(getComputedStyle(" +
+                  get(check + " dd") +
+                  ").lineHeight))",
+              ),
+            )
+          await show(check, choice)
+        }
+        await ui.evaluate(get(check + " [data-command=bare]") + ".focus()")
+        await ui.key("Enter")
+        await ui.wait(get(check + " [data-result]") + '.textContent==="EntryExitNeedsActions"')
+        assert(await ui.evaluate('document.activeElement.matches(":focus-visible")'))
+        await ui.click(".ms-source-fold summary")
+        await ui.wait(get(".ms-source-fold") + ".open")
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        await chrome.navigate("/docs")
+      }
+    }
+    await ui.viewport(1440, 900, "dark")
+    const running = []
+    for (const id of ["exit-01", "exit-02"]) {
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      running.push(id)
+    }
+    return { samples, running }
+  },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'
     const timing = '[data-explorable="entry-timing"]'

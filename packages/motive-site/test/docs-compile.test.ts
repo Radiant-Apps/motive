@@ -582,6 +582,7 @@ export declare const connect: ConnectSandbox`,
       "entry-ticket.ts",
       "entry-timing.ts",
       "entry-send.ts",
+      "exit-museum.ts",
     ])
       expect(files.has(file)).toBe(true)
     expect(deployTargetIds).toHaveLength(7)

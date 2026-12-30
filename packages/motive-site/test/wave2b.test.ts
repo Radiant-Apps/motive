@@ -44,13 +44,14 @@ const references = [
   "match",
   "internal-descendant-transitions",
   "entry",
+  "exit",
   "update",
   "activity-done",
   "activity-error",
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["exit", "update", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -291,23 +292,6 @@ it("retains a parent across child navigation and replaces it only on explicit re
   expect(valueOf(restarted, "Exited")).toBe("Workspace.Overview → Workspace")
   expect(valueOf(restarted, "Entered")).toBe("Workspace → Workspace.Profile")
   expect(valueOf(restarted, "DraftTimer ref now")).not.toBe(valueOf(restarted, "DraftTimer ref at start"))
-})
-
-it("saves the local note on either departure", () => {
-  const plain = play("exit-01", "EnterGallery", "WriteNote", "StepOutside")
-  expect(valueOf(plain, "Gallery exits")).toBe("0")
-  expect(valueOf(plain, "Museum.lastNote")).toBe('""')
-  for (const route of ["ReturnToLobby", "StepOutside"]) {
-    const gallery = runtime("exit-02")
-    gallery.dispatch("EnterGallery")
-    const inside = gallery.dispatch("WriteNote")
-    expect(valueOf(inside, "Gallery.note")).toBe('"Blue vase"')
-    expect(valueOf(inside, "Gallery exits")).toBe("0")
-    const outside = gallery.dispatch(route)
-    expect(valueOf(outside, "Gallery.note")).toBe("Absent")
-    expect(valueOf(outside, "Museum.lastNote")).toBe('"Blue vase"')
-    expect(valueOf(outside, "Gallery exits")).toBe("1")
-  }
 })
 
 it("drains raised events in order against the new configuration", () => {
