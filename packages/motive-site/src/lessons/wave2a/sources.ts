@@ -607,6 +607,68 @@ const timers = { Autosave: 30_000 }
 export const start = Simulator.make(EditorChart, { timers })
 export const fork = (saved: Snapshot.Of<typeof EditorChart>) =>
   Simulator.fromSnapshot(EditorChart, saved, { timers })`,
+  facets: `import { Rules, Simulator, type Snapshot, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Result, Schema } from "effect"
+
+export const FinishPacking = Schema.TaggedStruct("FinishPacking", {})
+const rules = Rules.of<typeof PackingList>()
+
+export class PackingList extends State.Compound<PackingList>()("PackingList", {
+  orderId: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("order-123"))),
+}) {
+  static states = States.make(() => [Collecting, Ready])
+}
+export class Collecting extends State.Atomic<Collecting>()("Collecting", {
+  items: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(["label", "seal"]))),
+}) {
+  static rules = rules(this, ({ on }) => [on(FinishPacking, Ready)])
+}
+export class Ready extends State.Atomic<Ready>()("Ready") {}
+
+export const PackingListChart = Statechart.make(PackingList, { accepts: FinishPacking })
+
+export function facets(snapshot: Snapshot.Frame) {
+  return { list: snapshot.at(PackingList), collecting: snapshot.at(Collecting) }
+}
+
+export const finish = Effect.gen(function* () {
+  const start = yield* Simulator.make(PackingListChart)
+  const next = Result.getOrThrow(start.send(FinishPacking.make({})))
+  return { before: facets(start.snapshot), after: facets(next.snapshot) }
+})`,
+  facetsSeeded: `import { Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const PackingListInput = Schema.Struct({
+  orderId: Schema.String,
+  initialItems: Schema.Array(Schema.String),
+})
+export const FinishPacking = Schema.TaggedStruct("FinishPacking", {})
+const rules = Rules.of<typeof PackingList>()
+
+export class PackingList extends State.Compound<PackingList>()("PackingList", {
+  orderId: Schema.String,
+}) {
+  static states = States.make(() => [Collecting, Ready])
+}
+export class Collecting extends State.Atomic<Collecting>()("Collecting", {
+  items: Schema.Array(Schema.String),
+}) {
+  static rules = rules(this, ({ on }) => [on(FinishPacking, Ready)])
+}
+export class Ready extends State.Atomic<Ready>()("Ready") {}
+
+export const PackingListChart = Statechart.make(PackingList, {
+  accepts: FinishPacking,
+  input: PackingListInput,
+  init: ({ input }) => [
+    new PackingList({ orderId: input.orderId }),
+    new Collecting({ items: input.initialItems }),
+  ],
+})
+
+export const order = { orderId: "order-123", initialItems: ["label", "seal"] }
+export const start = Simulator.make(PackingListChart, { input: order })`,
   jobAlternate: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 

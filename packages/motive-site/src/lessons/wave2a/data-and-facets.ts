@@ -1,8 +1,10 @@
 import { lifetimeLab, startupLab } from "../../demos/DataAndFacetsExplorable.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
+import { PackingListChart } from "./charts/facets.js"
+import { PackingListChart as SeededPackingListChart } from "./charts/facetsSeeded.js"
 import { sources } from "./sources.js"
 
-export const dataAndFacets = defineLesson({
+const { lesson } = defineLesson({
   id: "data-and-queries/data-and-facets",
   title: "Data & Facets",
   examplePrefix: "data-and-facets",
@@ -291,7 +293,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
             {
               lead: "It returns a fixed tuple of concrete state instances.",
               detail:
-                "Return `[new Deployment(...), new Preflight(...)]`, not a widened array like `State[]` (widening fails with `SeedTupleMustBeFixed`). Every element must be an instance of the exact state class mounted in this state machine (`SeedMustBelongToChart` otherwise).",
+                "Return `[new Deployment(...), new Preflight(...)]`. Widening the tuple to an array fails with `SeedTupleMustBeFixed`. TypeScript checks whether each instance is structurally assignable to a state in the chart. A different class with the same tag and instance shape can pass that check. At boot, Motive compares constructors and rejects the foreign instance with `SeedMustBeInitiallyEntered`.",
             },
             {
               lead: "It must cover every required state on the initial active path, including parallel regions.",
@@ -377,7 +379,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
         },
         {
           _tag: "Table",
-          headers: ["Seed mistake in `init`", "TypeScript diagnostic"],
+          headers: ["Seed mistake in `init`", "TypeScript diagnostic or boot result"],
           rows: [
             [
               "Omit a required initially active state (including a parallel region)",
@@ -390,7 +392,11 @@ export const DeploymentChart = Statechart.make(Deployment, {
             ["Seed the same state twice", "`DuplicateSeed`"],
             ["Return a widened array instead of a fixed tuple", "`SeedTupleMustBeFixed`"],
             ["Pass `init` without declaring `input`", "`InitRequiresInput`"],
-            ["Seed an instance from another state machine", "`SeedMustBelongToChart`"],
+            ["Return an instance whose type matches no state in the chart", "`SeedMustBelongToChart`"],
+            [
+              "Substitute a different class with the same tag and instance shape",
+              "Can pass TypeScript. Boot rejects the constructor with `SeedMustBeInitiallyEntered`.",
+            ],
           ],
         },
         {
@@ -413,7 +419,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
             },
             {
               detail:
-                "Choose a preset again and try `80..20%`. The filter rejects the patch at `maxPercent`, so the snapshot number stays put.",
+                "Choose `Reset` and try `80..20%`. The filter rejects the patch at `maxPercent`, so the snapshot number stays put.",
             },
           ],
         },
@@ -539,9 +545,9 @@ export const DeploymentChart = Statechart.make(Deployment, { accepts: [FastTrack
           ordered: false,
           items: [
             {
-              lead: "`.update(StateClass, ({ target, event }) => patch)`",
+              lead: "`.update(Canary, ({ target, event }) => patch)`",
               detail:
-                "modifies a state that stays active across the transition. `target` is the current facet of `StateClass` (while `state` is the facet of the rule's owning state). Return just the fields you want to change. Motive validates the merged result against the state's Schema.",
+                "patches `Canary` while it stays active. `target` is the current `Canary` facet. `state` is the facet of the state that owns the rule. Return just the fields you want to change. Motive validates the merged result against the state's Schema.",
             },
             {
               lead: "`.reenter()`",
@@ -579,3 +585,39 @@ export const DeploymentChart = Statechart.make(Deployment, { accepts: [FastTrack
     },
   ],
 })
+
+// Keep published PackingList URLs runnable independently of the reference page’s labs.
+const program = {
+  lessonId: lesson.id,
+  filename: "data-and-facets.ts",
+  mode: "browser",
+} as const
+export const dataAndFacets: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      ...program,
+      id: "data-and-facets-01",
+      title: "Data & Facets · Inspect state-scoped fields",
+      summary: "Inspect the default order ID on PackingList and the items on Collecting.",
+      chart: PackingListChart,
+      sourceCode: excerpt(sources.facets, "import", "export const finish"),
+    },
+    {
+      ...program,
+      id: "data-and-facets-02",
+      title: "Data & Facets · Leave Collecting to clear items",
+      summary: "Send FinishPacking and check which facet survives in Diff.",
+      chart: PackingListChart,
+      sourceCode: sources.facets,
+    },
+    {
+      ...program,
+      id: "data-and-facets-03",
+      title: "Data & Facets · Seed startup states from input",
+      summary: "Edit the order and run it again to see how init seeds PackingList and Collecting.",
+      chart: SeededPackingListChart,
+      sourceCode: sources.facetsSeeded,
+    },
+  ],
+}

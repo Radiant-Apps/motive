@@ -3,6 +3,7 @@ import { Option } from "effect"
 import { expect, it } from "vitest"
 import { searchSite } from "../src/components/CommandPalette.js"
 import { SiteRoute, type SiteCatalog } from "../src/contracts.js"
+import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { generateLlmsTxt } from "../src/llms/generate.js"
 import { buildSearchIndex, type SearchEntry } from "../src/search/index.js"
@@ -202,7 +203,10 @@ const programIds = [
   "account-03",
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
-    Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
+    Array.from(
+      { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+      (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
+    ),
   ),
 ]
 const catalog = createSiteCatalog()
@@ -237,8 +241,9 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(183)
+  expect(programIds).toHaveLength(186)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
+  expect(createBrowserCatalog().catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
     const href = "/playground?example=" + id

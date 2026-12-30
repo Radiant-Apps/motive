@@ -70,13 +70,16 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 16 reserved IDs in reading order", () => {
+it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(16)
+  expect(actual).toHaveLength(19)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
-      Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
+      Array.from(
+        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
+      ),
     ),
   )
 })
@@ -86,7 +89,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   it(experiment + " checks each " + title + " beat, program, focus, chart and live action", () => {
     expect(lesson.title).toBe(title)
     expect(lesson.beats).toHaveLength(count)
-    expect(examples).toHaveLength(count)
+    expect(examples.filter((example) => example.beatId)).toHaveLength(count)
     for (const [i, beat] of lesson.beats.entries()) {
       const example = examples[i]!
       expect(beat.id).toBe("beat-" + (i + 1))
@@ -472,7 +475,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 16 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 19 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))

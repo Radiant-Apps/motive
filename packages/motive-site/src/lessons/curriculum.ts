@@ -10,6 +10,10 @@ function section<const Id extends string>(
   return { group, id, title, pages, landing: pages[0]!.id }
 }
 
+// Keep the standalone PackingList programs in their original curriculum position in both pickers.
+export const inLessonOrder = (example: { readonly lessonId?: string; readonly beatId?: string }) =>
+  !!example.beatId || example.lessonId === "data-and-queries/data-and-facets"
+
 export const curriculum = [
   section("core", "start", "Start", [
     ["getting-started", "Getting Started"],

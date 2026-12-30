@@ -54,7 +54,7 @@ export const presets = {
     channel: "eu-west",
     startedBy: "maya",
     minPercent: 10,
-    maxPercent: 50,
+    maxPercent: 25,
     maxErrorBps: 25,
     dashboardUrl: "https://metrics/eu",
     changeTicket: "CHG-812",

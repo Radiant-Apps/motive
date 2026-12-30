@@ -7139,9 +7139,12 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
           const rect = await ui.rect(button)
           assert(rect.top > (await ui.rect(".ms-header")).bottom && rect.bottom < height)
         }
-        const name = [width + "x" + height, theme, state].join("-")
+        const name = [width + "x" + height, theme, state].join("-") + (focus ? "-focus-visible" : "")
         await ui.capture(name, width, height)
       }
+      const transitions = await read(ui, "#supplying-data-on-transitions")
+      assert.match(transitions, /\.update\(Canary,/u)
+      assert.doesNotMatch(transitions, /\.updateState/u)
       await capture("opening", "article h1")
       await capture("preflight", tree + " .df-buttons", "RecordCheck")
       await send(tree, "RecordCheck")
@@ -7165,6 +7168,7 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
       assert.match(await row("Live"), /sam/u)
       await send(tree, "Reset")
       assert.match(await row("Preflight"), /checksPassed: 0/u)
+      await capture("seed-table", "#initialization-covers-the-active-path .ms-table-scroll")
       await capture("startup", seeds + " .df-faults", "billing-v19")
       await capture("constructor", seeds + " .df-shapes")
       await send(seeds, "billing-v19")
@@ -7176,9 +7180,9 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
       for (const [action, law] of [
         ["Omit init", "Assembly · InitiallyEnteredStatesNeedSeeds"],
         ["Drop Telemetry seed", "Boot · SimulatorDefect"],
-        ["Seed RolledBack", "SeedMustBeInitiallyEntered"],
-        ["Duplicate Canary", "DuplicateSeed"],
-        ["Omit input schema", "InitRequiresInput"],
+        ["Seed RolledBack", "Boot · SeedMustBeInitiallyEntered"],
+        ["Duplicate Canary", "Boot · DuplicateSeed"],
+        ["Omit input schema", "Assembly · InitRequiresInput"],
       ] as const) {
         await send(seeds, action)
         const feedback = await read(ui, seeds + " .df-feedback")
@@ -7187,20 +7191,39 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
           await ui.evaluate(get(control(seeds, "billing-v19")) + ".getAttribute('aria-pressed')"),
           "true",
         )
-        assert.equal(await snapshot(), "No snapshot")
+        assert.match(await snapshot(), /No snapshot/u)
+        assert.match(
+          await snapshot(),
+          law.startsWith("Assembly") ? /Assembly failed before boot/u : /Boot aborted before Snapshot #1/u,
+        )
         if (action === "Drop Telemetry seed") {
           assert.match(feedback, /dashboardUrl/u)
           assert.doesNotMatch(feedback, /InitiallyEnteredStatesNeedSeeds/u)
           await capture("missing-seed", seeds + " .df-tuple")
         }
       }
-      await send(seeds, "api-v42")
-      assert.match(await read(ui, seeds + " .df-shapes"), /canary.span === 40.*"maxErrorBps": "25"/su)
+      await capture("fault-reset", seeds + " .df-faults", "Reset")
+      await ui.key("Enter")
+      await ui.wait(get(seeds + " [data-snapshot]") + '?.textContent.includes("Snapshot #1")')
+      assert.match(await snapshot(), /billing-worker/u)
       await send(seeds, "10..50%")
+      const shapes = () => read(ui, seeds + " .df-shapes")
+      assert.match(
+        await shapes(),
+        /"minPercent": 5.*"maxPercent": 20.*Boot constructor input · #1.*"minPercent": 10.*"maxPercent": 50.*"retries": 1.*canary.span === 40.*"maxErrorBps": "10"/su,
+      )
+      await capture("billing-bumped", seeds + " .df-shapes")
+      await send(seeds, "api-v42")
+      assert.match(await shapes(), /canary.span === 15.*"maxErrorBps": "25"/su)
+      await send(seeds, "10..50%")
+      assert.match(await shapes(), /canary.span === 40.*"maxErrorBps": "25"/su)
       const before = await snapshot()
       await send(seeds, "80..20%")
       assert.equal(await snapshot(), before)
-      assert.match(await read(ui, seeds + " [data-rejected=true]"), /\["maxPercent"\].*unchanged at #2/u)
+      assert.match(
+        await read(ui, seeds + " [data-rejected=true]"),
+        /BumpCanary\(80\.\.20%\).*\["maxPercent"\].*unchanged at #2/su,
+      )
       await capture("rejected", seeds + " .df-window", "80..20%")
       await capture("shapes", seeds + " .df-shapes")
       await ui.evaluate(all("article .ms-source-fold") + ".forEach(fold => { fold.open = true })")
@@ -7210,7 +7233,21 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
         7,
       )
       await capture("producer-table", "#supplying-data-on-transitions .ms-table-scroll")
+      const programs = ["data-and-facets-01", "data-and-facets-02", "data-and-facets-03"]
+      for (const id of programs) {
+        await chrome.navigate("/playground?example=" + id)
+        await editorReady(ui, id, width >= 700)
+        if (width < 700) await press(ui, '[data-pg-action="simulator"]')
+        const active = (state: string) =>
+          ui.wait(get('.pg-topology [data-state-path="' + state + '"]') + '?.dataset.active === "true"')
+        await active("Collecting")
+        await press(ui, '[data-pg-event="FinishPacking"] button')
+        await active("Ready")
+        await ui.wait(get(".pg-time strong") + '?.textContent === "Live at #2"')
+        await ui.capture([width + "x" + height, theme, id].join("-"), width, height)
+      }
       results.push({
+        programs,
         width,
         height,
         theme,

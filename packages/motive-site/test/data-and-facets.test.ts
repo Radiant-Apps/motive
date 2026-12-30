@@ -1,6 +1,8 @@
-import { Rules, State, Statechart, States, Violation } from "@radiantops/motive"
-import { Option, Result, Schema } from "effect"
+import { Rules, Simulator, State, Statechart, States, Violation } from "@radiantops/motive"
+import { Effect, Option, Result, Schema } from "effect"
 import { expect, it } from "vitest"
+import { SiteRoute } from "../src/contracts.js"
+import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { available, inspect, send, start } from "../src/demos/dataAndFacets/lifetime.js"
 import * as startup from "../src/demos/dataAndFacets/startup.js"
 import {
@@ -35,12 +37,31 @@ it("preserves published fragments and two labs on the reference page", () => {
     { id: "startup-seeding", headingAlias: "beat-3" },
   ])
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
-  expect(blocks.filter((b) => b._tag === "Table").map((b) => b.rows.length)).toEqual([2, 6, 5])
+  expect(blocks.filter((b) => b._tag === "Table").map((b) => b.rows.length)).toEqual([2, 7, 5])
   expect(JSON.stringify(blocks)).not.toContain("—")
   const listings = blocks.filter((b) => b._tag === "Code")
   expect(listings).toHaveLength(7)
   for (const { code } of listings) expect(code).not.toMatch(/from "\.|\bdeclare\b|@ts-|\bas any\b/u)
 })
+
+it.each(["data-and-facets-01", "data-and-facets-02", "data-and-facets-03"])(
+  "loads the standalone PackingList program for a cold visit to %s",
+  async (example) => {
+    const browser = createBrowserCatalog()
+    const route = SiteRoute.Playground({ search: { example } })
+    await browser.loader(route)?.()
+    const program = browser.catalog.getPlaygroundExample(example)!
+    expect(program.lessonId).toBe(dataAndFacets.lesson.id)
+    expect(program.beatId).toBeUndefined()
+    expect(program.sourceCode).toContain("export const PackingListChart")
+    expect(program.sourceCode).toContain(
+      example.endsWith("03")
+        ? "new Collecting({ items: input.initialItems })"
+        : "Schema.withConstructorDefault",
+    )
+    expect(program.sourceCode.includes("export const finish")).toBe(example.endsWith("02"))
+  },
+)
 
 it("retains parent and peer instances across a child transition, then drops every exited facet", () => {
   const first = start()
@@ -176,6 +197,18 @@ it("rejects the inverted window at maxPercent without publishing or changing the
   expect(run.snapshot.seq).toBe(2)
   expect(Option.getOrThrow(run.snapshot.at(Canary))).toBe(before)
   expect(Result.getOrThrow(startup.update(run, "10..50%")).snapshot.seq).toBe(3)
+})
+
+it("accepts a structurally identical seed in TypeScript but rejects its constructor at boot", () => {
+  const fields = { channel: Schema.String }
+  class Mounted extends State.Atomic<Mounted>()("Channel", fields) {}
+  class Foreign extends State.Atomic<Foreign>()("Channel", fields) {}
+  const chart = Statechart.make(Mounted, {
+    input: Schema.Void,
+    init: () => [new Foreign({ channel: "stable" })],
+  })
+  const boot = Effect.runSync(Effect.result(Simulator.make(chart, { input: undefined })))
+  expect(Option.getOrThrow(Result.getFailure(boot))._tag).toBe("SeedMustBeInitiallyEntered")
 })
 
 it("detects an omitted init at assembly without calling it", () => {

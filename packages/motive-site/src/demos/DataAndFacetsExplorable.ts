@@ -110,7 +110,14 @@ class StartupCursor extends Schema.Class<StartupCursor, { readonly brand: unique
   issue: string | undefined
 }
 
-const StartupMessage = Schema.Literals(["api-v42", "billing-v19", ...startup.faults, "10..50%", "80..20%"])
+const StartupMessage = Schema.Literals([
+  "api-v42",
+  "billing-v19",
+  ...startup.faults,
+  "Reset",
+  "10..50%",
+  "80..20%",
+])
 const StartupPanel = Html.component({
   name: "ParallelStartup",
   props: Schema.Struct({}),
@@ -124,8 +131,9 @@ const StartupPanel = Html.component({
     switch (action) {
       case "api-v42":
       case "billing-v19":
-        cursor.preset = action
-        cursor.run = startup.start(action)
+      case "Reset":
+        if (action !== "Reset") cursor.preset = action
+        cursor.run = startup.start(cursor.preset)
         cursor.fault = undefined
         cursor.failure = undefined
         break
@@ -135,7 +143,8 @@ const StartupPanel = Html.component({
         if (Result.isSuccess(result)) cursor.run = result.success
         else {
           const issue = startup.validationIssues(result.failure)[0]
-          cursor.issue = issue ? JSON.stringify(issue.path) + " " + issue.message : result.failure.message
+          const detail = issue ? JSON.stringify(issue.path) + " " + issue.message : result.failure.message
+          cursor.issue = "BumpCanary(" + action + ") · " + detail
         }
         break
       }
@@ -184,6 +193,7 @@ const StartupPanel = Html.component({
             .children(
               h.strong("Break init"),
               startup.faults.map((name) => button(name, fault === name)),
+              button("Reset"),
             ),
         ),
         h.div.class("df-tuple").children(
@@ -217,9 +227,19 @@ const StartupPanel = Html.component({
             h.div.class("df-values").children(fields(h, Object.entries(input))),
           ),
           h.div.attr("data-snapshot", "").children(
-            h.strong
+            h.div
               .attr("role", "status")
-              .children(failure ? "No snapshot" : "Snapshot #" + run.snapshot.seq),
+              .children(
+                h.strong(failure ? "No snapshot" : "Snapshot #" + run.snapshot.seq),
+                failure &&
+                  h.span
+                    .class("df-aborted")
+                    .children(
+                      failure.stage === "Assembly"
+                        ? "Assembly failed before boot."
+                        : "Boot aborted before Snapshot #1.",
+                    ),
+              ),
             !failure &&
               h.dl.class("df-tree").children(
                 run.snapshot.states.map((state, index) => {
@@ -248,7 +268,7 @@ const StartupPanel = Html.component({
           h.dl
             .class("df-shapes")
             .children(
-              columns("State.PropsOf<typeof Canary>", shapes.props, "Constructor input"),
+              columns("State.PropsOf<typeof Canary>", shapes.props, "Boot constructor input · #1"),
               columns("State.DataOf<typeof Canary>", shapes.facet, "canary.span === " + shapes.facet.span),
               columns("Encoded JSON", shapes.encoded, "maxErrorBps encoded as a string"),
             ),

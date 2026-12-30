@@ -16,6 +16,10 @@ export const styles = `@layer site-components {
     .ms-prose .ms-table-scroll table:has(th:nth-child(2):last-child) { table-layout:fixed; }
     .ms-prose .ms-table-scroll th:first-child:nth-last-child(2) { width:48%; }
   }
+  @media (width < 560px) {
+    .ms-lesson-prose .ms-prose .ms-table-scroll table:has(th:nth-child(2):last-child) td[data-column]::before { content:none; }
+    .ms-lesson-prose .ms-prose .ms-table-scroll td:first-child:nth-last-child(2) { font-weight:600; }
+  }
   @media (width <= 520px) {
     .ms-lesson-article:not(.ms-curriculum) { padding-block-start:14px; }
   }
@@ -89,6 +93,13 @@ export const styles = `@layer site-components {
   .df-compare > div + div,.df-shapes > div + div { border-inline-start:1px solid var(--ms-hairline); }
   .df-compare > div > .df-values { display:grid; margin-block-start:6px; }
   .df-compare > div > .df-values code { display:grid; grid-template-columns:14ch minmax(0,1fr); }
+  .df-aborted { display:block; color:var(--ms-ink-muted); }
+  .df-compare:has(.df-aborted) {
+    grid-template-columns:minmax(0,1fr);
+    & > div + div { border-inline-start:0; border-block-start:1px solid var(--ms-hairline); }
+    & > div > .df-values { display:flex; gap:4px 18px; }
+    & > div > .df-values code { display:inline; }
+  }
   .df-compare .df-tree { padding:0; }
   .df-compare .df-tree > div { grid-template-columns:118px minmax(0,1fr); padding-block:7px; }
   .df-window { padding-block:10px; border-block:1px solid var(--ms-hairline); }
@@ -98,7 +109,7 @@ export const styles = `@layer site-components {
   .df-shapes dt code { font-weight:650; }
   .df-shapes dd { display:flex; flex:1; flex-direction:column; gap:8px; margin-block-start:8px; }
   .df-shapes dd code { white-space:pre-wrap; }
-  .df-shapes dd code + code { margin-block-start:auto; color:var(--ms-accent); }
+  .df-shapes dd code + code { margin-block-start:auto; color:var(--ms-ink-muted); }
   @container df (width < 820px) {
     .df-shapes,.df-compare { grid-template-columns:minmax(0,1fr); }
     .df-shapes > div + div,.df-compare > div + div { border-inline-start:0; border-block-start:1px solid var(--ms-hairline); }
