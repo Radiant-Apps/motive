@@ -18,6 +18,8 @@ const commands = [
   ["close", "Send Close"],
   ["advance", "Advance +10s"],
   ["seal", 'Seal("audit")'],
+] as const
+const probes = [
   ["unlock", 'Unlock("B-12")'],
   ["bad", 'Bad Unlock("")'],
   ["rewind", "Rewind 1s"],
@@ -69,6 +71,8 @@ function branches([a, b]: Pair, id: string): Pair {
       return [{ sim: manualClose }, { sim: timedClose }]
     case "saved":
       return [{ sim: opened }, { sim: opened }]
+    case "stale":
+      return [act({ sim: manualClose }, "fire"), act(act({ sim: manualClose }, "unlock"), "fire")]
     case "refusals":
       return [
         act({ sim: manualClose }, "close"),
@@ -102,7 +106,11 @@ function plan({ step }: Simulator.TraceEntry) {
 function operation(entry: Simulator.TraceEntry) {
   return entry.event ? entry.op + "(" + eventName(entry.event) + ")" : entry.op
 }
-function trace(h: UI, sim: Run, origin: Run) {
+function candidate({ step }: Simulator.TraceEntry) {
+  return step && !step.committed ? " · meta.seq " + step.meta.seq : ""
+}
+
+function trace(h: UI, sim: Run, origin: Run, revision?: number) {
   let seq = origin.snapshot.seq
   return h.div.class("st-trace").children(
     h.strong("Trace · " + sim.trace.length + (sim.trace.length === 1 ? " entry" : " entries")),
@@ -110,10 +118,13 @@ function trace(h: UI, sim: Run, origin: Run) {
     sim.trace.map((entry, i) => {
       const { step, outcome, reason } = entry
       seq = step?.snapshot.seq ?? seq
+      const active = revision !== undefined && i === sim.trace.length - 1
       return h.details
-        .key(String(i))
+        .key(active ? "active-" + revision : String(i))
+        .attr("open", active ? "" : undefined)
+        .attr("data-outcome", outcome)
         .children(
-          h.summary.children("#" + seq + "  " + operation(entry) + " · " + outcome),
+          h.summary.children("#" + seq + " " + operation(entry) + " · ", h.span(outcome), candidate(entry)),
           h.div.children(
             h.div(clock(entry.from) + " → " + clock(entry.to)),
             reason && h.div(reason),
@@ -159,36 +170,73 @@ function facts(h: UI, sim: Run, track = false) {
   )
 }
 
-function lane(h: UI, { sim, error }: Lane, label: string, origin: Run) {
-  const interactive = origin === opened
+function result(h: UI, { sim, error }: Lane) {
   const last = sim.trace.at(-1)
-  const detail = last ? [...winningRules(last), ...plan(last), last.reason].filter(Boolean).join(" · ") : ""
+  const box = h.div.class("st-result")
+  if (!last)
+    return box.children(
+      h.strong("Simulator.fromSnapshot"),
+      h.div("Fresh fork · trace cleared · AutoLock re-armed for 10s"),
+    )
+  if (error)
+    return box
+      .attr("data-outcome", "Failure")
+      .children(
+        h.strong("Result.Failure"),
+        h.div(error),
+        h.div
+          .class("st-prior")
+          .children(
+            h.span("No trace entry added"),
+            h.code(state(sim) + " · " + last.outcome + candidate(last)),
+          ),
+      )
+  const detail = [...winningRules(last), ...plan(last)].join(" · ")
+  return box
+    .attr("data-outcome", last.outcome)
+    .children(
+      h.strong("Result.Success · " + last.outcome),
+      h.div(
+        operation(last) + " · " + (last.step?.outcome ?? last.reason ?? "no decision") + candidate(last),
+      ),
+      detail && h.code(detail),
+    )
+}
+
+function lane(h: UI, run: Lane, label: string, branch?: "A" | "B") {
   return h.div
     .class("st-lane")
     .attrs({ role: "group", "aria-label": label })
     .children(
       h.h4(label),
-      interactive &&
+      facts(h, run.sim, !branch),
+      result(h, run),
+      branch &&
         h.div
           .class("st-commands")
-          .children(commands.map(([id, text]) => button(h, label.slice(-1) + "-" + id, text))),
-      facts(h, sim, !interactive),
-      h.div
-        .class("st-result")
-        .attr("data-failed", String(!!error))
-        .children(
-          error && h.strong("Result.Failure · " + error),
-          error && h.div("No entry added. Last recorded result"),
-          last
-            ? [
-                h.strong("Result.Success · " + last.outcome),
-                h.div(operation(last) + " · " + (last.step?.outcome ?? last.reason ?? "no decision")),
-                detail && !last.reason && h.code(detail),
-              ]
-            : h.strong("Simulator.fromSnapshot"),
-        ),
-      trace(h, sim, origin),
+          .children(commands.map(([id, text]) => button(h, branch + "-" + id, text))),
     )
+}
+
+function moreCommands(h: UI) {
+  return h.details.class("st-probes").children(
+    h.summary("More commands"),
+    probes.map(([id, text]) =>
+      h.div.attrs({ role: "group", "aria-label": text }).children(
+        h.code(text),
+        ["A", "B"].map((branch) =>
+          h.button
+            .attrs({
+              type: "button",
+              "data-command": branch + "-" + id,
+              "aria-label": "Branch " + branch + " · " + text,
+            })
+            .on("click", branch + "-" + id)
+            .children(branch),
+        ),
+      ),
+    ),
+  )
 }
 
 function verdict([{ sim: a, error: left }, { sim: b, error: right }]: Pair) {
@@ -228,37 +276,52 @@ function verdict([{ sim: a, error: left }, { sim: b, error: right }]: Pair) {
   )
 }
 
-function render(origin: Run, pair: Pair): Draw {
+function render(origin: Run, pair: Pair, revisions: readonly number[]): Draw {
   const interactive = origin === opened
+  const labels: readonly [string, string] = interactive
+    ? ["Branch A", "Branch B"]
+    : ["mid.crash()", "Simulator.fromSnapshot"]
   return (h) =>
     h.div.children(
       h.div
-        .class("st-saved")
-        .children(
-          h.div.children(h.h4(interactive ? "Saved · opened" : "Saved · mid"), facts(h, origin)),
-          trace(h, origin, origin),
-        ),
-      h.div
         .class("st-presets")
         .children(
-          ...(interactive
+          interactive
             ? [
-                button(h, "compare", "Same state, different traces"),
-                button(h, "refusals", "Unhandled, AlreadyTerminal & Failure"),
-                button(h, "saved", "Reset both to saved #2"),
+                button(h, "compare", "Manual vs. AutoLock"),
+                button(h, "refusals", "Refusals & Failure"),
+                button(h, "stale", "Stale timer ref"),
               ]
             : [
                 button(h, "four", "Advance both +4s"),
                 button(h, "close", "Send Close to both"),
                 button(h, "six", "Advance both +6s"),
-                button(h, "mid", "Reset to +6s"),
-              ]),
+              ],
+        ),
+      h.div
+        .class("st-saved")
+        .children(
+          h.details.children(
+            h.summary.children(
+              h.strong(interactive ? "Saved · opened" : "Saved · mid"),
+              h.code(state(origin) + " · " + clock(DateTime.toEpochMillis(origin.now))),
+            ),
+            facts(h, origin),
+            trace(h, origin, origin),
+          ),
+          interactive ? button(h, "saved", "Reset both") : button(h, "mid", "Reset to +6s"),
         ),
       h.div
         .class("st-pair")
         .children(
-          lane(h, pair[0], interactive ? "Branch A" : "mid.crash()", origin),
-          lane(h, pair[1], interactive ? "Branch B" : "Simulator.fromSnapshot", origin),
+          lane(h, pair[0], labels[0], interactive ? "A" : undefined),
+          lane(h, pair[1], labels[1], interactive ? "B" : undefined),
+        ),
+      interactive && moreCommands(h),
+      h.div
+        .class("st-traces")
+        .children(
+          pair.map(({ sim }, i) => h.div.children(h.h4(labels[i]!), trace(h, sim, origin, revisions[i]))),
         ),
       h.div
         .class("st-verdict")
@@ -294,10 +357,14 @@ function panel(
     outcome,
     Effect.sync(() => {
       let pair: Pair = [{ sim: origin }, { sim: origin }]
+      let revisions = [0, 0]
       return (action: string) =>
         Effect.sync(() => {
-          pair = update(pair, action)
-          return render(origin, pair)
+          const next = update(pair, action)
+          // Reopen the target even on a repeated preset. Leave the other branch’s disclosures alone.
+          revisions = revisions.map((n, i) => (next[i] === pair[i] ? n : n + 1))
+          pair = next
+          return render(origin, pair, revisions)
         })
     }),
     { prefix: "st", styles, resettable: false, loading: "Starting the door simulator…" },

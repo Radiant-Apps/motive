@@ -158,7 +158,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "A tag outside `chart.accepts` fails with `EventTagMustBelongToChartAlphabet`. If a bare event matches several namespaced addresses, use `Namespace.prepare` to disambiguate it after `AmbiguousEventAddress`. Missing timer bindings and thrown guards can surface as `SimulatorDefect`. A single advance allows up to 256 timer firings (`CascadeLimitExceeded`), and a macrostep allows up to 256 microsteps (`MicrostepLimitExceeded`).",
+          text: "A tag outside `chart.accepts` fails with `EventTagMustBelongToChartAlphabet`. Missing timer bindings and thrown guards surface as `SimulatorDefect`. One `advance` caps cascading timers at 256 firings (`CascadeLimitExceeded`), and a macrostep caps counted microsteps at 256 (`MicrostepLimitExceeded`; ordinary `MemberAdded` and `MemberRemoved` handling is exempt).",
         },
       ],
     },
@@ -183,7 +183,10 @@ const { lesson } = defineLesson({
             ["`reason`", "For a stale injection, `NotArmed` or `Superseded`."],
             ["`event`", "The event passed to the kernel, when present."],
             ["`publication`", "The pending Resource publication being confirmed, when present."],
-            ["`cause`", "An optional Effect `Cause`. A rejected call doesn’t add a row here."],
+            [
+              "`cause`",
+              "An optional Effect `Cause`. A failed call (`Result.Failure`) doesn’t add a row here.",
+            ],
             [
               "`step`",
               "The optional `Kernel.Decision`, including `outcome`, `committed`, `meta`, `snapshot`, `microsteps`, `plan`, `family` and `trace`.",
@@ -192,7 +195,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "On a `Refused` or `AlreadyTerminal` decision, `step.meta.seq` shows the candidate sequence, `before.seq + 1`. The actual frame at `step.snapshot` stays at `before.seq`. Try the second `Close` above and you’ll see `4` proposed while the door stays at `#3`.",
+          text: "On a `Refused` or `AlreadyTerminal` decision, `step.meta.seq` records the candidate sequence (`before.seq + 1`) while `step.snapshot.seq` stays at `before.seq`. In the refusal preset above, the second `Close` proposes `meta.seq 4` while the door stays at `#3`.",
         },
         {
           _tag: "Paragraph",
@@ -230,7 +233,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Use `Simulator` for rules, guards, typestate reads, virtual timers, manual Resource publication and simulated owner loss. You can inject outcomes with `resolve`, `reject`, `resolveChild` and `rejectChild`. `reject` injects the final `Cause` directly. The simulator doesn’t run Activity or emit handlers, async codecs or live `Retry` schedules. Move to a real engine Layer with `TestClock` for handler execution, retry backoff, storage transactions or transport framing. See [Testing, Simulation, and Conformance](/docs/understand/testing-simulation-and-conformance).",
+          text: "Use `Simulator` for rules, guards, typestate reads, virtual timers, manual Resource publication and simulated owner loss. It doesn’t run Activity or emit handlers, async codecs or live `Retry` schedules. Move to a real engine Layer with `TestClock` for handler execution, retry backoff, storage transactions or transport framing. See [Testing, Simulation, and Conformance](/docs/understand/testing-simulation-and-conformance).",
         },
       ],
     },

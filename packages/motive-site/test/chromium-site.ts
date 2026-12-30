@@ -8906,7 +8906,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             for (const lab of [branches, recovery]) {
               const rows = await ui.evaluate(
                 all(lab + " .st-lane") +
-                  `.map(lane => [...lane.querySelectorAll(".st-line,.st-time,.st-result,.st-trace")]
+                  `.map(lane => [...lane.querySelectorAll(".st-line,.st-time,.st-result,.st-commands")]
                     .map(el => Math.round(el.getBoundingClientRect().top)))`,
               )
               assert.deepEqual(rows[0], rows[1], prefix + state + " aligned rows")
@@ -8947,28 +8947,51 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           "Open#1 · Emit(AutoLocked) · Stop(AutoLock)",
         ])
         assert.deepEqual(await lanes(recovery, ".st-time code"), ["4s / 10s left", "10s / 10s left"])
-        assert.deepEqual(await lanes(recovery, ".st-trace strong"), [
-          "Trace · 4 entries",
-          "Trace · 0 entries",
-        ])
+        assert.deepEqual(
+          await ui.evaluate(all(recovery + " .st-traces .st-trace strong") + ".map(el=>el.textContent)"),
+          ["Trace · 4 entries", "Trace · 0 entries"],
+        )
         await capture("full")
         await press(ui, ".ms-source-fold summary")
         await ui.wait(get(".ms-source-fold") + ".open")
         await capture("sources")
         await press(ui, ".ms-source-fold summary")
-        await ui.evaluate(all(branches + " .st-lane details:last-child") + ".forEach(el=>el.open=true)")
+        const activeRows = () =>
+          ui.evaluate(all(branches + " .st-traces details[open] summary") + ".map(el=>el.textContent)")
+        assert.deepEqual(await activeRows(), ["#3 send(Close) · Step", "#3 advance · Step"])
+        assert.match(
+          await read(ui, recovery + " .st-pair"),
+          /Fresh fork · trace cleared · AutoLock re-armed for 10s/u,
+        )
+        assert.equal(await ui.evaluate(get(branches + " .st-probes") + ".open"), false)
+        assert.equal(await ui.evaluate(all(branches + " .st-commands button") + ".length"), 6)
         await capture("winners", branches)
         await step("refusals")
         assert.match(await read(ui, branches + " .st-pair"), /Refused.*AlreadyTerminal/su)
         assert.match(await read(ui, branches + " .st-pair"), /CannotReverseClock/u)
+        assert.deepEqual(await activeRows(), [
+          "#3 send(Close) · Unhandled · meta.seq 4",
+          "#4 send(Unlock) · AlreadyTerminal · meta.seq 5",
+        ])
+        await press(ui, branches + " .st-traces details[open] summary")
+        await step("refusals")
+        assert.equal((await activeRows()).length, 2)
         await capture("refusals", branches)
+        await press(ui, branches + " .st-probes summary")
         await step("A-bad")
         assert.match(await read(ui, branches + " .st-pair"), /SimulatorDefect.*Schema validation failed/su)
+        assert.equal(await ui.evaluate(all(branches + " .st-prior") + ".length"), 2)
         await capture("failures", branches)
         await step("compare")
         await step("A-fire")
         await step("B-unlock")
         await step("B-fire")
+        assert.deepEqual(await lanes(branches, ".st-result div"), [
+          "fireTimer · NotArmed",
+          "fireTimer · Superseded",
+        ])
+        await press(ui, branches + " .st-probes summary")
+        await step("stale")
         assert.deepEqual(await lanes(branches, ".st-result div"), [
           "fireTimer · NotArmed",
           "fireTimer · Superseded",
