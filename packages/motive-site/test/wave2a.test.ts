@@ -77,7 +77,14 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from(
-        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        {
+          length:
+            id === "data-and-queries/data-and-facets"
+              ? 3
+              : id === "completion-and-history/shallow-history"
+                ? 2
+                : count,
+        },
         (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
       ),
     ),
@@ -132,6 +139,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
         id === "data-and-queries/queries" ||
         id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
+        id === "completion-and-history/shallow-history" ||
         id === "data-and-queries/composing-queries",
     )
     expect(lesson.exercises).toHaveLength(solutions.length)
@@ -361,15 +369,6 @@ it("distinguishes root Error from recovery and Escalated with the same modeled c
 })
 
 it.each([
-  ["shallow-history-01", "None", "Workspace.Browsing", "Personal", "None", "None"],
-  [
-    "shallow-history-02",
-    "Workspace → Editing",
-    "Workspace.Editing.Title",
-    "Newsroom",
-    "Night ferry",
-    "None",
-  ],
   ["deep-history-01", "Workspace → Editing", "Workspace.Editing.Title", "Newsroom", "Night ferry", "None"],
   [
     "deep-history-02",
@@ -402,7 +401,6 @@ it.each([
     expect(valueOf(after, "Workspace.workspaceLabel")).toBe(workspace)
     expect(valueOf(after, "Editing.draftTitle")).toBe(draft)
     expect(valueOf(after, "Body.bodyText")).toBe(body)
-    if (!id.startsWith("deep-")) return
     expect(valueOf(before, "Editing entries")).toBe("1")
     expect(valueOf(paused, "Autosave.ref")).toBe("None")
     expect(valueOf(after, "Editing entries")).toBe("2")
@@ -568,7 +566,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(29)
+    expect(files.size).toBe(31)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())

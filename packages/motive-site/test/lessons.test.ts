@@ -818,6 +818,27 @@ async function mount(item: LessonDefinition, browserCatalog = catalog) {
   return { host, get, click, key, selected, panel, outcome, seq, close }
 }
 
+it("hydrates the shared editor tape and checks the fallback link and assembly repairs", async () => {
+  const { host, get, click } = await mount(lesson("completion-and-history/shallow-history"))
+  expect(host.querySelector(".ms-lesson-stage")).toBeNull()
+  expect(get(".sh-pocket").textContent).toContain("Night ferry")
+  click(".sh-primary")
+  await expect.poll(() => get(".sh-comparison").textContent).toContain("Fresh entry")
+  click(".sh-events button:last-child")
+  await expect.poll(() => get(".sh-comparison").textContent).toContain('bodyText ""')
+  click('a[href="#cold-start"]')
+  await expect.poll(() => get(".sh-now").textContent).toContain("Birth")
+  click(".sh-primary")
+  await expect.poll(() => get(".sh-pocket").textContent).toContain("used the fallback")
+  expect(get(".sh-law").textContent).toBe("ShallowHistoryRequiresDefault")
+  click(".sh-probe > button")
+  await expect.poll(() => get(".sh-result").dataset.pass).toBe("true")
+  click(".sh-probe .sh-choices button:last-child")
+  await expect.poll(() => get(".sh-law").textContent).toBe("HistoryFallbackNeedsProducer")
+  click(".sh-probe > button")
+  await expect.poll(() => get(".sh-result").dataset.pass).toBe("true")
+})
+
 it("hydrates the Introduction, reports real receipts and closes the active engine on unmount", async () => {
   const item = lesson("understand/introduction")
   expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })

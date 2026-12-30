@@ -32,7 +32,7 @@ export const inventory = [
   ["I011", "data-and-queries/composing-queries", "Composing Queries", 0, []],
   ["I012", "completion-and-history/done", "Done", 3, [["Finish"], ["Finish"], ["Finish", "keep"]]],
   ["I013", "completion-and-history/error", "Error", 3, [["FailJob"], ["FailJob"], ["FailJob", "escalate"]]],
-  ["I014", "completion-and-history/shallow-history", "Shallow History", 2, [resume, ["Resume"], resume]],
+  ["I014", "completion-and-history/shallow-history", "Shallow History", 0, []],
   ["I015", "completion-and-history/deep-history", "Deep History", 2, [resume, resume, [...resume, "fork"]]],
 ] as const
 

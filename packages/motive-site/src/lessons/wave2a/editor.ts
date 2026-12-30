@@ -2,11 +2,10 @@ import type { Snapshot, Violation } from "@radiantops/motive"
 import { Option, Result, type Schema } from "effect"
 import { action, evidence, type Execution, experiment, readout } from "../runtime.js"
 import * as ordinary from "./charts/editorOrdinary.js"
-import type * as shallow from "./charts/editorShallow.js"
 import type * as timed from "./charts/editorTimed.js"
 import type * as deep from "./charts/editorDeep.js"
 
-type Editor = typeof ordinary | typeof shallow | typeof timed | typeof deep
+type Editor = typeof timed | typeof deep
 interface Run extends Execution {
   readonly snapshot: Snapshot.Of<typeof deep.EditorChart>
   readonly send: (event: (typeof commands)[number]) => Result.Result<Run, Violation | Schema.SchemaError>
@@ -18,19 +17,20 @@ interface Session {
 }
 
 const input = ordinary.EditorEvent.cases
-const commands = [
-  input.Resume.make({}),
-  input.EditWorkspace.make({ label: "Newsroom" }),
-  input.BeginEditing.make({}),
-  input.RenameDraft.make({ title: "Night ferry" }),
-  input.EditBody.make({}),
-  input.WriteBody.make({ text: "Last crossing at nine." }),
-  input.Pause.make({}),
-]
+export const editorEvents = {
+  Resume: input.Resume.make({}),
+  EditWorkspace: input.EditWorkspace.make({ label: "Newsroom" }),
+  BeginEditing: input.BeginEditing.make({}),
+  RenameDraft: input.RenameDraft.make({ title: "Night ferry" }),
+  EditBody: input.EditBody.make({}),
+  WriteBody: input.WriteBody.make({ text: "Last crossing at nine." }),
+  Pause: input.Pause.make({}),
+}
+const commands = Object.values(editorEvents)
 export const forkCheckpoint = action("fork", "Fork checkpoint", "preset")
 
 function recorded(snapshot: Snapshot.Frame, model: Editor) {
-  const data = "Recent" in model && snapshot.history[snapshot.program.resolve(model.Recent)]
+  const data = snapshot.history[snapshot.program.resolve(model.Recent)]
   return data
     ? Object.keys(data)
         .map((key) => snapshot.program.nodes[Number(key)]!.tag)
