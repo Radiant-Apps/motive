@@ -78,8 +78,8 @@ export class WatchRun {
     return { action, seq: frame.seq, committed: !refusal && lastDecision.committed, verdict, delta }
   }
 
-  private difference() {
-    const { before, member } = this
+  private difference(before: OccurrenceMember) {
+    const { member } = this
     if (!member) return "Slot absent"
     if (before.ref !== member.ref)
       return before.input !== member.input
@@ -141,14 +141,13 @@ export class WatchRun {
         throw error
       refusal = error._tag
     }
-    // A refused command or a late delivery leaves the comparison intact.
-    // Reopening compares against the row removed by the earlier commit.
+    // Edits change the desired path only. Keep the previous watcher available for late deliveries.
     const committed = !refusal && runner.lastDecision.committed
-    if (committed && member) {
+    if (committed && member && command !== "Edit") {
       this.before = member
       if (this.retired || this.member?.exit) runner.act.retries.delete(member.ref)
     }
-    const delta = committed ? this.difference() : (refusal ?? runner.lastDecision.outcome)
+    const delta = committed ? this.difference(member ?? before) : (refusal ?? runner.lastDecision.outcome)
     this.history = [this.record(action, delta, refusal), ...this.history.slice(0, 3)]
   }
 }

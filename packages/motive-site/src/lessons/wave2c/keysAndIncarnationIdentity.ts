@@ -71,8 +71,7 @@ const { lesson } = defineLesson({
           items: [
             {
               lead: "`key`",
-              detail:
-                'The slot name, here `"guide"`. Motive sorts keys lexicographically and preserves strings like `""` and `"__proto__"`. Duplicate keys in an iterable give you `DuplicateMember`. A non-string key gives you `FamilyNeedsStringKey`.',
+              detail: 'The slot name, here `"guide"`. Motive sorts keys lexicographically.',
             },
             {
               lead: "`revision`",
@@ -103,7 +102,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Keep keys short. Motive counts the UTF-8 bytes of the JSON string, including quotes and escapes. More than **1,100 bytes** triggers `KeyTooLong`. That leaves room for the other fields in a PostgreSQL index row. Use a stable ID or hash and put the payload in `input` or behind a Resource.",
+          text: 'Motive preserves strings like `""` and `"__proto__"`. Duplicate keys in an iterable give you `DuplicateMember`. A non-string key gives you `FamilyNeedsStringKey`. Keep keys short. Motive counts the UTF-8 bytes of the JSON string, including quotes and escapes. More than **1,100 bytes** triggers `KeyTooLong`. That leaves room for the other fields in a PostgreSQL index row. Use a stable ID or hash and put the payload in `input` or behind a Resource.',
         },
       ],
     },
@@ -114,19 +113,11 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
+          text: 'To watch `guide-v2.md`, remove `"guide"` and reopen it. Motive retires the old row, raises `MemberRemoved` and captures the new path on admission.',
+        },
+        {
+          _tag: "Paragraph",
           text: 'While `"guide"` stays in the mapping, reconciliation keeps the mounted row. Try Finish, then edit the path. The `Exit` stays right where it was, even though the desired path has changed.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Now restart and try Fail & retry. The handler fails with `WatchError`. The retry policy buys you one more try. Advance the clock and compare the two attempts. They share a `ref` and the same admitted input.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "That matters if your handler calls an external API. By default, Motive hashes `member.ref` to produce the handler’s `idempotencyKey`. Pass it to an API that supports deduplication and both tries can count as one operation. Turn on `includeAttempt` above to compare the digests you’d get with `{ handler, includeAttempt: true }`. That binding gives each try a distinct key. Inside the handler you can read `yield* Runtime.CurrentAttempt`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'A parent retrying a spawned child state machine works a little differently. The child instance ID comes from `["Child/v1", member.ref, member.attempt]`. Attempt `2` boots a fresh child whose own activities start at attempt `1`.',
         },
         { _tag: "Subheading", text: "Restart, cancel or reopen the watcher?" },
         {
@@ -139,7 +130,20 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'To actually watch `guide-v2.md`, remove `"guide"` and reopen it. Motive retires the old row, raises `MemberRemoved` and captures the new path on admission. Flipping `open` off and back on before reconciliation won’t do it. Motive only sees the final mapping. If each version needs fresh work in one commit, change the key from `"guide@v1"` to `"guide@v2"`.',
+          text: 'To reopen the same key, let Motive reconcile a mapping where `"guide"` is absent. Flipping `open` off and back on before reconciliation won’t do it. Motive only sees the final mapping. If each version needs fresh work in one commit, change the key from `"guide@v1"` to `"guide@v2"`.',
+        },
+        { _tag: "Subheading", text: "Retries and idempotency keys" },
+        {
+          _tag: "Paragraph",
+          text: "Now restart and try Fail & retry. The handler fails with `WatchError`. The retry policy buys you one more try. Click **Advance 1 s** and compare the two attempts. They share a `ref` and the same admitted input.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "That matters if your handler calls an external API. By default, Motive hashes `member.ref` to produce the handler’s `idempotencyKey`. Pass it to an API that supports deduplication and both tries can count as one operation. Turn on `includeAttempt` above to compare the digests you’d get with `{ handler, includeAttempt: true }`. That binding gives each try a distinct key. Inside the handler you can read `yield* Runtime.CurrentAttempt`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'A parent retrying a spawned child state machine works a little differently. The child instance ID comes from `["Child/v1", member.ref, member.attempt]`. Attempt `2` boots a fresh child whose own activities start at attempt `1`.',
         },
         {
           _tag: "Table",
@@ -182,11 +186,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try Deliver late result. `Workset.accept` looks up the mounted row and checks both `ref` and `attempt`. The old `ref` fails that check. After a retry, the `ref` still matches but the old attempt fails. Either way you get `Stale`. Nothing commits, so `snapshot.seq` stays put and no `MemberDone` fires.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "An Activity outcome also needs a running row and a matching delivery cursor. Motive checks the owner epoch and delivery number so a previous runner can’t finish a new runner’s work. A mismatched `through` count on an otherwise current finish gives you `Gap`.",
+          text: "Try [Deliver late result](#beat-1). `Workset.accept` looks up the mounted row and checks both `ref` and `attempt`. The row must still be running, and the reply must belong to the current delivery. The old `ref` fails that check. After a retry, the `ref` still matches but the old attempt fails. Either way you get `Stale`. Nothing commits, so `snapshot.seq` stays put and no `MemberDone` fires.",
         },
         {
           _tag: "Paragraph",

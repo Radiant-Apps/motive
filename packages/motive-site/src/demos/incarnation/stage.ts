@@ -22,6 +22,10 @@ function button(h: UI, command: string, label: string, enabled = true, primary =
     .children(label)
 }
 
+function refPreview(ref: string) {
+  return ref.replace(/^.*"/u, "…")
+}
+
 function card(h: UI, run: WatchRun, current: boolean) {
   const { before, member, includeAttempt } = run
   const row = current ? member : before
@@ -57,7 +61,7 @@ function card(h: UI, run: WatchRun, current: boolean) {
         h.details.children(
           h.summary
             .attrs({ title: m.ref, "aria-label": heading + " ref · show full value" })
-            .children("…" + m.ref.slice(-8)),
+            .children(refPreview(m.ref)),
           h.code(m.ref.split(/(?<=[,:/])/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))),
         ),
         m.ref !== before.ref,
@@ -92,7 +96,7 @@ function stage(h: UI, run: WatchRun) {
   const changeSlot = !member || (run.drift && run.retired)
   const query = Object.entries(run.query).map(([key, row]) => {
     const exit = Option.isSome(row.exit) ? "Some(" + exitName(row.exit.value) + ")" : "None"
-    return key + ": {\n  ref: '…" + row.ref.slice(-8) + "',\n  exit: " + exit + "\n}"
+    return key + ": {\n  ref: '" + refPreview(row.ref) + "',\n  exit: " + exit + "\n}"
   })
   return [
     h.div

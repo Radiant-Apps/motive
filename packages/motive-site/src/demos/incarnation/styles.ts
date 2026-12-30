@@ -68,7 +68,7 @@ export const styles = `
       .ki-card:only-child dl { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); grid-auto-flow: column; grid-template-rows: repeat(3, auto); }
     }
     @supports (grid-template-rows: subgrid) {
-      @container ki (width >= 340px) {
+      @container ki (width > 480px) {
         .ki-grid { row-gap: 0; }
         .ki-card:not(:only-child) { grid-row: span 7; grid-template-rows: subgrid; }
         .ki-card:not(:only-child) dl { display: grid; grid-row: span 6; grid-template-rows: subgrid; }
@@ -108,16 +108,18 @@ export const styles = `
     .ki-step > span:first-child { color: var(--ms-ink-muted); white-space: nowrap; }
     @container ki (width < 740px) {
       .ki-actions { grid-template-columns: 1fr 1fr; }
-      .ki-card:not(:only-child) dl > div { display: block; }
-      .ki-card:not(:only-child) dd { text-align: start; }
       .ki-log { grid-template-columns: minmax(0,1fr); }
       .ki-stage button:not([role=switch]) { padding-inline: 6px; }
+    }
+    @container ki (480px < width < 740px) {
+      .ki-card:not(:only-child) dl > div { display: block; }
+      .ki-card:not(:only-child) dd { text-align: start; }
     }
     @container ki (width < 500px) {
       .ki-bar { padding-block-start: 8px; }
       .ki-stage .ki-path code { font-size: 13px; }
       .ki-path { gap: 5px; font-size: 13px; }
-      .ki-stage :is(.ki-mapping,.ki-actions,.ki-probes) button { min-block-size: 40px; }
+      .ki-stage :is(.ki-mapping,.ki-actions,.ki-probes) button { min-block-size: 40px; padding-inline: 4px; }
       .ki-stage .ki-path strong { font-size: 11px; padding-inline: 5px; }
       .ki-delta { padding-block: 8px; font-size: 13px; }
       .ki-heading { font-size: 14px; padding-block: 7px; }
@@ -127,14 +129,14 @@ export const styles = `
       .ki-coords span { padding-inline: 2px; }
       .ki-step { grid-template-columns: max-content 9ch 1fr; gap: 6px; font-size: 12px; }
     }
+    @container ki (width <= 480px) {
+      .ki-grid { grid-template-columns: minmax(0,1fr); }
+      .ki-stage dl > div:has(details[open]) { display: block; }
+      .ki-stage details[open] { text-align: start; }
+    }
     @container ki (width < 340px) {
       .ki-path { font-size: 12px; }
       .ki-path strong { padding-inline: 3px; }
-      .ki-grid { grid-template-columns: minmax(0,1fr); }
-      .ki-card:not(:only-child) dl > div { display: flex; }
-      .ki-card:not(:only-child) dd { text-align: end; }
-      .ki-stage dl > div:has(details[open]) { display: block; }
-      .ki-stage details[open] { text-align: start; }
       .ki-step { grid-template-columns: max-content 1fr; }
       .ki-step > span:last-child { grid-column: 2; }
     }

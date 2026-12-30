@@ -527,9 +527,20 @@ export const Watchers = WatchDocument.each("Watchers")
 const RetryWatch = Retry.make("RetryWatch")
 
 const rules = Rules.of<typeof Watching>()
+// oxfmt-ignore
 export class Watching extends State.Atomic<Watching>()("Watching", {
-  path: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("guide-v1.md"))),
-  open: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(true))),
+  path: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed(
+        "guide-v1.md",
+      ),
+    ),
+  ),
+  open: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed(true),
+    ),
+  ),
 }) {
   static rules = rules(this, ({ invoke, on }) => [
     invoke(Watchers, ({ state }): Record<string, string> =>

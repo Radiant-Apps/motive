@@ -90,6 +90,32 @@ it("reports the committed sequence when a late result or a stale click follows a
   expect(run.history[0]).toMatchObject({ committed: false, seq: 3, verdict: "StaleMember · rolled back" })
 })
 
+it.each(["restart", "reopen"])("keeps the retired watcher through path edits after %s", (action) => {
+  const run = start()
+  const retired = run.member!
+  run.dispatch("Edit")
+  if (action === "restart") run.dispatch("Restart")
+  else {
+    run.dispatch("SetOpen")
+    run.dispatch("SetOpen")
+  }
+  const replacement = run.member!
+  run.dispatch("Edit")
+  expect(run.before.ref).toBe(retired.ref)
+  expect(run.member?.ref).toBe(replacement.ref)
+  expect(run.retired).toBe(true)
+  expect(run.canDeliver).toBe(true)
+  expect(run.history[0]?.delta).toBe(
+    action === "restart" ? "Same ref · input matches" : "Same ref · input drifted",
+  )
+  const frame = run.runner.frame
+  run.dispatch("Late")
+  expect(run.history[0]?.verdict).toBe("Stale · seq unchanged")
+  run.dispatch("CancelOld")
+  expect(run.history[0]?.verdict).toBe("StaleMember · rolled back")
+  expect(run.runner.frame).toBe(frame)
+})
+
 it("runs the modeled handler through the retry journal and fences the previous attempt", () => {
   const run = start()
   const first = run.member!
