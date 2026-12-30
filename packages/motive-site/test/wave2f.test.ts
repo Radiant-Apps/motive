@@ -129,7 +129,11 @@ it("publishes all nineteen pages in curriculum order with nine reserved story ID
 
 for (const { lesson, examples } of wave2fLessons) {
   it(lesson.id + " has live, clean, resettable programs and parseable previews", () => {
-    expect(lesson.beats.length).toBe(examples.length)
+    const standalone = examples.filter((example) => !example.beatId)
+    expect(standalone.map((example) => example.id)).toEqual(
+      lesson.id === "recipes/overview" ? ["recipes-01"] : [],
+    )
+    expect(lesson.beats.length + standalone.length).toBe(examples.length)
     for (const [i, beat] of lesson.beats.entries()) {
       const example = examples[i]!
       expect(example.id).toBe(beat.playgroundExampleId)

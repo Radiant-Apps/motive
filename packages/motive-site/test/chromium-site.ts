@@ -3646,7 +3646,7 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
 
   // A single step has no progress bar, but its diagram must still let the page scroll.
   await ui.viewport(390, 844, "light")
-  await chrome.navigate("/docs/recipes/overview")
+  await chrome.navigate("/docs/versioning-and-migrations/overview")
   await ui.wait(get(".ms-lesson-drawing [data-camera]") + " != null")
   await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
   await ui.settleLesson()
@@ -5613,9 +5613,10 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
   ] as const) {
     await ui.viewport(width, height, "light")
     await chrome.navigate("/docs/recipes/overview")
-    await ui.soon(async () => {
-      assert.equal(await ui.evaluate(all(".ms-lesson-progress") + ".length"), 0)
-    })
+    await ui.wait(get("#dynamic-watchers [data-explorable]") + " != null")
+    assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 1)
+    assert.equal(await ui.evaluate(all("article .ms-lesson-progress, article .ms-eyebrow") + ".length"), 0)
+    assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
     await checkSupervision(ui, chrome)
     await chrome.navigate("/docs/supervision/retry-policies-and-exhaustion")
     await ui.evaluate("document.fonts.ready.then(()=>true)")

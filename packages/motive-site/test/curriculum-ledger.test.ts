@@ -149,7 +149,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["understand/testing-simulation-and-conformance", 1],
   ["understand/laws", 0],
   ["understand/scxml-conformance", 0],
-  ["recipes/overview", 1, "recipes"],
+  ["recipes/overview", 0],
   ["recipes/build-a-machine", 0],
   ["recipes/nested-routing", 0],
   ["reference/overview", 0],
@@ -178,6 +178,7 @@ const programIds = [
   "account-01",
   "account-02",
   "account-03",
+  "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from({ length: count }, (_, i) => prefix + "-" + String(i + 1).padStart(2, "0")),
   ),

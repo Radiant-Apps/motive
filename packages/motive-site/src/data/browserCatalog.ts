@@ -159,7 +159,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "understand/laws": async () => (await import("../lessons/wave2f/laws.js")).laws,
   "understand/scxml-conformance": async () =>
     (await import("../lessons/wave2f/scxml-conformance.js")).scxml,
-  "recipes/overview": platform,
+  "recipes/overview": async () => (await import("../lessons/wave2f/overview.js")).recipes,
   "recipes/build-a-machine": async () => (await import("../lessons/wave2f/build-a-machine.js")).gallery,
   "recipes/nested-routing": async () => (await import("../lessons/wave2f/nested-routing.js")).routing,
   "reference/overview": platform,

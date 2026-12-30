@@ -42,6 +42,7 @@ function blockView<Msg>(
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "lint/overview" ||
       lessonId === "observability/explorer" ||
+      lessonId === "recipes/overview" ||
       lessonId === "recipes/build-a-machine" ||
       lessonId === "recipes/nested-routing"
     )
