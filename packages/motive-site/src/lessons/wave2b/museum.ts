@@ -2,98 +2,10 @@ import type { Statechart } from "@radiantops/motive"
 import { Option } from "effect"
 import { defineLesson } from "../authoring.js"
 import { action, evidence, experiment, observed, readout, valueOf } from "../runtime.js"
-import * as plain from "./charts/entry01.js"
-import * as arrivals from "./charts/entry02.js"
 import * as visits from "./charts/exit01.js"
 import * as departures from "./charts/exit02.js"
 import { sources } from "./sources.js"
 import { paths, send, start } from "./trials.js"
-
-function entering(
-  model: typeof plain | typeof arrivals,
-  chart: Statechart.AnyStatechart,
-  source: string,
-  focus: string,
-) {
-  const createRuntime = experiment(
-    () => start(chart),
-    (run) => {
-      const current = Option.getOrThrow(run.snapshot.at(model.Museum))
-      const first = Option.getOrThrow(run.trace[0]!.step!.snapshot.at(model.Museum))
-      const room = run.snapshot.configuration.at(-1)
-      return evidence(
-        run,
-        [
-          action("EnterGallery", "Enter Gallery", "send", room !== "Gallery"),
-          action("VisitGiftShop", "Visit Gift Shop", "send", room === "Lobby"),
-          action("ReturnToLobby", "Return to Lobby", "send", room === "Gallery"),
-        ],
-        [
-          readout("Lobby entries at start", first.lobbyEntries),
-          readout("Lobby entries now", current.lobbyEntries),
-          readout("Gallery entries", current.galleryEntries),
-          readout("Entered", paths(run, "entries")),
-        ],
-      )
-    },
-    (run, id) => send(run, { _tag: id }),
-  )
-  return { chart, source, focus: [focus], createRuntime }
-}
-
-export const entry = defineLesson({
-  id: "actions/entry",
-  title: "entry",
-  examplePrefix: "entry",
-  deck: "Run actions automatically whenever a state is entered with entry(), regardless of which transition led there.",
-  summary: "Enter Gallery from both Lobby and GiftShop and count every visit with a single entry() action.",
-  keywords: ["Museum", "Gallery", "Lobby", "GiftShop", "initial", "lifecycle"],
-  symbols: ["entry", ".update", ".reenter"],
-  diagnostics: ["EntryExitNeedsActions"],
-  beats: [
-    {
-      ...entering(plain, plain.MuseumChart, sources.entry01, "class Gallery"),
-      title: "Two routes with no entry action",
-      body: "Enter `Gallery`, return to `Lobby`, visit `GiftShop`, and enter `Gallery` again. Even after two visits, `galleryEntries` stays `0` because nothing increments it.",
-    },
-    {
-      ...entering(arrivals, arrivals.MuseumChart, sources.entry02, "galleryEntries: target.galleryEntries"),
-      title: "Count every arrival with entry()",
-      body: "Attach `entry().update(Museum, ...)` to `Gallery`. Now both routes increment `galleryEntries`, and `Lobby`’s own `entry()` action already ran during startup.",
-      note: "Starting the chart runs initial entry actions before step #1 is published.",
-    },
-  ],
-  proseSections: [
-    {
-      id: "entry-set",
-      heading: "When entry() actions run",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "An `entry()` action runs whenever its state is entered, whether via an event, `always`, completion, history, initial entry, or `.reenter()`. Staying in the state skips it.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Because `entry()` has no event or target, it must chain at least one action (`.update`, `.raise`, or `.emit`); a bare `entry()` fails with `EntryExitNeedsActions`. Entering states run outermost to innermost in document order.",
-        },
-      ],
-    },
-  ],
-  exercises: [
-    {
-      beatId: "beat-2",
-      prompt: "Enter from Lobby, return and enter again via Gift Shop.",
-      expected: "Gallery counts two visits. Lobby counted its first visit at startup.",
-      check: (s) =>
-        s.trace
-          .slice(1)
-          .map((row) => row.trigger)
-          .join(",") === "EnterGallery,ReturnToLobby,VisitGiftShop,EnterGallery" &&
-        valueOf(s, "Gallery entries") === "2" &&
-        valueOf(s, "Lobby entries at start") === "1",
-    },
-  ],
-})
 
 function leaving(
   model: typeof visits | typeof departures,

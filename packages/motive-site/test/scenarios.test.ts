@@ -90,6 +90,7 @@ it("publishes verified lesson companions and the complete deployment reference",
       sectionIds.add(section.id)
       const unheaded =
         (doc.id === "reference/overview" && section.id === "explorer") ||
+        (doc.id === "actions/entry" && section.id === "ticket-chart") ||
         (doc.id === "supervision/required-and-optional-defect-dispositions" &&
           section.id === "supervise-a-release")
       expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)

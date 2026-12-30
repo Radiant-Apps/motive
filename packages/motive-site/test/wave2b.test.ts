@@ -1,3 +1,4 @@
+import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -37,7 +38,7 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
-const references = ["on", "match", "activity-done", "activity-error", "timer-done"]
+const references = ["on", "match", "entry", "activity-done", "activity-error", "timer-done"]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
@@ -65,9 +66,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(32)
+  expect(examples).toHaveLength(30)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(32)
+  expect(Object.keys(sources)).toHaveLength(30)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -119,7 +120,7 @@ it("keeps all lesson modules and control variants clean under the chart style ru
   for (const { lesson } of wave2bLessons) {
     for (const block of lesson.proseSections.flatMap((section) => section.blocks)) {
       if (block._tag === "Code" && block.language === "ts")
-        check(block.filename ?? lesson.slug + ".ts", block.code)
+        check(block.filename ?? lesson.slug + ".ts", entrySnippet(block.filename, block.code))
     }
   }
   for (const example of examples) check(example.id + ".ts", example.sourceCode)
@@ -131,12 +132,16 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(site, ".wave2b-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     writeFileSync(join(dir, "payment.ts"), payment)
+    writeFileSync(join(dir, "probe.ts"), entrySource("probe"))
     for (const example of examples) writeFileSync(join(dir, example.id + ".ts"), example.sourceCode)
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)
       for (const [index, block] of blocks.entries()) {
         if (block._tag === "Code" && block.language === "ts")
-          writeFileSync(join(dir, lesson.slug + "-prose-" + index + ".ts"), block.code)
+          writeFileSync(
+            join(dir, lesson.slug + "-prose-" + index + ".ts"),
+            entrySnippet(block.filename, block.code),
+          )
       }
     }
     writeFileSync(
@@ -286,11 +291,7 @@ it("retains a parent across child navigation and replaces it only on explicit re
   expect(valueOf(restarted, "DraftTimer ref now")).not.toBe(valueOf(restarted, "DraftTimer ref at start"))
 })
 
-it("counts initial entry and saves the local note on either departure", () => {
-  expect(valueOf(play("entry-01", "VisitGiftShop", "EnterGallery"), "Gallery entries")).toBe("0")
-  const lobby = play("entry-02", "EnterGallery", "ReturnToLobby")
-  expect(valueOf(lobby, "Lobby entries now")).toBe("2")
-  expect(valueOf(lobby, "Gallery entries")).toBe("1")
+it("saves the local note on either departure", () => {
   const plain = play("exit-01", "EnterGallery", "WriteNote", "StepOutside")
   expect(valueOf(plain, "Gallery exits")).toBe("0")
   expect(valueOf(plain, "Museum.lastNote")).toBe('""')

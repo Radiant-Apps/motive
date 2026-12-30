@@ -60,7 +60,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "events-and-transitions/internal-descendant-transitions": async () =>
     (await import("../lessons/wave2b/workspace.js")).internalDescendantTransitions,
   "events-and-transitions/reenter": async () => (await import("../lessons/wave2b/workspace.js")).reenter,
-  "actions/entry": async () => (await import("../lessons/wave2b/museum.js")).entry,
+  "actions/entry": async () => (await import("../lessons/wave2b/entry.js")).entry,
   "actions/exit": async () => (await import("../lessons/wave2b/museum.js")).exit,
   "actions/update": async () => (await import("../lessons/wave2b/update.js")).update,
   "actions/raise": async () => (await import("../lessons/wave2b/raise.js")).raise,

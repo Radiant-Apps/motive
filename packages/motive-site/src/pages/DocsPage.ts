@@ -64,6 +64,7 @@ function blockView<Msg>(
     if (
       lessonId === "versioning-and-migrations/migrations" ||
       lessonId === "events-and-transitions/on" ||
+      lessonId === "actions/entry" ||
       lessonId === "data-and-queries/query-gen"
     )
       return renderInline(h, text, "camelCase")

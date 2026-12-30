@@ -7254,6 +7254,143 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async entry({ ui, chrome }) {
+    const ticket = '[data-explorable="entry-ticket"]'
+    const timing = '[data-explorable="entry-timing"]'
+    const samples = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of themes) {
+        const name = "entry-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/actions/entry")
+        await ui.evaluate("document.fonts.ready.then(() => true)")
+        await ui.wait(get(timing + " [data-command=ReenterRun]") + " != null")
+        await ui.frames()
+        const click = (panel: string, command: string) =>
+          ui.click(panel + " [data-command=" + command + "]")
+        const values = (panel: string) => ui.evaluate(all(panel + " dd") + ".map(node => node.textContent)")
+        const enabled = () =>
+          ui.evaluate(all(ticket + " button:enabled") + ".map(node => node.dataset.command)")
+        const show = async (panel: string, state: string) => {
+          await ui.evaluate(get(panel) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          samples.push({ name, state, ...(await activeAudit(ui, panel)) })
+          await ui.capture(name + "-" + state, width, height)
+        }
+        assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), theme)
+        assert.equal(
+          await ui.evaluate(all("#entry-set,#entry-order,#entry-actions,#entry-timing") + ".length"),
+          4,
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ms-code-scroll,.ms-table-scroll,.en-lab,.en-lab *") +
+              ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)",
+          ),
+          [],
+        )
+        const call = '#ticket-chart figure .ms-code-line[data-line="6"] .ms-source'
+        assert.equal((await read(ui, call)).trim(), "entry()")
+        assert(await ui.evaluate(get(call) + ".getBoundingClientRect().bottom <= innerHeight"))
+        assert.equal(await ui.evaluate(get("#ticket-chart details") + ".open"), false)
+        assert.equal(await ui.evaluate(all("#entry-actions tbody tr a") + ".length"), 7)
+        assert.equal(await ui.evaluate(all(timing + " button[aria-pressed]") + ".length"), 3)
+        const events = await ui.evaluate(all(ticket + " .en-controls button") + ".map(el => el.offsetTop)")
+        assert.equal(events.length, 6)
+        if (width === 390) {
+          assert.deepEqual(events, [events[0], events[0], events[0], events[3], events[3], events[3]])
+          assert(events[0] < events[3])
+        }
+        const baseline = await ui.evaluate(
+          all(ticket + " .en-counts dd") + ".map(el => el.getBoundingClientRect().top)",
+        )
+        assert.equal(baseline.length, 2)
+        assert.equal(baseline[0], baseline[1])
+        samples.push({ name, state: "default", ...(await activeAudit(ui, ".ms-lesson-article")) })
+        await ui.capture(name + "-default", width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const birth = ["1", "0", "None", "None", "[]", "None", "Ticket → Working → Unassigned"]
+        const move = async (state: string, event: string, expected: string[]) => {
+          assert.deepEqual(await values(ticket), expected)
+          assert((await read(ui, ticket + " .en-verdict")).startsWith("Last move " + event + ":"))
+          await show(ticket, state)
+        }
+        assert.deepEqual(await enabled(), ["Restart", "Claim", "Pause"])
+        await move("ticket-birth", "Birth", birth)
+        await click(ticket, "Claim")
+        assert.deepEqual(await enabled(), ["Restart", "AddNote", "Reassign", "Pause"])
+        await move("claim", "Claim", ["1", "1", '"Ada"', "1", "[]", "Unassigned", "Assigned"])
+        await click(ticket, "AddNote")
+        const notes = '["Checked logs"]'
+        await move("add-note", "AddNote", ["1", "1", '"Ada"', "1", notes, "None", "None"])
+        await click(ticket, "Reassign")
+        await move("reassign", "Reassign", ["1", "2", '"Sam"', "1", notes, "Assigned", "Assigned"])
+        await click(ticket, "Pause")
+        assert.deepEqual(await enabled(), ["Restart", "Resume", "Escalate"])
+        await move("pause", "Pause", ["1", "2", "None", "None", notes, "Assigned → Working", "Paused"])
+        await click(ticket, "Escalate")
+        await move("escalate", "Escalate", ["2", "3", '"Kai"', "1", notes, "Paused", "Working → Assigned"])
+        await click(ticket, "Pause")
+        await click(ticket, "Resume")
+        await move("resume", "Resume", ["3", "3", "None", "None", notes, "Paused", "Working → Unassigned"])
+        await click(ticket, "Restart")
+        assert.deepEqual(await values(ticket), birth)
+        const mode = async (label: string, entered: string, worker: string) => {
+          assert.deepEqual(
+            await ui.evaluate(all(timing + " [aria-pressed=true]") + ".map(el => el.textContent)"),
+            [label],
+          )
+          assert((await read(ui, timing + " .en-verdict")).includes(JSON.stringify(worker)))
+          assert.deepEqual(await values(timing), [
+            entered,
+            "{ version: 1 }",
+            JSON.stringify(worker),
+            "2",
+            "{ version: 2 }",
+            "{ ms: 2000 }",
+          ])
+        }
+        const initial = () => mode("Birth", "Job → Run → Setup → Prep → Worker", "none")
+        await initial()
+        await show(timing, "job-birth")
+        await click(timing, "ReenterRun")
+        await mode("Reenter Run (both regions)", "Run → Setup → Prep → Worker", "departing")
+        await show(timing, "parallel")
+        await click(timing, "PrepOnly")
+        await mode("Reenter Prep only", "Prep", "fresh")
+        await show(timing, "prep-only")
+        await click(timing, "Birth")
+        await initial()
+      }
+    }
+    await ui.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ],
+    })
+    await ui.evaluate(get(timing + " [data-command=ReenterRun]") + ".focus()")
+    await ui.key("Enter")
+    await ui.wait(get(timing) + '.textContent.includes("departing")')
+    assert.equal(
+      await ui.evaluate(
+        'matchMedia("(forced-colors: active) and (prefers-reduced-motion: reduce)").matches',
+      ),
+      true,
+    )
+    assert.equal(await ui.evaluate('document.activeElement.matches(":focus-visible")'), true)
+    assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+    return { samples }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'
