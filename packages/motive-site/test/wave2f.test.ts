@@ -28,6 +28,7 @@ import ts from "typescript-ts6"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
+import { CompletionAndTerminalLifecycleLiveChart } from "../src/lessons/wave2f/completion-and-terminal-lifecycle.js"
 import { wave2fLessons } from "../src/lessons/wave2f/index.js"
 import { rules } from "../src/demos/lint/presets.js"
 import { curriculum } from "../src/lessons/curriculum.js"
@@ -132,7 +133,11 @@ for (const { lesson, examples } of wave2fLessons) {
   it(lesson.id + " has live, clean, resettable programs and parseable previews", () => {
     const standalone = examples.filter((example) => !example.beatId)
     expect(standalone.map((example) => example.id)).toEqual(
-      lesson.id === "recipes/overview" ? ["recipes-01"] : [],
+      lesson.id === "recipes/overview"
+        ? ["recipes-01"]
+        : lesson.id === "understand/completion-and-terminal-lifecycle"
+          ? ["01", "02", "03", "04"].map((n) => "completion-and-terminal-lifecycle-" + n)
+          : [],
     )
     expect(lesson.beats.length + standalone.length).toBe(examples.length)
     for (const [i, beat] of lesson.beats.entries()) {
@@ -411,7 +416,7 @@ it("restores the right depths and fresh Editor lifetimes", () => {
     expect(run.dispatch(id).activePaths).toEqual((id === "Deep" ? moved : initial).activePaths)
   }
 })
-it("distinguishes all root outcomes and surviving host cleanup", () => {
+it("keeps the original job runtime compatible with the bookmarked source", () => {
   for (const [id, status] of Object.entries({
     Finish: "Done",
     Fail: "Error",
@@ -419,15 +424,12 @@ it("distinguishes all root outcomes and surviving host cleanup", () => {
     Interrupt: "Interrupted",
     Cancel: "Cancelled",
   })) {
-    const run = runtime("completion-and-terminal-lifecycle-01")
+    const run = CompletionAndTerminalLifecycleLiveChart()
     expect(valueOf(run.snapshot(), "Status")).toBe("Running")
     const end = run.dispatch(id)
     expect(valueOf(end, "Status")).toBe(status)
     expect(valueOf(end, "Stop intents")).toBe("1")
   }
-  const batch = runtime("completion-and-terminal-lifecycle-03")
-  expect(valueOf(batch.dispatch("editorial"), "Checks.Done")).toBe("pending")
-  expect(valueOf(batch.dispatch("legal"), "Checks.Done")).toBe("editorial Failure, legal Success")
 })
 
 it.each([

@@ -154,11 +154,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
     ["Edit", "Write", "Pause", "Deep"],
     ["Forward", "Pause", "Shallow"],
   ],
-  "completion-and-terminal-lifecycle": [
-    ["Reject", "Approve"],
-    ["legal", "editorial"],
-    ["deliver", "retry", "deliver"],
-  ],
+  "completion-and-terminal-lifecycle": [],
   "determinism-canonical-ir-and-identity": [],
   "testing-simulation-and-conformance": [],
   laws: [],

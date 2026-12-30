@@ -1253,8 +1253,12 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // Monaco uses a virtual list, hidden textareas and synthetic controls.
   // Exclude its implementation details from the page's target-size audit.
   const pageElement = (node: Element) => !node.closest(".monaco-editor")
+  // In forced colors the system supplies GrayText for disabled lifecycle commands.
+  // Keep measuring their borders and targets. The completion probe checks the system color.
+  const forced = matchMedia("(forced-colors: active)").matches
   const texts = visible("*")
     .filter(pageElement)
+    .filter((el) => !forced || !el.closest(".cl-lab button:disabled"))
     .filter(
       (el) =>
         !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
@@ -1274,7 +1278,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(":is(.ap-lab,.st-lab) button:enabled,.nt-lab :is(button,input)"))
+    if (node.matches(":is(.ap-lab,.st-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button"))
       return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
@@ -8042,6 +8046,176 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async completion({ ui, chrome }) {
+    const path = "/docs/understand/completion-and-terminal-lifecycle"
+    const job = "[data-explorable=terminal-job]"
+    const join = "[data-explorable=parallel-join]"
+    const batch = "[data-explorable=fixed-batch]"
+    const retry = "[data-explorable=retry-budget]"
+    const post = "[data-explorable=post-end]"
+    const cleanup = "[data-explorable=publication-cleanup]"
+    const captures: (ReturnType<typeof measure> & { name: string })[] = []
+    const links = []
+    for (const [width, height] of [
+      [320, 800],
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        const prefix = "completion-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs")
+        await chrome.navigate(path)
+        const ready = async () => {
+          await ui.wait(all(".cl-lab [aria-busy=false]") + ".length===6")
+          await ui.evaluate("document.fonts.ready.then(()=>true)")
+          await ui.frames()
+        }
+        await ready()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow,article .ms-lesson") + ".length"), 0)
+        for (const anchor of ["status", "beat-1", "beat-2", "beat-3", "beat-4", "cleanup"]) {
+          assert.equal(await ui.evaluate(all("article #" + anchor) + ".length"), 1)
+        }
+        const capture = async (label: string, region = "article") => {
+          const name = prefix + "-" + label
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          if (theme === "forced")
+            assert(
+              await ui.evaluate(`(() => {
+              const sample = document.createElement("span")
+              sample.style.cssText = "forced-color-adjust:none;color:GrayText"
+              document.body.append(sample)
+              const gray = getComputedStyle(sample).color
+              sample.remove()
+              return [...document.querySelectorAll(".cl-lab button:disabled")].every(b=>getComputedStyle(b).color===gray)
+            })()`),
+            )
+          const stats = await activeAudit(ui, region)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".cl-lab,.cl-lab *,article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(e=>e.checkVisibility()&&e.clientWidth&&e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.textContent.slice(0,50)])",
+            ),
+            [],
+          )
+          const bounds = await ui.rect(region)
+          const y = region === "article" ? 0 : Math.floor(bounds.top) - 10
+          const h =
+            region === "article"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(bounds.height) + 20
+          await ui.capture(name, width, h, screenshots, { x: 0, y, width, height: h, scale: 1 })
+          captures.push({ name, ...stats })
+        }
+        const click = async (region: string, command: string, expected: string) => {
+          await ui.click(region + ' [data-command="' + command + '"]')
+          await ui.wait(
+            get(region + " [aria-busy=false]") + "?.textContent.includes(" + JSON.stringify(expected) + ")",
+          )
+        }
+        const ending = (id: string, text: string) => click(job, id, text)
+        await capture("full")
+        assert.equal(await ui.evaluate(all("article .ms-source-fold:not([open])") + ".length"), 5)
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        await capture("sources")
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=false)")
+        for (const [command, status] of [
+          ["Finish", "Done"],
+          ["Fail", "Error"],
+          ["Crash", "Escalated"],
+          ["Interrupt", "Interrupted"],
+          ["Cancel", "Cancelled"],
+          ["unborn", "Interrupted"],
+        ] as const) {
+          await ending(command, status)
+          assert.equal(await ui.evaluate(get(job + " [aria-pressed=true]") + ".dataset.command"), command)
+          if (command === "Finish")
+            assert.match(
+              await read(ui, job),
+              /start:exited".*start:exited:terminal".*\["", "Published"\]/su,
+            )
+          if (command === "unborn") assert.match(await read(ui, job), /seq 1.*No root data.*\[\]/su)
+          await capture(command, job)
+          await ending("reset", "Running")
+        }
+        await click(join, "reject", "Editorial.Rejected")
+        await capture("waiting", join)
+        await click(join, "approve", 'Exit.Failure("typo")')
+        await capture("joined", join)
+        await click(batch, "editorial", 'Exit.Failure("typo")')
+        await capture("partial", batch)
+        await click(batch, "legal", 'editorial: Exit.Failure("typo")')
+        await capture("batch", batch)
+        await click(batch, "empty", "{}")
+        await capture("empty", batch)
+        await click(batch, "children", "Queue")
+        await click(batch, "complete", "legalDone")
+        await click(batch, "parent", "SendTargetMustBeRunning")
+        await capture("settled", batch)
+        await click(batch, "cancel", 'status: "cancelled"')
+        await capture("cancelled", batch)
+        await click(batch, "restart", "seq 1")
+        assert.equal(await read(ui, batch + " [aria-pressed=true]"), "Child jobs")
+        await click(retry, "try", "WaitRetry")
+        await capture("retrying", retry)
+        await click(retry, "wake", "attempt 2")
+        assert.match(await read(ui, retry), /Handler attempts recorded1.*fired at 1000 ms/su)
+        await capture("retry", retry)
+        await click(retry, "try", 'Fail("unavailable")')
+        await capture("exhausted", retry)
+        await click(retry, "reset", "Mail")
+        await click(retry, "die", "Deliver.Defect")
+        await capture("defect", retry)
+        for (const command of ["Finish", "Interrupt"]) {
+          await click(post, command, command === "Finish" ? "Done" : "Interrupted")
+          await click(post, "send", "InstanceEnded")
+          assert.match(await read(ui, post), /AlreadyTerminal.*committed: false.*seq 2 → 2.*seq 2 → 2/su)
+          await capture("send-" + command, post)
+          await click(post, "repeat", "AlreadyTerminal")
+          await ui.wait(get(post + " [data-command=repeat]") + ".getAttribute('aria-pressed')==='true'")
+          assert.doesNotMatch(await read(ui, post), /InstanceEnded/u)
+          await capture("repeat-" + command, post)
+          await click(post, "reset", "Running")
+        }
+        await click(cleanup, "stage", "Publishing")
+        await capture("publishing", cleanup)
+        await click(cleanup, "Interrupt", "Interrupted")
+        assert.match(await read(ui, cleanup), /pendingPublications · 1/u)
+        await capture("interrupted", cleanup)
+        await click(cleanup, "confirm", "Stale (Superseded)")
+        assert.match(await read(ui, cleanup), /pendingPublications · 0/u)
+        await capture("confirmed", cleanup)
+        for (const n of [1, 2, 3, 4]) {
+          const id = "completion-and-terminal-lifecycle-0" + n
+          const href = "/playground?example=" + id
+          assert.equal(await ui.evaluate(all('article a[href="' + href + '"]') + ".length"), 1)
+          await chrome.navigate(href)
+          await editorReady(ui, id, false)
+          if (width < 500) await press(ui, '[data-pg-action="simulator"]')
+          await ui.wait(get(".pg-running") + '?.dataset.status==="Running"')
+          assert.equal(await ui.evaluate(all('main a[href="' + path + '"]') + ".length"), 1)
+          await ui.capture(prefix + "-" + id, width, height)
+          const anchor = "#beat-" + n
+          await chrome.navigate(path + anchor)
+          await ready()
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          const box = await ui.rect("article " + anchor)
+          assert(box.top >= 0 && box.top < height, JSON.stringify(box))
+          links.push({ id, width, height, theme, anchor, top: box.top, status: "Running", lesson: path })
+        }
+      }
+    }
+    return { samples: captures, links }
+  },
   async delegatingAuthority({ ui, chrome }) {
     const slug = "delegating-resource-authority-with-attenuation"
     const path = "/docs/resource-boundaries/" + slug
