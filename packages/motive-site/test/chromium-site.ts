@@ -8025,6 +8025,134 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async memberOutcomes({ ui, chrome }) {
+    const lab = '[data-explorable="rolloutBarrier"]'
+    const path = "/docs/multiplicity/member-outcomes-and-aggregate-barriers"
+    const samples: Array<ReturnType<typeof measure> & { name: string }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        const prefix = "rollout-" + width + "x" + height + "-" + mode + "-"
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.wait(get(lab + " button") + " !== null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        assert.equal(await ui.evaluate(all("article :is(#beat-1,#beat-2,#beat-3,#barrier)") + ".length"), 4)
+        await ui.capture(prefix + "opening", width, height)
+        const capture = async (state: string, selector = lab) => {
+          await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+          await ui.frames()
+          const stats = await activeAudit(ui, selector === "body" ? "article" : selector, selector === lab)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".mo-lab,.mo-lab *,article .ms-table-scroll,article .ms-code-scroll") +
+                ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
+            ),
+            [],
+            prefix + state,
+          )
+          const box = await ui.evaluate(get(selector) + ".getBoundingClientRect().toJSON()")
+          const y = selector === "body" ? 0 : Math.floor(box.top) - 8
+          const extent =
+            selector === "body"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(box.height) + 16
+          const name = prefix + state
+          await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+          samples.push({ name, ...stats })
+        }
+        const act = async (command: string, state?: string) => {
+          const revision = get(lab) + ".dataset.revision"
+          const before = await ui.evaluate(revision)
+          await press(ui, lab + ' [data-command="' + command + '"]')
+          await ui.wait(revision + " !== " + JSON.stringify(before))
+          if (state) await capture(state)
+        }
+        const phase = async (value: string) =>
+          assert.equal(await ui.evaluate(get(lab) + ".dataset.phase"), value)
+        const disclose = async (selector: string, state: string) => {
+          await press(ui, selector + " summary")
+          await ui.wait(get(selector) + ".open")
+          await capture(state, selector.startsWith(".mo-") ? lab : selector)
+          await press(ui, selector + " summary")
+        }
+        await capture("full", "body")
+        await capture("waiting")
+        await disclose(".mo-token", "token")
+        await ui.evaluate(get(lab + " button") + ".focus()")
+        await ui.key("Tab")
+        assert.equal(
+          await ui.evaluate(
+            'document.activeElement.matches(":focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+          true,
+        )
+        await act("Finish:eu-west", "finish")
+        await act("Again:eu-west", "probe")
+        assert.match(await read(ui, ".mo-warning"), /SendTargetMustBeRunning/u)
+        await act("Reject:us-east", "reject")
+        await disclose(".mo-json", "partial-json")
+        await act("Defect:ap-south", "reviewed")
+        await phase("Reviewed")
+        await disclose(".mo-json", "reviewed-json")
+        await act("Reset")
+        await act("Mixed:eu-west", "mixed")
+        await act("Reject:ap-south")
+        await act("Finish:us-east", "last-success")
+        await disclose(".mo-json", "mixed-json")
+        await act("Reset")
+        await act("Finish:eu-west")
+        await act("Abort", "abort")
+        await phase("Aborted")
+        await act("Halt", "halt-policy")
+        await act("Defect:us-east", "halt-peers")
+        await phase("Halted")
+        await act("Reset")
+        await act("Finish:us-east")
+        await act("Reject:eu-west")
+        await act("Halt")
+        await act("Defect:ap-south", "halt-last")
+        await phase("Halted")
+        assert.equal(await ui.evaluate(all('.mo-trace [data-rule="Regions.Done"]') + ".length"), 0)
+        assert.match(await read(ui, ".mo-trace"), /Regions\.Done skipped/u)
+        await act("Unhandled", "unhandled")
+        await act("Mixed:eu-west", "escalated")
+        await phase("Escalated")
+        await act("Empty", "empty")
+        await phase("Reviewed")
+        await disclose(".mo-json", "empty-json")
+        await act("Three")
+        await act("Record")
+        await act("Finish:us-east")
+        await act("Finish:eu-west")
+        await act("Reject:ap-south", "last-error")
+        await act("Reset", "reset")
+        for (const id of [
+          "keyed-mail-and-member-outcomes",
+          "member-channels-and-order",
+          "aggregate-exit-record",
+          "barrier",
+        ])
+          await capture(id, "#" + id)
+        await disclose(".ms-source-fold", "source")
+      }
+    }
+    return { samples }
+  },
   async parameterization({ ui, chrome }) {
     const path = "/docs/components/parameterization-safety-and-identity"
     const deployment = '[data-explorable="deployment"]'

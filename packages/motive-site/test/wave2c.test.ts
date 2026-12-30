@@ -79,7 +79,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(17)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -328,22 +328,6 @@ it("applies a changed capture width and appended job only at subsequent barriers
   const end = run.dispatch("index")
   expect(valueOf(end, "Epoch sizes")).toBe("2 → 1 → 1 → 1 → 1")
   expect(valueOf(end, "State")).toBe("Drained")
-})
-
-it("consumes a mixed Exit record only while the final member leaves its owner active", () => {
-  const run = start("regions03")
-  for (const halt of [false, true]) {
-    run.reset()
-    run.dispatch("finish-us-east")
-    run.dispatch("reject-eu-west")
-    if (halt) run.dispatch("stop")
-    const last = run.dispatch("die-ap-south")
-    expect(valueOf(last, "State")).toBe(halt ? "Halted" : "Reviewed")
-    expect(valueOf(last, "Mounted")).toBe("0")
-    expect(valueOf(last, "Regions.Done")).toBe(
-      halt ? "Retired" : "ap-south Defect · eu-west Failure · us-east Success",
-    )
-  }
 })
 
 it("shows recorded outcomes, missing keys, replacement drift and both levels of absence", () => {

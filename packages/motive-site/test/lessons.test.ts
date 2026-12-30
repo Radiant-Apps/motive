@@ -1097,6 +1097,29 @@ async function expandImports(host: ParentNode) {
   }
 }
 
+it("adopts the regional rollout without a stepper and exposes the committed Exits", async () => {
+  const { host, get, click } = await mount(lesson("multiplicity/member-outcomes-and-aggregate-barriers"))
+  expect(host.querySelector(".ms-eyebrow, .ms-lesson, .ms-exercises")).toBeNull()
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(1)
+  expect(get("#keyed-mail-and-member-outcomes > p + [data-explorable]").dataset.explorable).toBe(
+    "rolloutBarrier",
+  )
+  expect(get("article").textContent).not.toMatch(/\*\*|\u2014/u)
+  const act = async (command: string, revision: number) => {
+    click('[data-command="' + command + '"]')
+    await expect.poll(() => get(".mo-lab").dataset.revision).toBe(String(revision))
+  }
+  await act("Finish:eu-west", 1)
+  await act("Again:eu-west", 2)
+  expect(get(".mo-warning").textContent).toContain("SendTargetMustBeRunning")
+  await act("Reject:us-east", 3)
+  await act("Mixed:ap-south", 4)
+  expect(get(".mo-progress").textContent).toContain("eu-west → us-east → ap-south")
+  expect(get(".mo-outcome").textContent).toContain("Reviewed")
+  expect(get(".mo-json pre").textContent).toContain("Adapter offline")
+  expect(get(".mo-commit:last-child").querySelectorAll(".mo-step")).toHaveLength(2)
+})
+
 it("adopts the fixed family lab before the folded source and reports the real barrier", async () => {
   const { host, get, click } = await mount(lesson("multiplicity/fixed-families"))
   expect(host.querySelector(".ms-eyebrow, .ms-lesson, .ms-exercises")).toBeNull()

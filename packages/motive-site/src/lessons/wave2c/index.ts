@@ -3,6 +3,7 @@ import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
 import { childMailAndSend } from "./childMailAndSend.js"
+import { memberOutcomes } from "./memberOutcomes.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
@@ -442,96 +443,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "multiplicity/member-outcomes-and-aggregate-barriers",
-    title: "Member Outcomes and Aggregate Barriers",
-    deck: "Track individual child completions with MemberDone/MemberError/MemberDefect while waiting on the full batch Exit map in Batch.Done.",
-    summary:
-      "Send keyed mail to regional rollout children, log progress per member, and inspect successes, errors, and defects together at the barrier.",
-    keywords: ["Rollout", "region", "child", "progress", "cohort", "barrier"],
-    symbols: [
-      "RegionChart.batch",
-      "Regions.events.Finish",
-      "Send.to",
-      "MemberDone",
-      "MemberError",
-      "MemberDefect",
-      "Regions.Done",
-    ],
-    diagnostics: ["SendTargetMustBeRunning", "WorkOutcomeNeedsHandler", "RecursiveDepthExceeded"],
-    steps: [
-      {
-        program: "regions01",
-        title: "Address mail to one child key",
-        body: "`Rollout` spawns three region children. Finish `eu-west`: `.send()` targets that single key while `ap-south` and `us-east` continue running.",
-        focus: ["Regions.events.Finish", "spawn(Regions", "RegionChart.batch"],
-        prompt: "Send `Finish` only to `eu-west`.",
-        expected: "`eu-west` is `Success` while `ap-south · us-east` remain outstanding.",
-        check: shows({
-          "Last mail": "Finish → eu-west",
-          "eu-west": "Success",
-          Outstanding: "ap-south · us-east",
-        }),
-      },
-      {
-        program: "regions02",
-        title: "Record per-member outcomes before the barrier",
-        body: "Finish one region, reject a second for quota, or inject a defect. Targetless `MemberDone`, `MemberError`, and `MemberDefect` handlers log progress as each child settles while keeping all three slots visible.",
-        focus: [
-          "on(Regions.MemberDone",
-          "on(Regions.MemberError",
-          "on(Regions.MemberDefect",
-          "on(Regions.Done)",
-        ],
-        prompt: "Finish `us-east` and reject `eu-west` while `ap-south` is still running.",
-        expected: "`Progress` lists both outcomes, `Mounted` is `3`, and `Outstanding` is `ap-south`.",
-        check: (s) =>
-          shows({ Mounted: "3", Outstanding: "ap-south" })(s) &&
-          ["us-east deployed", "eu-west quota"].every((item) => valueOf(s, "Progress")?.includes(item)),
-      },
-      {
-        program: "regions03",
-        title: "Inspect mixed Exits at the aggregate barrier",
-        body: "Settle the three regions with one success, one failure, and one defect to inspect all three inside `Reviewed`. Reset and enable `Halt on next defect` to see a targeted `MemberDefect` exit `RollingOut` before the aggregate fires.",
-        focus: ["on(Regions.Done, Reviewed", "then(Halted)", "Schema.Exit"],
-        prompt: "Collect a success, a failure, and a defect in `Reviewed`.",
-        expected:
-          "`State` is `Reviewed`, `Mounted` is `0`, and `Regions.Done` contains `Success`, `Failure`, and `Defect`.",
-        check: (s) =>
-          shows({ State: "Reviewed", Mounted: "0" })(s) &&
-          ["Success", "Failure", "Defect"].every((kind) => valueOf(s, "Regions.Done")?.includes(kind)),
-      },
-    ],
-    proseSections: [
-      {
-        id: "barrier",
-        heading: "Keyed sends and aggregate Exit records",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Address a family child with `({ event, to }) => to(event.key)` in a callback or `Send.to(key, input)` inside a `Query`. `Finish` and `Reject` deliver events to the chosen child; `Break` injects a defect on that child.",
-          },
-          {
-            _tag: "Table",
-            headers: ["Member listener", "Event fields"],
-            rows: [
-              ["`MemberDone`", "`key`, `value`"],
-              ["`MemberError`", "`key`, `error`, `cause`"],
-              ["`MemberDefect`", "`key`, `incident`, `defect`"],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "A `.batch` always requires a `.Done` handler receiving `Readonly<Record<string, Exit.Exit<A, E>>>`. Handling `MemberError` and `MemberDefect` targetlessly records those failed Exits in the aggregate map: reaching `.Done` means every member settled, not that every member succeeded.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Exiting the mounting state cancels the cohort token so its aggregate `.Done` will not fire later. An unhandled defect or a recursive depth refusal also prevents ordinary batch completion.",
-          },
-        ],
-      },
-    ],
-  }),
+  memberOutcomes,
   page({
     id: "multiplicity/dynamic-family-views",
     title: "Dynamic Family Views",

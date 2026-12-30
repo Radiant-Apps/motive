@@ -104,7 +104,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
     (await import("../lessons/wave2c/dynamicFamilies.js")).dynamicFamilies,
   "multiplicity/keys-and-incarnation-identity": composition,
   "multiplicity/membership-epochs": composition,
-  "multiplicity/member-outcomes-and-aggregate-barriers": composition,
+  "multiplicity/member-outcomes-and-aggregate-barriers": async () =>
+    (await import("../lessons/wave2c/memberOutcomes.js")).memberOutcomes,
   "multiplicity/dynamic-family-views": composition,
   "resource-boundaries/scoped-acquisition-and-release": async () =>
     (await import("../lessons/resources.js")).resources,

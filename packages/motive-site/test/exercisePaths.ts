@@ -59,7 +59,7 @@ export const syllabus = [
   ["supervision/causes-and-defect-channels", "causes", 2],
   ["multiplicity/keys-and-incarnation-identity", "identity", 3],
   ["multiplicity/membership-epochs", "epochs", 2],
-  ["multiplicity/member-outcomes-and-aggregate-barriers", "regions", 3],
+  ["multiplicity/member-outcomes-and-aggregate-barriers", "regions", 0],
   ["multiplicity/dynamic-family-views", "views", 2],
 ] as const
 export const standalonePrograms = [
@@ -69,6 +69,9 @@ export const standalonePrograms = [
   "mail02",
   "mail03",
   "ports03",
+  "regions01",
+  "regions02",
+  "regions03",
 ] as const
 type ExerciseKey = Exclude<keyof typeof sources, (typeof standalonePrograms)[number]>
 export const paths: Record<ExerciseKey, string> = {
@@ -87,9 +90,6 @@ export const paths: Record<ExerciseKey, string> = {
   identity03: "edit remove add late",
   epochs01: "index index",
   epochs02: "index index index index index",
-  regions01: "finish-eu-west",
-  regions02: "finish-us-east reject-eu-west",
-  regions03: "finish-us-east reject-eu-west die-ap-south",
   views01: "finish-guide",
   views02: "finish-guide replace pause resume",
 }
