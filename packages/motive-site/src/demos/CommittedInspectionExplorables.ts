@@ -1,6 +1,6 @@
 import { Effect, Result, Schema } from "effect"
 import { commandPanel, button, type Draw, type UI } from "./CommandPanel.js"
-import { openInspector, adapters, projections, tuple } from "./committedInspection/coldReadInspector.js"
+import { openInspector, surfaces, projections, tuple } from "./committedInspection/coldReadInspector.js"
 import { openGuard } from "./committedInspection/coherenceGuard.js"
 import { styles } from "./committedInspection/styles.js"
 
@@ -29,36 +29,25 @@ function inspect(s: Inspector): Draw {
     h.div.children(
       h.div
         .class("ci-status")
-        .children(
-          h.span("In-memory archive · " + stats.mode),
-          h.span("Queries: " + stats.queries),
-          h.strong("Wakes: " + stats.wakes),
-        ),
-      h.div.class("ci-controls").children(
-        choices(h, "Target", instanceId, [
-          ["42", "Fulfillment/42 (running)"],
-          ["99", "Fulfillment/99 (parked)"],
-          ["404", "Fulfillment/404 (missing)"],
-        ]),
-        choices(h, "Adapter", s.adapter, Object.entries(adapters)),
+        .children(h.span("Cold read · no chart registration"), h.span("Queries: " + stats.queries)),
+      h.div.class("ci-controls ci-queries").children(
+        fleet
+          ? choices(h, "Fleet status", s.status, [
+              ["running", "running"],
+              ["parked", "parked"],
+            ])
+          : choices(h, "Target", instanceId, [
+              ["42", "42 · running"],
+              ["99", "99 · parked"],
+              ["404", "404 · missing"],
+            ]),
+        choices(h, "Surface", s.surface, Object.entries(surfaces)),
         choices(
           h,
           "Projection",
           projection,
           projections.map((id) => [id, id]),
         ),
-        outbox &&
-          choices(
-            h,
-            "Limit",
-            "limit" + s.limit,
-            [1, 2, 10].map((n) => ["limit" + n, String(n)]),
-          ),
-        fleet &&
-          choices(h, "Fleet status", s.status, [
-            ["running", "running"],
-            ["parked", "parked"],
-          ]),
         projection === "steps" &&
           choices(h, "Step range", "from" + s.fromSeq, [
             ["from1", "1..2"],
@@ -69,12 +58,20 @@ function inspect(s: Inspector): Draw {
         .class("ci-result")
         .attr("role", "status")
         .children(
-          h.code.class("ci-call").children(page.call),
+          h.code
+            .class("ci-call")
+            .children(
+              page.call
+                .split(/(after: \[\d+, \d+\])/u)
+                .map((part, index) => (index === 1 ? h.span.class("ci-cursor").children(part) : part)),
+            ),
           h.div
             .class("ci-return")
             .children(
               h.strong(page.shape),
-              h.span(page.rows.length === 1 ? "1 row" : page.rows.length + " rows"),
+              h.span
+                .class("ci-count")
+                .children(page.rows.length + (page.rows.length === 1 ? " row" : " rows")),
             ),
           page.rows.map((row) =>
             h.div
@@ -87,7 +84,7 @@ function inspect(s: Inspector): Draw {
           ),
           page.comparison && h.div.class("ci-compare").children(page.comparison),
           h.details
-            .key(page.call + s.adapter)
+            .key(page.call + s.surface)
             .children(
               h.summary("Returned JSON"),
               h.pre(page.value === undefined ? "undefined" : JSON.stringify(page.value, null, 2)),
@@ -95,14 +92,29 @@ function inspect(s: Inspector): Draw {
         ),
       paged &&
         h.div.class("ci-page").children(
-          button(h, "first", "First page", { disabled: !after }),
-          button(h, "next", page.next ? "Next page · after: " + tuple(page.next) : "End of results", {
-            disabled: !page.next,
-            active: !!page.next,
-          }),
           outbox &&
-            instanceId === "42" &&
-            button(h, "compare", "What if cursor used seq only?", { pressed: s.compare }),
+            choices(h, "Limit", "limit" + s.limit, [
+              ["limit1", "1"],
+              ["limit2", "2"],
+            ]),
+          button(h, "first", "First page", { disabled: !after }),
+          button(
+            h,
+            "next",
+            page.next
+              ? outbox
+                ? "Next page · after: " + tuple(page.next)
+                : "Next page"
+              : "End of results",
+            {
+              disabled: !page.next,
+              active: !!page.next,
+            },
+          ),
+          outbox &&
+            instanceId !== "404" &&
+            s.limit === 1 &&
+            button(h, "compare", "Compare seq-only cursor", { pressed: s.compare }),
         ),
     )
 }
@@ -116,14 +128,15 @@ function guard(s: Guard): Draw {
   const details = assigned ? Schema.decodeSync(Schema.toCodecJson(saved))(assigned) : undefined
   const note = details?.note
   const digest = (value?: string | null) => value?.slice(0, 12) ?? "unavailable"
-  const matches = Result.isSuccess(projected) && projected.success.selected.matchesChart
+  const matches = shown.matchesChart
   const mixed = selected.seq !== live.seq
+  const held = "Held (#" + shown.identity.seq + ") · "
   const gate = mixed
-    ? "Hold · head/step mismatch (#" + live.seq + " vs #" + selected.seq + ")"
-    : Result.isFailure(projected)
-      ? "Hold · " + projected.failure.reason + " (wrong build)"
-      : Result.isFailure(window)
-        ? "Hold · " + window.failure.reason
+    ? "Hold · head #" + live.seq + " vs steps #" + selected.seq
+    : Result.isFailure(window)
+      ? "Hold · " + window.failure.reason
+      : projected && Result.isFailure(projected)
+        ? "Hold · " + projected.failure.reason
         : !matches
           ? "Degraded · rules digest mismatch"
           : "Show #" + shown.identity.seq
@@ -181,32 +194,43 @@ function guard(s: Guard): Draw {
             fact(
               h,
               "projectInspection",
-              Result.isFailure(projected)
-                ? "Err · ReadModelProjectionError(" + projected.failure.reason + ")"
-                : "Ok · matchesChart: " + matches + (matches ? "" : " (rules hidden)"),
+              projected && Result.isFailure(projected)
+                ? "Err · " + projected.failure.reason
+                : (s.held ? held : "Ok · ") +
+                    "matchesChart: " +
+                    matches +
+                    (matches ? "" : " (rules hidden)"),
             ),
             fact(
               h,
               "projectStepCandidates",
-              Result.isFailure(candidates)
-                ? candidates.failure.reason
-                : candidates.success.length === 1
-                  ? "1 candidate"
-                  : candidates.success.length + " candidates",
+              (s.held ? held : "") +
+                (Result.isFailure(candidates)
+                  ? candidates.failure.reason
+                  : candidates.success.length === 1
+                    ? "1 candidate"
+                    : candidates.success.length + " candidates"),
             ),
           ),
           h.div.class("ci-published").children(
             h.div
               .class("ci-gate")
-              .attr("data-hold", mixed || !matches || Result.isFailure(window) ? "true" : "false")
-              .children(h.span("Coherence gate"), h.strong(gate)),
+              .attr(
+                "data-hold",
+                s.held || !matches || (projected && Result.isFailure(projected)) ? "true" : "false",
+              )
+              .children(
+                h.span("Coherence gate"),
+                h.strong.attr("data-mixed", mixed ? "true" : undefined).children(gate),
+              ),
             h.div
               .class("ci-visible")
               .children(
-                h.span("Last valid render"),
+                h.span(s.held ? "Last valid render" : "Visible snapshot"),
                 h.strong(shown.configuration.at(-1) + " #" + shown.identity.seq),
                 h.div(details?.assignee ?? (typeof view.value === "string" ? view.value : "")),
                 note?._tag === "Some" && h.div("“" + note.value + "”"),
+                !matches && h.div.class("ci-notice").children("Rules unavailable for this build"),
               ),
           ),
         ),
@@ -216,14 +240,14 @@ function guard(s: Guard): Draw {
 export const coldReadInspector = commandPanel(
   "cold-read-inspector",
   "Cold-Read Inspector",
-  "Switch between SQL and IndexedDB on Fulfillment/404 to see undefined vs Option.none() with Wakes: 0. Page outboxPending at limit: 1 from Pick [0] to Label [1] inside commit #1, then WebhookNotice [0] (exhausted) at #2.",
+  "Page from Pick to Label in commit #1, then compare a missing head through BrowserInspect and an in-process InspectRpc boundary.",
   Effect.map(openInspector, (dispatch) => (action) => Effect.map(dispatch(action), inspect)),
   { loading: "Opening Fulfillment/42…", prefix: "ci", styles },
 )
 export const coherenceGuard = commandPanel(
   "coherence-guard",
   "Build & Coherence Guard",
-  "Advancing Tab B to #3 while holding #2 puts the inspector in a sequence hold without blanking #2. Refresh rows and load the exact build independently to clear the hold and render Show #3.",
+  "Advance Tab B, refresh rows, and switch builds to compare a held snapshot with a snapshot whose rules are unavailable.",
   Effect.map(openGuard, (dispatch) => (action) => Effect.map(dispatch(action), guard)),
   { loading: "Opening Ticket/42…", prefix: "ci" },
 )

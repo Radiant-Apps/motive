@@ -12,10 +12,9 @@ export const projections = [
   "instancesByStatus",
   "parkJournal",
 ] as const
-export const adapters = {
-  sql: "SQL · StatechartInspect",
-  browser: "IndexedDB · BrowserInspect",
-  rpc: "InspectRpc.Reader",
+export const surfaces = {
+  browser: "BrowserInspect",
+  rpc: "InspectRpc boundary",
 }
 type Projection = (typeof projections)[number]
 type Cursor = readonly [number, number] | Inspection.TimeCursor
@@ -66,7 +65,7 @@ export const openInspector = Effect.gen(function* () {
   }
   const chartName = "Fulfillment"
   let instanceId = "42"
-  let adapter: keyof typeof adapters = "sql"
+  let surface: keyof typeof surfaces = "browser"
   let projection: Projection = "outboxPending"
   let limit = 1
   let fromSeq = 1
@@ -76,10 +75,10 @@ export const openInspector = Effect.gen(function* () {
   let next: Cursor | undefined
   const query = Effect.gen(function* () {
     const target = { chartName, instanceId }
-    const reader = adapter === "browser" ? browser : adapter === "rpc" ? remote : portable
+    const reader = surface === "browser" ? browser : remote
     const call = (args: object) => {
       const method =
-        adapter === "rpc" ? 'rpc["StatechartInspect/' + projection + '"]' : "inspect." + projection
+        surface === "rpc" ? 'rpc["StatechartInspect/' + projection + '"]' : "inspect." + projection
       return (
         method +
         "({ " +
@@ -98,7 +97,7 @@ export const openInspector = Effect.gen(function* () {
           call: call(target),
           value,
           shape:
-            adapter === "browser"
+            surface === "browser"
               ? head
                 ? "Option.some(InspectHead #" + head.seq + ")"
                 : "Option.none()"
@@ -221,7 +220,7 @@ export const openInspector = Effect.gen(function* () {
   })
   return Effect.fnUntraced(function* (action: string) {
     const tab = projections.find((name) => name === action)
-    if (action === "sql" || action === "browser" || action === "rpc") adapter = action
+    if (action === "browser" || action === "rpc") surface = action
     else if (action === "compare") compare = !compare
     else if (action === "next") after = next
     else {
@@ -232,16 +231,15 @@ export const openInspector = Effect.gen(function* () {
         status = action === "99" ? "parked" : "running"
       }
       if (action === "running" || action === "parked") status = action
-      if (action === "limit1" || action === "limit2" || action === "limit10")
-        limit = Number(action.slice(5))
+      if (action === "limit1" || action === "limit2") limit = Number(action.slice(5))
       if (action === "from1" || action === "from2") fromSeq = Number(action.slice(4))
-      if (projection !== "outboxPending" || instanceId !== "42") compare = false
+      if (projection !== "outboxPending" || instanceId === "404" || limit !== 1) compare = false
     }
     const page: Page = yield* query
     next = page.next
     return {
       instanceId,
-      adapter,
+      surface,
       projection,
       limit,
       fromSeq,

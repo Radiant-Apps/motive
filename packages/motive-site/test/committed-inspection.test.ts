@@ -9,7 +9,7 @@ import { committedInspection } from "../src/lessons/wave2e/committed-inspection.
 const run = <A, E>(body: Effect.Effect<A, E, import("effect").Scope.Scope>) =>
   Effect.runPromise(body.pipe(Effect.provideService(References.MinimumLogLevel, "None"), Effect.scoped))
 
-it("publishes two labs and four standalone listings at the original anchors", () => {
+it("publishes two labs, a visible first read and four full listings at the original anchors", () => {
   const { lesson } = committedInspection
   expect(lesson.pageLayout).toBe("reference")
   expect(lesson.proseSections.map(({ id }) => id)).toEqual(["cold-read", "projections", "geometry"])
@@ -19,8 +19,25 @@ it("publishes two labs and four standalone listings at the original anchors", ()
     ),
   ).toEqual([[], ["Cold-Read Inspector"], ["Build & Coherence Guard"]])
   expect(
+    lesson.proseSections.flatMap(({ blocks }) =>
+      blocks.filter((block) => block._tag === "Code").map((block) => block.expand),
+    ),
+  ).toEqual([true, false, false, false, false])
+  expect(
+    lesson.proseSections.flatMap(({ blocks }) =>
+      blocks
+        .filter((block) => block._tag === "Table")
+        .map((table) => [table.headers.length, table.rows.length]),
+    ),
+  ).toEqual([
+    [4, 3],
+    [3, 6],
+    [2, 6],
+  ])
+  expect(
     lesson.proseSections.flatMap((s) => s.blocks.filter((b) => b._tag === "Code").map((b) => b.filename)),
   ).toEqual([
+    "inspect-order.ts",
     "sql-cold-inspect.ts",
     "browser-cold-inspect.ts",
     "inspect-rpc-boundary.ts",
@@ -68,65 +85,66 @@ it("reconstructs the persisted family and both traced admissions after the write
           cause: [{ kind: "Die", index: 0 }],
         },
       ])
-      expect(stats).toEqual({ queries: 5, wakes: 0, mode: "readonly" })
+      expect((yield* portable.outboxPending(other)).map((row) => row.destination)).toEqual([
+        "Pick",
+        "Label",
+        "WebhookNotice",
+      ])
+      expect(stats.queries).toBe(6)
     }),
   ))
 
-it.each(["sql", "browser", "rpc"])(
-  "reads all projections and advances exclusive cursors through %s",
-  (adapter) =>
-    run(
-      Effect.gen(function* () {
-        const dispatch = yield* openInspector
-        const first = yield* dispatch(adapter)
-        expect(first.page.rows[0]).toMatchObject({ title: "#1 · Pick [0]", status: "pending" })
-        expect(first.page.next).toEqual([1, 0])
-        expect((yield* dispatch("compare")).page.comparison).toContain("skips Label [1]")
-        const second = yield* dispatch("next")
-        expect(second.page.rows[0]).toMatchObject({ title: "#1 · Label [1]", status: "delivering" })
-        expect(second.page.call).toContain("after: [1, 0]")
-        expect(second.page.value).toMatchObject([{ attempts: 1, claimEpoch: 1 }])
-        const third = yield* dispatch("next")
-        expect(third.after).toEqual([1, 1])
-        expect(third.page.value).toMatchObject([
-          {
-            destination: "WebhookNotice",
-            seq: 2,
-            actionIndex: 0,
-            status: "exhausted",
-            failures: 3,
-            attempts: 3,
-            redriven: false,
-            lastError: [{ kind: "Fail", index: 0 }],
-          },
-        ])
-        expect((yield* dispatch("next")).page.rows).toEqual([])
-        expect((yield* dispatch("limit2")).page.rows).toHaveLength(2)
-        expect((yield* dispatch("limit10")).page.rows).toHaveLength(3)
-        expect((yield* dispatch("headCheckpoint")).page.shape).toBe(
-          adapter === "browser" ? "Option.some(InspectHead #2)" : "Head #2",
-        )
-        expect((yield* dispatch("404")).page.shape).toBe(
-          adapter === "browser" ? "Option.none()" : "undefined",
-        )
-        expect((yield* dispatch("members")).page.rows).toEqual([])
-        expect((yield* dispatch("42")).page.rows).toHaveLength(2)
-        expect((yield* dispatch("steps")).page.rows).toHaveLength(2)
-        expect((yield* dispatch("from2")).page.rows[0]?.title).toBe("#2 DispatchWebhook")
-        expect((yield* dispatch("instancesByStatus")).page.next?.[1]).toBe("42")
-        const fleet = yield* dispatch("parked")
-        expect(fleet.page.next?.[1]).toBe("99")
-        expect((yield* dispatch("next")).page.rows).toEqual([])
-        expect((yield* dispatch("parkJournal")).page.rows).toEqual([])
-        const entry = yield* dispatch("99")
-        expect(entry.page.rows).toHaveLength(1)
-        const end = yield* dispatch("next")
-        expect(end.after).toEqual(entry.page.next)
-        expect(end.page.rows).toEqual([])
-        expect(end.stats.wakes).toBe(0)
-        expect(end.stats.queries).toBeGreaterThan(first.stats.queries)
-      }),
-    ),
+it.each(["browser", "rpc"])("reads all projections and advances exclusive cursors through %s", (surface) =>
+  run(
+    Effect.gen(function* () {
+      const dispatch = yield* openInspector
+      const first = yield* dispatch(surface)
+      expect(first.page.rows[0]).toMatchObject({ title: "#1 · Pick [0]", status: "pending" })
+      expect(first.page.next).toEqual([1, 0])
+      expect((yield* dispatch("compare")).page.comparison).toContain("skips Label [1]")
+      const second = yield* dispatch("next")
+      expect(second.page.rows[0]).toMatchObject({ title: "#1 · Label [1]", status: "delivering" })
+      expect(second.page.call).toContain("after: [1, 0]")
+      expect(second.page.value).toMatchObject([{ attempts: 1, claimEpoch: 1 }])
+      const third = yield* dispatch("next")
+      expect(third.after).toEqual([1, 1])
+      expect(third.page.value).toMatchObject([
+        {
+          destination: "WebhookNotice",
+          seq: 2,
+          actionIndex: 0,
+          status: "exhausted",
+          failures: 3,
+          attempts: 3,
+          redriven: false,
+          lastError: [{ kind: "Fail", index: 0 }],
+        },
+      ])
+      expect((yield* dispatch("next")).page.rows).toEqual([])
+      expect((yield* dispatch("limit2")).page.rows).toHaveLength(2)
+      expect((yield* dispatch("headCheckpoint")).page.shape).toBe(
+        surface === "browser" ? "Option.some(InspectHead #2)" : "Head #2",
+      )
+      expect((yield* dispatch("404")).page.shape).toBe(
+        surface === "browser" ? "Option.none()" : "undefined",
+      )
+      expect((yield* dispatch("members")).page.rows).toEqual([])
+      expect((yield* dispatch("42")).page.rows).toHaveLength(2)
+      expect((yield* dispatch("steps")).page.rows).toHaveLength(2)
+      expect((yield* dispatch("from2")).page.rows[0]?.title).toBe("#2 DispatchWebhook")
+      expect((yield* dispatch("instancesByStatus")).page.next?.[1]).toBe("42")
+      const fleet = yield* dispatch("parked")
+      expect(fleet.page.next?.[1]).toBe("99")
+      expect((yield* dispatch("next")).page.rows).toEqual([])
+      expect((yield* dispatch("parkJournal")).page.rows).toEqual([])
+      const entry = yield* dispatch("99")
+      expect(entry.page.rows).toHaveLength(1)
+      const end = yield* dispatch("next")
+      expect(end.after).toEqual(entry.page.next)
+      expect(end.page.rows).toEqual([])
+      expect(end.stats.queries).toBeGreaterThan(first.stats.queries)
+    }),
+  ),
 )
 
 it("keeps the last coherent inspection while rows and builds change independently", () =>
@@ -142,7 +160,10 @@ it("keeps the last coherent inspection while rows and builds change independentl
       expect(race.selected.chartName).toBe("Ticket")
       expect(race.published).toBe(initial.published)
       const namesake = yield* dispatch("publishing-1")
-      expect(namesake.projected).toMatchObject({ failure: { reason: "UnknownState" } })
+      expect(race.held).toBe(true)
+      expect(race.candidates).toBe(initial.candidates)
+      expect(namesake.projected).toBeUndefined()
+      expect(namesake.published).toBe(initial.published)
       expect(namesake.selected.seq).toBe(2)
       const refreshed = yield* dispatch("refresh")
       expect(refreshed.selected.seq).toBe(3)
@@ -154,7 +175,14 @@ it("keeps the last coherent inspection while rows and builds change independentl
         success: { selected: { matchesChart: false, microsteps: [{ transitions: [] }] } },
       })
       expect(drift.candidates).toMatchObject({ failure: { reason: "ChartMismatch" } })
-      expect(drift.published).toBe(initial.published)
+      expect(drift.published.selected).toMatchObject({
+        identity: { seq: 3 },
+        matchesChart: false,
+        snapshot: { facets: { Assigned: { note: { value: "Call after lunch" } } } },
+      })
+      const held = yield* dispatch("publishing-1")
+      expect(held.published).toBe(drift.published)
+      expect(held.candidates).toBe(drift.candidates)
       const aligned = yield* dispatch("helpdesk-2")
       expect(aligned.published.selected.identity.seq).toBe(3)
       expect(aligned.published.selected.snapshot.facets.Assigned).toMatchObject({
@@ -163,6 +191,9 @@ it("keeps the last coherent inspection while rows and builds change independentl
       expect((yield* dispatch("advance")).published).toBe(aligned.published)
       const resolved = yield* dispatch("refresh")
       expect(resolved.published.selected.snapshot).toMatchObject({ seq: 4, _tag: "Done", value: "Mina" })
-      expect((yield* dispatch("helpdesk-v2")).published).toBe(resolved.published)
+      expect((yield* dispatch("helpdesk-v2")).published.selected).toMatchObject({
+        identity: { seq: 4 },
+        matchesChart: false,
+      })
     }),
   ))

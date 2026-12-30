@@ -1,5 +1,5 @@
 import { Activity, Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
-import { Inspection, ResourceProtocol, evidence, type Engine } from "@radiantops/motive/driver"
+import { Inspection, ResourceProtocol, type Engine } from "@radiantops/motive/driver"
 import { IndexedDbInspect, type BrowserInspectApi, type Target } from "@radiantops/motive-browser"
 import type { InspectRpc } from "@radiantops/motive-rpc"
 import { Context, DateTime, Deferred, Effect, Layer, Option, Schema } from "effect"
@@ -37,8 +37,8 @@ interface Emission {
   provenance: Engine.Provenance
 }
 
-// The local sink freezes delivery at three different points. The engine
-// supplies the actual payloads, stamps, provenance and park incident.
+// The engine supplies payloads, stamps, provenance and the park incident.
+// Delivery progress is fixture data. No external sink is contacted.
 function seed(instanceId: string, park: boolean) {
   return Effect.gen(function* () {
     const target = { chartName: FulfillmentChart.name, instanceId }
@@ -49,21 +49,8 @@ function seed(instanceId: string, park: boolean) {
       Effect.gen(function* () {
         const { seq, actionIndex } = stamp
         const destination = event._tag
-        let attempts = 0
-        let failures = 0
-        const fail = Effect.suspend(() => {
-          attempts++
-          failures++
-          return Effect.fail("Webhook unavailable")
-        })
-        const lastError =
-          destination === "WebhookNotice"
-            ? yield* fail.pipe(
-                Effect.retry({ times: 2 }),
-                Effect.matchCause({ onFailure: evidence, onSuccess: () => undefined }),
-              )
-            : undefined
-        if (destination === "Label") attempts++
+        const exhausted = destination === "WebhookNotice"
+        const delivering = destination === "Label"
         duties.push({
           ...target,
           seq,
@@ -81,12 +68,12 @@ function seed(instanceId: string, park: boolean) {
             provenance,
           }).pipe(Effect.orDie),
           origin: provenance,
-          status: lastError ? "exhausted" : attempts ? "delivering" : "pending",
-          attempts,
-          failures,
+          status: exhausted ? "exhausted" : delivering ? "delivering" : "pending",
+          attempts: exhausted ? 3 : delivering ? 1 : 0,
+          failures: exhausted ? 3 : 0,
           redriven: false,
-          ...(lastError && { lastError }),
-          claimEpoch: attempts && !failures ? 1 : null,
+          ...(exhausted && { lastError: [{ kind: "Fail" as const, index: 0 }] }),
+          claimEpoch: delivering ? 1 : null,
           nextDeliverAt: Option.none(),
         })
         if (duties.length === 3) yield* Deferred.succeed(captured, undefined)
@@ -125,7 +112,7 @@ function seed(instanceId: string, park: boolean) {
       : []
     return {
       ...archive(frame, entries, incident),
-      duties: park ? [] : duties.sort((a, b) => a.seq - b.seq || a.actionIndex - b.actionIndex),
+      duties: duties.sort((a, b) => a.seq - b.seq || a.actionIndex - b.actionIndex),
       journal,
     }
   }).pipe(Effect.scoped, Effect.timeout("5 seconds"))
@@ -148,7 +135,7 @@ function later(time: DateTime.Utc, id: string, after?: Inspection.TimeCursor) {
 }
 
 // Only JSON survives the writer scopes. No read path has an engine or
-// access to the registry. The two backends share this in-memory archive.
+// access to the registry. Both surfaces share this in-memory archive.
 export const openDataset = Effect.gen(function* () {
   const stored = [yield* seed("42", false), yield* seed("99", true)].map((row) =>
     Schema.encodeSync(record)(row),
@@ -156,7 +143,7 @@ export const openDataset = Effect.gen(function* () {
   const rows = stored.map((row) => Schema.decodeSync(record)(row))
   const find = (target: Target) =>
     rows.find(({ head }) => head.chartName === target.chartName && head.instanceId === target.instanceId)
-  const stats = { queries: 0, wakes: 0, mode: "readonly" as const }
+  const stats = { queries: 0 }
   const read = <A>(query: () => A) =>
     Effect.sync(() => {
       stats.queries++

@@ -54,7 +54,12 @@ export const openGuard = Effect.gen(function* () {
   let live = yield* read
   let cached = live
   let build: Build = "helpdesk-2"
-  let published: ReadModel.Inspection | undefined
+  let published:
+    | {
+        inspection: ReadModel.Inspection
+        candidates: ReturnType<typeof ReadModel.projectStepCandidates>
+      }
+    | undefined
   return Effect.fnUntraced(function* (action: string) {
     if (action === "advance" && live.head.seq < 4) {
       if (live.head.seq === 2) yield* client.send.AddNote({ text: "Call after lunch" })
@@ -69,29 +74,38 @@ export const openGuard = Effect.gen(function* () {
     const window = Result.flatMap(decoded, (model) =>
       ReadModel.inspectSteps({ model, head: live.head, members, steps }),
     )
-    // The independently cached timeline remains projectable even if a new
-    // head no longer fits this suffix. Keep both diagnostics in that case.
-    const rows = Result.isSuccess(window) ? window.success : cached.rows
+    const evidence = { build, document, live: live.rows.at(-1)!, selected: cached.rows.at(-1)!, window }
+    // Never interpret a stale suffix using the newly selected build.
+    if (Result.isFailure(window) || Result.isFailure(decoded)) {
+      if (!published) return yield* Effect.die("No coherent initial ticket")
+      return {
+        ...evidence,
+        held: true,
+        projected: undefined,
+        published: published.inspection,
+        candidates: published.candidates,
+      }
+    }
+    const rows = window.success
     const selected = rows.at(-1)!
-    const projected = Result.flatMap(decoded, (model) =>
-      ReadModel.projectInspection({
-        model,
-        selected,
-        predecessor: rows.at(-2),
-        armingRows: rows,
-        coherentHead: { ...cached.head, members },
-        referenceTime: DateTime.makeUnsafe(selected.occurredAt),
-      }),
-    )
-    const candidates = Result.flatMap(decoded, (model) => ReadModel.projectStepCandidates(selected, model))
-    if (
-      Result.isSuccess(window) &&
-      Result.isSuccess(projected) &&
-      projected.success.selected.matchesChart &&
-      Result.isSuccess(candidates)
-    )
-      published = projected.success
+    const model = decoded.success
+    const projected = ReadModel.projectInspection({
+      model,
+      selected,
+      predecessor: rows.at(-2),
+      armingRows: rows,
+      coherentHead: { ...cached.head, members },
+      referenceTime: DateTime.makeUnsafe(selected.occurredAt),
+    })
+    const candidates = ReadModel.projectStepCandidates(selected, model)
+    if (Result.isSuccess(projected)) published = { inspection: projected.success, candidates }
     if (!published) return yield* Effect.die("No coherent initial ticket")
-    return { build, document, live: live.rows.at(-1)!, selected, window, projected, candidates, published }
+    return {
+      ...evidence,
+      held: false,
+      projected,
+      candidates,
+      published: published.inspection,
+    }
   })
 })
