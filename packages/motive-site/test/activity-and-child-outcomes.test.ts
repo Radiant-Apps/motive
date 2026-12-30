@@ -59,6 +59,12 @@ it("fences before decoding and chooses the only remaining running key", () => {
     status: "Settled",
     exit: Exit.succeed(42),
   })
+  const restarted = Result.getOrThrow(scored.send(W.RestartAlpha.make({})))
+  const fresh = restarted.snapshot.activities.find((m) => m.key === "alpha")!
+  expect(fresh.status).toBe("Running")
+  expect(fresh.exit).toBeUndefined()
+  expect(fresh.ref).not.toBe(scored.snapshot.activities.find((m) => m.key === "alpha")!.ref)
+  expect(restarted.snapshot.activities.find((m) => m.key === "beta")).toEqual(sibling)
   expect(Option.getOrThrow(Result.getOrThrow(beta).snapshot.at(W.Board)).scores).toEqual({
     alpha: 42,
     beta: 10,
@@ -188,8 +194,6 @@ it("hydrates all labs and resets each independently", async () => {
   await lanes("resolve", "Fetched · record 42")
   for (const [command, tag] of [
     ["omit", "AmbiguousInjection"],
-    ["missing", "UnresolvedReference"],
-    ["single", "SingleCannotHaveKey"],
     ["invalid", "InvalidWorkOutcome"],
   ] as const) {
     await workers(command, tag)
@@ -200,12 +204,30 @@ it("hydrates all labs and resets each independently", async () => {
   await workers("restart", "Retired ref · rev")
   await workers("old", "Stale · Superseded")
   await workers("score", "Score · 42")
+  const probes = host.querySelector("[data-explorable=outcome-workers] .ao-probes")!
+  expect(probes.querySelectorAll("button")).toHaveLength(5)
+  const disabled = () =>
+    Array.from(probes.querySelectorAll<HTMLButtonElement>("button:disabled"), (b) => b.dataset.command)
+  expect(disabled()).toEqual(["invalid", "old", "score"])
   await workers("omit", "Score · 10")
+  await workers("restart", "Retired ref · rev 2")
+  expect(host.textContent).toContain("Board.scores.alpha · 42")
+  expect(disabled()).toEqual([])
+  await workers("old", "Stale · Superseded")
+  await workers("invalid", "InvalidWorkOutcome")
+  await workers("score", "resolve · Step")
   await publication("publish", "Publishing")
-  await publication("crash", "crash · Noop")
+  await publication("crash", "epoch 2")
   await publication("rewrite", "Live ref · rev 3")
+  const publications = host.querySelector("[data-explorable=outcome-publication] .ao-lane:last-child")!
+  expect(publications.querySelector("summary")!.textContent).toContain("head · key 7 · rev 1 · attempt 1")
+  await publication("publish", "confirmPublication() · rev 1")
+  expect(publications.querySelectorAll("summary")).toHaveLength(2)
   await publication("confirm", "Stale · Superseded")
-  await publication("reset", "Initial")
+  expect(publications.querySelectorAll("summary")).toHaveLength(1)
+  expect(publications.querySelector("summary")!.textContent).toContain("rev 3 · attempt 1")
+  await publication("confirm", "Saved · head 7")
+  await publication("reset", "epoch 1")
   await publication("publish", "Publishing")
   await publication("confirm", "Saved · head 7")
   expect(host.textContent).toContain("Fetched · record 42")

@@ -87,12 +87,14 @@ function lab<C extends Statechart.AnyStatechart>(
                   h.strong.attr("data-verdict", failure ? "Failure" : last.outcome).children(verdict),
                   context && h.code(JSON.stringify(context)),
                 ),
-              h.div
-                .class("ao-counts")
-                .children(
-                  h.span("seq " + sim.snapshot.seq),
-                  h.span("trace " + sim.trace.length + (result === "Initial" ? "" : " (+" + added + ")")),
-                ),
+              h.div.class("ao-counts").children(
+                // This branch starts at epoch 1. A crash changes ownership before
+                // the next Begin updates the snapshot's delivery cursor.
+                id === "outcome-publication" &&
+                  h.strong("epoch " + (1 + sim.trace.filter((row) => row.op === "crash").length)),
+                h.span("seq " + sim.snapshot.seq),
+                h.span("trace " + sim.trace.length + (result === "Initial" ? "" : " (+" + added + ")")),
+              ),
               h.code(
                 failure
                   ? "No trace entry"
@@ -168,57 +170,53 @@ export const lanes = lab(
     const unavailable = Option.getOrUndefined(s.at(C.Unavailable))
     const indexed = Option.getOrUndefined(s.at(C.Indexed))
     const blocked = Option.getOrUndefined(s.at(C.Blocked))
-    return h.div
-      .class("ao-pair")
-      .children(
-        h.div
-          .class("ao-lane")
+    return h.div.class("ao-pair").children(
+      h.div.class("ao-lane").children(
+        state(h, "FetchRecord", activity),
+        h.code
+          .class("ao-phase")
+          .attr("data-tone", fetched ? "success" : unavailable ? "error" : "running")
           .children(
-            state(h, "FetchRecord", activity),
-            h.code
-              .class("ao-phase")
-              .children(
-                fetched
-                  ? "Fetched · " + fetched.record
-                  : unavailable
-                    ? "Unavailable · " + unavailable.reason
-                    : "Fetching",
-              ),
-            ref(h, "Live ref", activity),
-            ref(h, "Retired ref", retired),
-            h.div
-              .class("ao-actions")
-              .children(
-                button(h, "replace", "Replace", !activity),
-                button(h, "retired", "Resolve retired ref", !activity || !retired),
-                button(h, "resolve", "Resolve live ref", !activity),
-                button(h, "reject", "Reject live ref", !activity),
-                button(h, "late", "Resolve after settlement", !!activity),
-              ),
+            fetched
+              ? "Fetched · " + fetched.record
+              : unavailable
+                ? "Unavailable · " + unavailable.reason
+                : "Fetching",
           ),
+        ref(h, "Live ref", activity),
+        ref(h, "Retired ref", retired),
         h.div
-          .class("ao-lane")
+          .class("ao-actions")
           .children(
-            state(h, "IndexerSite", child),
-            h.code
-              .class("ao-phase")
-              .children(
-                indexed
-                  ? "Indexed · " + indexed.result
-                  : blocked
-                    ? "Blocked · " + blocked.reason
-                    : "Delegating",
-              ),
-            ref(h, "Child ref", child),
-            h.code("childThrough · " + (child?.childThrough ?? "none")),
-            h.div
-              .class("ao-actions")
-              .children(
-                button(h, "child", 'resolveChild · "indexed"', !child),
-                button(h, "offline", 'rejectChild · "offline"', !child),
-              ),
+            button(h, "replace", "Replace", !activity),
+            button(h, "retired", "Resolve retired ref", !activity || !retired),
+            button(h, "resolve", "Resolve live ref", !activity),
+            button(h, "reject", "Reject live ref", !activity),
+            button(h, "late", "Resolve after settlement", !!activity),
           ),
-      )
+      ),
+      h.div.class("ao-lane").children(
+        state(h, "IndexerSite", child),
+        h.code
+          .class("ao-phase")
+          .attr("data-tone", indexed ? "success" : blocked ? "error" : "running")
+          .children(
+            indexed
+              ? "Indexed · " + indexed.result
+              : blocked
+                ? "Blocked · " + blocked.reason
+                : "Delegating",
+          ),
+        ref(h, "Child ref", child),
+        h.code("childThrough · " + (child?.childThrough ?? "none")),
+        h.div
+          .class("ao-actions")
+          .children(
+            button(h, "child", 'resolveChild · "indexed"', !child),
+            button(h, "offline", 'rejectChild · "offline"', !child),
+          ),
+      ),
+    )
   },
 )
 
@@ -233,20 +231,17 @@ export const workers = lab(
     switch (action) {
       case "omit":
         return sim.resolve(W.Workers, 10)
-      case "missing":
-        return sim.resolve(W.Missing, 10)
-      case "single":
-        // @ts-expect-error Show the runtime check a JavaScript caller gets on a single Activity.
-        return sim.resolve(W.Score, 10, { key })
       case "invalid":
-        return sim.resolve(W.Workers, -1, { key })
+        if (alpha?.status === "Running") return sim.resolve(W.Workers, -1, { key })
+        break
       case "restart":
         return sim.send(W.RestartAlpha.make({}))
       case "old":
-        if (retired) return sim.resolve(W.Workers, -1, { key, ref: retired.ref })
+        if (retired && alpha?.status === "Running")
+          return sim.resolve(W.Workers, -1, { key, ref: retired.ref })
         break
       case "score":
-        if (alpha) return sim.resolve(W.Workers, 42, { key, ref: alpha.ref })
+        if (alpha?.status === "Running") return sim.resolve(W.Workers, 42, { key, ref: alpha.ref })
         break
     }
   },
@@ -259,10 +254,8 @@ export const workers = lab(
         .class("ao-actions ao-probes")
         .children(
           button(h, "omit", "Omit key · 10"),
-          button(h, "missing", "Resolve Missing"),
-          button(h, "single", "Pass key to Score"),
-          button(h, "invalid", "Resolve alpha · −1"),
-          button(h, "restart", "Restart alpha", !running),
+          button(h, "invalid", "Resolve alpha · −1", !running),
+          button(h, "restart", "Restart alpha"),
           button(h, "old", "Resolve old alpha ref · −1", !retired || !running),
           button(h, "score", "Resolve alpha · 42", !running),
         ),
@@ -274,7 +267,14 @@ export const workers = lab(
             .key(key)
             .children(
               state(h, key, row),
-              h.code.class("ao-phase").children("Score · " + (scores[key] ?? errors[key] ?? "none")),
+              h.code
+                .class("ao-phase")
+                .attr("data-tone", row.status === "Running" ? "running" : errors[key] ? "error" : "success")
+                .children(
+                  row.status === "Running" && scores[key] !== undefined
+                    ? "Board.scores." + key + " · " + scores[key]
+                    : "Score · " + (scores[key] ?? errors[key] ?? "none"),
+                ),
               ref(h, "Ref", row),
               key === "alpha" && retired && ref(h, "Retired ref", retired),
             )
@@ -306,41 +306,76 @@ export const publication = lab(
   (h, { sim }) => {
     const write = sim.snapshot.activities[0]
     const saved = Option.getOrUndefined(sim.snapshot.at(P.Saved))
-    const pending = sim.pendingPublications[0]
+    // Keep the original revision available even after its writer leaves the snapshot.
+    const revisions = new Map<string, number>()
+    for (const { step } of sim.trace) {
+      const writer = step?.snapshot.activities[0]
+      if (writer?.status === "Publishing") revisions.set(writer.ref, writer.revision)
+    }
+    const pending = sim.pendingPublications
     return h.div.children(
       h.div
         .class("ao-actions ao-probes")
         .children(
-          button(h, "publish", "Resolve Write · 7", write?.status !== "Running" || !!pending),
+          button(h, "publish", "Resolve Write · 7", write?.status !== "Running"),
           button(h, "crash", "crash()", !write),
           button(h, "rewrite", "Replace Write", write?.status !== "Publishing"),
-          button(h, "confirm", "confirmPublication()", !pending),
+          button(
+            h,
+            "confirm",
+            pending.length > 1
+              ? "confirmPublication() · rev " + revisions.get(pending[0]!.ref)
+              : "confirmPublication()",
+            !pending.length,
+          ),
         ),
-      h.div
-        .class("ao-pair")
-        .children(
-          h.div
-            .class("ao-lane")
-            .children(
-              state(h, "Write", write),
-              h.code.class("ao-phase").children(saved ? "Saved · head " + saved.head : "Writing"),
-              ref(h, "Live ref", write),
-            ),
-          h.div
-            .class("ao-lane")
-            .children(
-              h.strong("pendingPublications"),
-              h.code
-                .class("ao-phase")
-                .children(
-                  pending ? pending.path.join(".") + " · key " + JSON.stringify(pending.key) : "None",
+      h.div.class("ao-pair").children(
+        h.div.class("ao-lane").children(
+          state(h, "Write", write),
+          h.code
+            .class("ao-phase")
+            .attr("data-tone", saved ? "success" : "running")
+            .children(saved ? "Saved · head " + saved.head : "Writing"),
+          ref(h, "Live ref", write),
+        ),
+        h.div.class("ao-lane").children(
+          h.strong("pendingPublications"),
+          pending.length === 0 && h.code("None"),
+          pending.map((entry) =>
+            h.details
+              .key(entry.ref)
+              .class("ao-ref")
+              .children(
+                h.summary(
+                  "Pending publication",
+                  h.span
+                    .class("ao-publication")
+                    .children(
+                      entry.path.join(".") +
+                        " · key " +
+                        JSON.stringify(entry.key) +
+                        " · rev " +
+                        revisions.get(entry.ref) +
+                        " · attempt " +
+                        entry.attempt,
+                    ),
                 ),
-              pending &&
-                h.details
-                  .class("ao-ref")
-                  .children(h.summary("Pending publication"), h.code(JSON.stringify(pending, null, 2))),
-            ),
+                h.dl
+                  .class("ao-fields")
+                  .children(
+                    Object.entries(entry).map(([field, value]) =>
+                      h.div
+                        .key(field)
+                        .children(
+                          h.dt(field),
+                          h.dd(typeof value === "string" ? value : JSON.stringify(value)),
+                        ),
+                    ),
+                  ),
+              ),
+          ),
         ),
+      ),
     )
   },
 )

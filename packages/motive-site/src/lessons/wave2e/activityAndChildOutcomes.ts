@@ -89,7 +89,7 @@ const { lesson } = defineLesson({
           code: sources.coordinator,
         },
         paragraph(
-          "Open the Coordinator in the Playground to inspect [pending work](/playground?example=activity-and-child-outcomes-01), [replace the fetch](/playground?example=activity-and-child-outcomes-02) or [settle the child](/playground?example=activity-and-child-outcomes-03).",
+          "Open the [Coordinator in the Playground](/playground?example=activity-and-child-outcomes-01) to inspect pending work, send Replace, and watch the diagram update live.",
         ),
       ],
     },
@@ -134,7 +134,7 @@ const { lesson } = defineLesson({
           'Here `Score.each("Workers")` starts `alpha` and `beta`. Each score must be a positive integer. Try `-1` on `alpha`, restart it, then send `-1` to its old ref. Watch what changes in the trace and what happens to `beta`.',
         ),
         paragraph(
-          "Try **Omit key** before and after giving `alpha` a score of `42`. You can also target `Missing`, which was never mounted, or pass a key to the single `Score` Activity. TypeScript normally catches that last mistake.",
+          "Try **Omit key** before and after giving `alpha` a score of `42`. Once only `beta` is still running, omitting the key stops being ambiguous and resolves `beta` directly.",
         ),
         workers,
         {
@@ -176,7 +176,7 @@ const { lesson } = defineLesson({
       heading: "What stays in the snapshot after settlement?",
       blocks: [
         paragraph(
-          "A single Activity disappears from `snapshot.activities` even if you handle it in place with `on(FetchRecord.Done)`. A child or family member keeps its `exit` and `Settled` status until the owning state exits or the key leaves an `.each()` mapping.",
+          "A single Activity disappears from `snapshot.activities` even if you handle it in place with `on(FetchRecord.Done)`. A child or family member keeps its `exit` and `Settled` status until the owning state exits, the key leaves an `.each()` mapping, or an explicit `.restart()` replaces a settled Activity member with a fresh running incarnation.",
         ),
         paragraph(
           "You can see this in the `Settled` row for `alpha`. The `MemberDone` rule also saves the score on `Board`. In the Coordinator, settling the child takes the parent out of `Delegating`, so the child row disappears immediately. Either way, a second reply with no running match records `Stale` with `NotArmed`.",
@@ -214,7 +214,7 @@ const { lesson } = defineLesson({
       heading: "What if the owner crashes before publication?",
       blocks: [
         paragraph(
-          'When an Activity returns a `Resource.Output` key on success or a modeled error, Motive commits a `Publish` operation and waits for confirmation before delivering `Done` or `Error`. With the default `publication: "automatic"`, the Simulator supplies those confirmations in the same call.',
+          'In a live engine, an Activity handler returns material for a `Resource.Output` field and the provider’s `prepare` produces the durable key. In the Simulator you inject directly at that decoded key boundary, so Motive commits a `Publish` operation and waits for confirmation before delivering `Done` or `Error`. With the default `publication: "automatic"`, the Simulator supplies those confirmations in the same call.',
         ),
         paragraph(
           'With `publication: "manual"`, resolve `Write` and stop at `Publishing`. Call `crash()` and confirm the revision. Then reset and try replacing `Write` before you confirm.',
@@ -256,10 +256,16 @@ const { lesson } = defineLesson({
 const bookmarks = [
   [
     "Pending channels without running real handlers",
-    "Inspect FetchRecord and IndexerSite before either finishes.",
+    "Inspect pending work, send Replace, and watch the diagram update live.",
   ],
-  ["Fence a stale Activity ref after reentry", "Send Replace and inspect the new FetchRecord."],
-  ["Settle a child independently", "Resolve or reject IndexerSite while FetchRecord is running."],
+  [
+    "Fence a stale Activity ref after reentry",
+    "Send Replace, then resolve or reject the current FetchRecord. Compare the two active regions.",
+  ],
+  [
+    "Settle a child independently",
+    "You can settle IndexerSite at any point. Try rejecting it while FetchRecord is still running.",
+  ],
 ] as const
 
 export const activityAndChildOutcomes: PublishedLesson = {
