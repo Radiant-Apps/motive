@@ -8420,18 +8420,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     const command = (id: string) => press(ui, panel + ' [data-command="' + id + '"]')
     const check = (text: string) =>
       ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(text) + ")")
-    await check("Recover runner · Parent #2 · Child #1 · Attempt 1")
-    await command("birth")
-    await command("boot")
-    await command("ready")
-    await check("childThrough = 1")
-    await command("close")
+    await check("Fresh child.")
+    await command("inspect-status")
+    await ui.wait(get(panel + ' [data-command="captured"]') + '.getAttribute("aria-pressed")==="true"')
     for (const branch of ["recover", "retry", "replace"]) {
       await command(branch)
+      await check(branch === "recover" ? "Same child." : "Fresh child.")
       await command("replay")
       await check(branch === "recover" ? "Duplicate" : "Stale")
       await command("probe")
-      await check(branch === "recover" ? "Handled" : "InstanceEnded")
+      await check(branch === "recover" ? "Delivered" : "InstanceEnded")
       await command("child")
       await check("ancestors")
       await command("parent")
@@ -8444,6 +8442,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         if (commandId === "journal" && branch !== "retry") continue
         await command(commandId)
         await check(diagnostic)
+        assert.equal(await ui.evaluate(all(panel + ' .cl-damage [aria-pressed="true"]') + ".length"), 1)
+        assert(!(await read(ui, panel + " .cl-fault")).includes('"kind":"Die"'))
       }
     }
     for (const n of [1, 2, 3])

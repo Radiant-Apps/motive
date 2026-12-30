@@ -10,23 +10,13 @@ import {
 import { Protocol } from "@radiantops/motive-browser/internal"
 import { Cause, Effect, Option, Result, Schema, Stream } from "effect"
 import { enact } from "../../lessons/wave2d/recursion.js"
-import { birth, freeze, ready, resume, retain } from "../../lessons/wave2d/restart.js"
+import { freeze, resume, retain } from "../../lessons/wave2d/restart.js"
 import { Add, chart, Fail, Jobs, policy, Remove } from "./job-runner.js"
 
 export const Branch = Schema.Literals(["recover", "retry", "replace"])
 export type Branch = typeof Branch.Type
 const initial = { file: "a.csv" }
 const replacement = { file: "b.csv" }
-
-export function start() {
-  return birth(chart, initial)
-}
-export function boot(parent: Frame) {
-  return enact(parent, chart)
-}
-export function deliver(parent: ReturnType<typeof start>, child: ReturnType<typeof boot>) {
-  return parent.step(ready(parent.snapshot, child))
-}
 
 function step(frame: Frame, packet: Stimulus, now = 0) {
   const answer = Kernel.step(frame.program, frame, packet, { now })
@@ -79,7 +69,7 @@ export function compare(branch: Branch) {
       decision.plan.some((i) => i._tag === "Start" && i.member.status === "Running"),
     )
   )
-    child = boot(parent).snapshot
+    child = enact(parent, chart).snapshot
   const after = resume(chart, { parent: freeze(parent), child: freeze(child) })
   return { branch, before, after, captured, steps, packet: saved.packet }
 }
@@ -114,9 +104,8 @@ export function tamper(frame: Frame, damage: Damage) {
     const item: { ref: string } = JSON.parse(row.memberJson)
     return { ...row, memberJson: JSON.stringify(edit(item, damage)) }
   })
-  const decoded = Effect.runSync(
-    Effect.result(Protocol.decodeWireSnapshot(chart, id, { ...wire, seq, members })),
-  )
+  const damaged = { ...wire, seq, members }
+  const decoded = Effect.runSync(Effect.result(Protocol.decodeWireSnapshot(chart, id, damaged)))
   if (Result.isSuccess(decoded)) throw new Error("Damaged checkpoint was accepted")
   // The public error carries redacted evidence. Apply the identical edit to
   // an independent frame to show the driver's validation law alongside it.
@@ -134,7 +123,7 @@ export function tamper(frame: Frame, damage: Damage) {
     Snapshot.validate(frame.program, copy)
   } catch (error) {
     if (!(error instanceof Error)) throw error
-    return { fault: decoded.failure, law: error.message }
+    return { damage, wire: damaged, fault: decoded.failure, law: error.message }
   }
   throw new Error("Damaged frame was accepted")
 }

@@ -99,7 +99,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Let\'s walk through a recursive state machine called `JobRunner`. At depth zero, `Active` mounts a family called `Jobs` and asks for one child under the key `"alpha"`. That child gets a file to process. It enters the same `Active` state at depth one, so its own list of jobs is empty.',
+          text: "Let's walk through a recursive state machine called `JobRunner`. At depth zero, `Active` mounts a family called `Jobs` and asks for one child under the key “alpha”. That child gets a file to process. It enters the same `Active` state at depth one, so its own list of jobs is empty.",
         },
         {
           _tag: "Code",
@@ -148,11 +148,11 @@ export function predict(parent: Frame) {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Now let `alpha` boot. Its entry action emits `Ready`. When the parent handles that first emission, it advances `childThrough` from `0` to `1`. The parent is at step 2 and the child is still at step 1. Suppose both runners die right there.",
+          text: "Now let `alpha` boot. Its entry action emits `Ready`. When the parent handles that first emission, it advances `childThrough` from 0 to 1. The parent is at step 2 and the child is still at step 1. Suppose both runners die right there.",
         },
         {
           _tag: "Paragraph",
-          text: "What survives? In the browser adapter, `Protocol.encodeWireSnapshot(frame)` writes a `WireSnapshotPayload` for each state machine. You can inspect both below. The adapter lives in `@radiantops/motive-browser/internal`, an internal integration module.",
+          text: "The browser adapter’s internal `Protocol.encodeWireSnapshot(frame)` writes a `WireSnapshotPayload` for each state machine. You can inspect both below.",
         },
         {
           _tag: "List",
@@ -177,7 +177,7 @@ export function predict(parent: Frame) {
         },
         {
           _tag: "Paragraph",
-          text: "The example also checks the pair. Does the child's ID match `Identity.child(member)`? Does its ancestry lead back to this parent? With both frames restored, neither entry action runs again.",
+          text: "Motive validates each frame separately. The lab then compares the two frames. It checks that the child’s ID matches `Identity.child(member)` and that its ancestry leads back to this parent. Restoring the frames runs neither entry action again.",
         },
         {
           _tag: "Paragraph",
@@ -199,9 +199,9 @@ export function predict(parent: Frame) {
           _tag: "Table",
           headers: ["Operation", "Parent ref", "Attempt", "Child ID", "Old Ready"],
           rows: [
-            ["Recover runner", "Same", "Same", "Same", "`Duplicate`"],
-            ["Modeled retry", "Same", "Next", "Fresh", "`Stale`"],
-            ["Remove and re-add", "Fresh", "First", "Fresh", "`Stale`"],
+            ["Recover runner", "Same", "1", "Same", "`Duplicate`"],
+            ["Modeled retry", "Same", "2", "Fresh", "`Stale`"],
+            ["Remove & re-add", "Fresh", "1", "Fresh", "`Stale`"],
           ],
         },
         { _tag: "Subheading", text: "What happens during a modeled retry?" },
@@ -219,12 +219,12 @@ export function predict(parent: Frame) {
         },
         {
           _tag: "Paragraph",
-          text: "The comparison supplies a deadline of 3 on a virtual clock. At that instant, `Retry` keeps the reference and the captured file, increments `attempt` and resets `childThrough`. The new child starts at step 1. A late `Ready` from attempt 1 now gets `Stale` because the attempts differ. If attempt 2 fails too, the parent gets `Jobs.MemberError`.",
+          text: "The comparison supplies a deadline of 3 ms on a virtual clock. At that instant, `Retry` keeps the reference and the captured file, increments `attempt` and resets `childThrough`. The new child starts at step 1. A late `Ready` from attempt 1 now gets `Stale` because the attempts differ. If attempt 2 fails too, the parent gets `Jobs.MemberError`.",
         },
         { _tag: "Subheading", text: "What if the file changed?" },
         {
           _tag: "Paragraph",
-          text: 'Remove `"alpha"` from the roster. The parent drops the row and plans a stop. The old child ends as `Cancelled`. Now add `"alpha"` back with `b.csv`. The producer runs again, picks up the new file and starts a fresh retry budget. Both children started at attempt 1, but their references differ. That\'s why the old mail still gets `Stale`.',
+          text: "Remove “alpha” from the roster. The parent drops the row and plans a stop. The old child ends as `Cancelled`. Now add “alpha” back with `b.csv`. The producer runs again, picks up the new file and starts a fresh retry budget. Both children started at attempt 1, but their references differ. That's why the old mail still gets `Stale`.",
         },
       ],
     },
@@ -250,7 +250,7 @@ export function predict(parent: Frame) {
         },
         {
           _tag: "Paragraph",
-          text: "Try the original inputless programs in the Playground for [child identity](/playground?example=child-lifecycle-and-restart-01), [checkpoint recovery](/playground?example=child-lifecycle-and-restart-02) and [key replacement](/playground?example=child-lifecycle-and-restart-03).",
+          text: "Run standalone examples in the Playground for [child identity](/playground?example=child-lifecycle-and-restart-01), [checkpoint recovery](/playground?example=child-lifecycle-and-restart-02), and [key replacement](/playground?example=child-lifecycle-and-restart-03).",
         },
       ],
     },

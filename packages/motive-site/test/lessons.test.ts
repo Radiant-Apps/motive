@@ -2570,13 +2570,33 @@ it("hydrates the child ledger at the delivered Ready and preserves its original 
   for (const n of [1, 2, 3])
     expect(get('article a[href="/playground?example=' + slug + "-0" + n + '"]')).toBeDefined()
   const status = () => get(".cl-intro").textContent
-  expect(status()).toContain("Recover runner · Parent #2 · Child #1 · Attempt 1")
-  click('[data-command="retry"]')
-  await expect.poll(status).toContain("Modeled retry · Parent #4 · Child #1 · Attempt 2")
-  click('[data-command="journal"]')
-  await expect.poll(() => get(".cl-wire").textContent).toContain("MissingRetryJournal")
+  const pressed = (group: string) =>
+    get(group + ' button[aria-pressed="true"]').getAttribute("data-command")
+  expect(pressed(".cl-switch")).toBe("retry")
+  expect(status()).toContain("Fresh child.")
+  expect(host.querySelector('.cl-ledger [data-change="false"] small')).toBeNull()
+  for (const [command, damaged, original] of [
+    ["seq", '"seq": 0', '"seq": 4'],
+    ["ordinal", "ref[7] (ordinal) = 2", "ref[7] (ordinal) = 1"],
+    ["through", '"childThrough": 9', '"childThrough": 0'],
+    ["journal", "retryJournal is absent", '"deadline": 3'],
+  ] as const) {
+    click('[data-command="' + command + '"]')
+    await expect.poll(() => pressed(".cl-damage")).toBe(command)
+    expect(get(".cl-wire .cl-focus pre").textContent).toContain(damaged)
+    expect(get(".cl-wire .cl-focus pre:last-child").textContent).toContain(original)
+    expect(get(".cl-fault").textContent).toContain("CheckpointIncompatible")
+    expect(get(".cl-fault").textContent).not.toContain('"kind":"Die"')
+  }
+  expect(get(".cl-fault").textContent).toContain("MissingRetryJournal")
+  click('[data-field="status"] td')
+  await expect.poll(() => pressed(".cl-tabs")).toBe("captured")
+  expect(get(".cl-inline").textContent).toContain('"status": "Error"')
+  click('[data-command="recover"]')
+  await expect.poll(status).toContain("Same child.")
+  expect(host.querySelectorAll(".cl-ledger .cl-full > div")).toHaveLength(1)
   click('[data-command="replace"]')
-  await expect.poll(status).toContain("Remove & re-add · Parent #4 · Child #1 · Attempt 1")
+  await expect.poll(status).toContain("Fresh child.")
   expect(host.querySelector(".cl-fault")).toBeNull()
   expect(get(".cl-ledger").textContent).toContain("b.csv")
 })
