@@ -37,6 +37,7 @@ export const playgroundStyles: string = `@layer motive-workbench, site-tokens, s
   .pg-page .pg-title select { font-size: 14px; width: 100%; text-overflow: ellipsis; }
   .pg-page :is(button,select,a,[tabindex],input):focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
   .pg-summary { font-size: 13px; line-height: 1.45; width: 100%; }
+  .pg-actions { display: flex; align-items: center; gap: 8px; }
   .pg-tools { gap: 6px; }
   .pg-tools button, .pg-simulation > .pg-head button, .pg-host button { gap: 6px; padding: 6px 10px; color: var(--ms-ink); border: 1px solid var(--ms-hairline); background: var(--ms-surface); }
   .pg-page .pg-tools [data-pg-action="run"] {
@@ -93,11 +94,13 @@ export const playgroundStyles: string = `@layer motive-workbench, site-tokens, s
   .pg-witness li[data-again] code { box-shadow: inset 0 0 0 1px var(--ms-error); }
   .pg-witness li span { font-size: 12px; color: var(--ms-error); }
   .pg-page .pg-witness button {
+    /* Interpolating the inverted hover pair passes through unreadable midtones. */
+    transition: none;
     flex: none; min-height: 32px; padding: 5px 11px; border-radius: var(--ms-inner); font-size: 13px; font-weight: 550;
     color: var(--ms-accent); background: var(--ms-accent-subtle); border: 1px solid var(--ms-accent);
   }
   .pg-page .pg-witness button:hover:enabled { color: var(--ms-on-accent); background: var(--ms-accent); }
-  .pg-page .pg-witness button:disabled { color: var(--ms-ink-muted); background: none; border-color: var(--ms-border); cursor: default; }
+  .pg-page .pg-witness button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); border-color: var(--ms-border); cursor: default; }
   .pg-checks-panel[data-stale] :is(.pg-verdict,p,li,li span) { color: var(--ms-ink-muted); }
   .pg-diagnostics :is(p,ol) { padding: 10px 14px 12px; border-block-start: 1px solid var(--ms-hairline); font-size: 13px; }
   .pg-diagnostics ol, .pg-trace ol { list-style: none; margin: 0; max-height: 270px; overflow: auto; }
@@ -177,6 +180,19 @@ export const playgroundStyles: string = `@layer motive-workbench, site-tokens, s
   .pg-trace li:first-child strong { color: var(--ms-accent); }
   .pg-trace li strong { font-weight: 560; }
   .pg-page :is(.pg-tools,.pg-simulation) button:disabled { cursor: default; opacity: .75; }
+  @media (forced-colors: active) {
+    .pg-page .pg-tools [data-pg-action="run"], .pg-page .pg-runtime button[data-pg-runtime] {
+      color: ButtonText; background: ButtonFace; border-color: ButtonText;
+    }
+    .pg-page .pg-tools [data-pg-action="run"] { border-width: 2px; }
+    /* Keep the system pair together, without the browser's text backplate over the fill. */
+    .pg-page .pg-switch button[aria-pressed="true"],
+    .pg-page .pg-runtime button[data-pg-runtime][aria-pressed="true"] {
+      forced-color-adjust: none; color: HighlightText; background: Highlight; border-color: Highlight; transition: none;
+      text-decoration: underline 2px; text-underline-offset: .2em;
+    }
+    .pg-ts { color: CanvasText; background: Canvas; border: 1px solid CanvasText; }
+  }
   @container playground (min-width: 809px) {
     .pg-workspace[data-expanded="true"][data-expanded] { grid-template-areas: "simulation simulation" "simulation simulation"; }
     .pg-workspace[data-expanded="true"] :is(.pg-source,.pg-diagnostics,.pg-checks-panel) { display: none; }
@@ -200,9 +216,10 @@ export const playgroundStyles: string = `@layer motive-workbench, site-tokens, s
     .pg-stage { min-height: 220px; }
     .pg-page .pg-history { padding-inline: 10px; }
     .pg-title { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 7px; }
-    .pg-title input { width: 126px; }
-    .pg-tools { grid-column: 1 / -1; grid-row: 2; justify-self: start; gap: 4px; flex-wrap: nowrap; }
-    .pg-title a { grid-column: 2; grid-row: 2; justify-self: end; font-size: 13px; }
+    .pg-actions { grid-column: 1 / -1; flex-wrap: wrap; gap: 5px 8px; }
+    .pg-tools { gap: 4px; }
+    .pg-tools button, .pg-title a { flex: none; }
+    .pg-title a { font-size: 13px; }
     .pg-title .pg-tools button, .pg-page .pg-tools [data-pg-action="run"] { padding-inline: 7px; margin: 0; gap: 4px; }
     .pg-switch { display: flex; gap: 3px; padding: 1px; border-radius: var(--ms-inner); background: var(--ms-well); border: 1px solid var(--ms-hairline); }
     .pg-switch button { flex: 1; min-height: 33px; color: var(--ms-ink-muted); }
@@ -223,16 +240,13 @@ export const playgroundStyles: string = `@layer motive-workbench, site-tokens, s
     .pg-diagnostics :is(p,ol), .pg-checks-panel article { padding: 8px 10px; }
     .pg-checks-panel { max-height: 40dvh; }
   }
-  @container playground (max-width: 370px) {
+  @container playground (350px < width <= 370px) {
     .pg-title .pg-tools [data-pg-action="restore"] svg { display: none; }
   }
   @container playground (max-width: 350px) {
     .pg-page .pg-facts div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
     .pg-page .pg-time strong { flex-basis: 100%; }
-    .pg-title input { width: 108px; padding-inline: 6px; }
-    .pg-title .pg-tools button svg { display: none; }
-    .pg-title .pg-tools :is([data-pg-action="copy"],[data-pg-action="download"]) svg { display: block; }
-    .pg-title a { font-size: 12px; }
+    .pg-title .pg-tools [data-pg-action="restore"] span { display: none; }
   }
 }
 /* Hide Monaco's unlabeled iOS floating keyboard widget; tapping the editor opens the keyboard directly. */

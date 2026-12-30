@@ -115,7 +115,7 @@ function blockView<Msg>(
         .key(key)
         .children(
           h.summary(
-            lessonId === "run-and-observe/engines" && "Full program · ",
+            lessonId === "run-and-observe/engines" && h.span("Full program · "),
             lessonId === "deployment/overview" && block.language === "ts"
               ? h.span
                   .class("ms-file")

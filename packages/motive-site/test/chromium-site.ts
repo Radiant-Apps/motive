@@ -5959,6 +5959,28 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       await checkCommittedInspection(ui, chrome)
       await checkViewsRpc(ui, chrome)
     }
+    await chrome.navigate("/docs/run-and-observe/model-checking")
+    await ui.wait(get(".ms-lesson-configuration .ms-lesson-paths code") + "?.checkVisibility()")
+    await ui.evaluate("document.fonts.ready.then(()=>true)")
+    await ui.frames()
+    assert(
+      await ui.evaluate(`(() => {
+        const panel = document.querySelector(".ms-lesson-panel")
+        const inspector = panel.querySelector(".ms-lesson-configuration")
+        const pager = document.querySelector(".ms-lesson-progress")
+        return panel.scrollHeight <= panel.clientHeight &&
+          inspector.getBoundingClientRect().bottom <= pager.getBoundingClientRect().top
+      })()`),
+      "Clipped Active leaves inspector at " + width,
+    )
+    await press(ui, ".ms-lesson [data-next]")
+    await ui.wait(`(() => {
+      const step = document.querySelector("#beat-2")
+      return Math.abs(step.getBoundingClientRect().top - parseFloat(getComputedStyle(step).scrollMarginTop)) < 1
+    })()`)
+    await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
+    await ui.settleLesson()
+    assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), "beat-2")
     await chrome.navigate("/docs/recipes/overview")
     await ui.wait(get("#dynamic-watchers [data-explorable]") + " != null")
     assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 1)
@@ -6303,7 +6325,43 @@ async function playgroundProof(ui: UI, chrome: Chrome, width: number, height: nu
   await ui.viewport(width, height, theme)
   await chrome.navigate("/playground")
   await editorReady(ui, "call", !mobile)
+  await ui.wait(get('[data-pg-action="run"]') + "?.disabled === false")
+  await ui.send("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-color-scheme", value: theme },
+      { name: "forced-colors", value: "active" },
+    ],
+  })
+  await ui.frames()
+  const download = await ui.rect('[data-pg-action="download"]')
+  const lesson = await ui.rect(".pg-title a")
+  assert(
+    download.right <= lesson.left || download.bottom <= lesson.top,
+    JSON.stringify({ download, lesson }),
+  )
+  await ui.rect('[data-pg-action="run"] svg')
+  await ui.rect(".pg-ts")
+  const checkPane = async (pane: string) => {
+    assert(
+      await ui.evaluate(`(() => {
+        const selected = document.querySelector('.pg-switch [aria-pressed="true"]')
+        const active = getComputedStyle(selected)
+        const inactive = getComputedStyle(document.querySelector('.pg-switch [aria-pressed="false"]'))
+        return selected.dataset.pgAction === "${pane}" && active.textDecorationLine === "underline" &&
+          active.backgroundColor !== inactive.backgroundColor && active.color !== inactive.color
+      })()`),
+      "Forced colors must distinguish " + pane + " at " + width,
+    )
+  }
+  if (mobile) {
+    await checkPane("code")
+    await ui.capture("playground-code-forced-" + width, width, height)
+  }
   await simulator()
+  if (mobile) await checkPane("simulator")
+  await checkDiagramFit(ui, ".pg-topology")
+  await ui.capture("playground-simulator-forced-" + width, width, height)
+  await ui.viewport(width, height, theme)
   await press(ui, runtime)
   const instance = await ui.soon(async () => {
     const instance = await ui.evaluate(identity)

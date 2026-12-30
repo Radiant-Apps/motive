@@ -18,8 +18,8 @@ export const navSearchStyles: string = `
       .ms-search-trigger kbd { margin-inline-start: 4px; }
     }
     @media (max-width: 600px) {
-      .ms-header-inner { display: flex; }
-      .ms-utilities { gap: 1px; }
+      .ms-header-inner { display: flex; gap: 8px; }
+      .ms-utilities { gap: 8px; }
       .ms-menu, .ms-search-trigger, .ms-github, .ms-theme-toggle {
         display: inline-flex; min-inline-size: 40px; min-block-size: 40px; color: var(--ms-ink);
       }

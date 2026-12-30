@@ -1346,16 +1346,18 @@ const Playground = Html.component({
                     ),
                   ),
               ),
-              h.div
-                .class("pg-tools")
-                .attrs({ role: "group", "aria-label": "Source actions" })
-                .children(
-                  !host && action(h, "run", view.busy ? "Running…" : "Run", !view.ready || view.busy),
-                  action(h, "restore", "Restore original", !view.ready),
-                  action(h, "copy", "Copy source"),
-                  action(h, "download", "Download .ts"),
-                ),
-              lesson && h.a.attr("href", lesson).children("Open lesson →"),
+              h.div.class("pg-actions").children(
+                h.div
+                  .class("pg-tools")
+                  .attrs({ role: "group", "aria-label": "Source actions" })
+                  .children(
+                    !host && action(h, "run", view.busy ? "Running…" : "Run", !view.ready || view.busy),
+                    action(h, "restore", "Restore original", !view.ready),
+                    action(h, "copy", "Copy source"),
+                    action(h, "download", "Download .ts"),
+                  ),
+                lesson && h.a.attr("href", lesson).children("Open lesson →"),
+              ),
             ),
             h.div
               .class("pg-switch")
