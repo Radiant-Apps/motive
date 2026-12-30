@@ -68,6 +68,7 @@ function blockView<Msg>(
       lessonId === "views-and-rpc/overview" ||
       lessonId === "run-and-observe/engines" ||
       lessonId === "run-and-observe/persistence-and-recovery" ||
+      lessonId === "run-and-observe/simulation-and-trace" ||
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "state-modeling/atomic-states" ||
       lessonId === "lint/overview" ||

@@ -225,7 +225,8 @@ it("connects every beat to exactly one checked chart, Playground program and sea
     if (!example.lessonAnchor) continue
     expect(example.beatId).toBeUndefined()
     const sections = lesson(example.lessonId!).proseSections
-    expect(sections.map((section) => section.id)).toContain(example.lessonAnchor)
+    const anchors = sections.flatMap((s) => (s.heading ? [s.id, s.headingAlias] : [s.id]))
+    expect(anchors).toContain(example.lessonAnchor)
   }
   expect(new Set(playgroundExamples.map((example) => example.id)).size).toBe(playgroundExamples.length)
   expect(new Set(searchRecords.map((record) => record.id)).size).toBe(searchRecords.length)
@@ -1784,7 +1785,10 @@ it("labels complete checkout runs separately from individual sends and names tim
 it.each(["story", "hub", "reference", "explorer"] as const)(
   "adopts the %s layout with one stage, prose in reading order and intact pagination",
   async (pageLayout) => {
-    const item = lesson("run-and-observe/simulation-and-trace")
+    const item = {
+      ...lesson("run-and-observe/virtual-time"),
+      applications: lesson("run-and-observe/simulation-and-trace").applications!,
+    }
     const { host, get, panel } = await mount({ ...item, pageLayout })
     expect(get("main").dataset.pageLayout).toBe(pageLayout)
     expect(host.querySelectorAll("article > .ms-lesson-body .ms-lesson-stage")).toHaveLength(1)
@@ -1796,7 +1800,7 @@ it.each(["story", "hub", "reference", "explorer"] as const)(
     expect(get(".ms-lesson-prose").firstElementChild?.className).toBe(
       pageLayout === "reference" ? "ms-prose" : "ms-applications",
     )
-    expect(get(".ms-applications a").getAttribute("href")).toBe(item.applications![0]!.href)
+    expect(get(".ms-applications a").getAttribute("href")).toBe(item.applications[0]!.href)
     expect(host.querySelectorAll('nav[aria-label="More lessons"] a')).toHaveLength(2)
     const source = get('.ms-lesson-tabs [role="tab"]:nth-child(2)')
     expect(source.textContent).toBe("Source")

@@ -278,7 +278,8 @@ describe("playground declarations", () => {
       const lesson = lessonId ? catalog.getLesson(lessonId) : undefined
       expect(Boolean(chart)).toBe(!Object.hasOwn(standalone, id))
       expect(beatId).toBe(lesson?.beats.find((beat) => beat.playgroundExampleId === id)?.id)
-      const anchors = lesson?.proseSections.map((section) => section.id) ?? []
+      const sections = lesson?.proseSections ?? []
+      const anchors = sections.flatMap((s) => (s.heading ? [s.id, s.headingAlias] : [s.id]))
       expect([undefined, ...anchors]).toContain(lessonAnchor)
       expect(snapshot.chartName).toBe(chart?.name ?? standalone[id])
       expect(structuredClone(snapshot)).toEqual(snapshot)

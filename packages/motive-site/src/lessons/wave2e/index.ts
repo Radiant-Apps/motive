@@ -4,12 +4,11 @@ import { explorables } from "../../demos/RunAndObserveHubExplorables.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { observed, valueOf } from "../runtime.js"
 import { TicketChart } from "./charts/ticket.js"
-import { DoorChart } from "./charts/door.js"
 import { ServiceWindowChart } from "./charts/serviceWindow.js"
 import { CoordinatorChart } from "./charts/coordinator.js"
 import { engines } from "./engines.js"
 import { readiness } from "./hostPrograms.js"
-import { doors, outcomes, windows } from "./simulations.js"
+import { outcomes, windows } from "./simulations.js"
 import { sources } from "./sources.js"
 import { tickets } from "./tickets.js"
 import { migrationCommit } from "./durable.js"
@@ -17,11 +16,10 @@ import { page, shows, paragraph, snippet } from "./page.js"
 import { inspection, tracing } from "./observability.js"
 
 const ticket = { source: sources.ticket }
-const door = { source: sources.door, createRuntime: doors }
 const clock = { source: sources.serviceWindow, createRuntime: windows }
 const work = { source: sources.coordinator, createRuntime: outcomes }
 
-const runAndObserve: readonly PublishedLesson[] = [
+export const beforeSimulation: readonly PublishedLesson[] = [
   defineLesson({
     id: "run-and-observe/overview",
     title: "Run & Observe",
@@ -514,100 +512,8 @@ export const ownerCases = {
       },
     ],
   }),
-  page({
-    slug: "simulation-and-trace",
-    title: "Simulation & Trace",
-    chart: DoorChart,
-    deck: "Simulator values are immutable, letting you branch alternate command sequences and fork from any saved snapshot with zero side effects.",
-    summary:
-      "Send commands on a Door simulator, branch OpenDoor vs. Lock from the same saved state, and fork from a retained snapshot.",
-    keywords: ["immutable", "Door", "Workbench", "fork"],
-    symbols: ["Simulator.make", "Simulator.TraceEntry", "Simulator.fromSnapshot", "Result"],
-    diagnostics: ["Unhandled", "Refused"],
-    applicationsHeading: "Go further",
-    applications: [
-      {
-        eyebrow: "Every path",
-        title: "Model Checking",
-        body: "Explore reachable states within your model and bounds, and get back a concrete trace when a rule fails.",
-        href: "/docs/run-and-observe/model-checking",
-      },
-      {
-        eyebrow: "Work",
-        title: "Activity & Child Outcomes",
-        body: "Decide how an Activity or a child chart ends without running its handler.",
-        href: "/docs/run-and-observe/activity-and-child-outcomes",
-      },
-    ],
-    steps: [
-      {
-        ...door,
-        title: "Inspect snapshot, clock, and trace",
-        body: "Send `OpenDoor` from the initial state to advance to `Open` at `#2` with two trace entries. Virtual time stays fixed until you explicitly advance it.",
-        focus: ["Simulator.make(DoorChart"],
-        prompt: "Send `OpenDoor` from the initial snapshot.",
-        expected: "`Current` is `Open` at `#2` with `Trace entries: 2`.",
-        check: (s) => s.seq === 2 && shows({ Current: "Open", "Trace entries": "2" })(s),
-      },
-      {
-        ...door,
-        title: "Branch two outcomes from one saved simulator",
-        body: "Send `OpenDoor` on one branch and `Lock` on another from `saved`: each returns an independent `Result` without mutating `saved`. Sending `OpenDoor` to the locked branch records `Unhandled` (`Refused`).",
-        focus: ["saved.send(OpenDoor", "saved.send(Lock", "locked.send(OpenDoor"],
-        prompt: "Create both branches and send `OpenDoor` to the locked branch.",
-        expected: "`Saved` remains `Closed #1`, `Simulator` is `Unhandled`, and `Kernel` is `Refused`.",
-        check: shows({
-          A: "Open",
-          B: "Locked",
-          Saved: "Closed #1",
-          Simulator: "Unhandled",
-          Kernel: "Refused",
-        }),
-      },
-      {
-        ...door,
-        title: "Fork from a retained snapshot",
-        body: "Open the door, fork with `Simulator.fromSnapshot`, and send `CloseDoor` on the fork. The fork starts at `#2` with an empty trace and records `CloseDoor` as its first entry.",
-        focus: ["Simulator.fromSnapshot", "refused.trace"],
-        prompt: "Fork from the open door at `#2` and close only the fork.",
-        expected:
-          "`Fork origin` is `#2`, `Trace entries` is `1`, `Current` is `Closed`, and `Committed` is `true`.",
-        check: shows({ "Fork origin": "#2", "Trace entries": "1", Current: "Closed", Committed: "true" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "entries",
-        heading: "Reading Simulator.TraceEntry",
-        blocks: [
-          paragraph(
-            "`Simulator.make(chart, options)` runs the exact deterministic kernel used by live engines. Unhandled commands return a successful `Result` with a new `Unhandled` trace entry and no sequence increment.",
-          ),
-          {
-            _tag: "Table",
-            headers: ["Field", "Meaning"],
-            rows: [
-              [
-                "`op`, `from`, `to`",
-                "Operation kind and virtual epoch timestamps (multiple operations can occur at the same instant).",
-              ],
-              [
-                "`outcome`, `reason`",
-                "`Step`, `Unhandled`, `Stale`, `Noop`, or `AlreadyTerminal` (with `NotArmed` or `Superseded` for stale injections).",
-              ],
-              [
-                "`step`",
-                "Optional decision record containing `committed`, microsteps, planned intents, and winning rules.",
-              ],
-            ],
-          },
-          paragraph(
-            "Workbench's `Fork Here` calls `Simulator.fromSnapshot`, validating the snapshot, starting a clean trace, and recomputing virtual deadlines without replaying durable history or invoking real handlers.",
-          ),
-        ],
-      },
-    ],
-  }),
+]
+const afterSimulation: readonly PublishedLesson[] = [
   page({
     slug: "virtual-time",
     title: "Virtual Time",
@@ -773,9 +679,9 @@ export const desk = Simulator.make(Statechart.make(Desk), {
   }),
 ]
 
-export const beforeInspection = [...runAndObserve, ...inspection]
+export const beforeInspection = [...afterSimulation, ...inspection]
 export const afterInspection = tracing
-export const runtimeLessons = [...beforeInspection, ...afterInspection]
+export const runtimeLessons = [...beforeSimulation, ...beforeInspection, ...afterInspection]
 
 export const wave2eExtraExamples: readonly PlaygroundExample[] = [
   {

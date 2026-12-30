@@ -1274,7 +1274,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled,.nt-lab :is(button,input)"))
+    if (node.matches(":is(.ap-lab,.st-lab) button:enabled,.nt-lab :is(button,input)"))
       return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
@@ -8850,6 +8850,171 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       )
     }
     return { path, measurements }
+  },
+  async simulationAndTrace({ ui, chrome }) {
+    const path = "/docs/run-and-observe/simulation-and-trace"
+    const branches = "[data-explorable=branch-comparison-lab]"
+    const recovery = "[data-explorable=fork-vs-crash-lab]"
+    const results = []
+    const ready = () => ui.wait(all('.st-lab [aria-busy="false"]') + ".length===2")
+    const step = async (id: string) => {
+      await press(ui, '.st-lab [data-command="' + id + '"]')
+      await ui.frames()
+      await ready()
+    }
+    const lanes = (selector: string, field: string) =>
+      ui.evaluate(all(selector + " .st-lane " + field) + ".map(el=>el.textContent)")
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        const media = async () => {
+          if (theme === "forced")
+            await ui.send("Emulation.setEmulatedMedia", {
+              features: [
+                { name: "prefers-color-scheme", value: "light" },
+                { name: "forced-colors", value: "active" },
+                { name: "prefers-reduced-motion", value: "reduce" },
+              ],
+            })
+        }
+        await media()
+        await chrome.navigate("/docs")
+        await chrome.navigate(path + "#entries")
+        await ui.wait(get("#entries h2") + '?.textContent==="Reading Simulator.TraceEntry"')
+        await ready()
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.wait("document.documentElement.dataset.polarity===" + JSON.stringify(polarity))
+        const prefix = width + "x" + height + "-" + theme + "-"
+        const audits: Array<ReturnType<typeof measure> & { state: string }> = []
+        const baseline = () => ui.evaluate(all(".st-saved") + ".map(el=>el.innerText)")
+        const pinned = await baseline()
+        const capture = async (state: string, panel?: string) => {
+          await media()
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          assert.equal(
+            await ui.evaluate("matchMedia('(forced-colors: active)').matches"),
+            theme === "forced",
+          )
+          assert.deepEqual(await baseline(), pinned)
+          if (width === 1440) {
+            for (const lab of [branches, recovery]) {
+              const rows = await ui.evaluate(
+                all(lab + " .st-lane") +
+                  `.map(lane => [...lane.querySelectorAll(".st-line,.st-time,.st-result,.st-trace")]
+                    .map(el => Math.round(el.getBoundingClientRect().top)))`,
+              )
+              assert.deepEqual(rows[0], rows[1], prefix + state + " aligned rows")
+              assert.deepEqual(
+                rows[0],
+                rows[0].toSorted((a: number, b: number) => a - b),
+              )
+            }
+          }
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article,article *") +
+                '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40),el.scrollWidth-el.clientWidth])',
+            ),
+            [],
+            prefix + state,
+          )
+          const stats = await activeAudit(ui, panel ?? "article")
+          audits.push({ state, ...stats })
+          const box = panel && (await ui.rect(panel))
+          const y = box ? Math.floor(box.top) - 10 : 0
+          const extent = box
+            ? Math.ceil(box.height) + 20
+            : await ui.evaluate("document.documentElement.scrollHeight")
+          const name = prefix + state
+          await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+          saved.push(name + ".png")
+        }
+        assert.equal(await ui.evaluate(all("article .ms-code-frame") + ".length"), 5)
+        assert.equal(
+          await ui.evaluate(all("article .ms-exercises,article .ms-lesson-stage") + ".length"),
+          0,
+        )
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        assert.deepEqual(await lanes(branches, ".st-line strong"), ["Closed #3", "Closed #3"])
+        assert.deepEqual(await lanes(branches, ".st-result code"), [
+          "Open#0 · Stop(AutoLock)",
+          "Open#1 · Emit(AutoLocked) · Stop(AutoLock)",
+        ])
+        assert.deepEqual(await lanes(recovery, ".st-time code"), ["4s / 10s left", "10s / 10s left"])
+        assert.deepEqual(await lanes(recovery, ".st-trace strong"), [
+          "Trace · 4 entries",
+          "Trace · 0 entries",
+        ])
+        await capture("full")
+        await press(ui, ".ms-source-fold summary")
+        await ui.wait(get(".ms-source-fold") + ".open")
+        await capture("sources")
+        await press(ui, ".ms-source-fold summary")
+        await ui.evaluate(all(branches + " .st-lane details:last-child") + ".forEach(el=>el.open=true)")
+        await capture("winners", branches)
+        await step("refusals")
+        assert.match(await read(ui, branches + " .st-pair"), /Refused.*AlreadyTerminal/su)
+        assert.match(await read(ui, branches + " .st-pair"), /CannotReverseClock/u)
+        await capture("refusals", branches)
+        await step("A-bad")
+        assert.match(await read(ui, branches + " .st-pair"), /SimulatorDefect.*Schema validation failed/su)
+        await capture("failures", branches)
+        await step("compare")
+        await step("A-fire")
+        await step("B-unlock")
+        await step("B-fire")
+        assert.deepEqual(await lanes(branches, ".st-result div"), [
+          "fireTimer · NotArmed",
+          "fireTimer · Superseded",
+        ])
+        await capture("stale", branches)
+        await step("saved")
+        assert.deepEqual(await lanes(branches, ".st-line strong"), ["Open #2", "Open #2"])
+        await capture("reset", branches)
+        await capture("checkpoint", recovery)
+        await step("four")
+        assert.deepEqual(await lanes(recovery, ".st-line strong"), ["Closed #3", "Open #2"])
+        assert.deepEqual(await lanes(recovery, ".st-time code"), ["0s / 10s left", "6s / 10s left"])
+        await capture("deadline", recovery)
+        await step("close")
+        assert.deepEqual(await lanes(recovery, ".st-result strong"), [
+          "Result.Success · Unhandled",
+          "Result.Success · Step",
+        ])
+        await capture("manual", recovery)
+        await step("mid")
+        await step("four")
+        await step("six")
+        assert.deepEqual(await lanes(recovery, ".st-line strong"), ["Closed #3", "Closed #3"])
+        await capture("expired", recovery)
+        const playground = []
+        for (const i of [1, 2, 3]) {
+          const id = "simulation-and-trace-0" + i
+          await media()
+          await chrome.navigate("/playground?example=" + id)
+          await ui.wait(get("main[data-playground]") + "?.dataset.playground===" + JSON.stringify(id))
+          await ui.wait(get(".pg-running") + '?.dataset.status==="Running"', 35000)
+          const target = path + "#beat-" + i
+          const link = 'main a[href="' + target + '"]'
+          await ui.wait(get(link) + "!==null")
+          await ui.capture(prefix + id, width, height)
+          saved.push(prefix + id + ".png")
+          await ui.evaluate(get(link) + ".click()")
+          await ready()
+          await ui.wait("location.pathname+location.hash===" + JSON.stringify(target))
+          assert.equal(await ui.evaluate(get("#beat-" + i) + ".tagName"), "H2")
+          playground.push({ id, status: "Running", target })
+        }
+        results.push({ width, height, theme, audits, playground })
+      }
+    }
+    return { path, results }
   },
   async namedOccurrences({ ui, chrome }) {
     const dual = '[data-explorable="dualOccurrenceLab"]'
