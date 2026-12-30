@@ -55,25 +55,22 @@ function button(h: UI, id: string, label: string, disabled = false, pressed?: bo
     .on("click", id)
     .children(label)
 }
-function identity(h: UI, label: string, id: string, ref?: string) {
-  const tuple = ref && Schema.decodeSync(Delivery.Ref)(ref).slice(5, 8).join(", ")
-  return h.details
+function identity(h: UI, id: string, member?: { ref: string; attempt: number }) {
+  const revision = member && Schema.decodeSync(Delivery.Ref)(member.ref)[5]
+  return h.div
     .class("mail-identity")
     .children(
-      h.summary
-        .attr("title", ref ? ref + " · " + id : id)
-        .children(
-          tuple &&
-            h.span.children(
-              label === "childInstanceId" ? "recipientRef " : "ref ",
-              h.code("(" + tuple + ")"),
-            ),
-          h.span(label),
-          h.code(id.slice(0, 11) + "…" + id.slice(-4)),
-        ),
-      ref && h.code(ref),
-      h.code(id),
+      h.span("Renderer ID"),
+      h.code(id.slice(0, 11) + "…" + id.slice(-4)),
+      h.details.children(
+        h.summary(member ? "Rev " + revision + " · Attempt " + member.attempt : "Full ID"),
+        h.code(id),
+        member && h.code(member.ref),
+      ),
     )
+}
+function arrow(h: UI) {
+  return h.span.class("mail-flow").attr("aria-hidden", "true").children()
 }
 function state(h: UI, name: string, phase: string, seq: number, status: string) {
   return h.div
@@ -87,6 +84,7 @@ export const envelopeLab = lab(
   () => new EnvelopeRun(),
   (h, run) => {
     const { parent, child, slot, forward, retired, envelope, result } = run
+    const local = !forward && result
     return h.div.children(
       h.div
         .class("mail-modes")
@@ -106,26 +104,34 @@ export const envelopeLab = lab(
               parent.frame.seq,
               "Renderer · " + (slot?.status ?? "Retired"),
             ),
-            slot && identity(h, "Renderer ID", Identity.child(slot), slot.ref),
+            slot && identity(h, Identity.child(slot), slot),
           ),
+        arrow(h),
         h.div
           .class("mail-envelope")
-          .attr("data-match", envelope ? String(envelope.matches) : "empty")
+          .attr("data-match", envelope ? String(envelope.matches) : run.dropped ? "dropped" : "empty")
           .children(
-            h.strong(envelope ? "Held envelope" : "No pending mail"),
-            envelope && h.code(envelope.address + ' { documentId: "' + envelope.documentId + '" }'),
-            envelope && identity(h, "childInstanceId", envelope.id, envelope.ref),
-            envelope && h.b(envelope.matches ? "Matches live child" : "Stale recipient (fenced)"),
+            envelope
+              ? [
+                  h.strong("Held envelope"),
+                  h.code(envelope.address + ' { documentId: "' + envelope.documentId + '" }'),
+                  identity(h, envelope.id, envelope),
+                  h.b(envelope.matches ? "Matches live child" : "Stale recipient (fenced)"),
+                ]
+              : run.dropped
+                ? [h.strong("Fenced · Render dropped"), h.span("The replacement is still waiting.")]
+                : h.strong(local ? "No .send() rule. Stayed on ExportJob." : "No pending mail"),
           ),
+        arrow(h),
         h.div
           .class("mail-card")
           .children(
             state(h, "RenderJob", child.state, child.frame.seq, child.frame._tag),
-            identity(h, "instanceId", child.frame.instanceId),
+            identity(h, child.frame.instanceId, slot),
             retired &&
-              h.div
+              h.details
                 .class("mail-retired")
-                .children(identity(h, "Retired · " + retired.frame._tag, retired.frame.instanceId)),
+                .children(h.summary("Retired · " + retired.frame._tag), h.code(retired.frame.instanceId)),
           ),
       ),
       h.div
@@ -138,9 +144,11 @@ export const envelopeLab = lab(
         ),
       h.div
         .class("mail-result")
-        .attr("role", "status")
+        .attrs({ role: "status", "data-fenced": String(run.dropped) })
         .children(
-          result ? h.strong(result) : "Try ExportDocument with “guide-42”.",
+          result
+            ? h.strong(run.dropped ? result + ". RenderJob stayed in Waiting." : result)
+            : "Try ExportDocument with “guide-42”.",
           result && h.span("Parent seq " + parent.frame.seq + " · Child seq " + child.frame.seq),
         ),
     )

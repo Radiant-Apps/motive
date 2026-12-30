@@ -7,9 +7,9 @@ export const childMailAndSend = defineLesson({
   title: "Child mail and .send()",
   pageLayout: "reference",
   examplePrefix: "child-mail-and-send",
-  deck: "Parent commands stay local to the parent state machine by default. Chain `.send(site.events.<Event>, producer)` onto a rule to validate a command against a mounted child's accepted event schema, queue durable outbound mail in commit plan order, and fence stale deliveries by recipient `ref` when a child is replaced.",
+  deck: "An export can be `Handled` while the renderer is still `Waiting`. Use `.send()` to queue a command for a specific child, then follow it through delivery or replacement.",
   summary:
-    "How `.send()` commands singular and family child state machines, how payloads validate before commit and queue behind `Birth` in plan order, how mutation order and `entry()` newborn sends behave, how recipient `ref` fencing drops stale mail across replacement, and every compile-time, assembly, and runtime diagnostic for child mail.",
+    "Send typed commands to a child or family member, follow the recipient through replacement, and diagnose failed sends before commit.",
   keywords: [
     "ExportJob",
     "RenderJob",
@@ -38,7 +38,7 @@ export const childMailAndSend = defineLesson({
     ".each",
     ".reenter",
     "entry",
-    "Identity.child",
+    "Renderer.Done",
   ],
   diagnostics: [
     "ChildSendTargetMustExist",
@@ -53,156 +53,109 @@ export const childMailAndSend = defineLesson({
   proseSections: [
     {
       id: "local-by-default",
+      headingAlias: "beat-1",
       heading: "Parent commands stay local by default",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "When a parent state machine spawns a child, the child runs as its own independent instance with its own mailbox, sequence numbers, and configuration. Sending an event to the parent never forwards anything to a child automatically, even if both state machines declare an event with the same tag and fields.",
+          text: "Each child state machine has its own mailbox and sequence number. Even if both state machines accept the same event, a command sent to the parent stays there unless a rule forwards it.",
         },
         {
           _tag: "Paragraph",
-          text: "Take an export coordinator (`ExportJob`) that keeps a mounted `RenderJob` child named `Renderer`. If `Exporting` handles `ExportDocument` with a bare `on(ExportDocument)`, the parent commits the step and bumps its own sequence number while `Renderer` stays parked in `Waiting` at sequence `1`. Nothing crosses the boundary until a parent rule explicitly calls `.send()`.",
+          text: "Try `ExportDocument` in “Parent only” mode. The bare `on(ExportDocument)` advances `ExportJob` to sequence 2. Its child, `RenderJob`, stays in `Waiting` at sequence 1. Switch to “With .send() + Replace” and try again.",
         },
         envelopeLab,
         { _tag: "Code", language: "ts", filename: "export-mail.ts", expand: true, code: exportMail },
         {
           _tag: "Paragraph",
-          text: "Look closely at `Renderer.events.Render`. Motive builds `.events` strictly from the child's declared `accepts` list (preserving any namespaces, such as `Renderer.events.Pipeline.Render`). A private internal event raised inside `RenderJob` does not appear on `Renderer.events`, so the parent cannot forge private child triggers.",
+          text: "The parent names the child `Renderer` and sends `Renderer.events.Render`. Only events in the child's `accepts` list appear under `.events`. Namespaces carry through, as in `Renderer.events.Pipeline.Render`. A private event raised inside the child stays private.",
         },
-        { _tag: "Paragraph", text: "Follow `ExportDocument` from the parent step through delivery." },
         {
           _tag: "List",
           ordered: true,
           items: [
             {
-              lead: "Synchronous payload validation before commit.",
+              lead: "Before commit, Motive checks the payload.",
               detail:
-                "While evaluating the parent transition, the kernel runs your producer and constructs the child event through the child's accepted event schema (`Render`). If the producer returns an invalid value (for example, an empty `documentId` against `Schema.NonEmptyString`), the step fails with a `SchemaError` before commit. The parent snapshot does not move, and no partial `.update()` on that rule survives.",
+                "The producer must supply a valid `Render`. An empty `documentId` fails `Schema.NonEmptyString` with a `SchemaError`. The parent keeps its previous state and queues no mail.",
             },
             {
-              lead: "Plan ordering at commit.",
+              lead: "The parent commits its changes and the envelope together.",
               detail:
-                "When the macrostep finishes, the kernel appends surviving `Send` intents to `decision.plan` after all `Stop` and `Start` (birth) intents, preserving the written order of your `.send()` calls.",
+                "A `Handled` reply confirms the parent step. Check the child's own timeline to see whether it handled `Render`.",
             },
             {
-              lead: "Ordered durable delivery after commit.",
+              lead: "Delivery waits for the child to start.",
               detail:
-                "Calling `.send()` does not synchronously step the child inside the parent's fold. Instead, the parent commits its own checkpoint and its outbound `Send` intent together. On `ClusterStatechartEngine`, the encoded `Birth` and every `Send` for that child are written to the same ordered outbox lane (`child/<childInstanceId>`) in the same SQL transaction as the parent checkpoint. Even if the runner dies right after commit, a successor delivers `Birth` first and then replays each `Send` in authored plan order. On `StatechartEngine.layerMemory`, `sendToChild` queues onto an ordered per-recipient lane (`send/<ref>`) and ensures the child has booted before submitting the event with `CommittedIntent` provenance.",
+                "Both the memory engine and Cluster deliver commands to that child in the order you wrote the `.send()` calls. With durable storage, Cluster can resume pending delivery after a runner crash.",
             },
           ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "Because delivery happens after commit, the parent's `Handled` reply only confirms that the parent recorded the outbound mail. The child transitions in its own later commit, which you can inspect independently in its timeline.",
         },
       ],
     },
     {
       id: "singular-and-family-sends",
+      headingAlias: "beat-2",
       heading: "Singular children, families, and mutation order",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Singular child sites (`.as("Renderer")` or an unaliased child reference) and family child sites (`.batch("Workers")` or `.each("Workers")`) differ in how you address the target and when you can omit the producer.',
+          text: 'A single child, such as `RenderJobChart.as("Renderer")`, already has an address. For a `.batch` or `.each` family you also need a key.',
         },
-        { _tag: "Subheading", text: "Singular sends and newborn mail in `entry()`" },
+        { _tag: "Subheading", text: "Sending to a newborn child in `entry()`" },
         {
           _tag: "Paragraph",
-          text: 'For a singular child, `.send(site.events.X, producer)` takes a producer (a callback, a `Query`, a `Query.fn`, or a callback returning a `Query`) that returns the exact constructor input of `X`. If `X` has no required fields (for example `Finish = Schema.TaggedStruct("Finish", {})` or a struct whose fields all have constructor defaults), you can omit the producer and write `.send(Renderer.events.Finish)`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "You can also send to a child inside `entry()` of the very state that spawns it.",
+          text: "For `Render`, pass a producer that returns the exact constructor input. A callback, a `Query`, a `Query.fn`, or a callback returning a `Query` works. If the event has no required fields, you can omit the producer, as in `.send(Renderer.events.Finish)`.",
         },
         { _tag: "Code", language: "ts", filename: "entry-newborn-send.ts", expand: true, code: newborn },
         {
           _tag: "Paragraph",
-          text: "For each newly entered state, the kernel installs the state's data, spawns its child state machines (singular, `.batch`, and `.each`) in `beforeEntry`, and then runs `entry()` actions before arming Activities and Timers in `afterEntry`. So `Renderer` already exists as a running member when `entry().send(...)` executes, and `decision.plan` emits `Start` before `Send` so the engine always creates the child before delivering `Render`.",
+          text: "Motive mounts `Renderer` before running the entry actions on `Exporting`. That gives `entry().send(...)` a recipient right away. The child starts before it receives `Render`.",
         },
         { _tag: "Subheading", text: "Addressing a family with `to(key, payload)` and `Send.to(key)`" },
         {
           _tag: "Paragraph",
-          text: "A `.batch` or `.each` family can hold any number of keyed children, so Motive never guesses a recipient. Even when the child event is payloadless like `Finish`, a family `.send()` always requires a destination producer.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "In a callback producer, Motive passes a typed `to` helper alongside `{ state, event, meta }`.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            { detail: "For an event with required fields, call `to(key, payload)`." },
-            { detail: "For a default-constructible event, you can pass just `to(key)`." },
-            {
-              detail:
-                "Inside a standalone `Query.gen` (where there is no callback argument), import `Send` from `@radiantops/motive` and return `Send.to(key)` for defaultable events, or wrap a `Query.gen` inside a callback `({ to }) => Query.gen(...)` (or return `{ key, input }`) when the event has required fields.",
-            },
-          ],
+          text: "A family always needs a destination producer. In a callback, use the supplied `to` helper. Return `to(key, payload)` for `Render`, or just `to(key)` for `Finish`. In a standalone `Query.gen`, import `Send` and return `Send.to(key)` for `Finish`.",
         },
         { _tag: "Code", language: "ts", filename: "family-mail.ts", expand: true, code: familyMail },
         { _tag: "Subheading", text: "Ordering `.send()` with `.update()` and `.each` reconciliation" },
         {
           _tag: "Paragraph",
-          text: "Actions chained on a rule execute strictly in written order, and every `.update()` patches the in-memory state immediately so later actions on the same rule see the updated fields.",
+          text: 'Actions run in written order. `DispatchNext` reads `state.queue[0]` before `.update()` removes it. Reverse those calls and the first command goes to `"epub"` instead of `"pdf"`. On the last item the producer gets `undefined` and the step fails with `ChildSendNeedsDestination`.',
         },
         {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Read before you mutate.",
-              detail:
-                'In `DispatchNext` above, `.send()` reads `state.queue[0]` before `.update()` slices the first element off `queue`. If you reverse those two calls, `.send()` reads the post-update queue and sends to `"epub"` instead of `"pdf"` (or passes `undefined` on the last entry and fails with `ChildSendNeedsDestination`).',
-            },
-            {
-              lead: "Watch out for `.each` key removal in the same macrostep.",
-              detail:
-                'In `BatchExport` above, `Workers` is a `.batch` family, so updating `queue` does not unmount `"pdf"`. If `Workers` were a dynamic `.each` family driven by `state.queue`, removing `"pdf"` from `state.queue` in the same step would trigger `.each` reconciliation during macrostep drain, cancelling `"pdf"` before commit. At commit finalization, the kernel checks every queued `Send` against the surviving cohort and rejects a send to a previously committed member that is no longer running with `SendTargetMustBeRunning`. With `.each`, keep the key in the mapping until the child finishes or remove it in a subsequent step.',
-            },
-          ],
+          _tag: "Paragraph",
+          text: 'The `.batch` roster stays fixed, so removing `"pdf"` from the queue leaves that child running. If `.each` tracks the queue, the same edit removes the recipient before commit. The send to that previously committed child fails with `SendTargetMustBeRunning`. Keep the key until the child finishes if it needs to process the command.',
         },
       ],
     },
     {
       id: "ref-fencing",
+      headingAlias: "beat-3",
       heading: "Recipient ref fencing across replacement and settlement",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Every spawned child gets an opaque `ref` that records where and when it was created. The fields in order are `["Ref/v1", chartName, parentInstanceId, mountId, key ?? null, revision, microstep, ordinal, startId?]`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: '`Identity.child(member)` takes that `ref` and the child’s retry `attempt`. It prefixes `child-` to the SHA-256 digest of the JSON tuple `["Child/v1", member.ref, member.attempt]`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "When a parent transition calls `.send(Renderer.events.Render, ...)`, the queued `Send` intent captures `member` at send time (including its exact `ref` and `attempt`). That captured `ref` is what fences late or stale mail.",
+          text: "The name `Renderer` can stay the same while the child changes. A `ref` identifies one incarnation at a particular slot and family key, if any. The envelope captures that `ref` and the current retry attempt.",
         },
         {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "Child replaced after commit.",
+              lead: "Replace the child after commit.",
               detail:
-                'Suppose step 2 handles `ExportDocument` and commits a `Send` envelope addressed to incarnation 1 (`ref` from step 1, instance ID `child-<hash1>`). Before that envelope is delivered, step 3 handles `Replace` (`on(Replace, Exporting).reenter()`). Step 3 records `Stop` for incarnation 1 and `Start` for incarnation 2 with a fresh `ref` (step 3) and a different instance ID (`child-<hash2>`). When the delayed envelope from step 2 is finally dispatched, it still names incarnation 1. It is never retargeted to incarnation 2. In `StatechartEngine.layerMemory`, `sendToChild` verifies both parent ownership (`owned(parent, member)`) and `child.head._tag === "Running"` and drops the stale envelope silently. On `ClusterStatechartEngine`, `child-<hash1>` is cancelled and fenced by ownership while `child-<hash2>` lives at a separate instance ID and never sees incarnation 1\'s mail.',
+                "In the lab, step 2 queues `Render` for the child born in step 1. Step 3 replaces it. Deliver the old envelope and the new `RenderJob` stays in `Waiting` at sequence 1. Send a fresh command to reach it.",
             },
             {
-              lead: "Child already settled in place.",
+              lead: "Leave a settled child in place.",
               detail:
-                'Suppose `Exporting` handles `Renderer.Done` targetlessly (`on(Renderer.Done)`) instead of moving to `Ready`. `Exporting` stays active and keeps the `Renderer` slot mounted with `status: "Settled"` so you can still inspect its final exit. If you send `ExportDocument` while the slot is settled, the kernel sees that `Renderer` is no longer `"Running"` and aborts the parent step before commit with `SendTargetMustBeRunning`. Re-enter `Exporting` (or transition out and back) if you want a fresh running child.',
+                "If you use `on(Renderer.Done)` without a target, `Exporting` keeps the child's result. A new send to that slot fails with `SendTargetMustBeRunning`. Re-enter `Exporting` to start a fresh child.",
             },
             {
-              lead: "Child slot or family key is absent.",
+              lead: "Keep a child client.",
               detail:
-                "If the addressed family key is not mounted at all when `.send()` runs, the kernel aborts the parent step before commit with `ChildSendTargetMustExist`.",
-            },
-            {
-              lead: "Direct client handles vs. parent `.send()`.",
-              detail:
-                "If application code outside the parent obtains a child client via `const child = yield* parent.child(Renderer)` and sends commands directly with `child.send.Render(...)`, that handle is likewise pinned to the child instance ID captured from the parent snapshot and never retargets across replacement. Sending through that client after the child has settled or been cancelled fails with `InstanceEnded` (while `parent.child(Renderer)` on an unmounted slot fails with `ChildClientTargetMustExist`).",
+                "A handle from `yield* parent.child(Renderer)` also stays with the original instance. A fresh send through it after that instance ends fails with `InstanceEnded`. Looking up an empty slot fails with `ChildClientTargetMustExist`.",
             },
           ],
         },
@@ -214,11 +167,11 @@ export const childMailAndSend = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "TypeScript checks the producer while you write the rule. `Statechart.make` checks where the child is mounted. The kernel checks the actual destination and payload before commit. If a check fails during the step, even earlier `.update()` patches on the same rule roll back. For a bad destination, `Kernel.step` throws a `Violation` and the simulator returns it as a failure. On an engine, look for its name in `StepDefect.law`.",
+          text: "TypeScript checks the producer. `Statechart.make` checks the mount. At runtime, a bad destination or payload rolls back the whole parent step, including earlier updates. The simulator returns the destination violation as a failure. For an awaited send on the memory engine, look for its name in `StepDefect.law`. Cluster can wrap the violation in a `Cause` and omit `law`.",
         },
         {
           _tag: "Paragraph",
-          text: 'Try the same `BatchExport` with `.each` instead of `.batch`. Send to `"pdf"`, then settle it in place and try again. When you send to `"epub"` and drop it in the same step, watch both the queue and the parent sequence number.',
+          text: 'Try `BatchExport` with `.each` instead of `.batch`. Send to `"pdf"`, settle it, then try again. Watch the queue and parent sequence when you send to `"epub"` and drop it in the same step.',
         },
         familyLab,
         {
@@ -228,72 +181,52 @@ export const childMailAndSend = defineLesson({
             [
               "`EventNeedsProducer`",
               "Compile time",
-              "Calling `.send(Renderer.events.Render)` without a producer when `Render` has required fields.",
-              "Pass a producer returning the exact fields of `Render`, or give all fields constructor defaults.",
+              "The send omits a producer for a required payload, as in `.send(Renderer.events.Render)`.",
+              "Supply the required fields or give them constructor defaults.",
             ],
             [
               "`FamilySendNeedsDestination`",
               "Compile time",
-              "Calling `.send(Workers.events.Finish)` without a producer on a `.batch` or `.each` family, even when `Finish` is payloadless.",
-              "Pass a destination producer using `({ to }) => to(key)` or `Send.to(key)`.",
+              "A family send omits the producer, even for an event like `Finish`.",
+              "Return `to(key)` or `Send.to(key)` for `Finish`.",
             ],
             [
               "`ActionRequiresAncestorMount`",
-              "Assembly (`Statechart.make`)",
-              "Calling `.send(Renderer.events.X, ...)` from a state that is neither the state spawning `Renderer` nor one of its descendants (including calling from an ancestor above `Exporting`, an exclusive sibling, or a parallel peer).",
-              "Move the `.send()` rule onto the mounting state or a descendant inside its lifetime.",
+              "Assembly",
+              "Neither the rule’s state nor an ancestor spawns this child.",
+              "Move the rule to the mounting state or a descendant.",
             ],
             [
               "`ChildSendNeedsDestination`",
-              "Runtime (fold, before commit)",
-              "A family `.send()` ran without a destination producer or the producer returned a value without a string `key` (for example `to(state.queue[0]!)` when `queue` was empty).",
-              "Guard the rule so a valid string key exists, and return `to(key, payload)` for `Render` or `Send.to(key)` for `Finish`.",
+              "Before commit",
+              "The family send lacks a string key, for example when the queue is empty.",
+              "Guard against an empty queue and return `to(key, payload)`.",
             ],
             [
               "`ChildSendTargetMustExist`",
-              "Runtime (fold, before commit)",
-              "The addressed child slot or family key is not mounted in the current cohort when `.send()` runs (e.g., an unknown or already removed family key).",
-              "Check membership first (for example via a guard or `Query.each(Workers)`) before sending to a dynamic key.",
+              "Before commit",
+              "The slot or family key is absent when `.send()` runs.",
+              "Check membership with `Query.each(Workers)` or send from the mounting state's `entry()`.",
             ],
             [
               "`SendTargetMustBeRunning`",
-              "Runtime (fold, before commit)",
-              'Either (1) the mounted child slot or family key already has status `"Settled"` or `"Retrying"` when `.send()` runs, or (2) a previously committed child was sent mail and then replaced, exited, or dropped by `.each` reconciliation in the same macrostep.',
-              "Avoid sending to settled children (re-enter to spawn a replacement first), and do not replace or remove a committed child in the same macrostep that sends it mail.",
+              "Before commit",
+              "The child is settled or retrying, or the step removes a previously committed recipient after the send.",
+              "Send to a running child and keep it mounted through commit.",
             ],
             [
               "`SchemaError`",
-              "Runtime (fold, before commit)",
-              "The produced payload fails validation against the child's accepted event schema (e.g., empty string for `Schema.NonEmptyString`).",
-              "Validate or narrow the parent event / state fields so the produced child payload satisfies the child's schema.",
+              "Before commit",
+              "The payload fails the child's schema, such as an empty `documentId`.",
+              "Check the parent's input against `Schema.NonEmptyString`.",
             ],
           ],
         },
-        { _tag: "Subheading", text: "Re-entering before the first commit" },
         {
-          _tag: "Paragraph",
-          text: "`SendTargetMustBeRunning` behaves differently depending on whether the child already existed before the macrostep began.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              lead: "Previously committed child replaced in the same macrostep.",
-              detail:
-                "Suppose `Exporting` is already active with `Renderer` #1 committed from step 1, and a rule both sends to `Renderer` and exits or re-enters `Exporting` in the same step (for example `on(Replace, Exporting).send(Renderer.events.Render, ...).reenter()`), or triggers an `always` edge that replaces `Renderer` #1 before the macrostep finishes. At `Workset.finish()`, the kernel sees that `Renderer` #1 existed in the pre-step snapshot (`this.initial`) and is no longer running in the post-step cohort, so it fails the step with `SendTargetMustBeRunning`. Nothing commits.",
-            },
-            {
-              lead: "Newborn child replaced in the same macrostep.",
-              detail:
-                "Suppose a state spawns a child on entry, calls `entry().send(...)` in microstep 1, and an `always(...).reenter()` immediately re-enters the state in microstep 2 (for instance advancing from pass 1 to pass 2 during boot). Because `Delivery.ref` includes `microstep`, pass 1 and pass 2 get distinct `ref` values. Because pass 1 was never committed before this macrostep, `Workset.finish()` silently drops pass 1's vanished birth and its queued pass-1 send without throwing, leaving only pass 2's `Start` and pass 2's `Send` in `decision.plan`. The surviving child starts with pass 2 and receives only pass 2's mail.",
-            },
-          ],
-        },
-        { _tag: "Subheading", text: "Stale envelopes after commit" },
-        {
-          _tag: "Paragraph",
-          text: "If step 2 commits a `Send` to `Renderer` #1 and step 3 replaces `Renderer` #1 with `Renderer` #2 while that envelope is still pending, neither step fails. The stale envelope is simply fenced at delivery time because its captured `ref` (and derived `child-...` instance ID) no longer matches the live child.",
+          _tag: "Callout",
+          tone: "note",
+          title: "When does re-entry remove the recipient?",
+          text: "With `on(Replace, Exporting).send(Renderer.events.Finish).reenter()`, exiting `Exporting` unmounts `Renderer` before the send runs. That fails immediately with `ChildSendTargetMustExist`. If you send to a committed child first and a later `always` transition replaces it in the same step, the final check fails with `SendTargetMustBeRunning`.\n\nIf a child is born and replaced before its first commit, its birth and queued mail disappear together. Only the surviving child gets its own mail.",
         },
       ],
     },

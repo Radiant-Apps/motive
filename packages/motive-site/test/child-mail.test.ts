@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Option } from "effect"
+import { Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Option, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Ready } from "../src/demos/mail/export-mail.js"
+import { Ready, RenderJobChart, Replace } from "../src/demos/mail/export-mail.js"
 import { BeginExport, DocumentExportChart, ForceFinish } from "../src/demos/mail/entry-newborn-send.js"
 import { BatchExportChart, Batching, DispatchNext, FinishPrimary } from "../src/demos/mail/family-mail.js"
 import { EnvelopeRun, FamilyRun } from "../src/demos/mail/runtime.js"
@@ -50,6 +51,32 @@ it("holds the captured recipient through replacement and delivers only the next 
   expect(Option.getOrThrow(run.parent.frame.at(Ready)).artifactId).toBe("guide-42")
   expect(run.slot).toBeUndefined()
   expect(run.dispatch("reset").parent.frame.seq).toBe(1)
+})
+
+it("distinguishes a send on re-entry from a send followed by re-entry", () => {
+  const SendFirst = Schema.TaggedStruct("SendFirst", {})
+  const Renderer = RenderJobChart.as("Renderer")
+  const rules = Rules.of<typeof Exporting>()
+  class Exporting extends State.Atomic<Exporting>()("Exporting", {
+    replace: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  }) {
+    static rules = rules(this, ({ spawn, on, always }) => [
+      spawn(Renderer),
+      on(Renderer.Done),
+      on(Replace, Exporting).send(Renderer.events.Finish).reenter(),
+      on(SendFirst)
+        .send(Renderer.events.Finish)
+        .update(Exporting, () => ({ replace: true })),
+      always(Exporting)
+        .when(({ state }) => state.replace)
+        .reenter(),
+    ])
+  }
+  const run = new Run(Statechart.make(Exporting, { accepts: [Replace, SendFirst] }))
+  const before = run.frame
+  expect(() => run.step({ _tag: "Event", event: Replace.make({}) })).toThrow("ChildSendTargetMustExist")
+  expect(() => run.step({ _tag: "Event", event: SendFirst.make({}) })).toThrow("SendTargetMustBeRunning")
+  expect(run.frame).toBe(before)
 })
 
 it("rolls back missing, removed and settled recipients without disturbing the other member", () => {
@@ -100,6 +127,7 @@ it("queues newborn mail after Start and keeps a fixed batch despite a queue upda
 it("keeps the two experiments and the copied modules together on the reference page", async () => {
   const { lesson } = childMailAndSend
   expect(lesson.pageLayout).toBe("reference")
+  expect(lesson.exercises).toEqual([])
   expect(lesson.proseSections.map((s) => s.id)).toEqual([
     "local-by-default",
     "singular-and-family-sends",

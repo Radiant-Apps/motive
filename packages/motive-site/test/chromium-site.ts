@@ -8977,6 +8977,26 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         assert.equal(await ui.evaluate(all("article .ms-code-frame") + ".length"), 3)
         assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        for (const [i, id] of ["local-by-default", "singular-and-family-sends", "ref-fencing"].entries())
+          assert.equal(await ui.evaluate(get("#beat-" + (i + 1)) + "?.closest('section')?.id"), id)
+        assert.ok(await ui.evaluate(get("#address") + " !== null"))
+        assert.ok(
+          await ui.evaluate(
+            all("article .ms-code-scroll") +
+              `.every(el =>
+                getComputedStyle(el).overflowX === "auto" &&
+                getComputedStyle(el.querySelector(".ms-source")).whiteSpace === "pre" &&
+                (innerWidth < 560 ? el.scrollWidth > el.clientWidth : el.scrollWidth === el.clientWidth))`,
+          ),
+        )
+        if (width === 1440)
+          assert.ok(
+            await ui.evaluate(
+              all("article td:first-child code") +
+                `.every(el => el.getClientRects().length === 1 &&
+                  el.parentElement.getBoundingClientRect().right - el.getBoundingClientRect().right >= 20)`,
+            ),
+          )
         const click = async (lab: string, id: string, text: string) => {
           await press(ui, lab + " [data-command=" + id + "]")
           await ui.wait(get(lab) + ".textContent.includes(" + JSON.stringify(text) + ")")
@@ -8986,19 +9006,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.deepEqual(
             await ui.evaluate(
               all("article *") +
-                '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest(".ms-sr-only,thead")).map(el=>el.outerHTML.slice(0,100))',
+                '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest(".ms-sr-only,thead") && !el.matches(".ms-code-scroll")).map(el=>el.outerHTML.slice(0,100))',
             ),
             [],
           )
         }
         await click(one, "local", "No pending mail")
         await click(one, "export", "Handled · Parent only")
+        assert.match(await read(ui, one), /No \.send\(\) rule/u)
         await click(one, "send", "No pending mail")
         await click(one, "export", "Matches live child")
         await audit(one)
         await click(one, "replace", "Stale recipient (fenced)")
         await audit(one)
         await click(one, "deliver", "Fenced · Retired recipient")
+        assert.match(await read(ui, one + " .mail-envelope"), /Render dropped/u)
+        await audit(one)
         assert.match(await read(ui, one), /Parent seq 3 · Child seq 1/u)
         await click(one, "export", "Matches live child")
         await click(one, "deliver", "Rendering")

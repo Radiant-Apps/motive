@@ -26,10 +26,15 @@ export class Waiting extends State.Atomic<Waiting>()("Waiting") {
 export class Rendering extends State.Atomic<Rendering>()("Rendering", {
   documentId: Schema.NonEmptyString,
 }) {
-  static rules = renderRules(this, ({ on }) => [on(Finish, Rendered, ({ state }) => state.documentId)])
+  static rules = renderRules(this, ({ on }) => [
+    on(Finish, Rendered, ({ state }) => state.documentId),
+  ])
 }
 
-export class Rendered extends State.Done<Rendered>()("Rendered", Schema.NonEmptyString) {}
+export class Rendered extends State.Done<Rendered>()(
+  "Rendered",
+  Schema.NonEmptyString,
+) {}
 
 export const RenderJobChart = Statechart.make(RenderJob, {
   accepts: [Render, Finish],

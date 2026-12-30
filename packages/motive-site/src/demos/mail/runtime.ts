@@ -5,6 +5,7 @@ import { Run } from "../../lessons/wave2c/lab.js"
 import { ExportDocument, ExportJobChart, Finish, Render, RenderJobChart, Replace } from "./export-mail.js"
 import { BatchExportChart, Batching, Dispatch, Drop, ParentOnly } from "./variants.js"
 
+const fenced = "Fenced · Retired recipient"
 type Mail = Extract<Intent, { _tag: "Send" }>
 
 // Hold the committed intent until the reader chooses delivery. The kernel decides
@@ -17,7 +18,7 @@ function deliver(parent: Run, child: Run, mail: Mail) {
       (m) => m.status === "Running" && m.ref === mail.member.ref && m.attempt === mail.member.attempt,
     )
   )
-    return "Fenced · Retired recipient"
+    return fenced
   return child.step({ _tag: "Event", address: mail.address, event: mail.event })
 }
 function finish(parent: Run, child: Run) {
@@ -38,6 +39,9 @@ export class EnvelopeRun {
   get slot() {
     return this.parent.frame.children[0]
   }
+  get dropped() {
+    return this.result === fenced
+  }
   get envelope() {
     const mail = this.held
     if (!mail) return
@@ -48,6 +52,7 @@ export class EnvelopeRun {
       address: mail.address,
       documentId: Schema.decodeUnknownSync(Render)(mail.event).documentId,
       ref: mail.member.ref,
+      attempt: mail.member.attempt,
     }
   }
   dispatch(command: string) {

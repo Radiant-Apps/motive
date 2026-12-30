@@ -21,20 +21,28 @@ export class BatchExport extends State.Compound<BatchExport>()("BatchExport") {
 }
 
 export class Batching extends State.Atomic<Batching>()("Batching", {
-  primaryFormat: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pdf"))),
-  documentId: Schema.NonEmptyString.pipe(Schema.withConstructorDefault(Effect.succeed("guide-42"))),
-  queue: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(["pdf", "epub"]))),
+  primaryFormat: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed("pdf")),
+  ),
+  documentId: Schema.NonEmptyString.pipe(
+    Schema.withConstructorDefault(Effect.succeed("guide-42")),
+  ),
+  queue: Schema.Array(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(["pdf", "epub"])),
+  ),
 }) {
   static rules = rules(this, ({ spawn, on }) => [
     spawn(Workers, ({ state }) => state.queue),
-    // Put .send() before .update() whenever the producer reads a field or key that .update() removes.
+    // Read the first key before removing it from the queue.
     on(DispatchNext)
       .when(({ state }) => state.queue.length > 0)
-      .send(Workers.events.Render, ({ state, to }) => to(state.queue[0]!, { documentId: state.documentId }))
+      .send(Workers.events.Render, ({ state, to }) =>
+        to(state.queue[0]!, { documentId: state.documentId }),
+      )
       .update(Batching, ({ target }) => ({ queue: target.queue.slice(1) })),
-    // Defaultable child event with callback `to(key)`.
-    on(FinishFormat).send(Workers.events.Finish, ({ event, to }) => to(event.format)),
-    // Defaultable child event from a standalone Query with `Send.to(key)`.
+    on(FinishFormat).send(Workers.events.Finish, ({ event, to }) =>
+      to(event.format),
+    ),
     on(FinishPrimary).send(Workers.events.Finish, finishPrimary),
     on(Workers.Done, Complete),
   ])

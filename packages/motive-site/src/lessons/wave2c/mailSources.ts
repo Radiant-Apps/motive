@@ -27,10 +27,15 @@ export class Waiting extends State.Atomic<Waiting>()("Waiting") {
 export class Rendering extends State.Atomic<Rendering>()("Rendering", {
   documentId: Schema.NonEmptyString,
 }) {
-  static rules = renderRules(this, ({ on }) => [on(Finish, Rendered, ({ state }) => state.documentId)])
+  static rules = renderRules(this, ({ on }) => [
+    on(Finish, Rendered, ({ state }) => state.documentId),
+  ])
 }
 
-export class Rendered extends State.Done<Rendered>()("Rendered", Schema.NonEmptyString) {}
+export class Rendered extends State.Done<Rendered>()(
+  "Rendered",
+  Schema.NonEmptyString,
+) {}
 
 export const RenderJobChart = Statechart.make(RenderJob, {
   accepts: [Render, Finish],
@@ -63,7 +68,7 @@ export const ExportJobChart = Statechart.make(ExportJob, {
 })`
 export const newborn = `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
-import { RenderJobChart } from "./export-mail.js"
+import { Ready, RenderJobChart } from "./export-mail.js"
 
 export const BeginExport = Schema.TaggedStruct("BeginExport", {
   documentId: Schema.NonEmptyString,
@@ -73,7 +78,9 @@ export const ForceFinish = Schema.TaggedStruct("ForceFinish", {})
 const Renderer = RenderJobChart.as("Renderer")
 const rules = Rules.of<typeof DocumentExport>()
 
-export class DocumentExport extends State.Compound<DocumentExport>()("DocumentExport") {
+export class DocumentExport extends State.Compound<DocumentExport>()(
+  "DocumentExport",
+) {
   static states = States.make(() => [Idle, Exporting, Ready])
 }
 
@@ -91,15 +98,10 @@ export class Exporting extends State.Atomic<Exporting>()("Exporting", {
     entry().send(Renderer.events.Render, ({ state }) => ({
       documentId: state.documentId,
     })),
-    // Finish is default-constructible, so a singular child send can omit the producer.
     on(ForceFinish).send(Renderer.events.Finish),
     on(Renderer.Done, Ready, ({ event }) => ({ artifactId: event.value })),
   ])
 }
-
-export class Ready extends State.Atomic<Ready>()("Ready", {
-  artifactId: Schema.NonEmptyString,
-}) {}
 
 export const DocumentExportChart = Statechart.make(DocumentExport, {
   accepts: [BeginExport, ForceFinish],
@@ -127,20 +129,28 @@ export class BatchExport extends State.Compound<BatchExport>()("BatchExport") {
 }
 
 export class Batching extends State.Atomic<Batching>()("Batching", {
-  primaryFormat: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pdf"))),
-  documentId: Schema.NonEmptyString.pipe(Schema.withConstructorDefault(Effect.succeed("guide-42"))),
-  queue: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(["pdf", "epub"]))),
+  primaryFormat: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed("pdf")),
+  ),
+  documentId: Schema.NonEmptyString.pipe(
+    Schema.withConstructorDefault(Effect.succeed("guide-42")),
+  ),
+  queue: Schema.Array(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(["pdf", "epub"])),
+  ),
 }) {
   static rules = rules(this, ({ spawn, on }) => [
     spawn(Workers, ({ state }) => state.queue),
-    // Put .send() before .update() whenever the producer reads a field or key that .update() removes.
+    // Read the first key before removing it from the queue.
     on(DispatchNext)
       .when(({ state }) => state.queue.length > 0)
-      .send(Workers.events.Render, ({ state, to }) => to(state.queue[0]!, { documentId: state.documentId }))
+      .send(Workers.events.Render, ({ state, to }) =>
+        to(state.queue[0]!, { documentId: state.documentId }),
+      )
       .update(Batching, ({ target }) => ({ queue: target.queue.slice(1) })),
-    // Defaultable child event with callback \`to(key)\`.
-    on(FinishFormat).send(Workers.events.Finish, ({ event, to }) => to(event.format)),
-    // Defaultable child event from a standalone Query with \`Send.to(key)\`.
+    on(FinishFormat).send(Workers.events.Finish, ({ event, to }) =>
+      to(event.format),
+    ),
     on(FinishPrimary).send(Workers.events.Finish, finishPrimary),
     on(Workers.Done, Complete),
   ])
