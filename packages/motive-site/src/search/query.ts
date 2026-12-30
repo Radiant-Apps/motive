@@ -83,7 +83,7 @@ const introductions = new Map([
   ["releasegrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
   ["statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],
   ["port.make", "/docs/child-charts/ports#beat-1"],
-  ["view.make", "/docs/views-and-rpc/overview#beat-1"],
+  ["view.make", "/docs/views-and-rpc/overview#view-surface"],
 ])
 
 function identifierFor(record: SearchEntry, text: string) {

@@ -10,6 +10,7 @@ import { laws } from "./laws.js"
 import { lint } from "./lint.js"
 import { testing } from "./testing-simulation-and-conformance.js"
 import { scxml } from "./scxml-conformance.js"
+import { viewsAndRpc } from "./views-and-rpc.js"
 import { platformLessons } from "./platform.js"
 
 export const wave2fLessons = [
@@ -24,6 +25,7 @@ export const wave2fLessons = [
     recipes,
     gallery,
     routing,
+    viewsAndRpc,
     effectUi,
   }),
   lint,

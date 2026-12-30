@@ -1,71 +1,5 @@
 // Generated from wave2f/charts. Refresh with wave2f.test.ts --update.
 export const sources = {
-  badge: `import { Query, Rules, State, Statechart, StatechartEngine, View } from "@radiantops/motive"
-import { Effect, Layer, Option, Schema, Stream } from "effect"
-
-const Publish = Schema.TaggedStruct("Publish", { text: Schema.String })
-const AccessDenied = Schema.TaggedStruct("AccessDenied", {})
-const rules = Rules.of<typeof Board>()
-export class Board extends State.Atomic<Board>()("Board", {
-  text: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Open"))),
-}) {
-  static rules = rules(this, ({ on }) => [on(Publish).update(Board, ({ event }) => ({ text: event.text }))])
-}
-export const chart = Statechart.make(Board, { accepts: [Publish] })
-const text = chart.select(
-  Query.gen(function* () {
-    return (yield* Board).text
-  }),
-)
-
-export function policy(canRead: () => boolean) {
-  return View.make(chart)
-    .withView("badge", text, {
-      schema: Schema.String,
-      error: AccessDenied,
-      authorize: () => (canRead() ? Effect.void : Effect.fail(AccessDenied.make({}))),
-    })
-    .withSend(Publish)
-}
-const live = chart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
-
-export function compare(next: string, revoke: boolean, otherBoard: boolean) {
-  return Effect.gen(function* () {
-    let allowed = true
-    const surface = policy(() => allowed)
-    const id: string = "main"
-    const board = (yield* chart.client)(Statechart.id(id))
-    yield* board.start()
-    const writer = View.bind(surface, yield* StatechartEngine.StatechartEngine, id)
-    const reader = yield* View.client(surface, id)
-    const before = yield* board.snapshot
-    const observed: string[] = []
-    const publish = Effect.gen(function* () {
-      allowed = !revoke
-      const receipt = yield* writer.send.Publish({ text: next })
-      const after = otherBoard ? { ...receipt.position, instance: "annex" } : receipt.position
-      const read = yield* reader.read("badge", { after, positioned: true }).pipe(Effect.result)
-      return { receipt, read, frame: yield* board.snapshot }
-    })
-    const writes: Effect.Success<typeof publish>[] = []
-    // Commit inside the first delivery, with the subscription already open.
-    // Close after the next frame by interrupting the private instance.
-    const stream = yield* reader.observe("badge", { positioned: true }).pipe(
-      Stream.runForEach((frame) =>
-        Effect.gen(function* () {
-          observed.push(Option.getOrElse(frame.value, () => "absent") + " #" + frame.position.seq)
-          if (writes.length) return
-          writes.push(yield* publish)
-          yield* board.interrupt
-        }),
-      ),
-      Effect.result,
-    )
-    const write = writes[0]
-    if (!write) throw Error("No initial delivery")
-    return { before, observed, stream, ...write }
-  }).pipe(Effect.provide(live))
-}`,
   batch: `import { Activity, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 export const Check = Activity.make("Check", {
@@ -480,4 +414,80 @@ export const connect = Effect.gen(function* () {
   const view = View.bind(surface, engine, id)
   return { client, view, ledger: engine.resourceLedger(SwitchChart.name, id) }
 })`,
+  ticketView: `import { Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
+import { Effect, PrimaryKey, Schema } from "effect"
+
+const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
+const LogNote = Schema.TaggedStruct("LogNote", { note: Schema.String })
+const Resolve = Schema.TaggedStruct("Resolve", { summary: Schema.String })
+const FlagEscalated = Schema.TaggedStruct("FlagEscalated", {})
+class ApproveCredit
+  extends Schema.TaggedClass<ApproveCredit, { readonly brand: unique symbol }>()("ApproveCredit", {
+    creditId: Schema.NonEmptyString,
+    amount: Schema.Int,
+  })
+  implements PrimaryKey.PrimaryKey
+{
+  [PrimaryKey.symbol]() {
+    return this.creditId
+  }
+}
+
+const AccessRevoked = Schema.TaggedStruct("AccessRevoked", {})
+
+const rules = Rules.of<typeof Ticket>()
+export class Ticket extends State.Compound<Ticket>()("Ticket", { internalNote: Schema.String }) {
+  static states = States.make(() => [Working, Paused, Resolved])
+  static rules = rules(this, ({ on }) => [
+    on(LogNote).update(Ticket, ({ event }) => ({ internalNote: event.note })),
+    on(ApproveCredit)
+      .when(({ event }) => event.amount > 200)
+      .raise(FlagEscalated),
+    on(ApproveCredit),
+  ])
+}
+class Working extends State.Compound<Working>()("Working") {
+  static states = States.make(() => [Unassigned, Assigned])
+  static rules = rules(this, ({ on }) => [
+    on(FlagEscalated, Paused, () => ({ reason: "Credit needs review" })),
+  ])
+}
+class Unassigned extends State.Atomic<Unassigned>()("Unassigned") {
+  static rules = rules(this, ({ on }) => [
+    on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee })),
+  ])
+}
+export class Assigned extends State.Atomic<Assigned>()("Assigned", { assignee: Schema.String }) {
+  static rules = rules(this, ({ on }) => [
+    on(Assign).update(Assigned, ({ event }) => ({ assignee: event.assignee })),
+    on(Resolve, Resolved, ({ state, event }) => ({ assignee: state.assignee, summary: event.summary })),
+  ])
+}
+class Paused extends State.Atomic<Paused>()("Paused", { reason: Schema.String }) {}
+class Resolved extends State.Done<Resolved>()(
+  "Resolved",
+  Schema.Struct({ assignee: Schema.String, summary: Schema.String }),
+) {}
+
+export const TicketChart = Statechart.make(Ticket, {
+  input: Schema.Void,
+  init: () => [new Ticket({ internalNote: "VIP tier, credit cap $200" })],
+  accepts: [Assign, LogNote, ApproveCredit, Resolve],
+})
+
+export const assignee = TicketChart.at(Assigned).select(
+  Query.gen(function* () {
+    return (yield* Assigned).assignee
+  }),
+)
+
+export function ticketView(canRead: (position: View.Access["position"]) => boolean) {
+  return View.make(TicketChart)
+    .withView("assignee", assignee, {
+      schema: Schema.String, // A type mismatch triggers ViewCodecMustMatchSelection.
+      error: AccessRevoked,
+      authorize: ({ position }) => (canRead(position) ? Effect.void : Effect.fail(AccessRevoked.make({}))),
+    })
+    .withSend([Assign, LogNote, ApproveCredit, Resolve]) // FlagEscalated would fail ViewSendMustBePublic.
+}`,
 }

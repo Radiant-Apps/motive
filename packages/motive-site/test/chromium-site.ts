@@ -5681,6 +5681,131 @@ async function checkSupervision(ui: UI, chrome: Chrome) {
   )
 }
 
+// Measure the text itself. A clipped wire can fit its parent even when a UUID does not.
+function wireLayoutFailures() {
+  const failures = []
+  const range = document.createRange()
+  for (const wire of document.querySelectorAll(".vr-wire")) {
+    if (!wire.checkVisibility()) continue
+    if (!wire.childElementCount) failures.push("Missing wire lines")
+    if (wire.scrollWidth > wire.clientWidth || wire.scrollHeight > wire.clientHeight)
+      failures.push("Wire overflow")
+    for (const line of wire.children) {
+      const box = line.getBoundingClientRect()
+      const style = getComputedStyle(line)
+      const hanging = Number.parseFloat(style.paddingInlineStart)
+      range.selectNodeContents(line)
+      const fragments = [...range.getClientRects()]
+      if (
+        style.display !== "block" ||
+        style.whiteSpace !== "pre-wrap" ||
+        style.overflowWrap !== "anywhere" ||
+        !hanging ||
+        !fragments.length ||
+        fragments.some(
+          (rect) =>
+            rect.left < box.left + (rect.top > fragments[0]!.top + 1 ? hanging : 0) - 1 ||
+            rect.right > box.right + 1 ||
+            rect.top < box.top - 1 ||
+            rect.bottom > box.bottom + 1,
+        )
+      )
+        failures.push(line.textContent)
+    }
+  }
+  return failures
+}
+
+async function checkViewsRpc(ui: UI, chrome: Chrome) {
+  await chrome.navigate("/docs/views-and-rpc/overview")
+  const gate = '[data-explorable="operator-surface-gate"]'
+  const customer = '[data-explorable="customer-view-boundary"]'
+  const keyed = '[data-explorable="keyed-sends"]'
+  const reply = get(gate + " .vr-reply")
+  const check = async (proof: string) => {
+    await ui.wait(reply + "?.innerText.includes(" + JSON.stringify(proof) + ")")
+    assert.deepEqual(await ui.evaluate("(" + wireLayoutFailures.toString() + ")()"), [])
+    assert.equal(
+      await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+      0,
+    )
+  }
+  const call = (id: string) => press(ui, gate + ' [data-command="' + id + '"]')
+  const committed = get(keyed + " .vr-status span") + '?.textContent === "Committed #2"'
+  await ui.wait(committed)
+  assert.equal(await read(ui, customer + " h3"), "Customer View Boundary")
+  assert.equal(await read(ui, gate + " h3"), "Surface Boundaries & Incident Redaction")
+  assert.equal(await ui.evaluate(get(customer + " [data-active=true]")), null)
+  await press(ui, customer + " [data-command=resolve]")
+  await ui.wait(get(customer + " .vr-wire") + '?.textContent.includes("EventRefused")')
+  assert.equal(await ui.evaluate(get(customer + " .vr-actions") + ".dataset.refused"), "true")
+  assert.equal(await ui.evaluate(get(customer + " [data-active=true]") + ".dataset.command"), "resolve")
+  await press(ui, customer + " [data-command=policy]")
+  await ui.wait(get(customer + " .vr-reply") + '?.innerText.includes("Open stream stays live")')
+  assert.equal(await read(ui, keyed + " .vr-reply h4"), "Request")
+  assert.match(String(await read(ui, keyed + " .vr-metadata")), /PrimaryKey: cred-7/u)
+  assert.match(String(await read(ui, keyed + " .vr-status")), /^HTTP 200/u)
+  assert.deepEqual(
+    await ui.evaluate(all(keyed + " .vr-requests button:enabled") + ".map(el => el.dataset.command)"),
+    ["replay", "reuse", "tamper"],
+  )
+  for (const [id, status] of [
+    ["replay", "Cached receipt (no new commit)"],
+    ["reuse", "HTTP 409"],
+    ["tamper", "HTTP 400"],
+  ] as const) {
+    await press(ui, keyed + ' [data-command="' + id + '"]')
+    await ui.wait(get(keyed + " .vr-status") + "?.textContent.includes(" + JSON.stringify(status) + ")")
+    assert.equal(await ui.evaluate(get(keyed + " [data-active=true]") + ".dataset.command"), id)
+    await check("InstanceParked")
+  }
+  assert.equal(await ui.evaluate(get(keyed + " [data-command=reset]")), null)
+  assert.equal(
+    await ui.evaluate(
+      all("#transports-and-keys td code") +
+        '.find(el => el.textContent === "/statecharts/<name>").getClientRects().length',
+    ),
+    1,
+  )
+  await check("InstanceParked")
+  assert.equal(await ui.evaluate(get(gate + " .vr-pills")), null)
+  await call("headCheckpoint")
+  await check("Show full payload")
+  const height = get(gate + " .vr-operations") + ".offsetHeight"
+  const initialHeight = await ui.evaluate(height)
+  assert.match(String(await read(ui, gate + " .vr-payload > .vr-wire .vr-highlight")), /internalNote/u)
+  assert.equal(await read(ui, gate + " summary h4 span:first-child"), "StatechartInspect/headCheckpoint")
+  await press(ui, gate + " summary")
+  await check("Collapse")
+  await call("call-parkJournal")
+  await check("StatechartInspect/parkJournal")
+  await call("incident")
+  await check("AccessDenied")
+  assert.equal(await ui.evaluate(height), initialHeight)
+  assert.deepEqual(await ui.evaluate(all(gate + " .vr-pills button") + ".map(el => el.textContent)"), [
+    "incident",
+    "listParked",
+  ])
+  await call("redact")
+  await check("[redacted]")
+  await check("Show full payload")
+  assert.match(String(await read(ui, gate + " .vr-payload > .vr-wire .vr-highlight")), /\[redacted\]/u)
+  await press(ui, gate + " summary")
+  await check("Collapse")
+  await call("call-listParked")
+  await check("StatechartOps/listParked")
+  await check("Show full payload")
+  await press(ui, gate + " summary")
+  await check("Collapse")
+  await press(ui, gate + " summary")
+  await check("Show full payload")
+  const destination = gate + " .vr-payload > .vr-wire .vr-highlight"
+  assert.match(String(await read(ui, destination)), /"destination": "\[redacted\]"/u)
+  await call("redact")
+  await check('"destination": "Outcome"')
+  assert.match(String(await read(ui, destination)), /"destination": "Outcome"/u)
+}
+
 async function docsGeometry(ui: UI, chrome: Chrome) {
   const clearance = []
   const sidebar = []
@@ -5689,6 +5814,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     [320, 700],
   ] as const) {
     await ui.viewport(width, height, "light")
+    if (width === 390) await checkViewsRpc(ui, chrome)
     await chrome.navigate("/docs/recipes/overview")
     await ui.wait(get("#dynamic-watchers [data-explorable]") + " != null")
     assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 1)
@@ -5747,6 +5873,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     }
   }
   await ui.viewport(1440, 900, "dark")
+  await checkViewsRpc(ui, chrome)
   await checkSupervision(ui, chrome)
   const capacity = "/docs/capacity-and-settlement"
   const first = capacity + "/contention-and-weighted-capacity"
@@ -6171,7 +6298,7 @@ async function exactSearch(ui: UI, chrome: Chrome, width: number, height: number
   for (const [query, target, name, theme] of [
     ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional", "query-option", "dark"],
     ["Port.make", "/docs/child-charts/ports#beat-1", "port-make", "dark"],
-    ["View.make", "/docs/views-and-rpc/overview#beat-1", "view-make", "light"],
+    ["View.make", "/docs/views-and-rpc/overview#view-surface", "view-make", "light"],
   ] as const) {
     await ui.viewport(width, height, theme)
     await chrome.navigate("/")
@@ -6193,6 +6320,8 @@ async function exactSearch(ui: UI, chrome: Chrome, width: number, height: number
     await ui.wait("location.pathname+location.hash===" + JSON.stringify(target))
     if (name === "query-option")
       await ui.wait(get("#strict-vs-optional [data-explorable=absence-lab]") + " !== null")
+    else if (name === "view-make")
+      await ui.wait(get('#view-surface [data-explorable="customer-view-boundary"]') + " !== null")
     else await ui.wait(get(".ms-lesson") + "?.dataset.beat===" + JSON.stringify(target.split("#")[1]))
     hits[query] = { rank: 1, badge: "API", target }
   }

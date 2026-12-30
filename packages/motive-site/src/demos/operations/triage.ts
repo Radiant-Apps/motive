@@ -6,9 +6,10 @@ import {
   StatechartEngine as Engine,
 } from "@radiantops/motive"
 import type { Engine as Driver } from "@radiantops/motive/driver"
-import { Effect, Layer, Schedule, Scope } from "effect"
+import { Effect, Layer, Scope } from "effect"
 import { original as OrderV1, variants } from "../../lessons/wave2e/charts/releases.js"
 import { FulfillmentChart, HoldOrderChart, OrderSubmitChart } from "./charts.js"
+import { waitForPark } from "./waitForPark.js"
 
 export function compareVersions(compatible: boolean) {
   const stamp = { release: "v1", build: "order-1" }
@@ -38,20 +39,12 @@ export function outboxForPanel(indexedDB: IDBFactory) {
   })
 }
 
-export function waitForPark(ops: Pick<Driver.Ops, "listParked">, chart: string) {
-  return ops.listParked(chart).pipe(
-    Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced(5) }),
-    Effect.timeout("5 seconds"),
-    Effect.map((rows) => rows[0]!),
-  )
-}
-
 export function startTriage(indexedDB: IDBFactory) {
   return Effect.gen(function* () {
     const context = yield* Layer.build(Engine.layerMemory)
     const outbox = yield* outboxForPanel(indexedDB)
     return yield* Effect.gen(function* () {
-      const ops = yield* Engine.StatechartOps
+      const ops: Driver.Ops = yield* Engine.StatechartOps
       const engine = yield* Engine.StatechartEngine
       yield* FulfillmentChart.register({
         activities: { VerifyCustoms: () => Effect.die(new Error("customs gateway 502")) },

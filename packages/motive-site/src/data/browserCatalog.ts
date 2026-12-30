@@ -171,7 +171,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "recipes/build-a-machine": async () => (await import("../lessons/wave2f/build-a-machine.js")).gallery,
   "recipes/nested-routing": async () => (await import("../lessons/wave2f/nested-routing.js")).routing,
   "reference/overview": platform,
-  "views-and-rpc/overview": platform,
+  "views-and-rpc/overview": async () => (await import("../lessons/wave2f/views-and-rpc.js")).viewsAndRpc,
   "effect-ui/overview": async () => (await import("../lessons/wave2f/effect-ui.js")).effectUi,
   "lint/overview": async () => (await import("../lessons/wave2f/lint.js")).lint,
   "deployment/overview": async () => (await import("../lessons/deployment.js")).deployment,

@@ -47,6 +47,7 @@ function blockView<Msg>(
       )
     if (
       lessonId === "operations/overview" ||
+      lessonId === "views-and-rpc/overview" ||
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "lint/overview" ||
       lessonId === "understand/testing-simulation-and-conformance" ||

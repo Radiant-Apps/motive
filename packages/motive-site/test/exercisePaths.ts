@@ -222,7 +222,7 @@ export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
   "scxml-conformance": [],
   recipes: [],
   reference: [],
-  "views-and-rpc": [["equal"], ["revoke"], ["socket"]],
+  "views-and-rpc": [],
   "effect-ui": [],
   lint: [],
   "build-a-machine": [],
