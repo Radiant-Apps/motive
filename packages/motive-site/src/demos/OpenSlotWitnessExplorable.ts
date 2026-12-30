@@ -175,13 +175,6 @@ const Panel = Html.component({
               report.replay && h.b(report.replay),
             ),
         ),
-        h.div
-          .class("slot-foot")
-          .children(
-            "Neither check runs live Cache acquire/release hooks or contention on LocalPool. Verify live admission on ",
-            h.code("StatechartEngine.layerMemory"),
-            " or Cluster.",
-          ),
       )
   },
 })

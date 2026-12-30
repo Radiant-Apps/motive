@@ -48,11 +48,6 @@ interface State<Step> {
 
 const tones = { Passed: "ok", Violated: "error", Partial: "warn" } as const
 const size = (states: number, transitions: number) => states + " states · " + transitions + " transitions"
-function summary<Step>({ status, bounds, states, transitions }: Report<Step>) {
-  return (
-    status + (bounds.length ? ", stopped at " + bounds.join(", ") : "") + " · " + size(states, transitions)
-  )
-}
 const list = (steps: readonly ModelCheck.Step[]) => steps.map(ModelCheck.formatStep).join(", ")
 
 // verify runs explore once. Keep the report on both branches so Evidence can
@@ -139,10 +134,7 @@ function lab<Step extends ModelCheck.Step>({ replay, moves, check, also, loop, d
     },
     (state, id) => {
       const limit = limits.find((n) => id === "Depth" + n)
-      if (depth && limit) {
-        const report = depth(limit)
-        return { ...state, report, limit, ...(limit === 2 && { answer: summary(report) }) }
-      }
+      if (depth && limit) return { ...state, report: depth(limit), limit }
       if (id === "Check") {
         const report = check()
         return {
@@ -218,12 +210,6 @@ const proved = lab<ModelCheck.Step<typeof Capped.OrderChart>>({
   moves: retried,
   check: () => testReport(Capped.check),
   depth: (maxDepth) => Effect.runSync(ModelCheck.explore(Capped.OrderChart, { ...Capped.model, maxDepth })),
-  also: {
-    id: "Glance",
-    label: "Stop after 2 steps",
-    readout: "Two steps deep",
-    run: () => ({ answer: summary(Effect.runSync(Capped.glance)) }),
-  },
 })
 
 const checked = (s: LessonBeatSnapshot, status: string) => valueOf(s, "Result") === status
@@ -302,18 +288,18 @@ const steps: readonly Step[] = [
   {
     title: "What did it prove?",
     body: "Put a counter on `Refunding`. Retry while `state.attempt < 3`, then hand off to `NeedsReview`. Now `ModelCheck.verify` passes across the whole graph. Compare what happens when you run `ModelCheck.explore` on the exact same model with `maxDepth: 2`. It finds zero violations too, yet it refuses to say `Passed`. It reports `Partial`, naming `maxDepth` in `bounds`.",
-    primaryReadouts: ["Result", "Two steps deep", "Searched"],
+    primaryReadouts: ["Result", "Searched"],
     note: (s) =>
-      checked(s, "Passed") && valueOf(s, "Two steps deep")?.startsWith("Partial")
-        ? "Same state machine, same rules, zero violations on both runs. Only the search that actually finished gets to say `Passed`."
-        : "Compare the full check with the shallow search, or nudge the depth limit to see where `Partial` flips to `Passed` (depth 4 is still `Partial`, depth 5 finishes the graph).",
+      checked(s, "Passed")
+        ? "The search covered all 10 states. Try a smaller `maxDepth` and watch where the result changes to `Partial`."
+        : "Select a `maxDepth` to run the search. Compare 4 with 5. Which one lets the checker follow the last refund attempt to its end?",
     source: sources.order05,
     focus: ["state.attempt < 3", "ModelCheck.verify", "maxDepth: 2"],
     live: demonstration(Capped.OrderChart, proved),
-    prompt: "Run the full check and the two-step check, and compare the answers.",
-    expected: "The full check is `Passed` with 10 states. The short one is `Partial, stopped at maxDepth`.",
-    check: (s) =>
-      checked(s, "Passed") && valueOf(s, "Two steps deep")!.startsWith("Partial, stopped at maxDepth"),
+    prompt: "Start at `maxDepth` 2 and find the smallest limit that finishes the search.",
+    expected:
+      "Depth 4 still reports `Partial`. At depth 5, all 10 states have been explored and the result is `Passed`.",
+    check: (s) => checked(s, "Passed") && s.actions.some((a) => a.id === "Depth5" && a.active),
   },
 ]
 
@@ -451,7 +437,7 @@ export const report = Effect.runSync(
                 "`eventually` makes no fairness assumption. Even if a loop has a clean escape edge, `eventually` treats repeating the loop forever as a valid execution. A phone call that can mute and unmute forever does not have to hang up, so do not put `eventually` on normal user toggles. Save it for cycles that really are bugs, like unbounded retries or livelocks.",
             },
             {
-              lead: "Checks only see what you put in the model",
+              lead: "Checks only see what you put in the model.",
               detail:
                 "Both `deadlocks` and `eventually` explore only the events, timers, and outcomes you list. If a state invokes an Activity and you forget to list any `Exit` for it in `activities`, that Activity never finishes in the model. If nothing else can move the state machine along, `deadlocks: true` will flag the waiting state as stuck. When a state legitimately waits for an outside event you chose not to feed into this model, pass `allowDeadlock` to exempt that exact state instead of turning `deadlocks` off for the whole state machine.",
             },
@@ -471,22 +457,22 @@ export const report = Effect.runSync(
           ordered: false,
           items: [
             {
-              lead: "Inputs, outcomes, and bounds",
+              lead: "Inputs, outcomes, and bounds.",
               detail:
                 "`events` accepts either a fixed array or a function `(snapshot) => events` when valid commands depend on current state data. `activities` and `children` accept either fixed `Exit` arrays or `(snapshot, member) => exits` keyed by occurrence name (including aliases and families). Search limits default to `maxStates: 10_000` (including the initial state) and `maxDepth: 64` steps from boot. The browser Playground caps searches at `2_000` states to limit the cost of a stray unbounded counter. After an exhaustive run, `forbidUnreachable` flags any non-history state your model never visited.",
             },
             {
-              lead: "Running work and `untried`",
+              lead: "Running work and `untried`.",
               detail:
-                "Sometimes a running Activity declares `sends` (events the Activity can send back to its owner), or a running child declares `emits` that an active rule subscribes to via `on(Child.emits.X)`. If an active rule can hear an Activity's event and `events` did not try that event in that state, `ModelCheck` records it in `report.untried`. Add that event to `events` and the warning clears. For a running child's subscribed emission, `ModelCheck` has no way to inject child emissions (a child emission has a different address than an external send, even if `events` includes the same tag), so it always records that emission in `report.untried`. Any `untried` entry keeps an otherwise clean run `Partial` and stops `deadlocks: true` from falsely calling that state deadlocked, since the untried event might have moved it on.",
+                "Sometimes a running Activity declares `sends` (events the Activity can send back to its owner), or a running child declares `emits` that an active rule subscribes to via `on(Child.emits.X)`. If an active rule can hear an Activity's event and `events` did not try that event in that state, `ModelCheck` records it in `report.untried`. If the state machine lists the event in `accepts`, include it in `events` wherever an active rule can hear it. Private Activity sends remain untried because the checker can only send externally accepted events. For a running child's subscribed emission, `ModelCheck` has no way to inject child emissions (a child emission has a different address than an external send, even if `events` includes the same tag), so it always records that emission in `report.untried`. Any `untried` entry keeps an otherwise clean run `Partial` and stops `deadlocks: true` from falsely calling that state deadlocked, since the untried event might have moved it on.",
             },
             {
-              lead: "Timers and Resource expiries",
+              lead: "Timers and Resource expiries.",
               detail:
                 'By default (`timers: "fire"`), running timers and expiring Resource keys fire in any order while the virtual clock stands still. That is great for catching order-dependent races without caring about exact durations. Pass `timers: "advance"` (along with `simulator.timers`) when durations actually matter. The checker advances the virtual clock to the next due deadline and follows `Simulator` tie-breaking order. Pass `timers: "none"` to skip timers and expiries altogether. Note that the search stops expanding once a state machine reaches a terminal state, even if a retained Resource key could still expire later.',
             },
             {
-              lead: "Keeping the graph finite",
+              lead: "Keeping the graph finite.",
               detail:
                 "Every distinct value stored in state data or retained Resource keys multiplies the state graph. If a state stores a growing counter, sequence number, or timestamp, either cap it in the model or project it with `stateKey` so equivalent states collapse instead of hitting `maxStates`.",
             },
@@ -506,22 +492,22 @@ export const report = Effect.runSync(
           ordered: false,
           items: [
             {
-              lead: "Plain values",
+              lead: "Plain values.",
               detail:
-                "plain objects, arrays, strings, numbers (distinguishing `-0`), bigints, booleans, `null`, `undefined`.",
+                "Plain objects, arrays, strings, numbers (distinguishing `-0`), bigints, booleans, `null`, `undefined`.",
             },
             {
-              lead: "Built-in types",
+              lead: "Built-in types.",
               detail:
                 "`Date`, `URL`, `Map`, `Set`, and JavaScript's built-in error classes (`Error`, `TypeError`, `RangeError`, and friends).",
             },
             {
-              lead: "Declared classes",
+              lead: "Declared classes.",
               detail:
                 "Motive state classes, plus classes created with `Schema.Class`, `Data.Class`, and their tagged and error forms.",
             },
             {
-              lead: "Effect data types",
+              lead: "Effect data types.",
               detail:
                 "`Option`, `Result`, `Exit`, `Cause`, `DateTime`, `Duration`, `BigDecimal`, `Chunk`, `HashMap`, `HashSet`, and `Redacted`.",
             },
@@ -531,7 +517,10 @@ export const report = Effect.runSync(
           "Anything else, including a custom subclass of `Error` or `Array`, a function, a cyclic object, or a getter on the object itself, fails fast with `ModelCheckNeedsStateKey`. The checker refuses to guess because an unfamiliar object might hide state behind private fields or getters.",
         ),
         paragraph(
-          "When you write a custom `stateKey: (snapshot, now) => string`, follow one rule. **Two states may share a key only if every check gives the same answer for both and the exact same steps can happen next.**",
+          "When you write a custom `stateKey: (snapshot, now) => string`, follow one rule. **Two states may share a key only if they agree on every check, allow the same steps, and each corresponding step leads to equivalent successor states.**",
+        ),
+        paragraph(
+          "Consider `Refunding` on attempts 1 and 3. Both attempts can succeed or fail. On failure, the first retries and the third enters `NeedsReview`. If the key omits `attempt`, the checker can mistake a bounded retry for an infinite loop.",
         ),
         paragraph(
           "Even when the default key works, supply a custom `stateKey` if any rule or predicate reads something the default key intentionally leaves out.",
@@ -541,22 +530,22 @@ export const report = Effect.runSync(
           ordered: false,
           items: [
             {
-              lead: "Virtual clock (`now`)",
+              lead: "Virtual clock (`now`).",
               detail:
                 '`stateKey` receives virtual time in milliseconds as its second argument. When rules or checks care about the clock, include it (for example `(snapshot, now) => ModelCheck.canonicalStateKey(snapshot, now) + "@" + now`). Be aware that a cycle that keeps advancing `now` to fresh instants will never repeat and will eventually stop at a search bound.',
             },
             {
-              lead: "Sequence numbers (`meta.seq`)",
+              lead: "Sequence numbers (`meta.seq`).",
               detail:
                 "The sequence number increments on every commit, so the default key omits it. If a rule branches on `seq`, include only the bucket your rule actually tests (such as `Math.min(snapshot.seq, 3)`).",
             },
             {
-              lead: "Member refs",
+              lead: "Member refs.",
               detail:
                 "Restarting a member mints a fresh ref. If a rule compares a saved ref against the current member's ref, include the boolean answer to that comparison in your key.",
             },
             {
-              lead: "Hidden object details",
+              lead: "Hidden object details.",
               detail:
                 "Private fields read through methods, object property insertion order, error `.stack` strings, or reference identity (`===`) between two structurally equal values.",
             },

@@ -712,7 +712,13 @@ it("requires evidence for every exercise and clears it on reset", () => {
     [checkout, [["reenter"], ["501"]]],
     [
       lesson("run-and-observe/model-checking"),
-      [["Check"], ["Replay", "Check"], ["Check"], ["Check", "Refund.Error"], ["Glance", "Check"]],
+      [
+        ["Check"],
+        ["Replay", "Check"],
+        ["Check"],
+        ["Check", "Refund.Error"],
+        ["Depth2", "Depth4", "Depth5"],
+      ],
     ],
   ])
   for (const [, id, , , steps] of inventory) solutions.set(lesson(id), steps)

@@ -13,7 +13,9 @@ export const styles = `@layer site-components {
   .ms-prose :is(li + li) {margin-block-start:1em}
   .ms-prose :is(figure,.ms-source-fold,.ms-table-scroll) {max-inline-size:none}
   .ms-table-scroll table {font-size:15px}
-  .ms-table-scroll td:first-child {color:var(--ms-accent)}
+  .ms-table-scroll td:first-child {color:var(--ms-accent);white-space:nowrap}
+  /* The preview positions tokens in ch units. Keep its text and paint layers aligned. */
+  .ms-lesson-panel .ms-lesson-preview .ms-code-scroll {font-size:clamp(11px,1.5cqi,12px)}
   .ms-table-scroll :is(th,td) {padding:12px 16px 12px 0}
   .ms-lesson-actions button:enabled, .ms-lesson-status .ms-reset:enabled {border-color:var(--ms-ink-muted)}
   .ms-lesson-actions [data-action=Check]:enabled:not(:hover), .ms-slot [data-command=run] {
@@ -47,7 +49,8 @@ export const styles = `@layer site-components {
   .slot-settings button[aria-pressed=true] {color:var(--ms-accent);border-color:currentColor;background:var(--ms-accent-subtle);box-shadow:inset 3px 0 currentColor}
   .slot-binding {grid-column:1/-1; color:var(--ms-ink-muted); font:500 13px/1.5 var(--ms-mono)}
   .slot-actions {display:flex;gap:8px;flex-wrap:wrap}
-  .ms-slot button:enabled:hover {background:var(--ms-accent-subtle);color:var(--ms-accent);border-color:currentColor}
+  .ms-slot button:enabled:hover:not([data-command=run]) {background:var(--ms-accent-subtle);color:var(--ms-accent);border-color:currentColor}
+  .ms-slot [data-command=run]:hover {text-decoration:underline;text-underline-offset:3px}
   .ms-slot button:focus-visible {outline:2px solid var(--ms-accent);outline-offset:2px}
   .slot-result {
     --tone:var(--ms-warn); padding:14px; gap:5px; border-inline-start:3px solid var(--tone);
@@ -57,9 +60,8 @@ export const styles = `@layer site-components {
   .slot-result[data-verdict=Violated] {--tone:var(--ms-error)}
   .slot-result strong {color:var(--tone);font-size:16px}
   .slot-result span {color:var(--ms-ink-muted)}
-  .slot-result pre {white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0; font:inherit}
+  .slot-result pre {white-space:pre-wrap; overflow-wrap:normal; word-break:normal; overflow-x:auto; margin:4px 0; font:inherit}
   .slot-result b {padding-block-start:8px;border-block-start:1px solid var(--ms-border)}
-  .slot-foot {padding:12px var(--pad); border-block-start:1px solid var(--ms-hairline); color:var(--ms-ink-muted)}
   @container slot (width < 570px) {
     .slot-body,.slot-settings {gap:10px}
     .slot-settings {grid-template-columns:minmax(0,1fr)}
@@ -70,12 +72,13 @@ export const styles = `@layer site-components {
     .slot-binding,.slot-result {font-size:12px}
     .slot-result {padding:10px}
     .slot-result strong {font-size:14px}
+    .slot-result pre {white-space:pre}
   }
   @media(width < 760px) {
     .ms-table-scroll :is(table,tbody,tr,td) {display:block}
     .ms-table-scroll thead {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
     .ms-table-scroll tr {border-block-start:1px solid var(--ms-border);padding-block:10px}
-    .ms-table-scroll td[data-column] {min-inline-size:0;padding:4px 0;border:0}
+    .ms-table-scroll tr td {min-inline-size:0;padding:4px 0;border:0}
     .ms-table-scroll td:first-child {font-weight:600}
     .ms-lesson-controls .ms-lesson-actions button {font-size:11.5px;min-block-size:32px;padding-inline:5px}
     .ms-lesson-controls .ms-lesson-action-group button {min-inline-size:30px}
@@ -88,23 +91,32 @@ export const styles = `@layer site-components {
     .ms-lesson-configuration .ms-lesson-readouts > div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px}
     .ms-lesson-configuration .ms-lesson-readouts dd {text-align:end}
   }
-  /* Keep the verdict beside the controls on phones, where the active leaves
-     would otherwise push it past the bottom of the scrollable diagram. */
   @media(width <= 520px) {
-    .ms-lesson-panel[data-panel=Topology] {overflow-anchor:none}
+    .ms-lesson-stage {margin-inline:-8px}
+    .ms-lesson-controls .ms-lesson-actions {display:contents}
+    .ms-lesson-controls {justify-content:flex-start;gap:4px}
+    .ms-lesson-panel[data-panel=Topology] {overflow-anchor:none;container-type:size}
     .ms-lesson-topology {display:grid;grid-template-columns:minmax(0,1fr)}
     .ms-lesson-configuration {display:contents}
     .ms-lesson-configuration > * {margin-inline:10px}
     .ms-lesson-configuration h3 {margin-block-start:8px}
-    .ms-lesson-configuration .ms-lesson-readouts {margin-block:4px}
-    .ms-lesson-topology:has(.ms-lesson-readouts > :first-child:not([data-tone=neutral])),
-    .ms-lesson:is([data-beat=beat-2],[data-beat=beat-5]) .ms-lesson-topology {
-      & .ms-lesson-readouts {order:-1}
-      & .ms-lesson-drawing {block-size:clamp(184px,22svh,216px)}
+    .ms-lesson-configuration .ms-lesson-readouts {order:-1;margin-block:4px}
+    /* Reserve space for the readouts and let the chart use the rest of the panel.
+       The order starts with a long choice list and violations include a trace. */
+    .ms-lesson-drawing {block-size:max(200px,100cqh - 80px)}
+    .ms-lesson[data-beat=beat-1] .ms-lesson-drawing,
+    .ms-lesson[data-beat=beat-4] .ms-lesson-topology:has([data-tone=error]) .ms-lesson-drawing {block-size:max(200px,100cqh - 118px)}
+    .ms-lesson[data-beat=beat-5] .ms-lesson-drawing {block-size:max(234px,100cqh - 56px)}
+    @media(height >= 680px) {
+      .ms-lesson {--reading-height:31svh}
+    }
+    @media(forced-colors:active) {
+      .ms-lesson-progress {padding-block-start:8px}
+      .ms-lesson-beats:has(.ms-lesson-progress) {--step-offset:calc(var(--stage-bottom) + 53px)}
     }
   }
   @media(width < 360px) {
-    .ms-lesson-controls .ms-lesson-actions {gap:3px}
+    .ms-lesson-controls {gap:3px}
     .ms-lesson-controls .ms-lesson-actions button {font-size:11px;min-block-size:29px;padding-inline:3px}
     .ms-lesson-controls .ms-lesson-action-group button {min-inline-size:26px}
     .ms-lesson-controls .ms-lesson-action-group {gap:3px}
@@ -121,4 +133,19 @@ export const styles = `@layer site-components {
     .slot-result {border:1px solid CanvasText}
   }
  }
+}
+/* The site puts phone tools in a side rail. A horizontal toolbar gives
+   the parallel regions the whole width of the stage. */
+[data-motive-site] [data-lesson="run-and-observe/model-checking"] {
+  @media(width <= 520px) {
+    & .ms-lesson-drawing [data-motive-chart][data-mode=viewport] {grid-template-rows:auto minmax(0,1fr)}
+    & .ms-lesson-drawing [data-toolbar] {position:relative;inset:auto;justify-content:center;padding:2px 0;pointer-events:auto}
+    & .ms-lesson-drawing [data-stage] {margin-inline-end:0}
+    & .ms-lesson-drawing [data-tools] {flex-direction:row;gap:8px}
+    /* Sizes here are SVG units before the fit transform. Only enlarge leaf names
+       in the overview, where each has a single line and no secondary label. */
+    & [data-lod=macro] [data-kind=Atomic] > text {font-size:30px}
+    & [data-lod=macro] [data-kind=Done] > text {font-size:35px}
+    & .ms-lesson-drawing [data-legend] {top:100%;right:8px;width:calc(100% - 16px)}
+  }
 }`

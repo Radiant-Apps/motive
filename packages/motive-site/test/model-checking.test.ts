@@ -128,6 +128,18 @@ describe("the order that every surface shares", () => {
     expect(run(ModelCheck.explore(Retrying.OrderChart, model)).status).toBe("Passed")
   })
 
+  it("invents a retry loop if the key merges different refund attempts", () => {
+    const report = run(
+      ModelCheck.explore(Capped.OrderChart, {
+        ...Capped.model,
+        stateKey: (snapshot) => JSON.stringify(snapshot.configuration),
+      }),
+    )
+    const [loop] = report.violations
+    expect(loop).toMatchObject({ kind: "LivenessViolation", name: "the order ends" })
+    expect(loop!.cycle!.map(ModelCheck.formatStep)).toEqual(['reject Refund "Unavailable"'])
+  })
+
   it("proves the capped order, and calls the same search stopped early Partial", () => {
     expect(run(Capped.check)).toMatchObject({ status: "Passed", exhaustive: true, states: 10 })
     expect(run(Capped.glance)).toMatchObject({
@@ -396,7 +408,7 @@ it("confirms the deadlock when the reader finds it by hand", () => {
 it("shows the test outcome in Evidence and only counts visits for the refund loop", () => {
   for (const [index, beat] of modelChecking.lesson.beats.entries()) {
     const session = beat.createRuntime!()
-    expect(beat.primaryReadouts).toHaveLength(3)
+    expect(beat.primaryReadouts).toHaveLength(index === 4 ? 2 : 3)
     expect(valueOf(session.snapshot(), "Times in this state") !== undefined).toBe(index === 3)
     const snapshot = session.dispatch("Check")
     expect(valueOf(snapshot, "ModelCheck.verify")).toBe(
@@ -405,9 +417,9 @@ it("shows the test outcome in Evidence and only counts visits for the refund loo
   }
 })
 
-it("keeps the saved comparison while moving the depth bound", () => {
+it("shows only the selected search and identifies the first exhaustive depth", () => {
   const session = modelChecking.lesson.beats[4]!.createRuntime!()
-  const saved = valueOf(session.dispatch("Glance"), "Two steps deep")
+  expect(modelChecking.lesson.beats[4]!.primaryReadouts).toEqual(["Result", "Searched"])
   for (const depth of [2, 4, 5, 64, 4]) {
     const report = run(ModelCheck.explore(Capped.OrderChart, { ...Capped.model, maxDepth: depth }))
     const snapshot = session.dispatch("Depth" + depth)
@@ -415,7 +427,8 @@ it("keeps the saved comparison while moving the depth bound", () => {
     expect(valueOf(snapshot, "Searched")).toBe(
       report.states + " states · " + report.transitions + " transitions",
     )
-    expect(valueOf(snapshot, "Two steps deep")).toBe(saved)
+    expect(snapshot.actions.filter((a) => a.active).map((a) => a.id)).toEqual(["Depth" + depth])
+    expect(modelChecking.lesson.exercises[4]!.check!(snapshot)).toBe(depth === 5)
     expect(valueOf(snapshot, "Exhaustive")).toBe(String(report.exhaustive))
   }
 })

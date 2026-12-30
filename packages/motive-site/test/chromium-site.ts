@@ -6911,6 +6911,37 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
         await ui.capture(prefix + name, width, height)
         audits.push(await activeAudit(ui, scope))
       }
+      const checkDiagram = async (beat: number) => {
+        if (width === 1440) {
+          if (beat === 2 || beat === 3) {
+            const preview = get(".ms-lesson-preview .ms-code-scroll")
+            assert(
+              await ui.evaluate(preview + ".scrollWidth <= " + preview + ".clientWidth"),
+              prefix + beat,
+            )
+          }
+          return
+        }
+        const frame = await ui.rect(panel)
+        for (const selector of ["[data-legend-toggle]", "[data-camera]"]) {
+          const bounds = await ui.rect(stage + " " + selector)
+          assert(
+            bounds.top >= frame.top &&
+              bounds.bottom <= frame.bottom &&
+              bounds.left >= frame.left &&
+              bounds.right <= frame.right,
+            prefix + beat + " " + selector + JSON.stringify({ bounds, frame }),
+          )
+        }
+        if (beat === 5) {
+          const zoom = await read(ui, stage + " [data-zoom-value]")
+          assert(Number.parseInt(zoom, 10) >= (width === 320 ? 24 : 28), prefix + zoom)
+          for (const state of ["Cancelled", "NeedsReview"]) {
+            const title = await ui.rect(stage + ' [data-state="state:' + state + '"] > text')
+            assert(title.height >= 9 && title.bottom <= frame.bottom, prefix + state)
+          }
+        }
+      }
       await shot("opening")
       const click = (id: string) => ui.click('[data-action="' + id + '"]')
       const values = () => ui.evaluate(all(".ms-lesson-configuration dd") + ".map(el=>el.textContent)")
@@ -6932,7 +6963,8 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
         )
         await ui.evaluate(get(panel) + ".scrollTop=0")
         await shot("beat-" + beat, stage)
-        assert.equal((await values()).length, 3)
+        await checkDiagram(beat)
+        assert.equal((await values()).length, beat === 5 ? 2 : 3)
         if (beat === 1) {
           await click("Charge.Done")
           await shot("paid", stage)
@@ -6953,6 +6985,7 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
         await click("Check")
         await ui.evaluate(get(panel) + ".scrollTop=0")
         await shot("beat-" + beat + "-checked", stage)
+        await checkDiagram(beat)
         const result = await ui.rect(".ms-lesson-configuration dd")
         const viewport = await ui.rect(panel)
         assert(result.top >= viewport.top && result.bottom <= viewport.bottom, prefix + beat + " verdict")
@@ -6964,13 +6997,11 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
           assert.equal((await values())[1], "2")
         }
         if (beat === 5) {
-          await tabTo("[data-action=Glance]", "[data-action=Depth2]", stage)
-          await click("Glance")
-          await showReads("glance")
-          assert.match((await values())[1], /^Partial, stopped at maxDepth/u)
+          await tabTo("[data-action=Check]", "[data-action=Depth2]", stage)
           for (const depth of [2, 4, 5, 64]) {
             await click("Depth" + depth)
             await showReads("depth-" + depth)
+            await checkDiagram(beat)
             assert.equal((await values())[0], depth < 5 ? "Partial, stopped at maxDepth" : "Passed")
           }
         }
@@ -6997,15 +7028,32 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
       ]) {
         await position("#" + anchor)
         await shot(anchor)
+        if (anchor === "choose-a-check" || anchor === "the-three-answers") {
+          const cells = all("#" + anchor + " td:first-child")
+          assert(await ui.evaluate(cells + ".every(el=>getComputedStyle(el).whiteSpace==='nowrap')"))
+          if (width < 760)
+            assert(await ui.evaluate(cells + ".every(el=>getComputedStyle(el).borderBottomWidth==='0px')"))
+        }
       }
       const choose = (id: string) => ui.click(lab + ' [data-command="' + id + '"]')
       const slot = async (name: string, text: string) => {
         await position(lab)
+        const run = get(lab + " [data-command=run]")
+        assert(
+          await ui.evaluate(
+            all(lab + " .slot-settings [aria-pressed=true]") +
+              ".every(el=>getComputedStyle(el).backgroundColor !== getComputedStyle(" +
+              run +
+              ").backgroundColor)",
+          ),
+          prefix + name,
+        )
         await shot(name, lab)
         assert.deepEqual(
           await ui.evaluate(
             all(lab + " *") +
-              ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
+              ".filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1)" +
+              ".filter(el=>!el.matches('.slot-result pre') || getComputedStyle(el).overflowX !== 'auto').map(el=>el.className)",
           ),
           [],
         )
@@ -7029,6 +7077,11 @@ async function checkModelChecking(ui: UI, chrome: Chrome) {
           mode + "-failed",
           mode === "child" ? "1. reject Read {" : '1. rejectChild CacheReader "Busy"',
         )
+        if (mode === "child" && width < 760) {
+          const witness = get(lab + " .slot-result pre")
+          assert(await ui.evaluate(witness + ".scrollWidth > " + witness + ".clientWidth"))
+          assert.equal(await ui.evaluate("getComputedStyle(" + witness + ").whiteSpace"), "pre")
+        }
         await choose("replay")
         await slot(
           mode + "-replayed",
