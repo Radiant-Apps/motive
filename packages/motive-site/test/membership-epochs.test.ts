@@ -1,5 +1,5 @@
 import { issues } from "@radiantops/motive"
-import { Option } from "effect"
+import ts from "typescript-ts6"
 import { expect, it } from "vitest"
 import { EpochRun } from "../src/demos/epochs/engine.js"
 import { QueueChart as live } from "../src/demos/epochs/live.js"
@@ -36,13 +36,31 @@ it("keeps both browser programs, their source, and the old deep links", () => {
   for (const chart of [single, guarded, live, loop]) expect(issues(chart)).toEqual([])
 })
 
+it("parses each copyable excerpt without its enclosing rules array", () => {
+  const excerpts = membershipEpochs.lesson.proseSections.flatMap(({ blocks }) =>
+    blocks.flatMap((block) => (block._tag === "Code" && block.excerpt ? [block.excerpt] : [])),
+  )
+  expect(excerpts).toHaveLength(2)
+  for (const excerpt of excerpts) {
+    expect(ts.transpileModule(excerpt, { reportDiagnostics: true }).diagnostics).toEqual([])
+  }
+})
+
+it("opens with a single batch that leaves C waiting after the first two clicks", () => {
+  const run = new EpochRun()
+  run.act("Index:A")
+  run.act("Index:B")
+  expect(run.reading).toMatchObject({ state: "Drained", queue: ["C", "D", "E"] })
+  expect(run.snapshot.activities).toEqual([])
+})
+
 it("can leave work stranded even after the first batch succeeded", () => {
   const run = new EpochRun("single")
   for (const cmd of ["Index:B", "Enqueue", "Resize", "Index:A"]) run.act(cmd)
   expect(run.reading).toMatchObject({
     state: "Drained",
     queue: ["C", "D", "E", "F"],
-    optional: Option.none(),
+    token: undefined,
   })
   const before = run.snapshot
   run.act("Enqueue")
@@ -51,7 +69,7 @@ it("can leave work stranded even after the first batch succeeded", () => {
 })
 
 it("runs MemberDone before Done and drains the final short wave", () => {
-  const run = new EpochRun()
+  const run = new EpochRun("guarded")
   for (const key of "BACDE") run.act("Index:" + key)
   expect(run.last).toEqual(["Jobs.MemberDone(E)", "Jobs.Done", "exit Working", "enter Drained"])
   expect(run.epochs.map((e) => e.keys)).toEqual([["A", "B"], ["C", "D"], ["E"]])
@@ -59,7 +77,7 @@ it("runs MemberDone before Done and drains the final short wave", () => {
 })
 
 it("preserves the sealed cohort and only re-begins unfinished deliveries", () => {
-  const run = new EpochRun()
+  const run = new EpochRun("guarded")
   const initial = run.reading.token
   for (const cmd of ["Index:A", "Enqueue", "Resize"]) run.act(cmd)
   const [a, b] = run.snapshot.activities

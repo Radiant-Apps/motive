@@ -4,20 +4,20 @@ import * as single from "./charts/epochs01.js"
 import * as guarded from "./charts/epochs02.js"
 import { sources } from "./sources.js"
 
-const wake = `export class Drained extends State.Atomic<Drained>()("Drained") {
-  static rules = rules(this, ({ on }) => [
-    on(Enqueue, Working).update(JobQueue, ({ target, event }) => ({
-      queue: [...target.queue, event.job],
-    })),
-  ])
-}`
+function ruleExcerpt(source: string, firstRule: string) {
+  return source
+    .slice(source.indexOf("    on(" + firstRule), source.indexOf("  ])\n}"))
+    .replace(/^    /gmu, "")
+    .trimEnd()
+    .replace(/,$/u, "")
+}
 
 const { lesson } = defineLesson({
   id: "multiplicity/membership-epochs",
   title: "Membership Epochs",
   examplePrefix: "membership-epochs",
   pageLayout: "reference",
-  deck: "Say you have five indexing jobs and room to run two at a time. How do you make sure the other three get a turn?",
+  deck: "Five jobs, two slots. When do the other three get a turn?",
   summary:
     "Drain a queue in bounded waves with guarded reentry. Compare a live window, resize it mid-flight and recover unfinished jobs after a crash.",
   keywords: [
@@ -37,7 +37,6 @@ const { lesson } = defineLesson({
     "IndexJob.batch",
     "IndexJob.each",
     "Query.gen",
-    "Query.option",
     "Jobs.MemberDone",
     "Jobs.Done",
     "Jobs.Settled",
@@ -54,11 +53,11 @@ const { lesson } = defineLesson({
     {
       id: "premature-drained",
       headingAlias: "beat-1",
-      heading: "Why Drained can still have jobs left",
+      heading: "Why are jobs left in Drained?",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Click `Index A`, then `Index B`. Switch to `Single .batch` and try again. What happens to `C`?",
+          text: "Click `Index A`, then `Index B`. What happens to `C`?",
         },
         epochLab,
         {
@@ -75,9 +74,7 @@ const { lesson } = defineLesson({
           language: "ts",
           foldLabel: "Full source",
           code: sources.epochs01,
-          excerpt: sources.epochs01
-            .slice(sources.epochs01.indexOf("    on(Jobs.MemberDone"), sources.epochs01.indexOf("  ])\n}"))
-            .replace(/^    /gmu, ""),
+          excerpt: ruleExcerpt(sources.epochs01, "Jobs.MemberDone"),
           caption: "[Open in Playground](/playground?example=membership-epochs-01)",
         },
       ],
@@ -97,12 +94,7 @@ const { lesson } = defineLesson({
           language: "ts",
           foldLabel: "Full source",
           code: sources.epochs02,
-          excerpt: sources.epochs02
-            .slice(
-              sources.epochs02.indexOf("    on(Jobs.Done, Working)"),
-              sources.epochs02.indexOf("  ])\n}"),
-            )
-            .replace(/^    /gmu, ""),
+          excerpt: ruleExcerpt(sources.epochs02, "Jobs.Done, Working"),
           caption: "[Open in Playground](/playground?example=membership-epochs-02)",
         },
         {
@@ -129,23 +121,12 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try [guarded epochs](#premature-drained) again. Finish `A`, enqueue `F` and resize to one while `B` is running. The new width leaves `B` alone. Once it finishes, you get `C`, then `D`, `E` and `F`, one at a time. Your epoch sizes read `2 → 1 → 1 → 1 → 1`. Leave the original queue and width alone and you get `2 → 2 → 1`.",
+          text: "Choose [Guarded .batch epochs](#premature-drained). Finish `A`, enqueue `F` and resize to one. The new width leaves `B` alone. Once it finishes, the remaining jobs run one at a time. Compare the epoch sizes, `2 → 1 → 1 → 1 → 1`, with the original queue at width two, `2 → 2 → 1`.",
         },
         { _tag: "Subheading", text: "What if a job arrives after the drain?" },
         {
           _tag: "Paragraph",
-          text: "Try enqueueing one more job. You get `Refused` because only `Working` handles `Enqueue`. That’s fine for a one-shot drain. For a long-lived worker, let `Drained` append the job and wake `Working` back up.",
-        },
-        {
-          _tag: "Code",
-          filename: "reopen-queue.ts",
-          language: "ts",
-          foldLabel: "Full source",
-          excerpt: wake,
-          code: sources.epochs02.replace(
-            'export class Drained extends State.Atomic<Drained>()("Drained") {}',
-            wake,
-          ),
+          text: "After the last job finishes, try `Enqueue`. You get `Refused` because only `Working` handles it. To keep accepting jobs, copy the `Enqueue` rule from [the guarded example](/playground?example=membership-epochs-02) into a rules array on `Drained`. Change `on(Enqueue)` to `on(Enqueue, Working)`. The update appends the job before `Working` captures the next batch.",
         },
       ],
     },
@@ -160,7 +141,7 @@ const { lesson } = defineLesson({
         { _tag: "Subheading", text: "How Settled can cancel the next job" },
         {
           _tag: "Paragraph",
-          text: "Reset the live window and resize to one. That immediately drops `B` from the slice and cancels it. Its key stays in the queue. Now finish `A` with the guard off.",
+          text: "In [Live .each window](#premature-drained), reset and resize to one. That immediately drops `B` from the slice and cancels it. Its key stays in the queue. Now finish `A` with the guard off.",
         },
         {
           _tag: "List",
@@ -182,12 +163,12 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Reset, turn on `Guard Settled` and repeat. Checking `queue.length === 0` keeps `B` running. You still get a sliding window, so shrinking it can still cancel a running job.",
+          text: "Reset the [live window](#premature-drained), turn on `Guard Settled` and repeat. Checking `queue.length === 0` keeps `B` running. You still get a sliding window, so shrinking it can still cancel a running job.",
         },
         { _tag: "Subheading", text: "What survives a crash?" },
         {
           _tag: "Paragraph",
-          text: "In [guarded epochs](#premature-drained), finish `A`, enqueue `F`, resize to one and click `Crash & Recover`. Watch the two different epochs. The runner’s `ownerEpoch` advances. The membership token stays put.",
+          text: "In [Guarded .batch epochs](#premature-drained), finish `A`, enqueue `F`, resize to one and click `Crash & Recover`. Switch to [Live .each window](#premature-drained) and repeat. The runner’s `ownerEpoch` advances. The membership token stays put.",
         },
         {
           _tag: "List",
@@ -206,7 +187,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The lab calls `sim.crash()` and commits a fresh `Begin` for each running member. Deliver the pre-crash result for `B`. Its delivery epoch belongs to the previous owner, so you get `Stale` and the snapshot number stays put. In the guarded batch, finish the current `B` to let `C` start.",
+          text: "The lab calls `sim.crash()` and commits a fresh `Begin` for each running member. Click `Deliver stale B` on B’s card. Its delivery epoch belongs to the previous owner, so you get `Stale` and the snapshot number stays put. In the guarded batch, finish the current `B` to let `C` start.",
         },
       ],
     },

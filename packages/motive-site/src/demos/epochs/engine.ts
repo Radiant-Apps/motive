@@ -1,11 +1,4 @@
-import {
-  type Frame,
-  type OccurrenceMember,
-  Query,
-  Selection,
-  Simulator,
-  type Statechart,
-} from "@radiantops/motive"
+import { type Frame, type OccurrenceMember, Simulator, type Statechart } from "@radiantops/motive"
 import { Delivery, Kernel, type Decision } from "@radiantops/motive/driver"
 import { Effect, Exit, Option, Result } from "effect"
 import * as single from "../../lessons/wave2c/charts/epochs01.js"
@@ -14,12 +7,6 @@ import * as live from "./live.js"
 import * as loop from "./loop.js"
 
 const programs = { guarded, single, live, loop }
-const selections = {
-  guarded: guarded.QueueChart.at(guarded.JobQueue).select(Query.option(guarded.Jobs)),
-  single: single.QueueChart.at(single.JobQueue).select(Query.option(single.Jobs)),
-  live: live.QueueChart.at(live.JobQueue).select(Query.option(live.Jobs)),
-  loop: loop.QueueChart.at(loop.JobQueue).select(Query.option(loop.Jobs)),
-}
 export type Mode = keyof typeof programs
 
 // Family changes record arming and removal, even for a member that never survives
@@ -64,7 +51,7 @@ export class EpochRun {
   last: string[] = []
   ownerEpoch: number
 
-  constructor(readonly mode: Mode = "guarded") {
+  constructor(readonly mode: Mode = "single") {
     this.chart = programs[mode].QueueChart
     this.sim = Effect.runSync(Simulator.make(this.chart))
     this.ownerEpoch = this.snapshot.activities[0]!.delivery!.epoch
@@ -85,11 +72,9 @@ export class EpochRun {
   get reading() {
     const frame = this.snapshot
     const { queue, width } = Option.getOrThrow(frame.at(programs[this.mode].JobQueue))
-    const optional = Option.getOrThrow(Selection.option(selections[this.mode], frame))
     return {
       queue,
       width,
-      optional,
       guarded: this.mode === "live" && Option.getOrThrow(frame.at(live.JobQueue)).guarded,
       state: frame.program.nodes[frame.active.at(-1)!]!.tag,
       token: frame.work[frame.program.locate(programs[this.mode].Jobs)]?.token,

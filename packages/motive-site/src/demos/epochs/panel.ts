@@ -1,4 +1,4 @@
-import { Exit, Option, Schema } from "effect"
+import { Exit, Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
@@ -7,8 +7,8 @@ import { styles } from "./styles.js"
 
 type UI = SiteView<string>
 const modes = [
+  ["single", "Single .batch"],
   ["guarded", "Guarded .batch epochs"],
-  ["single", "Single .batch (bug)"],
   ["live", "Live .each window"],
   ["loop", "Unguarded .reenter()"],
 ] as const
@@ -29,7 +29,7 @@ function button(h: UI, command: string, label: string, disabled = false, pressed
 
 function roster(h: UI, run: EpochRun) {
   const members = run.snapshot.activities
-  const { token, optional, queue, width, state } = run.reading
+  const { token, queue, width, state } = run.reading
   const live = run.mode === "live"
   const stranded = state === "Drained" && queue.length > 0
   const captured = queue.filter((k) => members.some((m) => m.key === k))
@@ -51,53 +51,47 @@ function roster(h: UI, run: EpochRun) {
     stranded &&
       h.div
         .class("ep-alert")
-        .children("Drained with " + queue.join(" · ") + " stranded in JobQueue.queue."),
+        .children("Drained with ", h.strong(queue.join(" · ")), " stranded in JobQueue.queue."),
     h.div
       .class("ep-line")
       .children(
         h.strong(live ? "Jobs · Live window" : "Jobs · Captured cohort"),
         token && h.span.attr("title", token).children("token [" + token.split(",").slice(-3).join(",")),
       ),
-    h.div.class("ep-cards").children(
-      members.map((m) => {
-        const settled = m.status === "Settled"
-        return h.div
-          .key(m.ref)
-          .class("ep-member")
-          .attrs({ "data-state": m.status, role: "group", "aria-label": "Job " + m.key })
-          .children(
-            h.div
-              .class("ep-head")
+    state === "Drained"
+      ? h.div.class("ep-note").children("No mounted cohort")
+      : h.div.class("ep-cards").children(
+          members.map((m) => {
+            const settled = m.status === "Settled"
+            return h.div
+              .key(m.ref)
+              .class("ep-member")
+              .attrs({ "data-state": m.status, role: "group", "aria-label": "Job " + m.key })
               .children(
-                h.strong(m.key!),
-                h.span(m.status),
-                button(h, "Index:" + m.key, "Index " + m.key, settled),
-              ),
-            h.div
-              .class("ep-meta")
-              .children(
-                h.span
-                  .attr("title", m.ref)
-                  .children("ref [" + [m.revision, m.microstep, m.ordinal].join(",") + "]"),
-                h.span("delivery.epoch " + m.delivery!.epoch),
-                h.span("Exit " + (m.exit ? (Exit.isSuccess(m.exit) ? "Success" : "Failure") : "Pending")),
-              ),
-          )
-      }),
-    ),
-    h.div
-      .class("ep-query")
-      .children(
-        h.span("queue.length > 0 → " + (queue.length > 0)),
-        h.span(
-          "Query.option(Jobs) → " +
-            (Option.isSome(optional)
-              ? "Some(" +
-                Object.keys(optional.value).length +
-                (members.length === 1 ? " member)" : " members)")
-              : "None"),
+                h.div
+                  .class("ep-head")
+                  .children(
+                    h.strong(m.key!),
+                    h.span(m.status),
+                    button(h, "Index:" + m.key, "Index " + m.key, settled),
+                  ),
+                h.div
+                  .class("ep-meta")
+                  .children(
+                    h.span
+                      .attr("title", m.ref)
+                      .children("ref [" + [m.revision, m.microstep, m.ordinal].join(",") + "]"),
+                    h.span("delivery.epoch " + m.delivery!.epoch),
+                    h.span(
+                      "Exit " + (m.exit ? (Exit.isSuccess(m.exit) ? "Success" : "Failure") : "Pending"),
+                    ),
+                  ),
+                run.stale.some((old) => old.ref === m.ref) &&
+                  button(h, "Stale:" + m.key, "Deliver stale " + m.key),
+              )
+          }),
         ),
-      ),
+    token && h.div.class("ep-query").children("queue.length > 0 → " + (queue.length > 0)),
     token &&
       !live &&
       width !== run.epochs.at(-1)?.width &&
@@ -110,7 +104,8 @@ function roster(h: UI, run: EpochRun) {
         ),
     live &&
       token &&
-      h.div.class("ep-note").children("Resize applies at the next reconciliation, in the same commit."),
+      run.last.includes("Resize") &&
+      h.div.class("ep-note").children("The window resized to " + width + " in this commit."),
   )
 }
 
@@ -173,21 +168,27 @@ const Panel = Html.component({
     const stopped = !run.running.length
     return h.div
       .class("ep-lab")
-      .attrs({ role: "group", "aria-label": title, "data-explorable": "membershipEpochs" })
+      .attrs({
+        role: "group",
+        "aria-label": title,
+        "data-mode": run.mode,
+        "data-explorable": "membershipEpochs",
+      })
       .children(
         h.div
           .class("ep-modes")
           .attrs({ role: "group", "aria-label": "Queue policy" })
           .children(modes.map(([key, label]) => button(h, key, label, false, key === run.mode))),
-        h.div.class("ep-controls").children(
-          button(h, "Enqueue", "Enqueue " + run.nextKey),
-          button(h, "Resize", "Resize → " + (width === 2 ? 1 : 2), stopped),
-          button(h, "Crash", "Crash & Recover", stopped),
-          button(h, "Reset", "Reset"),
-          run.mode === "live" &&
-            button(h, "Guard", "Guard Settled · " + (guarded ? "On" : "Off"), stopped, guarded),
-          run.stale.map((m) => button(h, "Stale:" + m.key, "Deliver stale pre-crash " + m.key)),
-        ),
+        h.div
+          .class("ep-controls")
+          .children(
+            button(h, "Enqueue", "Enqueue " + run.nextKey),
+            button(h, "Resize", "Resize → " + (width === 2 ? 1 : 2), stopped),
+            button(h, "Crash", "Crash & Recover", stopped),
+            run.mode === "live" &&
+              button(h, "Guard", "Guard Settled · " + (guarded ? "On" : "Off"), stopped, guarded),
+            button(h, "Reset", "Reset"),
+          ),
         h.div
           .class("ep-status")
           .attrs({ role: "status", "aria-atomic": "true" })
@@ -213,6 +214,6 @@ export const epochLab: Explorable = {
   _tag: "Explorable",
   title,
   outcome:
-    "Finish A, enqueue F and resize to one. Finishing B opens a fresh batch with C. A single batch strands the remaining jobs. A live window can cancel work when it shrinks.",
+    "Finish A and B. A single batch leaves C waiting. Guarded reentry opens a fresh batch with C. A live window can cancel work when it shrinks.",
   render: (h, key) => Panel(h, { key, props: {} }),
 }
