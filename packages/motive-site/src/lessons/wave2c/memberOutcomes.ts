@@ -156,7 +156,7 @@ export class Reviewed extends State.Atomic<Reviewed>()("Reviewed", {
         },
         {
           _tag: "Paragraph",
-          text: 'Expand `Reviewed.results as JSON` after finishing one region, rejecting another and trying Fail + Die on the last. You’ll see `"deployed"` on the success, `"quota"` on the modeled failure and both reasons on the mixed failure. `Schema.Defect()` gives the defect a JSON representation for checkpoints.',
+          text: 'Expand Reviewed.results as JSON after finishing one region, rejecting another and trying Fail + Die on the last. You’ll see `"deployed"` on the success, `"quota"` on the modeled failure and both reasons on the mixed failure. `Schema.Defect()` gives the defect a JSON representation for checkpoints.',
         },
         {
           _tag: "Paragraph",

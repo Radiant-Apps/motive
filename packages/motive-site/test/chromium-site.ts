@@ -8028,7 +8028,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async memberOutcomes({ ui, chrome }) {
     const lab = '[data-explorable="rolloutBarrier"]'
     const path = "/docs/multiplicity/member-outcomes-and-aggregate-barriers"
-    const samples: Array<ReturnType<typeof measure> & { name: string }> = []
+    type Disabled = Pick<CSSStyleDeclaration, "color" | "borderTopColor" | "borderTopStyle">
+    const samples: Array<
+      ReturnType<typeof measure> & {
+        name: string
+        progressGap: number
+        disabled: Disabled[]
+        grayText: string
+      }
+    > = []
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -8037,13 +8045,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       for (const mode of ["dark", "light", "forced"]) {
         const prefix = "rollout-" + width + "x" + height + "-" + mode + "-"
         await ui.viewport(width, height, mode === "forced" ? "light" : mode)
-        if (mode === "forced")
-          await ui.send("Emulation.setEmulatedMedia", {
+        const forceColors = () =>
+          ui.send("Emulation.setEmulatedMedia", {
             features: [
               { name: "forced-colors", value: "active" },
               { name: "prefers-reduced-motion", value: "reduce" },
             ],
           })
+        if (mode === "forced") await forceColors()
         await chrome.navigate(path)
         await ui.wait(get(lab + " button") + " !== null")
         await ui.evaluate("document.fonts.ready.then(()=>true)")
@@ -8053,7 +8062,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
         assert.equal(await ui.evaluate(all("article :is(#beat-1,#beat-2,#beat-3,#barrier)") + ".length"), 4)
         await ui.capture(prefix + "opening", width, height)
+        const grayText = await ui.evaluate(`(() => {
+          const probe = document.createElement("span")
+          probe.style.cssText = "forced-color-adjust:none; color:GrayText"
+          document.body.append(probe)
+          const color = getComputedStyle(probe).color
+          probe.remove()
+          return color
+        })()`)
         const capture = async (state: string, selector = lab) => {
+          // Capturing beyond the viewport can reset Chromium’s system palette while the media query stays active.
+          if (mode === "forced") await forceColors()
           await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
           await ui.frames()
           const stats = await activeAudit(ui, selector === "body" ? "article" : selector, selector === lab)
@@ -8071,9 +8090,30 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             selector === "body"
               ? await ui.evaluate("document.documentElement.scrollHeight")
               : Math.ceil(box.height) + 16
+          const progressGap = await ui.evaluate(`(() => {
+            const progress = document.querySelector(".mo-progress")
+            return progress.querySelector("strong").getBoundingClientRect().top - progress.getBoundingClientRect().top
+          })()`)
+          if (width === 1440) assert(progressGap > 0 && progressGap <= 16, prefix + state)
+          const disabled: Disabled[] = await ui.evaluate(
+            all(".mo-lab button:disabled") +
+              `.map(el => {
+              const { color, borderTopColor, borderTopStyle } = getComputedStyle(el)
+              return { color, borderTopColor, borderTopStyle }
+            })`,
+          )
+          if (state === "empty") assert.equal(disabled.length, 4)
+          if (state === "reviewed") assert.equal(disabled.length, 1)
+          for (const button of disabled) {
+            assert.equal(button.borderTopStyle, "solid")
+            if (mode === "forced") {
+              assert.equal(button.color, grayText)
+              assert.equal(button.borderTopColor, grayText)
+            }
+          }
           const name = prefix + state
           await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
-          samples.push({ name, ...stats })
+          samples.push({ name, ...stats, progressGap, disabled, grayText })
         }
         const act = async (command: string, state?: string) => {
           const revision = get(lab) + ".dataset.revision"
@@ -8111,13 +8151,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.equal(actions[2], actions[3])
           assert(actions[2] > actions[0])
         }
-        if (width === 1440)
+        if (width === 1440) {
+          const codes = 'td:is([data-column="Channel"],[data-column="Diagnostic"]) .ms-inline-code'
           assert.deepEqual(
-            await ui.evaluate(
-              all('td[data-column="Channel"] .ms-inline-code') + ".map(el=>el.getClientRects().length)",
-            ),
-            [1, 1, 1],
+            await ui.evaluate(all(codes) + ".map(el=>el.getClientRects().length)"),
+            Array(12).fill(1),
           )
+        }
         const notice = async (selector: string, label: string) => {
           assert.equal(await read(ui, selector + " strong"), label)
           assert(

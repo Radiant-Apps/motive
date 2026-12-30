@@ -4,8 +4,8 @@ export const styles = `
   .ms-lesson-article { --ms-measure: 65ch; }
   :scope[data-polarity=dark] .ms-lesson-article { --ms-ink-muted: oklch(82% .02 256); }
   @media (width >= 768px) {
-    .ms-lesson-article td[data-column="Channel"] .ms-inline-code { white-space:nowrap; overflow-wrap:normal; }
-    td[data-column="Channel"] wbr { display:none; }
+    .ms-lesson-article td:is([data-column="Channel"],[data-column="Diagnostic"]) .ms-inline-code { white-space:nowrap; overflow-wrap:normal; }
+    td:is([data-column="Channel"],[data-column="Diagnostic"]) wbr { display:none; }
   }
   .ms-lesson-prose, .ms-pagination { max-inline-size: 960px; }
   .ms-lesson-prose .ms-prose :is(figure,.ms-source-fold,.ms-table-scroll) { max-inline-size: 100%; }
@@ -31,7 +31,7 @@ export const styles = `
   }
   .mo-lab :is(button,summary) { scroll-margin-block: calc(var(--ms-header) + 8px); }
   .mo-lab :is(button,summary):focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; z-index: 1; }
-  .mo-lab button:disabled { border-style:dashed; color:var(--ms-ink-muted); box-shadow:none; }
+  .mo-lab button:disabled { border-color:var(--ms-border); color:var(--ms-ink-muted); box-shadow:none; }
   .mo-pick { gap: 0; padding: 2px; background:var(--ms-well); border: 1px solid var(--ms-ink-muted); border-radius:9px; }
   .mo-pick button { box-shadow: none; background:transparent; border-color: transparent; min-block-size:30px; }
   .mo-policy:has(button:disabled) { color:var(--ms-ink-muted); }
@@ -90,6 +90,7 @@ export const styles = `
     .mo-regions, .mo-barrier { display:grid; grid-template-rows:subgrid; grid-row:span 5; }
     .mo-grid:not(:has(.mo-row)) > * { grid-row:span 2; }
     .mo-roster { align-self:center; }
+    .mo-progress { align-self:start; }
     .mo-row, .mo-exit { align-content:center; }
     .mo-commands { gap:12px; }
     .mo-pair button { padding-inline:4px; }
@@ -132,6 +133,9 @@ export const styles = `
   @media (forced-colors:active) {
     .mo-lab { --ms-accent: CanvasText; --ms-ok: CanvasText; --ms-error: CanvasText; --ms-warn: CanvasText; }
     .mo-warning { border-inline-start-color:CanvasText; }
+    .mo-lab button:disabled, .mo-policy .mo-pick:has(button:disabled) {
+      color:GrayText; border-color:GrayText;
+    }
     .mo-pick button:enabled[aria-pressed=true] { forced-color-adjust:none; color:HighlightText; background:Highlight; border-color:Highlight; }
     .mo-lab :is(button,summary):focus-visible { outline-color:CanvasText; }
     .mo-step[data-rule="Regions.Done"] span { text-decoration:underline; }
