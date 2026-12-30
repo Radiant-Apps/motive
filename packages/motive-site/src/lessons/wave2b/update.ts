@@ -1,9 +1,8 @@
-import { boundaryLab, comparison, orderLab } from "../../demos/update/Explorables.js"
+import { comparison, orderLab, probeLab, rollbackLab, timerLab } from "../../demos/update/Explorables.js"
 import * as examples from "../../demos/update/programs.js"
 import { defineLesson } from "../authoring.js"
 
-const deck =
-  "Change fields on an active state without exiting it, losing its other fields, or resetting the timers and activities mounted on it."
+const deck = "Change fields on an active state without leaving it or losing its other data."
 export const update = defineLesson({
   id: "actions/update",
   title: ".update",
@@ -26,6 +25,7 @@ export const update = defineLesson({
     "ExactConstructorInputRequired",
     "InvalidStatePatch",
     "UpdateTargetMustBelongToChart",
+    "ReferenceMustBelongToChart",
     "UpdateTargetMustBeActive",
     "UpdateTargetMustRemainActive",
   ],
@@ -38,7 +38,7 @@ export const update = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Throughout this page, we will use an `Incident` state machine with an `Incident` parent state (holding `owner`, `previousOwner`, `severity`, `revision`, and `lastNote`) and child states `Triaging`, `Mitigating` (which holds a `runbook` and arms a `CheckInTimer`), `Escalated`, and `Resolved`.",
+          text: "The `Incident` state tracks who owns the response. Its child `Mitigating` runs a check-in timer.",
         },
       ],
     },
@@ -48,34 +48,40 @@ export const update = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "A bare targetless handler like `on(Reassign)` matches the event, stops ancestor lookup, and commits `Handled`. It does not copy matching field names from the event onto the state, even when both `Reassign` and `Incident` have an `owner` field. If you want an event to change state data, you say so explicitly with `.update(TargetState, producer)`.",
+          text: "A bare `on(Reassign)` handles the event and stops the search for an ancestor handler. Even though the event and the state both have an `owner` field, the owner stays the same. Use `.update(Incident, producer)` to copy it explicitly.",
         },
         comparison,
         examples.explicit,
         {
           _tag: "Paragraph",
-          text: "Under the hood, `.update(...)` takes the current fields of `TargetState`, merges only the keys your callback returns (`{ ...target, ...patch }`), and constructs a new frozen instance of `TargetState`. Every field you omit stays as it was: `previousOwner`, `severity`, `revision`, and `lastNote` are all preserved.",
+          text: "Motive merges the patch into the current data and constructs a new frozen state instance. Patching `owner` alone preserves every other field, including the revision number.",
         },
         {
           _tag: "Paragraph",
-          text: "Just as important: `.update(...)` does not exit or re-enter `TargetState`. If `Mitigating` has a 15-minute `CheckInTimer` running and you patch `Incident.owner` (or patch `Mitigating.runbook` in place), that timer keeps its original committed deadline and any running activities stay alive. Compare that with `.reenter()`:",
+          text: "A patch alone leaves the state active. Singular timers keep their deadlines and singular activities keep running. An `.each` family follows its mapping. If your patch changes the keys, Motive can cancel removed members and start replacements while the owner stays active. Retained keys keep their original inputs.",
         },
         {
           _tag: "Table",
           headers: ["Need", "Rule form", "What happens to fields and mounted work"],
           rows: [
             [
-              "Mutate one or more fields in place",
-              "`on(Reassign).update(Mitigating, ({ event }) => ({ runbook: event.runbook }))`",
-              "Patches declared fields only. Omitted fields survive. Mounted timers and activities keep running.",
+              "Change the runbook",
+              "`on(UpdateRunbook).update(Mitigating, ({ event }) => ({ runbook: event.runbook }))`",
+              "Only the runbook changes. The check-in keeps its original deadline.",
             ],
             [
-              "Reset the state and its lifetime",
-              "`on(Reassign, Mitigating, ({ event }) => ({ runbook: event.runbook })).reenter()`",
+              "Start a fresh lifetime",
+              "`on(UpdateRunbook, Mitigating, ({ event }) => ({ runbook: event.runbook })).reenter()`",
               "Exits `Mitigating`, cancels its `CheckInTimer`, constructs fresh state data, runs `entry()`, and arms a new timer.",
             ],
           ],
         },
+        {
+          _tag: "Paragraph",
+          text: "The team is using runbook DB-12. Four minutes into a 15-minute check-in, `Urgent` changes severity from 2 to 1. A new timer at severity 1 lasts five minutes. Compare the deadline and the runbook when you patch, restart the timer, or re-enter `Mitigating`.",
+        },
+        timerLab,
+        examples.lifetime,
       ],
     },
     {
@@ -84,35 +90,13 @@ export const update = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Actions on a rule execute strictly in written order. As soon as one `.update(...)` finishes, Motive writes the newly validated state instance into the in-progress step data. Every action that comes after it in the same chain reads that updated value immediately.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "That makes the order of chained `.update(...)` calls matter. Suppose `Reassign` needs to save the outgoing owner into `previousOwner`, bump `revision`, and set the new `owner`.",
+          text: "Actions run in written order. Each patch sees the result of the last one. To remember who handed off an incident, copy `target.owner` into `previousOwner` before assigning the new owner.",
         },
         examples.order,
+        orderLab,
         {
           _tag: "Paragraph",
-          text: 'Starting from `{ owner: "alex", previousOwner: "", revision: 0 }` and sending `Reassign({ owner: "maya" })`:',
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "Order A",
-              detail:
-                'writes `previousOwner: "alex"` and `revision: 1`, then overwrites `owner` with `"maya"`. You end up with `{ owner: "maya", previousOwner: "alex", revision: 1 }`.',
-            },
-            {
-              lead: "Order B",
-              detail:
-                'overwrites `owner` with `"maya"` first. By the time the second `.update(...)` runs, `target.owner` is already `"maya"`, so you end up with `{ owner: "maya", previousOwner: "maya", revision: 1 }` and lose the prior owner.',
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "The same rule holds for every other action chained after `.update(...)` in the same action list:",
+          text: "Other actions in the same chain also see the patched data.",
         },
         {
           _tag: "List",
@@ -138,7 +122,6 @@ export const update = defineLesson({
             },
           ],
         },
-        orderLab,
       ],
     },
     {
@@ -166,7 +149,7 @@ export const update = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "If you need mutable fields that outlive child transitions, store them on the shared ancestor (`Incident`) rather than on a leaf (`Mitigating`).",
+          text: "Store fields that need to survive a child transition on the shared ancestor, `Incident`.",
         },
         { _tag: "Subheading", text: "`state` vs `target` when patching an ancestor" },
         {
@@ -231,7 +214,7 @@ export const update = defineLesson({
             {
               lead: "`entry()` and `exit()`",
               detail:
-                "(updating an ancestor in `exit()` persists after the state departs; updating the departing state itself is only visible to entry producers in the same microstep before its data is dropped)",
+                "can patch the acting state or a guaranteed active ancestor. A patch to a retained ancestor persists. When a departing state patches itself in `exit()`, later exit actions, transition actions and entry producers can read the change in that microstep before the old data is dropped.",
             },
             {
               lead: "`HistoryDefault.make(...)`",
@@ -244,6 +227,7 @@ export const update = defineLesson({
           _tag: "Paragraph",
           text: "You can also pass a `Query.gen(...)` or `Query.fn(...)` directly as the second argument (or return a Query from the callback) whenever the patch depends on multiple active states.",
         },
+        probeLab,
       ],
     },
     {
@@ -268,9 +252,10 @@ export const update = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Every change during a macrostep happens inside an isolated, uncommitted fold workspace copied from the prior snapshot. If a patch fails Schema validation, the entire macrostep aborts:",
+          text: "Motive commits the entire macrostep at once. Try changing severity by −2, then by −1. A failed patch discards the revision change and leaves the timer alone.",
         },
         examples.bump,
+        rollbackLab,
         {
           _tag: "Paragraph",
           text: "Suppose `Incident` is at `{ severity: 2, revision: 0 }` (`seq: 1`) and you send `BumpSeverity({ delta: -2 })`. The event itself is valid, so it enters the step. The first `.update(...)` succeeds inside the fold and computes `revision: 1`. The second `.update(...)` computes `severity: 0`, which violates `Incident`'s `1..4` Schema check.",
@@ -312,8 +297,13 @@ export const update = defineLesson({
             ],
             [
               "`UpdateTargetMustBelongToChart`",
-              "Compile time / assembly: `TargetState` is not mounted in this state machine.",
-              "Patch a state class mounted in the same state machine (or qualify component placements).",
+              "TypeScript reports this when the patch names a state outside the chart.",
+              "Patch a state mounted in the same chart.",
+            ],
+            [
+              "`ReferenceMustBelongToChart`",
+              "Chart assembly rejects a reference to an unmounted state.",
+              "Use the mounted class or qualify the component placement.",
             ],
             [
               "`UpdateTargetMustBeActive`",
@@ -327,7 +317,6 @@ export const update = defineLesson({
             ],
           ],
         },
-        boundaryLab,
       ],
     },
   ],

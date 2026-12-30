@@ -4,15 +4,18 @@ export const recordOwner = `.update(Incident, ({ target }) => ({
   previousOwner: target.owner,
   revision: target.revision + 1,
 }))`
-export const overwrite = ".update(Incident, ({ event }) => ({ owner: event.owner }))"
+export const overwrite = `.update(Incident, ({ event }) => ({
+  owner: event.owner,
+}))`
 export const transition = "on(Escalate, Escalated, ({ event }) => ({ reason: event.reason }))"
-export const ancestor = `${transition}
-  .update(Incident, ({ state, target, event }) => ({
-    owner: event.lead,
-    previousOwner: target.owner,
-    revision: target.revision + 1,
-    lastNote: \`\${state.runbook}: \${event.reason}\`,
-  }))`
+export const ancestor = `on(Escalate, Escalated, ({ event }) => ({
+  reason: event.reason,
+})).update(Incident, ({ state, target, event }) => ({
+  owner: event.lead,
+  previousOwner: target.owner,
+  revision: target.revision + 1,
+  lastNote: \`\${state.runbook}: \${event.reason}\`,
+}))`
 export const exiting = `${transition}
   .update(Mitigating, () => ({ runbook: "closed" }))`
 const guarded = `on(LogNote)
@@ -30,7 +33,10 @@ export const write = `${guarded}
 const events = {
   Reassign: `const Reassign = Schema.TaggedStruct("Reassign", {
   owner: Schema.NonEmptyString,
-  runbook: Schema.NonEmptyString.pipe(Schema.withConstructorDefault(Effect.succeed("DB-07"))),
+})`,
+  Urgent: `const Urgent = Schema.TaggedStruct("Urgent", {})`,
+  UpdateRunbook: `const UpdateRunbook = Schema.TaggedStruct("UpdateRunbook", {
+  runbook: Schema.NonEmptyString,
 })`,
   Escalate: `const Escalate = Schema.TaggedStruct("Escalate", {
   lead: Schema.NonEmptyString, reason: Schema.String,
@@ -65,14 +71,25 @@ function program(
   filename: string,
   event: keyof typeof events,
   child: string,
-  owner = "",
-  parameter = "",
+  {
+    owner = "",
+    parameter = "",
+    excerpt = owner || child,
+    extra,
+    accepts = [event],
+  }: {
+    owner?: string
+    parameter?: string
+    excerpt?: string
+    extra?: keyof typeof events
+    accepts?: (keyof typeof events)[]
+  } = {},
 ): DocBlock {
   const code = `import { ${owner ? "Guard, " : ""}Query, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
 ${events[event]}
-${filename === "update-exit.ts" ? events.Reassign + "\n" : ""}${timer}
+${extra ? events[extra] + "\n" : ""}${timer}
 
 ${parent}${
     owner
@@ -99,72 +116,88 @@ class Escalated extends State.Atomic<Escalated>()("Escalated", { reason: Schema.
 class Resolved extends State.Atomic<Resolved>()("Resolved") {}
 
 ${parameter ? "const " + parameter + "\n" : ""}export const IncidentChart = Statechart.make(Incident, {
-  accepts: [${event}],
+  accepts: [${accepts.join(", ")}],
 })`
-  const revealLine = code.split("\n").findIndex((line) => line.includes("static rules")) + 1
   return {
     _tag: "Code",
     language: "ts",
     filename,
     code,
-    revealLine,
-    expand: filename !== "update-explicit.ts",
+    ...(excerpt && { excerpt }),
+    expand: false,
   }
 }
 
+export const reassign = `on(Reassign)
+${indent(overwrite, 2)}`
 export const explicit = program(
   "update-explicit.ts",
   "Reassign",
   `patch
   // Explicit patch: updates only owner, preserves every other field on Incident
-  ? on(Reassign)${overwrite}
+  ? ${indent(reassign, 4).trimStart()}
   // Bare handler: commits Handled, leaves Incident.owner unchanged
   : on(Reassign),`,
-  "",
-  "patch: boolean = true",
+  { parameter: "patch: boolean = true", excerpt: "" },
 )
+const urgentPatch = `.update(Incident, () => ({
+    severity: 1,
+  }))`
+export const timerRules = {
+  patch: `on(Urgent)\n  ${urgentPatch}`,
+  restart: `on(Urgent)\n  ${urgentPatch}\n  .restart(CheckInTimer)`,
+  reenter: `on(Urgent, Mitigating)\n  ${urgentPatch}\n  .reenter()`,
+}
+export const lifetime = program(
+  "update-timer.ts",
+  "Urgent",
+  `on(UpdateRunbook).update(Mitigating, ({ event }) => ({ runbook: event.runbook })),
+mode === "patch"
+  ? ${indent(timerRules.patch, 4).trimStart()}
+  : mode === "restart"
+    ? ${indent(timerRules.restart, 6).trimStart()}
+    : ${indent(timerRules.reenter, 6).trimStart()},`,
+  {
+    parameter: 'mode: "patch" | "restart" | "reenter" = "patch"',
+    excerpt: "",
+    extra: "UpdateRunbook",
+    accepts: ["Urgent", "UpdateRunbook"],
+  },
+)
+
+const first = `on(Reassign)
+${indent(recordOwner, 2)}
+${indent(overwrite, 2)}`
 export const order = program(
   "update-order.ts",
   "Reassign",
   `snapshotFirst
-  // Order A: record previousOwner first, then overwrite owner
-  ? on(Reassign)
-${indent(recordOwner, 6)}
-      ${overwrite}
-  // Order B: overwrite owner first, then read target.owner
+  ? ${indent(first, 4).trimStart()}
   : on(Reassign)
-      ${overwrite}
+${indent(overwrite, 6)}
 ${indent(recordOwner, 6)},`,
-  "",
-  "snapshotFirst: boolean = true",
+  { parameter: "snapshotFirst: boolean = true", excerpt: first },
 )
-export const escalate = program("update-ancestor.ts", "Escalate", ancestor + ",")
-export const exit = program(
-  "update-exit.ts",
-  "Escalate",
-  `${transition},
-// Rejected (UpdateTargetMustRemainActive): Mitigating exits on Escalate -> Escalated
+export const escalate = program("update-ancestor.ts", "Escalate", ancestor + ",", { excerpt: ancestor })
+const exitRules = `${transition},
+// Rejected: Mitigating exits on Escalate.
 ${commented(exiting + ",")}
-// Rejected (UpdateTargetMustRemainActive): .reenter() exits and rebuilds Mitigating
-${commented(`on(Reassign, Mitigating, ({ event }) => ({ runbook: event.runbook }))
+// Rejected: reentry also ends the current lifetime.
+${commented(`on(UpdateRunbook, Mitigating, ({ event }) => ({ runbook: event.runbook }))
   .update(Mitigating, ({ event }) => ({ runbook: event.runbook }))
-  .reenter(),`)}`,
-)
-export const guard = program(
-  "update-guard.ts",
-  "LogNote",
-  "",
-  `// Valid: Guard.active(Mitigating) proves the strict read, while .update() patches Incident
-${read},
-// Rejected (UpdateTargetMustBeActive): a guard proof does not authorize patching a child
+  .reenter(),`)}`
+export const exit = program("update-exit.ts", "Escalate", exitRules, { extra: "UpdateRunbook" })
+export const guard = program("update-guard.ts", "LogNote", "", {
+  owner: `${read},
+// Rejected: the guard proves a read, not a patch.
 ${commented(write + ",")}`,
-)
-export const bump = program(
-  "update-severity.ts",
-  "BumpSeverity",
-  `// BumpSeverity accepts any integer. Incident.severity requires an integer in 1..4.
-on(BumpSeverity)
-  .update(Incident, ({ target }) => ({ revision: target.revision + 1 }))
-  .update(Incident, ({ target, event }) => ({ severity: target.severity + event.delta }))
-  .restart(CheckInTimer),`,
-)
+})
+const severity = `on(BumpSeverity)
+  .update(Incident, ({ target }) => ({
+    revision: target.revision + 1,
+  }))
+  .update(Incident, ({ target, event }) => ({
+    severity: target.severity + event.delta,
+  }))
+  .restart(CheckInTimer)`
+export const bump = program("update-severity.ts", "BumpSeverity", severity + ",", { excerpt: severity })

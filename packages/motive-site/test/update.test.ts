@@ -1,8 +1,9 @@
 import { expect, it } from "vitest"
-import { abort, assembly, startIncident } from "../src/demos/update/model.js"
+import { abort, assembly, atFourMinutes, startIncident } from "../src/demos/update/model.js"
+import { reassign, timerRules } from "../src/demos/update/programs.js"
 import { update } from "../src/lessons/wave2b/update.js"
 
-it("publishes both labs in reading order and keeps the patch-owner deep link", () => {
+it("publishes standalone labs in reading order and keeps the patch-owner deep link", () => {
   const { lesson } = update
   expect(lesson.pageLayout).toBe("reference")
   expect(lesson.proseSections.map((s) => s.id)).toEqual([
@@ -12,15 +13,37 @@ it("publishes both labs in reading order and keeps the patch-owner deep link", (
     "patch-owner",
     "schema-validation",
   ])
-  expect(lesson.proseSections[2]!.blocks.at(-1)).toMatchObject({
-    _tag: "Explorable",
-    title: "Update Order & Timer Preservation Lab",
-  })
-  expect(lesson.proseSections[4]!.blocks.at(-1)).toMatchObject({
-    _tag: "Explorable",
-    title: "Patch Owner Boundaries & Schema Rollback Lab",
-  })
+  expect(
+    lesson.proseSections.map((section) =>
+      section.blocks.flatMap((block) => (block._tag === "Explorable" ? [block.title] : [])),
+    ),
+  ).toEqual([
+    [],
+    ["Handling Reassign", "Check-in at four minutes"],
+    ["Sequential Visibility"],
+    ["Patch Legality Probes"],
+    ["Schema Validation & Rollback"],
+  ])
+  const excerpts = lesson.proseSections.flatMap((section) =>
+    section.blocks.flatMap((block) => (block._tag === "Code" && block.excerpt ? [block.excerpt] : [])),
+  )
+  expect(excerpts).toHaveLength(5)
+  for (const rule of excerpts) {
+    expect(rule).toMatch(/^on\(/u)
+    expect(rule.split("\n").length).toBeGreaterThanOrEqual(6)
+    expect(rule.split("\n").length).toBeLessThanOrEqual(14)
+    expect(rule).not.toMatch(/arm\(|CheckInTimer\.Done|Statechart\.make/u)
+  }
   expect(JSON.stringify(lesson.proseSections)).not.toContain("\u2014")
+})
+
+it("keeps the interactive rule excerpts in the compiled modules", () => {
+  const programs = update.lesson.proseSections.flatMap((s) =>
+    s.blocks.flatMap((block) => (block._tag === "Code" ? [block.code] : [])),
+  )
+  const normalize = (code: string) => code.replace(/^ +/gmu, "")
+  expect(normalize(programs[0]!)).toContain(normalize(reassign))
+  for (const rule of Object.values(timerRules)) expect(normalize(programs[1]!)).toContain(normalize(rule))
 })
 
 it("requires an explicit patch and preserves every omitted field, the leaf and the timer", () => {
@@ -59,15 +82,25 @@ it("forks the same snapshot and observes the input to each second producer", () 
 })
 
 it("distinguishes a retained timer, a restart with new input and a fresh mount", () => {
-  const atFour = startIncident().advance()
-  expect(atFour.current.timer).toMatchObject({ due: 15, remaining: 11, input: { severity: 2 } })
-  const patch = atFour.send({ _tag: "Reassign", owner: "maya", order: "patch" }).branch.current
-  expect(patch).toMatchObject({ entries: 1, timer: atFour.current.timer })
-  const restart = atFour.send({ _tag: "BumpSeverity", delta: -1 }).branch.current
-  expect(restart).toMatchObject({ entries: 1, timer: { input: { severity: 1 }, due: 9, remaining: 5 } })
-  const fresh = atFour.send({ _tag: "Reenter" }).branch.current
-  expect(fresh).toMatchObject({ entries: 2, timer: { input: { severity: 2 }, due: 19, remaining: 15 } })
-  for (const next of [restart, fresh]) expect(next.timer!.ref).not.toBe(atFour.current.timer!.ref)
+  const patch = atFourMinutes("patch")
+  const restart = atFourMinutes("restart")
+  const fresh = atFourMinutes("reenter")
+  for (const step of [patch, restart, fresh]) {
+    expect(step.before).toMatchObject({
+      runbook: "DB-12",
+      entries: 1,
+      data: { severity: 2 },
+      timer: { due: 15, remaining: 11, input: { severity: 2 } },
+    })
+    expect(step.branch.current.data.severity).toBe(1)
+  }
+  expect(patch.branch.current).toMatchObject({ entries: 1, runbook: "DB-12", timer: patch.before.timer })
+  for (const step of [restart, fresh]) {
+    expect(step.branch.current.timer).toMatchObject({ input: { severity: 1 }, due: 9, remaining: 5 })
+    expect(step.branch.current.timer!.ref).not.toBe(step.before.timer!.ref)
+  }
+  expect(restart.branch.current).toMatchObject({ entries: 1, runbook: "DB-12" })
+  expect(fresh.branch.current).toMatchObject({ entries: 2, runbook: "DB-07" })
 })
 
 it("reads the departing state and retained target and permits a guarded strict read", () => {

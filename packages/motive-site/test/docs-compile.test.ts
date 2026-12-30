@@ -380,6 +380,12 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           const { filename, code } = block
           // The Guards excerpts are checked in their enclosing module above.
           if (!filename && lesson.id === "events-and-transitions/guards") continue
+          if (block.excerpt) {
+            // Only the surrounding indentation changes in the standalone module.
+            const unindent = (source: string) => source.replace(/^ +/gmu, "")
+            if (!unindent(code).includes(unindent(block.excerpt)))
+              throw new Error(`Displayed rule missing from ${filename}`)
+          }
           if (filename === "packing-queries.ts" && lesson.id === "data-and-queries/queries") {
             // Preserve the reading order of the four excerpts from the query module.
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
@@ -443,6 +449,7 @@ if (p.isPresent(snapshot)) {
       "split-order.ts",
       "live-gateway.ts",
       "update-explicit.ts",
+      "update-timer.ts",
       "update-order.ts",
       "update-ancestor.ts",
       "update-exit.ts",

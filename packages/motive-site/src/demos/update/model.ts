@@ -15,7 +15,8 @@ const Reassign = Schema.TaggedStruct("Reassign", {
   owner: Schema.NonEmptyString,
   order: Schema.Literals(["bare", "patch", "A", "B"]),
 })
-const Reenter = Schema.TaggedStruct("Reenter", {})
+const Urgent = Schema.TaggedStruct("Urgent", {})
+const UpdateRunbook = Schema.TaggedStruct("UpdateRunbook", { runbook: Schema.NonEmptyString })
 const Escalate = Schema.TaggedStruct("Escalate", { lead: Schema.NonEmptyString, reason: Schema.String })
 const LogNote = Schema.TaggedStruct("LogNote", { text: Schema.String })
 const BumpSeverity = Schema.TaggedStruct("BumpSeverity", { delta: Schema.Int })
@@ -39,7 +40,7 @@ type Probe = "exit" | "write" | "reentry"
 
 // Each mounted lab owns its observers. Capture the second producer's actual
 // input, including a candidate that will never reach a committed snapshot.
-function incident(probe?: Probe) {
+function incident(probe?: Probe, mode: TimerMode = "patch") {
   let intermediate: Data | undefined
   let candidate: Data | undefined
   const rules = Rules.of<typeof Incident>()
@@ -102,12 +103,21 @@ function incident(probe?: Probe) {
           return { severity }
         })
         .restart(CheckInTimer),
+      on(UpdateRunbook).update(Mitigating, ({ event }) => ({ runbook: event.runbook })),
       probe === "reentry"
         ? // @ts-expect-error UpdateTargetMustRemainActive: reentry replaces the source.
-          on(Reenter, Mitigating)
+          on(Urgent, Mitigating)
             .update(Mitigating, () => ({ runbook: "closed" }))
             .reenter()
-        : on(Reenter, Mitigating).reenter(),
+        : mode === "patch"
+          ? on(Urgent).update(Incident, () => ({ severity: 1 }))
+          : mode === "restart"
+            ? on(Urgent)
+                .update(Incident, () => ({ severity: 1 }))
+                .restart(CheckInTimer)
+            : on(Urgent, Mitigating)
+                .update(Incident, () => ({ severity: 1 }))
+                .reenter(),
       probe === "exit"
         ? on(Escalate, Escalated, ({ event }) => ({ reason: event.reason }))
             // @ts-expect-error UpdateTargetMustRemainActive: Mitigating exits.
@@ -126,7 +136,9 @@ function incident(probe?: Probe) {
   class Triaging extends State.Atomic<Triaging>()("Triaging") {}
   class Escalated extends State.Atomic<Escalated>()("Escalated", { reason: Schema.String }) {}
   class Resolved extends State.Atomic<Resolved>()("Resolved") {}
-  const chart = Statechart.make(Incident, { accepts: [Reassign, Reenter, BumpSeverity, Escalate, LogNote] })
+  const chart = Statechart.make(Incident, {
+    accepts: [Reassign, UpdateRunbook, Urgent, BumpSeverity, Escalate, LogNote],
+  })
   const start = Effect.runSync(
     Simulator.make(chart, {
       timers: { CheckIn: ({ input }) => (input.severity === 1 ? "5 minutes" : "15 minutes") },
@@ -165,6 +177,7 @@ function incident(probe?: Probe) {
         const result = run.send(event)
         const next = Result.isSuccess(result) ? result.success : run
         return {
+          before: this.current,
           branch: branch(next),
           intermediate,
           candidate,
@@ -192,13 +205,15 @@ export interface Branch {
   send: (
     event:
       | typeof Reassign.Type
-      | typeof Reenter.Type
+      | typeof Urgent.Type
+      | typeof UpdateRunbook.Type
       | typeof LogNote.Type
       | typeof Escalate.Type
       | typeof BumpSeverity.Type,
   ) => Step
 }
 export interface Step {
+  before: Snapshot
   branch: Branch
   intermediate: Data | undefined
   candidate: Data | undefined
@@ -206,6 +221,14 @@ export interface Step {
   outcome: string | undefined
 }
 export const startIncident = (): Branch => incident()
+
+export type TimerMode = "patch" | "restart" | "reenter"
+export function atFourMinutes(mode: TimerMode) {
+  return incident(undefined, mode)
+    .send({ _tag: "UpdateRunbook", runbook: "DB-12" })
+    .branch.advance()
+    .send({ _tag: "Urgent" })
+}
 
 export function assembly(probe: Probe) {
   try {

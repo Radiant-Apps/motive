@@ -3,8 +3,16 @@ import type { View } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { abort, assembly, startIncident, type Snapshot, type Step } from "./model.js"
-import { ancestor, exiting, overwrite, read, recordOwner, write } from "./programs.js"
+import {
+  abort,
+  assembly,
+  atFourMinutes,
+  startIncident,
+  type TimerMode,
+  type Snapshot,
+  type Step,
+} from "./model.js"
+import { ancestor, exiting, overwrite, read, reassign, recordOwner, timerRules, write } from "./programs.js"
 import { styles } from "./styles.js"
 
 type UI = SiteView<string>
@@ -15,7 +23,7 @@ function lab<T>(
   outcome: string,
   start: () => T,
   send: (state: T, command: string) => void,
-  view: (h: UI, state: T) => View.Content<string>[],
+  view: (h: UI, state: T) => (View.Content<string> | false)[],
 ): Explorable {
   class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>(id + "Cursor")({}) {
     state = start()
@@ -63,13 +71,14 @@ function input(h: UI, name: string, label: string, text: string) {
   )
 }
 
-function facts(h: UI, rows: [string, string | number][], warning = "") {
+type Fact = [string, string | number, ("lost" | "changed" | undefined)?]
+function facts(h: UI, rows: Fact[]) {
   return h.dl.children(
-    rows.map(([name, value]) =>
+    rows.map(([name, value, status]) =>
       h.div
         .key(name)
-        .class(name === warning ? "up-warn" : "")
-        .children(h.dt(name), h.dd(String(value))),
+        .class(status ? "up-" + status : "")
+        .children(h.dt(name), h.dd(String(value)), status === "lost" && h.small("Lost prior")),
     ),
   )
 }
@@ -95,7 +104,7 @@ export const comparison = lab(
           button(h, "patch", "Explicit patch", s.patch),
         ),
       h.div.attrs({ role: "status" }).children(
-        h.code.class("up-code").children("on(Reassign)" + (s.patch ? overwrite : "")),
+        h.code.class("up-code").children(s.patch ? reassign : "on(Reassign)"),
         facts(h, [
           ["Reassign.owner", '"maya"'],
           ["Outcome", step.outcome!],
@@ -105,6 +114,56 @@ export const comparison = lab(
     ]
   },
 )
+
+export const timerLab = lab(
+  "update-timer",
+  "Check-in at four minutes",
+  "Urgent sets severity to 1. Restarting reads the new severity. Re-entering also restores the default runbook.",
+  () => ({ mode: "patch" as TimerMode, step: atFourMinutes("patch") }),
+  (s, command) => {
+    if (command === "patch-only" || command === "restart" || command === "reenter") {
+      s.mode = command === "patch-only" ? "patch" : command
+      s.step = atFourMinutes(s.mode)
+    }
+  },
+  (h, { mode, step }) => {
+    const after = step.branch.current
+    const timer = after.timer!
+    const retained = timer.ref === step.before.timer!.ref
+    return [
+      h.div
+        .class("up-bar")
+        .children(
+          button(h, "patch-only", ".update()", mode === "patch"),
+          button(h, "restart", ".restart()", mode === "restart"),
+          button(h, "reenter", ".reenter()", mode === "reenter"),
+        ),
+      h.div.attrs({ role: "status" }).children(
+        h.code.class("up-code").children(timerRules[mode]),
+        h.div.class("up-timer").children(
+          h.strong(retained ? "Original timer" : "New timer"),
+          facts(h, [
+            ["Timer input", JSON.stringify(timer.input)],
+            ["Check-in due", time(timer.due) + " · " + timer.remaining + "m left"],
+            ["Mitigating entries", after.entries],
+            ["Runbook", after.runbook!],
+          ]),
+          h.small(
+            retained
+              ? "Severity is now 1. The timer still uses the severity it read at entry."
+              : mode === "restart"
+                ? "The timer reads severity 1 at 04:00. Mitigating keeps its current runbook."
+                : "Mitigating enters again without a runbook producer, so DB-12 resets to the default DB-07.",
+          ),
+        ),
+      ),
+    ]
+  },
+)
+
+function describe({ owner, previousOwner, revision }: Snapshot["data"]) {
+  return `owner: ${quote(owner)}, previousOwner: ${quote(previousOwner)}, revision: ${revision}`
+}
 
 function card(h: UI, order: "A" | "B", start: Snapshot, step?: Step) {
   const snapshot = step?.branch.current ?? start
@@ -117,52 +176,46 @@ function card(h: UI, order: "A" | "B", start: Snapshot, step?: Step) {
     .attr("data-order", order)
     .children(
       h.h4(order + (a ? " · Snapshot, then overwrite" : " · Overwrite, then snapshot")),
+      step &&
+        h.small
+          .class("up-before")
+          .children(`Before · seq ${step.before.seq}\n${describe(step.before.data)}`),
       actions.map((action, i) =>
         h.div
           .class("up-action")
           .children(
             h.span(String(i + 1)),
             h.code(action),
-            i === 0 &&
-              h.small(
-                first
-                  ? `owner: ${quote(first.owner)}, previousOwner: ${quote(first.previousOwner)}, revision: ${first.revision}`
-                  : "Before the second patch",
-              ),
+            i === 0 && h.small(first ? describe(first) : "Before the second patch"),
           ),
       ),
       h.div.class("up-result").children(
         h.strong(step ? "Committed" : "Starting snapshot"),
-        facts(
-          h,
+        facts(h, [
+          ["owner", quote(owner)],
           [
-            ["owner", quote(owner)],
-            ["previousOwner", quote(previousOwner)],
-            ["revision", revision],
-            ["seq", snapshot.seq],
+            "previousOwner",
+            quote(previousOwner),
+            !a && step && step.before.data.owner !== previousOwner ? "lost" : undefined,
           ],
-          !a && step && owner === previousOwner ? "previousOwner" : "",
-        ),
+          ["revision", revision],
+          ["seq", snapshot.seq],
+        ]),
       ),
     )
 }
 
 function orders() {
-  const start = startIncident()
-  const elapsed = start.advance()
   return {
-    start,
-    elapsed,
+    start: startIncident(),
     owner: "maya",
     a: undefined as Step | undefined,
     b: undefined as Step | undefined,
-    mode: "timer-patch",
-    timer: elapsed.send({ _tag: "Reassign", owner: "maya", order: "patch" }).branch.current,
   }
 }
 export const orderLab = lab(
   "update-order",
-  "Update Order & Timer Preservation Lab",
+  "Sequential Visibility",
   'Send Reassign with maya, then priya. Order A keeps previousOwner: "maya" at revision: 2 while Order B overwrites previousOwner with "priya".',
   orders,
   (s, command) => {
@@ -171,20 +224,14 @@ export const orderLab = lab(
       s.a = (s.a?.branch ?? s.start).send({ _tag: "Reassign", owner: s.owner, order: "A" })
       s.b = (s.b?.branch ?? s.start).send({ _tag: "Reassign", owner: s.owner, order: "B" })
     }
-    if (command.startsWith("timer-")) s.mode = command
-    if (command.startsWith("timer-") || (command === "send" && s.owner && s.mode === "timer-patch")) {
-      s.timer = s.elapsed.send(
-        s.mode === "timer-patch"
-          ? { _tag: "Reassign", owner: s.owner, order: "patch" }
-          : s.mode === "timer-restart"
-            ? { _tag: "BumpSeverity", delta: -1 }
-            : { _tag: "Reenter" },
-      ).branch.current
-    }
   },
   (h, s) => {
     const start = s.start.current
-    const timer = s.timer.timer!
+    const trail = s.a && [
+      ...(s.a.before.data.revision > 1 ? ["…"] : []),
+      ...(s.a.before.data.revision ? [`Reassign(${quote(s.a.before.data.owner)})`] : []),
+      `Reassign(${quote(s.a.branch.current.data.owner)})`,
+    ]
     return [
       h.div
         .class("up-bar")
@@ -200,40 +247,11 @@ export const orderLab = lab(
         ),
       h.div
         .class("up-start")
-        .children(
-          "Starting snapshot",
-          h.code(
-            `owner: ${quote(start.data.owner)}, previousOwner: ${quote(start.data.previousOwner)}, revision: ${start.data.revision}, seq: ${start.seq}, CheckInTimer due: +${start.timer!.due}m`,
-          ),
-        ),
+        .children(trail ? h.code(trail.join(" → ")) : "Send Reassign to compare both orders."),
       h.div
         .class("up-pair")
         .attrs({ role: "status", "aria-atomic": "true" })
         .children(card(h, "A", start, s.a), card(h, "B", start, s.b)),
-      h.div.class("up-timer").children(
-        h.h4("Timer lifetime at t = 4m"),
-        h.div
-          .class("up-chips")
-          .children(
-            button(h, "timer-patch", ".update(Incident, ...)", s.mode === "timer-patch", !s.owner),
-            button(
-              h,
-              "timer-restart",
-              ".update(Incident, ...).restart(CheckInTimer)",
-              s.mode === "timer-restart",
-            ),
-            button(h, "timer-reenter", ".reenter()", s.mode === "timer-reenter"),
-          ),
-        h.div.attrs({ role: "status" }).children(
-          facts(h, [
-            ["Incident.owner", quote(s.timer.data.owner)],
-            ["Timer input", JSON.stringify(timer.input)],
-            ["CheckInTimer due", time(timer.due) + " · " + timer.remaining + "m left"],
-            ["Mitigating entries", s.timer.entries],
-          ]),
-          h.small(timer.ref === s.elapsed.current.timer!.ref ? "Original timer" : "New timer"),
-        ),
-      ),
     ]
   },
 )
@@ -241,18 +259,13 @@ export const orderLab = lab(
 const scenarios = [
   ["ancestor", "Ancestor patch"],
   ["exit", "Exiting state"],
-  ["guard", "Guard.active(Child)"],
-  ["parallel", "Parallel sibling exit"],
-] as const
-const tabs = [
-  ["probes", "Patch Legality Probes"],
-  ["schema", "Schema Validation & Rollback"],
+  ["guard", "Guard.active"],
+  ["parallel", "Parallel exit"],
 ] as const
 function boundaries() {
   const start = startIncident()
   return {
     start,
-    tab: "probes",
     scenario: "ancestor",
     direct: false,
     lead: "sam",
@@ -262,9 +275,6 @@ function boundaries() {
     logged: start.send({ _tag: "LogNote", text: "Failover complete" }),
     failure: "",
     parallel: undefined as ReturnType<typeof abort> | undefined,
-    delta: "-2",
-    before: start.current,
-    step: undefined as Step | undefined,
   }
 }
 type Boundaries = ReturnType<typeof boundaries>
@@ -272,9 +282,8 @@ function validDelta(value: string) {
   return value !== "" && Number.isSafeInteger(Number(value))
 }
 function change(s: Boundaries, command: string) {
-  for (const name of ["lead", "reason", "note", "delta"] as const)
+  for (const name of ["lead", "reason", "note"] as const)
     if (command.startsWith(name + ":")) s[name] = command.slice(name.length + 1)
-  if (tabs.some(([id]) => id === command)) s.tab = command
   if (scenarios.some(([id]) => id === command)) s.scenario = command
   if (command === "exit") s.failure = assembly("exit")
   if (command === "write" || command === "read") {
@@ -287,14 +296,16 @@ function change(s: Boundaries, command: string) {
     s.escalation = s.start.send({ _tag: "Escalate", lead: s.lead, reason: s.reason })
   if (command === "log") s.logged = s.start.send({ _tag: "LogNote", text: s.note })
   if (command === "abort") s.parallel = abort()
-  if (command === "clear") {
-    s.before = s.start.current
-    s.step = undefined
-    s.delta = "-2"
-  }
+}
+
+function validation() {
+  return { start: startIncident(), delta: "-2", step: undefined as Step | undefined }
+}
+type Validation = ReturnType<typeof validation>
+function changeSeverity(s: Validation, command: string) {
+  if (command.startsWith("delta:")) s.delta = command.slice(6)
   if (command === "bump" && validDelta(s.delta)) {
     const branch = s.step?.branch ?? s.start
-    s.before = branch.current
     s.step = branch.send({ _tag: "BumpSeverity", delta: Number(s.delta) })
   }
 }
@@ -322,6 +333,7 @@ on(Abort).update(Comms, ({ target }) => ({
   const node = (name: string, status: string) =>
     h.div.attr("data-state", status).children(h.code(name), h.small(status))
   return [
+    h.h3("Patch Legality Probes"),
     h.div.class("up-bar").children(scenarios.map(([id, title]) => button(h, id, title, s.scenario === id))),
     guard &&
       h.div
@@ -412,36 +424,38 @@ on(Abort).update(Comms, ({ target }) => ({
   ]
 }
 
-function rollback(h: UI, s: Boundaries) {
-  const { step, before } = s
+function rollback(h: UI, { start, step, delta }: Validation) {
+  const before = step?.before ?? start.current
   const after = step?.branch.current ?? before
-  function snapshot(title: string, value: Snapshot) {
-    return h.div.class("up-card").children(
-      h.h4(title),
-      facts(h, [
-        ["seq", value.seq],
-        ["owner", quote(value.data.owner)],
-        ["severity", value.data.severity],
-        ["revision", value.data.revision],
-        ["CheckInTimer", time(value.timer!.due)],
-        ["Timer input", JSON.stringify(value.timer!.input)],
-      ]),
-    )
+  function fields(value: Snapshot): Fact[] {
+    return [
+      ["seq", value.seq],
+      ["owner", quote(value.data.owner)],
+      ["severity", value.data.severity],
+      ["revision", value.data.revision],
+      ["CheckInTimer", time(value.timer!.due)],
+      ["Timer input", JSON.stringify(value.timer!.input)],
+    ]
   }
+  const prior = fields(before)
+  const committed = fields(after).map<Fact>(([key, value], i) => [
+    key,
+    value,
+    value !== prior[i]![1] ? "changed" : undefined,
+  ])
   return [
+    h.h3("Schema Validation & Rollback"),
     h.div
       .class("up-bar")
       .children(
-        input(h, "delta", "BumpSeverity.delta", s.delta),
+        input(h, "delta", "BumpSeverity.delta", delta),
         h.div
           .class("up-chips")
           .children(
-            [-2, -1, 1, 3].map((n) =>
-              button(h, "delta:" + n, (n > 0 ? "+" : "") + n, s.delta === String(n)),
-            ),
+            [-2, -1, 1, 3].map((n) => button(h, "delta:" + n, (n > 0 ? "+" : "") + n, delta === String(n))),
           ),
-        button(h, "bump", "Send BumpSeverity", undefined, !validDelta(s.delta)),
-        button(h, "clear", "Reset"),
+        button(h, "bump", "Send BumpSeverity", undefined, !validDelta(delta)),
+        button(h, "reset", "Reset"),
       ),
     h.div.attrs({ role: "status", "aria-atomic": "true" }).children(
       step &&
@@ -460,13 +474,16 @@ function rollback(h: UI, s: Boundaries) {
                 .children(
                   h.strong("Schema check failed → Macrostep aborted"),
                   h.code(step.error),
-                  h.span("Action 1 rolled back · revision: " + step.intermediate?.revision),
+                  h.span("Action 1 rolled back · revision stays " + after.data.revision),
                 )
             : h.strong.class("up-ok").children("Committed"),
         ),
       h.div
         .class("up-pair up-diff")
-        .children(snapshot("Committed before", before), snapshot("Committed after", after)),
+        .children(
+          h.div.class("up-card").children(h.h4("Committed before"), facts(h, prior)),
+          h.div.class("up-card").children(h.h4("Committed after"), facts(h, committed)),
+        ),
       step &&
         h.div
           .class("up-start")
@@ -477,51 +494,20 @@ function rollback(h: UI, s: Boundaries) {
   ]
 }
 
-export const boundaryLab = lab(
-  "update-boundaries",
-  "Patch Owner Boundaries & Schema Rollback Lab",
-  "From severity: 2 and revision: 0, send BumpSeverity({ delta: -2 }). The event decodes, Action 2 fails validation, and the committed snapshot still has revision: 0 at seq: 1.",
+export const probeLab = lab(
+  "update-probes",
+  "Patch Legality Probes",
+  "Compare an ancestor patch, an exiting state, a guarded read and a parallel exit.",
   boundaries,
   change,
-  (h, s) => [
-    h.div.attrs({ role: "tablist", "aria-label": "Patch boundaries" }).children(
-      tabs.map(([id, title]) =>
-        h.button
-          .key(id)
-          .attrs({
-            type: "button",
-            role: "tab",
-            id: h.id("tab", id),
-            "data-command": id,
-            "aria-selected": s.tab === id ? "true" : "false",
-            "aria-controls": h.id("panel"),
-            tabindex: s.tab === id ? "0" : "-1",
-          })
-          .on("click", id)
-          .on(
-            "keydown",
-            ({ key, meta, ctrl, alt, composing }) => {
-              if (meta || ctrl || alt || composing) return undefined
-              const next =
-                key === "Home"
-                  ? "probes"
-                  : key === "End"
-                    ? "schema"
-                    : ["ArrowLeft", "ArrowRight"].includes(key)
-                      ? id === "schema"
-                        ? "probes"
-                        : "schema"
-                      : undefined
-              if (next) document.getElementById(h.id("tab", next))?.focus({ preventScroll: true })
-              return next
-            },
-            { preventDefault: true },
-          )
-          .children(title),
-      ),
-    ),
-    h.div
-      .attrs({ role: "tabpanel", id: h.id("panel"), "aria-labelledby": h.id("tab", s.tab) })
-      .children(s.tab === "probes" ? probes(h, s) : rollback(h, s)),
-  ],
+  probes,
+)
+
+export const rollbackLab = lab(
+  "update-rollback",
+  "Schema Validation & Rollback",
+  "From severity 2, send BumpSeverity with delta −2. Validation fails and the committed revision stays 0.",
+  validation,
+  changeSeverity,
+  rollback,
 )

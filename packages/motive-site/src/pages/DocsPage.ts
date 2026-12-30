@@ -97,7 +97,7 @@ function blockView<Msg>(
         .children(CodeFrame(h, { ...block, key }), block.caption && h.figcaption(inline(block.caption)))
       const lines = block.code.split("\n").length
       if (!block.filename || (block.expand ?? lines <= 20)) return figure
-      return h.details
+      const full = h.details
         .class("ms-source-fold")
         .key(key)
         .children(
@@ -115,6 +115,18 @@ function blockView<Msg>(
           ),
           figure,
         )
+      if (!block.excerpt) return full
+      const excerptKey = key + "-excerpt"
+      return h.div.key(key).children(
+        h.figure.key(excerptKey).children(
+          CodeFrame(h, {
+            key: excerptKey,
+            language: block.language,
+            code: block.excerpt,
+          }),
+        ),
+        full,
+      )
     case "Callout":
       return h.aside
         .class("ms-callout")
