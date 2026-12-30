@@ -8102,7 +8102,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.wait(get(button) + "?.ariaPressed==='true'")
         }
         const check = async (lab: string, state: string, expected: string) => {
-          assert.equal(await read(ui, lab + " .da-outcome strong"), expected)
+          const success = expected === "Accepted" || expected === "Read.Done"
+          assert.equal(await read(ui, lab + " .da-outcome strong"), (success ? "✓ " : "× ") + expected)
           if (lab === claim) {
             assert.deepEqual(
               await ui.evaluate(all(claim + " dd") + ".slice(-3).map(el=>el.textContent)"),
@@ -8112,6 +8113,28 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           return capture(state, lab)
         }
         audits.push(await capture("page"))
+        assert((await ui.rect(chain + " .da-chain")).bottom <= (await ui.rect(chain + " input")).top)
+        assert.equal(
+          await ui.evaluate(
+            all('.da-lab button[aria-pressed="true"]') +
+              ".every(el=>getComputedStyle(el).textDecorationLine===" +
+              JSON.stringify(theme === "forced" ? "underline" : "none") +
+              ")",
+          ),
+          true,
+        )
+        if (width < 500) {
+          for (const [lab, rows] of [
+            [chain, 2],
+            [claim, 3],
+          ] as const) {
+            const presets: number[][] = await ui.evaluate(
+              all(lab + " .da-presets button") + ".map(el=>[el.offsetTop,el.offsetWidth])",
+            )
+            assert.equal(new Set(presets.map(([top]) => top)).size, rows)
+            assert.equal(new Set(presets.map(([, size]) => size)).size, 1)
+          }
+        }
         const wide = "StepDefect · ResourceScopeMustNarrow"
         const invalid = "StepDefect · ChildInputMustBeAttenuated"
         audits.push(await check(chain, "narrow", "Accepted"))
@@ -8127,12 +8150,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         for (const state of ["Dropped", "Malformed"]) {
           await change(chain, state)
           audits.push(await check(chain, state, invalid))
+          assert(await ui.evaluate(get(chain + " fieldset") + ".disabled"))
+          assert.equal(await read(ui, chain + " .da-skipped"), "Skipped because Middle did not boot.")
           assert.equal(
             await ui.evaluate(all(chain + " dd") + ".every(el=>el.textContent==='Skipped')"),
             true,
           )
         }
         await change(chain, "Valid")
+        assert.equal(await ui.evaluate(get(chain + " fieldset") + ".disabled"), false)
         const denied = "Read.Error · Unauthorized"
         audits.push(await check(claim, "handbook", "Read.Done"))
         for (const [command, reset, state] of [

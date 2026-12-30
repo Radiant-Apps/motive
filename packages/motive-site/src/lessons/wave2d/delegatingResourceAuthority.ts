@@ -29,6 +29,13 @@ const DocumentStore = Resource.make("DocumentStore", {
       Classes.isNoHigherThan(child.tier, parent.tier),
   })`
 
+const delegation = `spawn(middle, () => narrower)
+  .attenuate(DocumentStore, {
+    prefix: "acme/",
+    max: 2,
+    tier: "normal",
+  })`
+
 const slot = `spawn(worker, () => "acme/public/handbook.md")
   .bind(worker.Docs, PrimaryStore)
   .attenuate(worker.Docs, ({ state }) => state.scope)`
@@ -91,18 +98,21 @@ export { DocumentStore }`,
         },
         {
           _tag: "Paragraph",
-          text: "Now look at how authority moves down the tree. `Owner` gives `Middle` a scope with `.attenuate(DocumentStore, scopeValue)`. The value returned by the input callback, `narrower`, is the scope `Middle` will propose for `Reader`. Passing it as ordinary input doesn’t give anyone permission.",
+          text: "TypeScript and assembly require a scope for each child Input with an attenuation policy. Here `.attenuate` gives `Middle` its scope. The input callback passes `narrower`, the scope `Middle` will propose for `Reader`. Ordinary input grants no authority.",
         },
         {
           _tag: "Code",
           language: "ts",
           filename: "document-delegation.ts",
-          code: sources.scope02,
-          excerpt: `spawn(middle, () => narrower).attenuate(DocumentStore, { prefix: "acme/", max: 2, tier: "normal" })`,
+          code: sources.scope02.replace(
+            'spawn(middle, () => narrower).attenuate(DocumentStore, { prefix: "acme/", max: 2, tier: "normal" })',
+            delegation.replaceAll("\n", "\n    "),
+          ),
+          excerpt: delegation,
         },
         {
           _tag: "Paragraph",
-          text: "If a child uses a named slot, as in `invoke(Read, ...).using(Docs)`, bind that slot and attenuate it specifically.",
+          text: "Choose a Resource or slot that matches the child’s Input and attenuate it only once. If the child uses `invoke(Read, ...).using(Docs)`, bind and attenuate `worker.Docs`.",
         },
         {
           _tag: "Code",
@@ -150,33 +160,6 @@ export const owner = Statechart.make(Owner, {
           _tag: "Paragraph",
           text: 'For a `.batch` or `.each` family, you can supply a callback that receives `{ state, member }`, or a `Query`. Motive evaluates it once per child birth. You could give each member its own directory with `state.scope.prefix + member.key + "/"`.',
         },
-        {
-          _tag: "Table",
-          headers: ["Diagnostic", "What to check"],
-          rows: [
-            [
-              "`ChildInputMustBeAttenuated`",
-              "TypeScript and assembly both require a scope for each child Input that has an attenuation policy.",
-            ],
-            [
-              "`ResourceNeedsAttenuationPolicy`",
-              "TypeScript requires a policy on the Resource before you can pass a scope.",
-            ],
-            ["`AlreadyAttenuated`", "TypeScript found a second scope for the same target. Apply it once."],
-            [
-              "`AttenuationNeedsMatchingResource`",
-              "TypeScript couldn’t match the target to the child’s requirements. Check the Resource and slot.",
-            ],
-            [
-              "`OnlyChildInputsCanBeAttenuated`",
-              "TypeScript found no matching Input. Check whether the child only publishes an Output.",
-            ],
-            [
-              "`ResourceCannotBeAttenuated`",
-              "Assembly found a target without a policy or matching Input, or a scope that covers an Output.",
-            ],
-          ],
-        },
       ],
     },
     {
@@ -215,11 +198,15 @@ export const owner = Statechart.make(Owner, {
         delegationLab,
         {
           _tag: "Paragraph",
-          text: "Motive checks incoming delegations again at boot. A missing scope or a value that doesn’t match `Limit` fails with `ChildInputMustBeAttenuated` before any state activates. Checkpoint validation also rechecks `narrows` across parent and child bindings. Returning a non-boolean from either predicate causes a `ResourcePolicyMustReturnBoolean` defect.",
+          text: "Motive checks incoming delegations again at boot. A missing scope or a value that doesn’t match `Limit` fails with `ChildInputMustBeAttenuated` before any state activates.",
         },
         {
           _tag: "Paragraph",
-          text: "One caveat worth keeping in mind is that Motive can’t prove your predicates agree. Whenever `narrows` accepts a child scope, every claim that `allows` accepts for that child should also be allowed for its parent.",
+          text: "If `narrows` returns a non-boolean during delegation or `allows` does so during admission, Motive reports `ResourcePolicyMustReturnBoolean`. Checkpoint validation rechecks `narrows` and reports `ResourceScopeMustNarrow` for any result other than `true`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Motive can’t prove your predicates agree. Whenever `narrows` accepts a child scope, every claim that `allows` accepts for that child should also be allowed for its parent.",
         },
       ],
     },
@@ -254,11 +241,11 @@ on(Read.Error).update(Reader, ({ event }) => ({ result: event.error.reason })),`
         { _tag: "Subheading", text: "Handle unauthorized claims on Activity.Error" },
         {
           _tag: "Paragraph",
-          text: "Read `event.error.reason` in `on(Read.Error)`. This is an ordinary Activity failure, so a `.retry(...)` policy can apply. Motive checks `Unauthorized` before `Closed`, `Expired`, `Busy`, and `ExceedsCapacity`. A refused caller can’t tell whether the provider was open.",
+          text: "Read `event.error.reason` in `on(Read.Error)`. This is an ordinary Activity failure, so a `.retry(...)` policy can apply. Motive checks `Unauthorized` before `Closed`, `Expired`, `Busy`, and `ExceedsCapacity`. An unauthorized caller can’t tell whether the provider is open. An authorized claim against a closed provider gets `Closed`.",
         },
         {
           _tag: "Paragraph",
-          text: "Close the provider, then switch from the handbook to payroll. The probe starts a fresh tree for each claim and simulates closure in the provider ledger just before admission, keeping the children alive.",
+          text: "Close the provider, then switch from the handbook to payroll.",
         },
         admissionLab,
       ],
@@ -285,15 +272,15 @@ on(Read.Error).update(Reader, ({ event }) => ({ result: event.error.reason })),`
           rows: [
             [
               "Each parent passes a durable scope on `spawn(...)`.",
-              "Bind `slots: { Docs: PoolHandle.instance(...) }` on the consumer and set `access: [PoolHandle.authorize({ input, output })]` on the provider.",
+              "Use `PoolHandle.instance(...)` in the consumer’s `slots` and `PoolHandle.authorize(...)` in the provider’s `access`.",
             ],
             [
               "`narrows` checks each further delegation. `allows` checks each fresh Input claim.",
-              "The policy sees `provider`, `consumerRoot`, and the exact `claimant`, even for a child. Input adds `key`, `permits`, and, when classified, `serviceClass`.",
+              "The policy checks each fresh request against `provider`, `consumerRoot`, and `claimant`. Input adds `key`, `permits`, and any `serviceClass`.",
             ],
             [
               "A denied Input gets `ResourceUnavailable` with reason `Unauthorized`.",
-              "Each fresh request is authorized live. Denial produces `ResourceUnavailable` for Input or `ResourcePublicationRefused` for Output, both with reason `Unauthorized`.",
+              "A denied Input gets the same failure. A denied Output gets `ResourcePublicationRefused` with reason `Unauthorized`.",
             ],
           ],
         },

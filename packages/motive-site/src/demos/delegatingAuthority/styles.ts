@@ -22,28 +22,35 @@ export const styles = `
   .da-lab > * { --pad:clamp(12px,3cqi,22px); padding-inline:var(--pad); }
   .da-lab h4 { font-size:clamp(18px,3cqi,21px); margin:0; padding-block-start:var(--pad); }
   .da-lab :is(code,input,button), .da-lab[data-explorable="admission"] .da-outcome span {
-    font:500 13px/1.5 var(--ms-mono); font-variant-numeric:lining-nums tabular-nums; white-space:pre-wrap;
+    font:500 13px/1.5 var(--ms-mono); font-variant-ligatures:none; font-variant-numeric:lining-nums tabular-nums; white-space:pre-wrap;
   }
   .da-lab :is(dl,dd) { margin:0; }
   .da-controls, .da-controls label, .da-choice, .da-outcome, .da-scope { display:grid; gap:6px; }
   .da-scope { margin-block-start:12px; }
-  .da-controls { padding-block:16px var(--pad); gap:12px; }
+  .da-lab > .da-choice { padding-block:16px; }
+  .da-controls { margin:0; border:0; padding-block:16px var(--pad); gap:12px; }
+  .da-controls:disabled, .da-controls :disabled { color:var(--ms-ink-muted); cursor:default; }
+  .da-controls :disabled { background:transparent; border-color:var(--ms-border); }
+  .da-skipped { font-weight:600; }
   .da-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   .da-lab[data-explorable="admission"] .da-options { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .da-choice > div { display:flex; flex-wrap:wrap; gap:6px; }
-  .da-controls > .da-choice[aria-label="Prefixes"] > strong,
-  .da-controls > .da-choice[aria-label="Documents"] > strong { display:none; }
+  .da-presets > strong { display:none; }
   .da-lab :is(button,input) {
     padding:8px; min-block-size:40px; color:var(--ms-ink); background:var(--ms-surface-raised);
     border:1px solid currentColor; border-radius:var(--ms-inner); scroll-margin-block:calc(var(--ms-header) + 14px);
   }
   .da-lab input { font-size:16px; inline-size:100%; }
   .da-lab button { flex:1 1 auto; min-inline-size:32px; cursor:pointer; }
-  .da-lab button[aria-pressed="true"] {
-    background:var(--ms-accent-subtle); box-shadow:inset 0 0 0 1px currentColor;
-    text-decoration:underline 2px; text-underline-offset:4px;
+  .da-presets button {
+    flex:0 1 auto; min-block-size:30px; padding:4px 9px; border-radius:99px;
+    font-size:12px; background:transparent; border-color:var(--ms-ink-muted);
   }
-  .da-lab button:hover { border-style:dashed; }
+  .da-lab button[aria-pressed="true"]:enabled {
+    background:var(--ms-accent-subtle); box-shadow:inset 0 0 0 1px currentColor;
+    border-color:currentColor;
+  }
+  .da-lab button:enabled:hover { border-style:dashed; }
   .da-lab :is(input,button):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
   .da-chain, .da-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; }
   .da-chain, .da-checks, .da-facts { padding-block:14px; border-block-start:1px solid var(--ms-border); }
@@ -61,6 +68,10 @@ export const styles = `
   .da-outcome span { color:var(--ms-ink); }
   @container authority (width < 38rem) {
     .da-lab .da-options, .da-lab[data-explorable] .da-options, .da-chain, .da-facts { grid-template-columns:minmax(0,1fr); }
+    .da-presets > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .da-presets button { padding-inline:3px; }
+    .da-lab[data-explorable="admission"] .da-presets > div { grid-template-columns:minmax(0,1fr); }
+    .da-lab[data-explorable="admission"] .da-outcome span { font-size:12px; }
     .da-chain { gap:14px; }
     .da-chain > div { padding-inline-start:20px; gap:2px; }
     .da-chain > div + div::before { content:"↓"; inset-inline-start:0; }
@@ -68,7 +79,11 @@ export const styles = `
     .da-facts > div { grid-template-columns:minmax(0,1fr) auto; }
   }
   @media (forced-colors: active) {
-    .da-lab button[aria-pressed="true"] { outline:2px solid Highlight; outline-offset:-4px; }
+    .da-controls :disabled { border-style:dotted; }
+    .da-lab button[aria-pressed="true"]:enabled {
+      outline:2px solid Highlight; outline-offset:-4px;
+      text-decoration:underline 2px; text-underline-offset:3px;
+    }
     .da-lab :is(button,input):focus-visible { outline:3px solid CanvasText; outline-offset:2px; }
   }
 }
