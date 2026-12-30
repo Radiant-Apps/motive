@@ -2,6 +2,8 @@ import { eventName } from "@radiantops/motive/driver"
 import type { PlaygroundExample, SiteCatalog } from "../contracts.js"
 import { exhibits } from "../scenarios/exhibits.js"
 
+export const migrationExampleId = "migration-commit-01"
+
 const call = `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 

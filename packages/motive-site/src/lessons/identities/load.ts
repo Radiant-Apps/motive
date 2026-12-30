@@ -17,6 +17,5 @@ export const load = {
   components: () => import("./components.js"),
   "run-and-observe": () => import("./run-and-observe.js"),
   observability: () => import("./observability.js"),
-  "versioning-and-migrations": () => import("./versioning-and-migrations.js"),
   understand: () => import("./understand.js"),
 }

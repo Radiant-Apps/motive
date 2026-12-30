@@ -1,20 +1,14 @@
-import {
-  Migration,
-  Simulator,
-  Statechart,
-  type Snapshot,
-  StatechartEngine as Engine,
-} from "@radiantops/motive"
+import { Migration, check, Statechart, type Snapshot, StatechartEngine as Engine } from "@radiantops/motive"
 import type { Engine as Driver } from "@radiantops/motive/driver"
 import { Effect, Layer, Scope } from "effect"
-import { original as OrderV1, variants } from "../../lessons/wave2e/charts/releases.js"
+import { original as OrderV1, variants } from "../versioning/orders.js"
 import { FulfillmentChart, HoldOrderChart, OrderSubmitChart } from "./charts.js"
 import { waitForPark } from "./waitForPark.js"
 
 export function compareVersions(compatible: boolean) {
   const stamp = { release: "v1", build: "order-1" }
-  const v1 = Migration.versioned(Effect.runSync(Simulator.make(OrderV1)).snapshot.program.manifest, stamp)
-  const v2 = Migration.versioned(Effect.runSync(Simulator.make(variants.Field)).snapshot.program.manifest, {
+  const v1 = Migration.versioned(check(OrderV1).manifest, stamp)
+  const v2 = Migration.versioned(check(variants.field).manifest, {
     release: "v2",
     build: "order-2",
     readsMessagesFrom: compatible ? [stamp] : [],

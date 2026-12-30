@@ -102,5 +102,5 @@ it("keeps incident evidence, policy forwarding and revision names consistent wit
   expect(rpc).toContain("policy: OpsRpc.Policy<never>")
   expect(rpc).toContain("OpsRpc.toLayer(policy,")
   const revisions = lesson("versioning-and-migrations/overview")
-  expect(revisions.summary).toContain(revisions.beats[0]!.chart!.name + " chart revisions")
+  expect(revisions.summary).toContain("six Order state machine revisions")
 })

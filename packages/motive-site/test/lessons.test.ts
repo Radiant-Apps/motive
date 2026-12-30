@@ -1570,6 +1570,13 @@ it("opens with live work and only advances the clock for an armed reminder", asy
   expect(disabled()).toEqual([true, true])
 })
 
+it("links the versioning hub directly to the runnable migration example", async () => {
+  const { host } = await render(lesson("versioning-and-migrations/overview"))
+  expect(host.querySelector(".ms-lesson-stage")).toBeNull()
+  expect(host.querySelectorAll('article a[href="/playground?example=migration-commit-01"]')).toHaveLength(1)
+  expect(host.querySelectorAll("article [data-explorable]")).toHaveLength(2)
+})
+
 it("loads only the requested lesson for section, lesson and example links", async () => {
   const browser = createBrowserCatalog()
   expect(browser.catalog.lessons.every((item) => !item.beats[0]?.chart)).toBe(true)

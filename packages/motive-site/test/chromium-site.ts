@@ -1795,7 +1795,6 @@ async function checkWorkbenchLink(ui: UI, path: string) {
       ["resource-boundaries/scoped-acquisition-and-release", "send"],
       ["run-and-observe/persistence-and-recovery", "send"],
       ["observability/explorer", "ticket"],
-      ["versioning-and-migrations/overview", "incident"],
       ["deployment/overview", "desk"],
     ])
     if (lesson === "deployment/overview")
@@ -3730,22 +3729,6 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
       await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-1"')
     }
   }
-
-  // A single step has no progress bar, but its diagram must still let the page scroll.
-  await ui.viewport(390, 844, "light")
-  await chrome.navigate("/docs/versioning-and-migrations/overview")
-  await ui.wait(get(".ms-lesson-drawing [data-camera]") + " != null")
-  await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
-  await ui.settleLesson()
-  const drawing = await ui.rect(".ms-lesson-drawing [data-stage]")
-  const x = drawing.left + drawing.width / 2
-  const y = drawing.top + 24
-  assert(
-    await ui.evaluate(`!!document.elementFromPoint(${x},${y})?.closest(".ms-lesson-drawing [data-stage]")`),
-  )
-  const before = await ui.evaluate("scrollY")
-  await ui.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: -80 })
-  await ui.wait("scrollY < " + before)
 }
 
 async function checkImportFold(ui: UI, chrome: Chrome) {
@@ -6805,6 +6788,115 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
   ui: UI
   reopen: () => Promise<Site>
 }
+async function checkVersioning(ui: UI, chrome: Chrome) {
+  const path = "/docs/versioning-and-migrations/overview"
+  const lab = '[data-explorable="release-activation"]'
+  const wire = '[data-explorable="rolling-release"]'
+  const choose = (panel: string, id: string) => press(ui, panel + ' [data-command="' + id + '"]')
+  const has = (panel: string, text: string) =>
+    ui.wait(get(panel) + "?.innerText.includes(" + JSON.stringify(text) + ")")
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of themes) {
+      await ui.viewport(width, height, theme)
+      await chrome.navigate(path)
+      await has(lab, "CheckpointIncompatible (BeforeCommit)")
+      await has(wire, "60,000 ms")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.wait("document.documentElement.dataset.polarity===" + JSON.stringify(theme))
+      const pictures: string[] = []
+      const audits = []
+      async function check() {
+        await ui.frames()
+        const overflow = await ui.evaluate(
+          all("article, article *") +
+            `.filter(el =>
+          el.clientWidth && el.checkVisibility() && el.scrollWidth > el.clientWidth + 1 &&
+          !el.closest(".ms-sr-only,thead")).map(el=>[el.className,el.textContent.slice(0,40),el.scrollWidth-el.clientWidth])`,
+        )
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+        assert.deepEqual(overflow, [])
+        assert.equal(await ui.evaluate(get(lab + " [role=alert]") + "?.textContent || ''"), "")
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+      }
+      async function capture(state: string, panel?: string) {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const region = panel && (await ui.rect(panel))
+        const y = region ? Math.floor(region.top) - 12 : 0
+        const extent = region
+          ? Math.ceil(region.height) + 24
+          : await ui.evaluate("document.documentElement.scrollHeight")
+        const name = [width + "x" + height, theme, state].join("-")
+        await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+        pictures.push(name + ".png")
+        await check()
+      }
+      await capture("page")
+      await capture("activation", lab)
+      await capture("routing", wire)
+      audits.push(await activeAudit(ui, "article"))
+      for (const key of ["stable", "unmarked", "field", "type", "topology", "control"]) {
+        if (key !== "stable") await choose(lab, key)
+        await ui.wait(get(lab) + ".dataset.revision === " + JSON.stringify(key))
+        if (key !== "control") {
+          await has(lab, "CheckpointIncompatible (Read)")
+          await has(lab, "CheckpointIncompatible (BeforeCommit)")
+          await has(lab, "V1 checkpoint #1")
+          if (key === "type") await has(lab, "Canonical manifest Same")
+          await choose(lab, "migrate")
+          await has(lab, "Migrated #1 → #2")
+          if (key === "topology") await has(lab, "Packed.Sealed")
+          if (key === "type") {
+            await has(lab, "order-2-type")
+            await capture("migration", lab)
+          }
+        } else await has(lab, "Running #1")
+        await has(lab, "Deadline and Ref retained")
+        await choose(lab, "dispatch")
+        await has(lab, key === "control" ? "Shipped #2" : "Shipped #3")
+        await check()
+      }
+      await choose(lab, "reset")
+      await has(lab, "Running #1")
+      await choose(wire, "compatible")
+      await has(wire, "Delivered")
+      await choose(wire, "exclusive")
+      await has(wire, "CheckpointIncompatible")
+      await choose(wire, "listed")
+      await has(wire, "Contract failure")
+      await choose(wire, "forward")
+      await has(wire, "order-1")
+      await choose(wire, "ChildOutcome")
+      await has(wire, "SchemaError")
+      await choose(wire, "unlisted")
+      await has(wire, "BeforeCommit")
+      for (const duty of ["Stop", "Expiry"]) {
+        await choose(wire, duty)
+        await has(wire, "No sender stamp")
+        assert.doesNotMatch(await read(ui, wire + " pre"), /sender/u)
+      }
+      await choose(wire, "advisor")
+      await has(wire, "The change was saved")
+      await choose(wire, "storage-ReplyUnavailable")
+      await has(wire, "The outcome is unknown")
+      await capture("advisor", wire)
+      audits.push(await activeAudit(ui, wire))
+      await ui.evaluate(all("article details") + ".forEach(el=>el.open=true)")
+      await check()
+      audits.push(await activeAudit(ui, "article"))
+      results.push({ width, height, theme, pictures, audits })
+    }
+  }
+  return { path, results }
+}
+
 async function checkIncidents(ui: UI, chrome: Chrome) {
   const samples = []
   const path = "/docs/operations/incidents-and-parking"
@@ -7392,6 +7484,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path }
   },
+  versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)
   },
