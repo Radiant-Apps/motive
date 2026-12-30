@@ -401,8 +401,6 @@ const guides: Readonly<Record<string, string>> = {
   "repeated-placements-and-occurrence-identity-03":
     "Fire Left.Waiting.Pulse now. Check that Right.Waiting.Pulse is still running.",
   "recipes-01": 'Send Select with ["b", "c"] as the keys. Inspect the remaining watchers.',
-  "testing-simulation-and-conformance-01":
-    "Advance 1000 ms to expire the lookup. Restart and resolve Lookup first to compare the two outcomes.",
   "deep-history-02":
     "Send Resume, BeginEditing and RenameDraft. Send Pause and Resume to inspect the restored draft and timer.",
   "keys-and-incarnation-identity-03":

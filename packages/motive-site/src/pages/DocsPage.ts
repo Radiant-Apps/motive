@@ -41,6 +41,7 @@ function blockView<Msg>(
       lessonId === "operations/overview" ||
       lessonId === "state-modeling/chart-and-instance" ||
       lessonId === "lint/overview" ||
+      lessonId === "understand/testing-simulation-and-conformance" ||
       lessonId === "observability/explorer" ||
       lessonId === "recipes/overview" ||
       lessonId === "recipes/build-a-machine" ||

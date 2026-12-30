@@ -29,7 +29,7 @@ it("distinguishes engine cases, terminal sends, deep initials and counted micros
     "SQLite or PostgreSQL checkpoints, outbox, timers, and parking",
   )
   expect(prose("understand/testing-simulation-and-conformance")).toContain(
-    "41 contract cases (26 common, 6 timer-control, 9 child)",
+    "41-case engine conformance suite (26 common, 6 timer-control, 9 child)",
   )
   const outcomes = prose("understand/events-selection-and-refusal")
   expect(outcomes).toContain("Engine send `InstanceEnded`")
@@ -50,7 +50,7 @@ it("restores full durations on forks and preserves the deadline on crash", () =>
   expect(Effect.runSync(fork(later)).snapshot.timers[0]?.deadline).toBe(1350)
   expect(Result.isFailure(later.advanceTo(run.now))).toBe(true)
   expect(prose("understand/testing-simulation-and-conformance")).toMatch(
-    /fromSnapshot.*full durations.*crash\(\).*preserves outstanding deadlines/u,
+    /crash\(\).*preserves every committed deadline.*fromSnapshot.*relative timers restart.*absolute timers resolve/su,
   )
   expect(prose("run-and-observe/virtual-time")).toContain("failed `Result` with `CannotReverseClock`")
 })

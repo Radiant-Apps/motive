@@ -1789,7 +1789,7 @@ it("labels complete checkout runs separately from individual sends and names tim
 it.each(["story", "hub", "reference", "explorer"] as const)(
   "adopts the %s layout with one stage, prose in reading order and intact pagination",
   async (pageLayout) => {
-    const item = lesson("understand/testing-simulation-and-conformance")
+    const item = lesson("run-and-observe/simulation-and-trace")
     const { host, get, panel } = await mount({ ...item, pageLayout })
     expect(get("main").dataset.pageLayout).toBe(pageLayout)
     expect(host.querySelectorAll("article > .ms-lesson-body .ms-lesson-stage")).toHaveLength(1)
@@ -2733,4 +2733,116 @@ it("hydrates one packing simulator and keeps the selected query and anchor acros
   await expect.poll(() => get(".cq-path").textContent).toContain("Snapshot #1")
   expect(output()).toContain("Option.some({})")
   expect(get('.cq [data-command="PackingList"]').getAttribute("aria-pressed")).toBe("true")
+})
+
+it("loads the testing reference with two live labs, the six proof boundaries and valid article links", async () => {
+  const browser = createBrowserCatalog()
+  const slug = "testing-simulation-and-conformance"
+  await browser.loader(SiteRoute.DocsLesson({ params: { section: "understand", slug } }))?.()
+  const item = browser.catalog.getLesson("understand/" + slug)!
+  expect(item).toBe(lesson(item.id))
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { host, get } = await mount(item, browser.catalog)
+  const article = get("article")
+  expect(article.querySelector(".ms-eyebrow, .ms-lesson-stage, .ms-exercises, .ms-applications")).toBeNull()
+  expect(article.textContent).not.toContain("\u2014")
+  expect(
+    article.querySelectorAll("[data-explorable][role=group] [role=status][aria-atomic=true]"),
+  ).toHaveLength(2)
+  expect(get(".ms-source-fold summary code").textContent).toBe("deadline.ts")
+  expect(get(".ms-source-fold").hasAttribute("open")).toBe(false)
+  expect(article.querySelectorAll("#test-layers tbody tr")).toHaveLength(6)
+  expect(get("#test-layers th:last-child").textContent).toBe("What it does not prove")
+  const prose = article.cloneNode(true) as HTMLElement
+  for (const el of prose.querySelectorAll("code,pre")) el.remove()
+  expect(prose.textContent).not.toMatch(/statechart/iu)
+  const links = Array.from(host.querySelectorAll("article a[href]"), (a) => a.getAttribute("href")!)
+  expect(links).toContain("/docs/run-and-observe/simulation-and-trace")
+  expect(links).toContain("/docs/run-and-observe/model-checking")
+  for (const link of links) {
+    expect(Option.getOrThrow(SiteRoute.parse(link))._tag).toBe("DocsLesson")
+    expect(catalog.getLesson(link.slice("/docs/".length))).toBeDefined()
+  }
+})
+
+it("runs either timeout order from one pinned baseline and repeats both controls in one click", async () => {
+  const { get } = await mount(lesson("understand/testing-simulation-and-conformance"))
+  const lab = get('[data-explorable="timeout-race-lab"]')
+  const lane = (side: string) => element(lab, '[data-lane="' + side + '"]')
+  const status = () => element(lab, "[role=status]").textContent
+  const act = async (command: string, proof: string) => {
+    const action = element(lab, '[data-command="' + command + '"]')
+    expect(action.hasAttribute("disabled")).toBe(false)
+    action.click()
+    await expect.poll(status).toContain(proof)
+  }
+  const baseline = element(lab, ".ts-saved").textContent
+  expect(baseline).toContain("Waiting\u00A0#1\u00A0· clock 0\u00A0ms\u00A0· Deadline 1000\u00A0ms")
+  const original = lane("right").textContent
+  await act("left:resolve", "Found\u00A0#2")
+  expect(lane("left").textContent).toContain('Found { name: "Ada" }\u00A0#2')
+  expect(lane("left").textContent).toContain("Deadline canceled")
+  await act("left:advance", "Noop")
+  const quiet = element(lane("left"), "li:last-child")
+  expect(quiet.textContent).toMatch(/#2.*advance\u00A0· Noop.*0 → 1000\u00A0ms/u)
+  expect(lane("right").textContent).toBe(original)
+  await act("right:advance", "Expired\u00A0#2")
+  expect(lane("right").textContent).toContain("Deadline fired")
+  await act("right:resolve", "Stale (NotArmed)")
+  const late = element(lane("right"), "li:last-child")
+  expect(late.textContent).toMatch(/#2.*resolve\u00A0· Stale \(NotArmed\)/u)
+  const complete = element(lab, ".ts-pair").textContent
+  await act("reset", "Both branches")
+  expect(lane("right").textContent).toBe(original)
+  await act("left:advance", "Expired\u00A0#2")
+  await act("right:resolve", "Found\u00A0#2")
+  await act("preset:both", "Stale (NotArmed)")
+  expect(status()).toContain("Noop")
+  expect(element(lab, ".ts-pair").textContent).toBe(complete)
+  expect(element(lab, ".ts-saved").textContent).toBe(baseline)
+})
+
+it("compares preserved and restarted deadlines, stale delivery and the post-crash Begin step", async () => {
+  const { get } = await mount(lesson("understand/testing-simulation-and-conformance"))
+  const lab = get('[data-explorable="fork-vs-crash-lab"]')
+  const left = () => element(lab, '[data-lane="left"]')
+  const right = () => element(lab, '[data-lane="right"]')
+  const act = async (command: string, proof: string) => {
+    element(lab, '[data-command="' + command + '"]').click()
+    await expect.poll(() => element(lab, "[role=status]").textContent).toContain(proof)
+  }
+  expect(Array.from(lab.querySelectorAll("button"), (button) => button.textContent)).toEqual([
+    "Advance both +400\u00A0ms",
+    "Resolve Lookup on both",
+    "Reset to 600\u00A0ms",
+  ])
+  const initial = lab.textContent
+  expect(left().textContent).toContain("1000\u00A0ms (400\u00A0ms left)")
+  expect(left().querySelectorAll("li")).toHaveLength(3)
+  expect(left().textContent).toContain("crash\u00A0· Noop")
+  expect(right().textContent).toContain("1600\u00A0ms (1000\u00A0ms left)")
+  expect(right().textContent).toContain("0 entries (cleared)")
+  expect(right().querySelectorAll("li")).toHaveLength(0)
+  await act("advance:400", "Waiting\u00A0#1 with 600\u00A0ms left")
+  expect(left().textContent).toContain("Expired\u00A0#2")
+  expect(element(left(), ".ts-timer").textContent).toBe("Committed deadline: Fired")
+  expect(right().textContent).toContain("advance\u00A0· Noop")
+  await act("resolve:both", "Stale (NotArmed)")
+  expect(left().textContent).toContain("Expired\u00A0#2")
+  expect(right().textContent).toContain('Found { name: "Ada" }\u00A0#2')
+  expect(element(right(), ".ts-timer").textContent).toBe("Restarted deadline: Canceled")
+  await act("reset", "400\u00A0ms left")
+  expect(lab.textContent).toBe(initial)
+  await act("resolve:both", "Begin\u00A0#2")
+  expect(left().textContent).toContain('Found { name: "Ada" }\u00A0#3')
+  expect(left().textContent).toMatch(/#2Begin\u00A0· Step.*#3resolve\u00A0· Step/u)
+  expect(right().textContent).not.toContain("Begin")
+  expect(right().textContent).toContain('Found { name: "Ada" }\u00A0#2')
+  await act("reset", "400\u00A0ms left")
+  await act("advance:400", "600\u00A0ms left")
+  await act("advance:400", "200\u00A0ms left")
+  await act("advance:400", "At 1800\u00A0ms")
+  expect(element(left(), "li:last-child").textContent).toContain("advance\u00A0· Noop")
+  expect(right().textContent).toContain("Expired\u00A0#2")
+  expect(element(right(), "li:last-child").textContent).toContain("1400 → 1600\u00A0ms")
 })

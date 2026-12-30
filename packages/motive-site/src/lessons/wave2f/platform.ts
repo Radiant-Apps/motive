@@ -4,7 +4,6 @@ import { macrostep } from "./macrostep.js"
 import { publication } from "./macrosteps-and-atomic-publication.js"
 import { topology } from "./state-topology-and-history.js"
 import { completion } from "./completion-and-terminal-lifecycle.js"
-import { testing } from "./testing-simulation-and-conformance.js"
 import { reference } from "./reference.js"
 import { viewsAndRpc } from "./views-and-rpc.js"
 import { effectUi } from "./effect-ui.js"
@@ -14,6 +13,7 @@ export function platformLessons(extras?: {
   readonly honestComparison: PublishedLesson
   readonly events: PublishedLesson
   readonly identity: PublishedLesson
+  readonly testing: PublishedLesson
   readonly laws: PublishedLesson
   readonly scxml: PublishedLesson
   readonly recipes: PublishedLesson
@@ -28,9 +28,7 @@ export function platformLessons(extras?: {
     ...(extras ? [extras.events] : []),
     topology,
     completion,
-    ...(extras ? [extras.identity] : []),
-    testing,
-    ...(extras ? [extras.laws, extras.scxml] : []),
+    ...(extras ? [extras.identity, extras.testing, extras.laws, extras.scxml] : []),
     ...(extras ? [extras.recipes, extras.gallery, extras.routing] : []),
     reference,
     viewsAndRpc,
