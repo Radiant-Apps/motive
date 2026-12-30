@@ -8,30 +8,29 @@ import { cases } from "./cases.js"
 
 const title = "Break the Checkout Contract"
 
-function source(h: UI, code: string, broken: boolean) {
+function source(h: UI, code: string, broken: boolean, key: string) {
   const lines = tokenizeTypeScript(code)
   const assembly = code.includes("Statechart.make")
-  return h.pre.class("co-source").children(
-    h.code.class("ms-source").children(
-      lines.flatMap((line, i) => {
-        const text = line.map((t) => t.text).join("")
-        const read = broken && !assembly && i > 0 && i < lines.length - 1
-        return [
-          i > 0 && "\n",
-          h.span.attr("data-read", read ? "illegal" : undefined).children(
-            line.map((token) => {
-              const content = h.span
-                .attr("data-token", token.kind)
-                .children(token.text.startsWith(".") && h.wbr, breakLongIdentifier(h, token.text))
-              return broken && text.includes("Statechart.make") && token.text === "Order"
-                ? h.u(content)
-                : content
+  return h.pre
+    .key(key)
+    .class("co-source")
+    .attrs({ tabindex: "0", role: "region", "aria-label": "TypeScript source" })
+    .children(
+      h.code.class("ms-source").children(
+        lines.flatMap((line, i) => {
+          const text = line.map((t) => t.text).join("")
+          const read = broken && !assembly && i > 0 && i < lines.length - 1
+          return [
+            i > 0 && "\n",
+            ...line.map((token) => {
+              const content = h.span.attr("data-token", token.kind).children(token.text)
+              const root = broken && text.includes("Statechart.make") && token.text === "Order"
+              return root || (read && token.text.trim()) ? h.u(content) : content
             }),
-          ),
-        ]
-      }),
-    ),
-  )
+          ]
+        }),
+      ),
+    )
 }
 
 const Proof = Html.component({
@@ -60,18 +59,18 @@ const Proof = Html.component({
           .class("co-options")
           .attrs({ role: "group", "aria-label": "Checkout contract" })
           .children(cases.map((c, i) => button(h, "case-" + i, c.label, true, selected === i))),
-        h.div.class("co-panel").children(
-          h.h4(inline(item.title)),
-          h.p(inline(item.intro)),
+        h.div.class("co-panel").children(h.h4(inline(item.title)), h.p(inline(item.intro))),
+        h.div.class("co-source-head").children(
+          h.code("checkout.ts"),
           h.div
-            .class("co-options")
+            .class("co-segments")
             .attrs({ role: "group", "aria-label": "Source" })
             .children(
               button(h, "show-0", "Broken", true, !fix),
               item.fixes.map((f, i) => button(h, "show-" + (i + 1), f.label, true, variant === i + 1)),
             ),
         ),
-        source(h, fix?.code ?? item.broken, !fix),
+        source(h, fix?.code ?? item.broken, !fix, selected + "-" + variant),
         h.div
           .class("co-panel")
           .children(
@@ -90,8 +89,7 @@ const Proof = Html.component({
                   h.p(inline(item.explanation)),
                   h.details
                     .key(String(selected))
-                    .children(h.summary("Compiler output"), h.code(item.error)),
-                  selected === 0 && h.p("Choose the minimal fix that matches what the UI actually wants:"),
+                    .children(h.summary("Full compiler output"), h.code(item.error)),
                 ],
           ),
       )

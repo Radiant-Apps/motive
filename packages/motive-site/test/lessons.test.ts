@@ -565,7 +565,8 @@ it("pauses for payment, keeps both decline reasons, and bypasses the error rule 
   press("SubmitOrder")
   await expect.poll(status).toContain("Authorizing")
   expect(get(".co-armed").textContent).toContain("{ total: 17 }")
-  expect(get('[data-command="SubmitOrder"]').hasAttribute("disabled")).toBe(true)
+  expect(host.querySelector('[data-command="SubmitOrder"]')).toBeNull()
+  expect(get(".co-guard").textContent).toContain("hasPositiveTotal → true, Handled")
   press("double")
   await expect.poll(status).toContain("Error")
   const panes = host.querySelectorAll(".co-cause > div")
@@ -574,7 +575,7 @@ it("pauses for payment, keeps both decline reasons, and bypasses the error rule 
   expect(panes[1]!.querySelectorAll(".co-reason")).toHaveLength(2)
   expect(panes[2]!.querySelectorAll(".co-reason")).toHaveLength(1)
   for (const reply of ["decline", "crash"]) {
-    press("Reset")
+    click(".co-reset button")
     await expect.poll(status).toContain("#1")
     press("SubmitOrder")
     await expect.poll(status).toContain("Authorizing")

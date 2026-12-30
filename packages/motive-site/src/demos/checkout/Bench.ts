@@ -52,6 +52,7 @@ function tree(h: UI, { snapshot, input }: ReturnType<typeof inspect>) {
   }
   return h.div
     .class("co-tree")
+    .attr("data-status", snapshot._tag)
     .attrs({ role: "group", "aria-label": "Snapshot configuration" })
     .children(
       node(""),
@@ -127,39 +128,43 @@ const Bench = Html.component({
           ),
         h.div.class("co-grid").children(
           h.div.class("co-panel").children(
-            draft
-              ? [
-                  h.label.class("co-amount").children(
-                    "Order total ($)",
-                    h.input
-                      .attrs({ type: "number", step: "any", inputmode: "decimal", required: "" })
-                      .value(amount)
-                      .on("input", (e) => "$" + e.value),
-                  ),
-                  h.div
-                    .class("co-picks")
-                    .children(
-                      [0, 42, 500, 501].map((n) =>
-                        button(h, "$" + n, "$" + n, true, valid && Number(amount) === n),
-                      ),
-                    ),
-                  button(h, "restart", "restart: " + restart + "  ·  .reenter()", true, restart),
-                ]
-              : h.code("SubmitOrder({ total: " + Number(amount) + ", restart: " + restart + " })"),
-            button(h, "SubmitOrder", "Submit order", draft && valid),
-            h.div
-              .class("co-guard")
-              .children(
-                h.strong("hasPositiveTotal"),
-                h.code(
-                  send ? "event.total (" + state.sentTotal + ") > 0" : "event.total > 0",
-                  send &&
-                    h.strong
-                      .class(refused ? "co-warn" : "co-ok")
-                      .children(" → " + !refused + ", " + send.outcome),
-                ),
+            draft && [
+              h.label.class("co-amount").children(
+                "Order total ($)",
+                h.input
+                  .attrs({ type: "number", step: "any", inputmode: "decimal", required: "" })
+                  .value(amount)
+                  .on("input", (e) => "$" + e.value),
               ),
-            draft && h.code.class("co-idle").children("AuthorizePayment: idle"),
+              h.div
+                .class("co-picks")
+                .children(
+                  [0, 42, 500, 501].map((n) =>
+                    button(h, "$" + n, "$" + n, true, valid && Number(amount) === n),
+                  ),
+                ),
+              h.span.class("co-hint").children("The gateway declines totals over $500."),
+              h.label
+                .class("co-restart")
+                .children(
+                  h.input
+                    .attrs({ type: "checkbox", "data-command": "restart" })
+                    .checked(restart)
+                    .on("change", "restart"),
+                  h.code("restart: " + restart + " · .reenter()"),
+                ),
+              button(h, "SubmitOrder", "Submit order", valid),
+              h.div
+                .class("co-guard")
+                .children(
+                  h.strong("hasPositiveTotal"),
+                  h.code(
+                    send ? "event.total (" + state.sentTotal + ") > 0" : "event.total > 0",
+                    send && h.strong.class("co-warn").children(" → " + !refused + ", " + send.outcome),
+                  ),
+                ),
+              h.code.class("co-idle").children("AuthorizePayment: idle"),
+            ],
             input && [
               button(h, "authorize", "Run authorize(" + input.total + ")"),
               h.div
@@ -178,7 +183,17 @@ const Bench = Html.component({
                   h.code("Order.total " + (reentered ? "reset to " : "kept at ") + order.total),
                   h.code("Fulfilled.value.receiptId: " + receipt),
                 ),
-            failed && h.code.class("co-warn").children("snapshot._tag: " + JSON.stringify(status)),
+            !draft &&
+              send &&
+              h.div
+                .class("co-guard")
+                .children(
+                  h.code("SubmitOrder({ total: " + state.sentTotal + ", restart: " + restart + " })"),
+                  h.code(
+                    "hasPositiveTotal → ",
+                    h.strong.class("co-ok").children(!refused + ", " + send.outcome),
+                  ),
+                ),
           ),
           tree(h, state),
         ),
@@ -204,6 +219,7 @@ const Bench = Html.component({
               ),
               h.div(h.strong("snapshot.cause"), reasons(h, snapshot.cause)),
             ),
+        status !== "Running" && h.div.class("co-reset").children(button(h, "Reset", "Reset checkout")),
         h.div
           .class("co-log")
           .children(
@@ -238,7 +254,6 @@ const Bench = Html.component({
 export const bench: Explorable = {
   _tag: "Explorable",
   title,
-  outcome:
-    "Order -> Checkout -> Authorizing, with AuthorizePayment armed and waiting on the gateway reply.",
+  outcome: "Order → Checkout → Authorizing, with AuthorizePayment armed and waiting on the gateway reply.",
   render: (h, key) => Bench(h, { key, props: {} }),
 }

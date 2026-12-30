@@ -43,8 +43,7 @@ const { lesson } = defineLesson({
   beats: [],
   exercises: [],
   opening: [
-    "If you already write TypeScript with Effect, the fastest way to see what Motive buys you is to walk one real checkout from draft to receipt or card decline.",
-    "Instead of splitting order status booleans, payment cancellation, and retry checks across a store and a few async functions, put the whole lifecycle in one `Order` state machine. `Draft` validates and records the total, `Checkout` runs the payment Effect while `Authorizing` is active, and `Fulfilled` or `Declined` settles the machine with a typed terminal result.",
+    "In the `Order` state machine, `Draft` checks and records the total. `Checkout` runs the payment Effect while `Authorizing` is active. A receipt takes the order to `Fulfilled`, and a card decline takes it to `Declined`.",
   ],
   proseSections: [
     {
@@ -54,7 +53,7 @@ const { lesson } = defineLesson({
         bench,
         {
           _tag: "Paragraph",
-          text: "Start by picking `$0` and clicking **Submit order**. The event decodes cleanly, the guard refuses it, and `seq` stays at `#1`. Now switch to `$42` and submit again. Notice it stops mid-flight in `Order -> Checkout -> Authorizing`, with `AuthorizePayment` armed and waiting on the gateway reply.",
+          text: "Start by picking `$0` and clicking **Submit order**. The event decodes cleanly, the guard refuses it, and `seq` stays at `#1`. Now switch to `$42` and submit again. Notice it stops mid-flight in `Order → Checkout → Authorizing`, with `AuthorizePayment` armed and waiting on the gateway reply.",
         },
       ],
     },
@@ -96,7 +95,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "When `Draft` transitions to `Checkout`, Motive enters `Checkout` and enters its first child, `Authorizing`, in the same step. That is why submitting `$42` in the bench above pauses with `Order -> Checkout -> Authorizing` active and `AuthorizePayment` already armed.",
+          text: "When `Draft` transitions to `Checkout`, Motive enters `Checkout` and enters its first child, `Authorizing`, in the same step. That is why submitting `$42` in the bench above pauses with `Order → Checkout → Authorizing` active and `AuthorizePayment` already armed.",
         },
         {
           _tag: "Paragraph",
@@ -179,7 +178,7 @@ const { lesson } = defineLesson({
             },
             {
               detail:
-                "Reset, submit `$42`, and click **SDK crash (`Die`)**. Notice `AuthorizePayment.Error` does *not* run. Motive checks the full `Cause` before routing (`!Cause.hasDies(exit.cause)`). Any unexpected defect (`Cause.die`) or mixed `Fail + Die` cause routes to `AuthorizePayment.Defect`, never `AuthorizePayment.Error`. Because `CheckoutChart` declares no `Defect` listener, the machine settles as `Escalated` (and parks for operator recovery on durable engines) instead of misreporting a broken gateway client as a card decline.",
+                "Reset, submit `$42`, and click **SDK crash (`Die`)**. A `Die`, even alongside a `Fail`, routes to `AuthorizePayment.Defect` and bypasses `AuthorizePayment.Error`. No rule handles the defect. The bench uses `Simulator`, which commits `Escalated` at `#3`. `Memory` and `Cluster` intercept the defect before that commit and park the root at `#2` for recovery.",
             },
           ],
         },
@@ -222,12 +221,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Table",
-          headers: [
-            "Input & gateway reply",
-            "`send.SubmitOrder`",
-            "Terminal status",
-            "What the snapshot keeps",
-          ],
+          headers: ["Input & gateway reply", "`send.SubmitOrder`", "Status", "What the snapshot keeps"],
           rows: [
             [
               "`$0`",
@@ -256,8 +250,14 @@ const { lesson } = defineLesson({
             [
               "Positive total + `Cause.die`",
               "`Handled`",
-              "`Escalated` (`seq #3`)",
-              "`AuthorizePayment.Error` is bypassed; `snapshot.cause` keeps the `Die` defect",
+              "`Simulator` commits `Escalated` at `#3`",
+              "`snapshot.cause` keeps the `Die` defect",
+            ],
+            [
+              "Positive total + `Cause.die`",
+              "`Handled`",
+              "`Memory` and `Cluster` park at `#2`",
+              "The last committed snapshot stays in `Authorizing`",
             ],
           ],
         },

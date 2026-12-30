@@ -8083,7 +8083,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           assert.deepEqual(
             await ui.evaluate(
-              `[...document.querySelectorAll(".co,.co-grid,.co-panel,.co-source,.co-log,.ms-table-scroll,.ms-code-scroll")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth-el.clientWidth])`,
+              `[...document.querySelectorAll(".co,.co-grid,.co-panel,.co-source-head,.co-log,.ms-table-scroll,.ms-code-scroll")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth-el.clientWidth])`,
             ),
             [],
             prefix,
@@ -8096,14 +8096,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             prefix,
           )
         }
-        const capture = async (label: string, focus = ".co-bench") => {
-          const selector = label === "proof" ? ".co-proof" : ".co-bench"
+        const capture = async (label: string, focus = ".co-bench", selector = ".co-bench") => {
           await ui.evaluate(get(focus) + '.scrollIntoView({block:"center",behavior:"instant"})')
           await ui.mouse("mouseMoved", { x: 1, y: 1 })
           await ui.frames()
           await check()
           const name = prefix + "-" + label
-          await ui.capture(name + "-viewport", width, height)
+          if (!selector.startsWith("#")) await ui.capture(name + "-viewport", width, height)
           const rect = await ui.rect(selector)
           const y = Math.floor(rect.top + (await ui.evaluate("scrollY"))) - 10
           const extent = Math.ceil(rect.height) + 20
@@ -8111,20 +8110,49 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate(`window.scrollTo({top:${y - 80},behavior:"instant"})`)
           await ui.frames()
           await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
-          const audit = mode === "forced" ? {} : { audit: await activeAudit(ui, selector) }
+          const audit =
+            mode === "forced" || selector.startsWith("#") ? {} : { audit: await activeAudit(ui, selector) }
           samples.push({ name, width, height, mode, extent, ...audit })
         }
-        for (const anchor of ["beat-1", "beat-2", "beat-3", "beat-4", "beat-5", "three-outcomes"])
-          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        const sections = [
+          "checkout-bench",
+          "beat-1",
+          "beat-2",
+          "beat-3",
+          "beat-4",
+          "beat-5",
+          "three-outcomes",
+          "checkout-contract",
+        ]
+        if (width === 1440)
+          assert((await ui.rect(".co-bench")).bottom <= height, prefix + " bench below fold")
+        if (mode === "forced")
+          assert.equal(
+            await ui.evaluate(
+              all(".co-node[data-active=false]") +
+                ".every(el => getComputedStyle(el).borderWidth === '0px' && getComputedStyle(el).outlineStyle === 'none')",
+            ),
+            true,
+          )
         await ui.capture(prefix + "-opening", width, height)
         await capture("draft")
+        if (width === 1440)
+          assert.equal(
+            await ui.evaluate(
+              all("#three-outcomes td:nth-child(2) code") +
+                ".every(el => el.getClientRects().length === 1)",
+            ),
+            true,
+          )
         await click("$0")
         await click("SubmitOrder")
         assert.match(await read(ui, ".co-status"), /#1.*Refused/u)
         assert.match(await read(ui, ".co-guard"), /\(0\) > 0 → false, Refused/u)
+        await capture("refused")
         await click("$42")
         await click("SubmitOrder")
         assert.match(await read(ui, ".co-armed"), /total: 42/u)
+        assert.equal(await ui.evaluate(all(".co-bench [data-command=SubmitOrder]") + ".length"), 0)
         await capture("authorizing", ".co-grid")
         await click("double")
         assert.match(await read(ui, ".co-cause"), /manual review required.*insufficient funds/su)
@@ -8134,13 +8162,32 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await click("crash")
         assert.match(await read(ui, ".co-status"), /Escalated/u)
         await capture("crash", ".co-cause")
-        await click("Reset")
+        for (const [amount, reply, label] of [
+          ["$42", "decline", "decline"],
+          ["$500", "authorize", "retained"],
+          ["$501", "authorize", "over-limit"],
+        ] as const) {
+          await press(ui, ".co-reset button")
+          await click(amount)
+          await click("SubmitOrder")
+          await click(reply)
+          assert.match(await read(ui, ".co-status"), label === "retained" ? /Fulfilled/u : /Declined/u)
+          await capture(label)
+        }
+        await press(ui, ".co-reset button")
         await click("restart")
+        assert.equal(await ui.evaluate(get(".co-restart input") + ".checked"), true)
+        await capture("restart")
         await click("SubmitOrder")
         await click("authorize")
         assert.match(await read(ui, ".co-saved"), /Order exited and re-entered.*receipt-42/su)
         await capture("reentered")
-        await capture("proof", ".co-source")
+        await click("Reset")
+        for (const id of sections) {
+          assert.equal(await ui.evaluate(all("#" + id) + ".length"), 1)
+          await capture(id, "#" + id, "#" + id)
+        }
+        const proof = (name: string) => capture(name, ".co-source", ".co-proof")
         for (const [index, diagnostic] of [
           "StrictReadMustBeProvablyActive",
           "WorkOutcomeNeedsHandler",
@@ -8148,18 +8195,34 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         ].entries()) {
           await click("case-" + index)
           assert.match(await read(ui, ".co-error"), new RegExp(diagnostic))
+          await proof(index === 0 ? "proof" : "proof-" + index)
           if (index === 0) {
+            assert.equal(
+              await ui.evaluate(all(".co-source u") + ".every(el => el.textContent.trim().length > 0)"),
+              true,
+            )
+            if (width < 400) {
+              await ui.evaluate(get(".co-source") + ".scrollLeft = 1000")
+              assert((await ui.evaluate(get(".co-source") + ".scrollLeft")) > 0)
+              await proof("proof-scrolled")
+            }
+            await press(ui, ".co-proof summary")
+            await proof("compiler")
             await click("show-2")
-            assert.match(await read(ui, ".co-source"), /Query.option/u)
+            assert.match(await read(ui, ".co-source"), /import \{ Option \} from "effect".*Query\.option/su)
+            assert.equal(await ui.evaluate(get(".co-source") + ".scrollLeft"), 0)
+            await proof("fix-b")
           } else {
             assert.equal(await read(ui, ".co-source u"), "Order")
+            await press(ui, ".co-proof summary")
+            await proof("compiler-" + index)
           }
           await click("show-1")
           assert.match(await read(ui, ".co-proof [role=status]"), /No errors/u)
-          await check()
+          await proof("fix-" + index)
         }
         await press(ui, ".ms-source-fold summary")
-        await check()
+        await capture("program", ".ms-source-fold", ".ms-source-fold")
       }
     }
     return { path, samples }

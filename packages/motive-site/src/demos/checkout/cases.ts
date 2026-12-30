@@ -10,25 +10,24 @@ const fallback = "on(State.done(Checkout), Fulfilled, ({ event }) => event.value
 
 export const cases = [
   {
-    label: "Illegal sibling read",
-    title: "Reading a sibling state that cannot be active",
-    intro:
-      "Suppose you build a view selection for the checkout spinner while `Authorizing` is active, and you try to read the receipt from `Fulfilled` in the same query:",
+    label: "Reading an inactive state",
+    title: "Reading `Fulfilled` while `Authorizing` is active",
+    intro: "Can a checkout spinner read both the total and the receipt ID?",
     explanation:
-      "`(yield* Order).total` compiles because `Order` is an ancestor of `Authorizing` and is guaranteed active whenever `Authorizing` is active. `(yield* Fulfilled)` is impossible there because `Fulfilled` and `Checkout` are mutually exclusive children of `Order`. TypeScript underlines the `Query.gen(...)` argument inside `.select(...)` and reports:",
+      "TypeScript flags the `Query.gen(...)` argument to `.select(...)` with `TS2345`. The spinner can read `Order.total` because `Order` is an ancestor of `Authorizing`. But `Fulfilled` is a sibling of `Checkout` under `Order`, so it cannot be active while `Checkout.Authorizing` is active.",
     error:
       'error TS2345: Argument of type \'Of<{ total: number; receiptId: string; }, Fact<"Compound", "Order", { readonly restart: withConstructorDefault<Boolean>; readonly total: withConstructorDefault<Finite>; }, {}, Order, "", undefined> | Fact<...>, never, unknown, never>\' is not assignable to parameter of type \'Of<{ total: number; receiptId: string; }, Fact<"Compound", "Order", { readonly restart: withConstructorDefault<Boolean>; readonly total: withConstructorDefault<Finite>; }, {}, Order, "", undefined> | Fact<...>, never, unknown, never> & StrictReadMustBeProvablyActive<...>\'.\n  Property \'[problem]\' is missing in type \'Of<{ total: number; receiptId: string; }, Fact<"Compound", "Order", { readonly restart: withConstructorDefault<Boolean>; readonly total: withConstructorDefault<Finite>; }, {}, Order, "", undefined> | Fact<...>, never, unknown, never>\' but required in type \'StrictReadMustBeProvablyActive<"Fulfilled", "perspective">\'.',
     broken:
       "const pendingSummary = CheckoutChart.at(Authorizing).select(\n  Query.gen(function* () {\n    return {\n      total: (yield* Order).total,\n      receiptId: (yield* Fulfilled).value.receiptId,\n    }\n  }),\n)",
     fixes: [
       {
-        label: "Fix A · Fulfilled",
+        label: "Fix A",
         code: "const receiptBanner = CheckoutChart.at(Fulfilled).select(\n  Query.gen(function* () {\n    return {\n      total: (yield* Order).total,\n      receiptId: (yield* Fulfilled).value.receiptId,\n    }\n  }),\n)",
         text: "**Anchor where the receipt exists**: move `.at(Authorizing)` to `.at(Fulfilled)`. Now both `Order` (ancestor) and `Fulfilled` (anchor) are provably active, so `total` and `receiptId` come back as plain non-optional values with no `?.` checks or runtime guards.",
       },
       {
-        label: "Fix B · Query.option",
-        code: "const orderStatus = CheckoutChart.at(Order).select(\n  Query.gen(function* () {\n    const fulfilled = yield* Query.option(Fulfilled)\n    return {\n      total: (yield* Order).total,\n      receiptId: Option.map(fulfilled, (state) => state.value.receiptId),\n    }\n  }),\n)",
+        label: "Fix B",
+        code: 'import { Option } from "effect"\n\nconst orderStatus = CheckoutChart.at(Order).select(\n  Query.gen(function* () {\n    const fulfilled = yield* Query.option(Fulfilled)\n    return {\n      total: (yield* Order).total,\n      receiptId: Option.map(fulfilled, (state) => state.value.receiptId),\n    }\n  }),\n)',
         text: "**Read across the whole order with explicit absence**: anchor at `Order` and switch `yield* Fulfilled` to `yield* Query.option(Fulfilled)` so the return type honestly exposes `Option.Option<string>`.",
       },
     ],
@@ -38,7 +37,7 @@ export const cases = [
     title: "Dropping the modeled failure handler",
     intro: "Remove `on(AuthorizePayment.Error, Declined, ({ event }) => event.error)` from `Authorizing`:",
     explanation:
-      "TypeScript underlines `Order` at `Statechart.make(Order, ...)` and refuses to assemble the machine:",
+      "TypeScript flags `Order` in `Statechart.make(Order, ...)` because `AuthorizePayment.Error` has no handler.",
     error:
       "error TS2345: Argument of type 'typeof Order' is not assignable to parameter of type 'typeof Order & NoInfer<Problem<\"WorkOutcomeNeedsHandler\", \"AuthorizePayment.Error\">>'.\n  Property '[problem]' is missing in type 'typeof Order' but required in type 'Problem<\"WorkOutcomeNeedsHandler\", \"AuthorizePayment.Error\">'.",
     broken:
@@ -62,7 +61,7 @@ export const cases = [
     intro:
       "Remove the unguarded fallback `on(State.done(Checkout), Fulfilled, ({ event }) => event.value)` on `Order`, leaving only the `.when(({ state }) => state.restart).reenter()` rule:",
     explanation:
-      "Because a guarded rule can return `false` at runtime, it never satisfies required completion coverage. TypeScript underlines `Order` at `Statechart.make(Order, ...)` and reports:",
+      "TypeScript flags `Order` in `Statechart.make(Order, ...)` because the guard can return `false`, leaving `State.done(Checkout)` unhandled.",
     error:
       "error TS2345: Argument of type 'typeof Order' is not assignable to parameter of type 'typeof Order & NoInfer<Problem<\"StateCompletionNeedsHandler\", \"Order/Checkout.Done\">>'.\n  Property '[problem]' is missing in type 'typeof Order' but required in type 'Problem<\"StateCompletionNeedsHandler\", \"Order/Checkout.Done\">'.",
     broken:

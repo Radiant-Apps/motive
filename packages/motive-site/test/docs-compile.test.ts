@@ -237,8 +237,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     const expected = cases.map(({ broken, error, fixes }, index) => {
       const file = "broken-" + index + ".ts"
       function prepare(code: string) {
-        if (index === 0)
-          return program.replace("Effect, Layer, Schema", "Effect, Layer, Option, Schema") + "\n" + code
+        if (index === 0) return program + "\n" + code
         const [state, assembly] = code.split("\n\n")
         expect(program).toContain(assembly)
         const original = fixes[0]!.code.split("\n\n")[0]!
