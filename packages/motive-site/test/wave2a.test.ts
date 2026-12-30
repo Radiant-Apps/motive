@@ -18,6 +18,7 @@ import { expect, it, onTestFinished } from "vitest"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
+import { sources } from "../src/lessons/wave2a/sources.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
 import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
@@ -69,10 +70,10 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 21 reserved IDs in reading order", () => {
+it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(21)
+  expect(actual).toHaveLength(19)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
@@ -126,6 +127,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     expect(solutions.length === 0).toBe(
       id === "state-modeling/chart-and-instance" ||
         id === "state-modeling/atomic-states" ||
+        id === "data-and-queries/queries" ||
         id === "data-and-queries/query-gen" ||
         id === "data-and-queries/query-fn" ||
         id === "data-and-queries/composing-queries",
@@ -248,16 +250,6 @@ it("drops the exited facet in both default and input-seeded orders", () => {
   expect(valueOf(done, "Collecting.items")).toBe("None")
   expect(valueOf(done, "PackingList.orderId")).toBe("order-456")
   expect(valueOf(run.dispatch("order-123"), "Collecting.items")).toBe('["label","seal"]')
-})
-
-it("reads a count and compares all three perspectives before the sibling takes over", () => {
-  const run = runtime("queries-02")
-  const initial = run.snapshot()
-  expect(valueOf(initial, "Item count")).toBe("Some(2)")
-  expect(valueOf(initial, "PackingList")).toBe("Some(order-123 · Collecting)")
-  expect(valueOf(initial, "Collecting · summary")).toBe("Some(order-123 · 2 items)")
-  expect(valueOf(initial, "Ready")).toBe("None")
-  expect(valueOf(run.dispatch("FinishPacking"), "Item count")).toBe("None")
 })
 
 it("separates atomic labels from results on both running roots", () => {
@@ -493,7 +485,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 21 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 19 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
@@ -540,7 +532,10 @@ it.each([
       for (const section of lesson.proseSections)
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename: name, code } = block
+          const { filename: name } = block
+          // Lint the source module in house order. docs-compile also compiles the excerpts in reading order.
+          if (name === "queries-hub.ts" && files.has(name)) continue
+          const code = name === "queries-hub.ts" ? sources.queriesHub : block.code
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
             throw new Error("Invalid or duplicate prose filename " + name)
           files.add(name)
@@ -587,7 +582,7 @@ it.each([
         }
     }
     expect(files.size).toBe(20)
-    expect(witnesses).toHaveLength(8)
+    expect(witnesses).toHaveLength(7)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)
     const { status, diagnostics } = compile()

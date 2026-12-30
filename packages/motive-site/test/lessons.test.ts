@@ -2008,7 +2008,7 @@ it.each(["cold", "visited"])(
   "hydrates and switches a cross-lesson variant with a %s catalog",
   async (visit) => {
     const browser = createBrowserCatalog()
-    const foreign = catalog.getPlaygroundExample("queries-02")!
+    const foreign = catalog.getPlaygroundExample("data-and-facets-03")!
     if (visit === "visited")
       await browser.loader(SiteRoute.Playground({ search: { example: foreign.id } }))?.()
     await browser.loader(Option.getOrThrow(SiteRoute.parse("/docs/" + checkout.id)))?.()
@@ -2021,7 +2021,7 @@ it.each(["cold", "visited"])(
     const missing = { ...base, playgroundExampleId: foreign.id }
     for (const view of [catalog, browser.catalog]) {
       expect(() => lessonSource({ lesson: checkout, catalog: view }, original, missing)).toThrow(
-        /complete sourceCode for queries-02/u,
+        /complete sourceCode for data-and-facets-03/u,
       )
     }
     expect(() =>

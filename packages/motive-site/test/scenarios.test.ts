@@ -91,6 +91,7 @@ it("publishes verified lesson companions and the complete deployment reference",
       const unheaded =
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
+        (doc.id === "data-and-queries/queries" && section.id === "query-perspective-selection") ||
         (doc.id === "supervision/required-and-optional-defect-dispositions" &&
           section.id === "supervise-a-release")
       expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)

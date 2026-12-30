@@ -5974,7 +5974,6 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       [],
     )
     for (const path of [
-      "/docs/data-and-queries/queries",
       "/docs/understand/macrostep",
       "/docs/supervision/causes-and-defect-channels",
       "/docs/time/timers-and-arm",
@@ -7752,6 +7751,146 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { exceptions: chrome.exceptions }
+  },
+  async queries({ ui, chrome }) {
+    const path = "/docs/data-and-queries/queries"
+    const measurements: Array<{ name: string; state: string; text: number; controls: number }> = []
+    const list = '[data-explorable="packing-list-queries"]'
+    const station = '[data-explorable="station-queries"]'
+    const command = (lab: string, name: string) => press(ui, lab + " [data-command=" + name + "]")
+    const anchor = (name: string) => press(ui, list + " [data-anchor=" + name + "]")
+    const result = (name: string) => read(ui, list + " [data-read=" + name + "]")
+    const answer = () => read(ui, ".qh-panel .qh-answer")
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 700],
+    ] as const) {
+      for (const mode of width === 320 ? ["forced"] : ["dark", "light"]) {
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        const name = "queries-" + width + "x" + height + "-" + mode
+        const geometry = async () => {
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".qh-lab,.qh-lab button,.qh-lab dd,.ms-code-scroll") +
+                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
+            ),
+            [],
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".qh-lab button,.ms-prose :is(p,li) a") +
+                ".filter(el=>el.offsetWidth<24 || el.offsetHeight<24).map(el=>el.textContent)",
+            ),
+            [],
+            name,
+          )
+        }
+        const capture = async (state: string, selector: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.evaluate(
+            'scrollBy({top:-document.querySelector(".ms-header").offsetHeight/2,behavior:"instant"})',
+          )
+          await ui.frames()
+          await geometry()
+          if (mode !== "forced") {
+            const stats = await ui.evaluate(
+              `(${measure.toString()})(${contrastRatio.toString()}, "article")`,
+            )
+            assert(stats.textContrast >= 4.5, JSON.stringify(stats.faint))
+            assert(stats.controlContrast >= 3, JSON.stringify(stats.faintControls))
+            measurements.push({ name, state, text: stats.textContrast, controls: stats.controlContrast })
+            await ui.capture(name + "-" + state, width, height)
+          }
+        }
+        assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 2)
+        assert.equal(await ui.evaluate(all(".ms-lesson-progress,.ms-eyebrow") + ".length"), 0)
+        assert.equal(await result("count"), "Some(2)")
+        assert.equal(await result("firstItem"), 'Some(Some("label"))')
+        if (mode !== "forced") {
+          await ui.capture(name + "-opening", width, height)
+          const full = await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(name + "-full", width, full, screenshots, {
+            x: 0,
+            y: 0,
+            width,
+            height: full,
+            scale: 1,
+          })
+        }
+        await press(ui, ".ms-source-fold summary")
+        await geometry()
+        await press(ui, ".ms-source-fold summary")
+        await capture("default", list)
+        await command(list, "ClearItems")
+        assert.equal(await result("count"), "Some(0)")
+        assert.equal(await result("firstItem"), "Some(None)")
+        assert.equal(await result("orderStatus"), 'Some({ orderId: "order-123", activeItems: Some(0) })')
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 0 items")')
+        await anchor("when")
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), "None")
+        await capture("empty", list)
+        await command(list, "AddItem")
+        assert.equal(await result("firstItem"), 'Some(Some("tape"))')
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 1 items")')
+        await command(list, "FinishPacking")
+        assert.equal(await result("count"), "None")
+        assert.equal(await result("firstItem"), "None")
+        assert.equal(await result("orderStatus"), 'Some({ orderId: "order-123", activeItems: None })')
+        assert.match(await result("root"), /substate: Ready/u)
+        for (const id of ["PackingList", "Ready"]) {
+          await anchor(id)
+          assert.equal(
+            await read(ui, '.qh-proof[data-valid="false"] code:last-of-type'),
+            'StrictReadMustBeProvablyActive<"Collecting", "perspective">',
+          )
+        }
+        await capture("rejected", list)
+        assert.equal(await ui.evaluate(all('.qh-discoveries [data-seen="true"]') + ".length"), 4)
+        await command(list, "ReopenPacking")
+        assert.equal(await result("count"), "Some(2)")
+        await command(list, "Reset")
+        assert.equal(await ui.evaluate(all('.qh-discoveries [data-seen="true"]') + ".length"), 1)
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 2 items")')
+        await command(station, "FinishPacking")
+        assert.equal(await answer(), "None")
+        await command(station, "PrintLabel")
+        await press(ui, station + " [data-tab=compound]")
+        assert.match(await answer(), /substate: Ready/u)
+        await ui.key("ArrowRight")
+        assert.equal(await answer(), "Some(Ready)")
+        await ui.key("ArrowRight")
+        assert.equal(await ui.evaluate("document.activeElement.dataset.tab"), "parallel")
+        assert.equal(await read(ui, ".qh-panel dd"), "StationChart.at(PackingStation).select()")
+        assert.match(await answer(), /substates: \{ Picking: Picking.*Labeling: Labeling/u)
+        assert.doesNotMatch(await answer(), /Ready|Printed/u)
+        await capture("parallel", station)
+        await ui.key("End")
+        assert.match(await answer(), /^Some\(\{ Picking:/u)
+        await command(station, "ReopenPacking")
+        await command(station, "VoidLabel")
+        await press(ui, station + " [data-tab=atomic]")
+        assert.match(await answer(), /^Some\(Collecting/u)
+        await geometry()
+      }
+    }
+    return { path, measurements }
   },
   async routing({ ui, chrome }) {
     const path = "/docs/recipes/nested-routing"

@@ -299,6 +299,11 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
+          if (filename === "queries-hub.ts" && lesson.id === "data-and-queries/queries") {
+            // Readers build one file across six consecutive snippets.
+            files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
+            continue
+          }
           // Check the wiring excerpts in context, including the host's Layer requirements.
           if (
             !filename &&
@@ -330,6 +335,26 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     }
     expect(files.get("signal-timer.ts")).toContain(
       'SignalChart.toLayer({\n  timers: { ClearanceExpiry: () => "30 seconds" },\n})',
+    )
+    // Check inline calls in the same scope, including the type before yielding the Effect.
+    const hub = files.get("queries-hub.ts")!
+    write(
+      "queries-hub.ts",
+      hub +
+        `
+
+import type { StatechartEngine } from "@radiantops/motive"
+declare const client: Statechart.Client<typeof PackingListChart>
+export const current: Effect.Effect<Option.Option<number>, StatechartEngine.SnapshotError> = client.read(count)
+export const optionalChild = Query.option(Query.substate(PackingList))
+const p = PackingListChart.at(Collecting)
+const { snapshot } = Effect.runSync(Simulator.make(PackingListChart, {
+  input: { orderId: "order-123", initialItems: [] },
+}))
+if (p.isPresent(snapshot)) {
+  const direct: number = count(snapshot)
+}
+`,
     )
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
@@ -524,6 +549,13 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     const select = witness.indexOf("Query.gen(", witness.indexOf("export const illegal"))
     const line = witness.slice(0, select).split("\n").length
     write("proof-error.ts", witness)
+    const hub = files.get("queries-hub.ts")!
+    const rejected = hub.replace(/^\/\/ export const (fromReady|fromRoot) = /gmu, "export const $1 = ")
+    const rejectedLines = rejected
+      .split("\n")
+      .flatMap((text, i) => (/^export const (fromReady|fromRoot) = /u.test(text) ? [i + 1] : []))
+    expect(rejectedLines).toHaveLength(2)
+    write("queries-hub.ts", rejected)
     const invalidAuth = validAuth.replace("{ authorize: requireMember }", "{}")
     write("deploy-auth-check.ts", invalidAuth)
     const composed = files.get("composed-query.ts")!
@@ -638,7 +670,7 @@ Statechart.make(Interlocking)`,
       const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(7 + atomicFailures.length)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(9 + atomicFailures.length)
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(
@@ -653,6 +685,13 @@ Statechart.make(Interlocking)`,
       6,
       /error TS2339: Property 'escalate' does not exist/u,
     )
+    for (const rejectedLine of rejectedLines)
+      expectFailure(
+        invalid.diagnostics,
+        "queries-hub.ts",
+        rejectedLine,
+        /StrictReadMustBeProvablyActive<"Collecting", "perspective">/u,
+      )
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

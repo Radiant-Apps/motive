@@ -26,7 +26,7 @@ export const inventory = [
     ],
   ],
   ["I006", "data-and-queries/data-and-facets", "Data & Facets", 3, [["FinishPacking"], ["order-456"]]],
-  ["I007", "data-and-queries/queries", "Queries", 2, [["FinishPacking"], ["FinishPacking"]]],
+  ["I007", "data-and-queries/queries", "Queries", 0, []],
   ["I008", "data-and-queries/query-gen", "Query.gen", 0, []],
   ["I010", "data-and-queries/query-fn", "Query.fn", 0, []],
   ["I011", "data-and-queries/composing-queries", "Composing Queries", 0, []],
