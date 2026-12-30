@@ -2095,8 +2095,19 @@ it("opens the standalone Recipes program directly and links each job to a publis
   expect(article.textContent).not.toContain("—")
   expect(article.querySelectorAll("[data-explorable]")).toHaveLength(1)
   expect(article.querySelectorAll("#jobs tbody tr")).toHaveLength(7)
-  expect(article.querySelectorAll("#jobs tbody td:first-child a")).toHaveLength(7)
-  expect(article.querySelectorAll("#jobs tbody td:last-child a")).toHaveLength(20)
+  expect(article.querySelectorAll("#jobs tbody td:first-child strong")).toHaveLength(7)
+  expect(article.querySelector("#jobs tbody td:first-child a")).toBeNull()
+  expect(article.querySelectorAll("#jobs tbody td:last-child a")).toHaveLength(22)
+  for (const cell of article.querySelectorAll("#jobs tbody td:last-child")) {
+    const links = Array.from(cell.querySelectorAll("a"), (link) => link.getAttribute("href"))
+    expect(new Set(links).size).toBe(links.length)
+    expect(cell.textContent).not.toContain(",")
+  }
+  const starters = article.querySelectorAll('#jobs a[href^="https://github.com/"]')
+  expect(Array.from(starters, (link) => link.textContent)).toEqual([
+    "Starter source (GitHub)",
+    "Starter source (GitHub)",
+  ])
   const source = element(article, "#dynamic-watchers [data-explorable] + figure")
   expect(source.textContent).toContain("recipe-dynamic-watchers.ts")
   expect(Array.from(source.querySelectorAll(".ms-source"), (line) => line.textContent).join("\n")).toBe(
@@ -2133,9 +2144,12 @@ it("keeps the live b incarnation and rejects old a without advancing the watcher
     Array.from(panel.querySelectorAll("[data-key]"), (slot) => slot.getAttribute("data-state"))
   const trace = () => Array.from(panel.querySelectorAll(".rw-trace > div"), (row) => row.textContent)
   const command = (id: string) => click('#dynamic-watchers [data-command="' + id + '"]')
+  const primary = () => panel.querySelector('[data-variant="primary"]')?.getAttribute("data-command")
   const initial = Effect.runSync(Simulator.make(InboxChart))
   const [a, b] = initial.snapshot.activities
-  expect(readings()).toEqual(["a, b", "retained", "Init"])
+  expect(readings()).toEqual(["a, b", "active (#2)", "Init"])
+  expect(primary()).toBe("change")
+  expect(get('[data-key="b"] > span').textContent).toBe("Running")
   expect(refs()).toEqual([a!.ref, b!.ref, undefined])
   expect(states()).toEqual(["Running", "Running", "Not mounted"])
   expect(get('[data-command="late"]').hasAttribute("disabled")).toBe(true)
@@ -2145,11 +2159,15 @@ it("keeps the live b incarnation and rejects old a without advancing the watcher
   const c = changed.snapshot.activities.find((member) => member.key === "c")!
   expect(refs()).toEqual([undefined, b!.ref, c.ref])
   expect(states()).toEqual(["Cancelled", "Retained", "Started"])
+  expect(primary()).toBe("late")
+  expect(get('[data-key="b"] > span').textContent).toBe("Retained · original ref")
   expect(panel.textContent).not.toContain("Verified")
-  const roster = get(".rw-roster").innerHTML
   command("late")
   await expect.poll(readings).toEqual(["b, c", "retained", "Stale"])
-  expect(get(".rw-roster").innerHTML).toBe(roster)
+  expect(refs()).toEqual([undefined, b!.ref, c.ref])
+  expect(states()).toEqual(["Cancelled", "Retained", "Started"])
+  expect(get('[data-key="a"] > span').textContent).toBe("Cancelled · late #1 stale")
+  expect(primary()).toBeUndefined()
   expect(trace()).toEqual(["#1 Init", '#2 Select(["b", "c"]) · Handled', "#2 Deliver old a · Stale"])
   expect(panel.textContent).toContain("Verified: b retained, late a rejected as Stale")
   command("clear")
@@ -2164,7 +2182,9 @@ it("keeps the live b incarnation and rejects old a without advancing the watcher
   await expect.poll(readings).toEqual(["b, c", "retired", "Stale"])
   expect(panel.textContent).not.toContain("Verified")
   command("reset")
-  await expect.poll(readings).toEqual(["a, b", "retained", "Init"])
+  await expect.poll(readings).toEqual(["a, b", "active (#2)", "Init"])
+  expect(primary()).toBe("change")
+  expect(get('[data-key="a"] > span').textContent).toBe("Running")
   expect(refs()).toEqual([a!.ref, b!.ref, undefined])
   expect(trace()).toEqual(["#1 Init"])
   expect(panel.textContent).not.toContain("Verified")

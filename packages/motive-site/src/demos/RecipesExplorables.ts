@@ -61,16 +61,18 @@ const Panel = Html.component({
     const { sim, initialB, refs, outcome } = cursor
     const members = new Map(sim.snapshot.activities.map((member) => [member.key, member]))
     const mounted = keys.filter((key) => members.has(key)).join(", ")
+    const initial = members.has("a")
     const retained = members.get("b")?.ref === initialB.ref
-    const selected = members.has("b") && members.has("c") && !members.has("a")
+    const selected = members.has("b") && members.has("c") && !initial
     const verified = outcome === "Stale" && retained && selected
+    const primary = initial ? "change" : verified ? undefined : "late"
     function button(command: typeof commands.Type, label: string, disabled = false) {
       return h.button
         .class("ms-button")
         .attrs({
           type: "button",
           "data-command": command,
-          "data-variant": command === "change" && !disabled ? "primary" : undefined,
+          "data-variant": command === primary ? "primary" : undefined,
         })
         .disabled(disabled)
         .on("click", command)
@@ -83,7 +85,7 @@ const Panel = Html.component({
         ? key === "c" && refs.size === 2
           ? "Not mounted"
           : "Cancelled"
-        : sim.snapshot.seq === 1
+        : initial
           ? "Running"
           : original
             ? "Retained"
@@ -99,7 +101,11 @@ const Panel = Html.component({
                 .attrs({ "data-ref": member.ref, title: member.ref })
                 .children("#" + refs.get(member.ref)),
           ),
-          h.span(state, original && " · original ref"),
+          h.span(
+            state,
+            state === "Retained" && " · original ref",
+            key === "a" && outcome === "Stale" && " · late #1 stale",
+          ),
         )
     }
     function readout(label: string, value: string) {
@@ -114,7 +120,7 @@ const Panel = Html.component({
           .class("rw-actions")
           .children(
             button("change", "Select b and c", selected),
-            button("late", "Deliver old a", members.has("a")),
+            button("late", "Deliver old a", initial),
             button("clear", "Clear selection", members.size === 0),
           ),
         h.div.class("rw-roster").children(keys.map(slot)),
@@ -123,7 +129,7 @@ const Panel = Html.component({
           .children(
             h.dl.children(
               readout("Mounted", mounted || "empty"),
-              readout("Original b", retained ? "retained" : "retired"),
+              readout("Original b", initial ? "active (#2)" : retained ? "retained" : "retired"),
               readout("Last attempt", outcome),
             ),
             h.div
@@ -150,6 +156,9 @@ const styles = `
   ${hubSourceFold}
   .ms-lesson-article { max-inline-size: 76rem; }
   .ms-lesson-intro .ms-deck { max-inline-size: 75ch; }
+  @media (width <= 768px) {
+    .ms-lesson-intro h1 { padding-block-start: 16px; }
+  }
   .ms-prose { container: recipes / inline-size; }
   .ms-prose > section + section { border-block-start: 1px solid var(--ms-hairline); padding-block-start: 26px; }
   .ms-prose :is(figure,.ms-source-fold) { max-inline-size: none; }
@@ -159,13 +168,15 @@ const styles = `
   .ms-table-scroll table { table-layout: fixed; font-size: 15px; }
   .ms-table-scroll :is(th,td) { min-inline-size: 0; padding: 14px 16px; }
   .ms-table-scroll th { background: var(--ms-well); color: var(--ms-ink-muted); padding-block: 10px; }
-  .ms-table-scroll th:is(:first-child,:last-child) { width: 26%; }
-  .ms-table-scroll td a { display: inline; }
-  .ms-table-scroll td:first-child { font-weight: 625; text-wrap: balance; }
-  .ms-table-scroll td:first-child a { color: var(--ms-ink); }
-  .ms-table-scroll td:first-child a:hover { color: var(--ms-accent); }
+  .ms-table-scroll th:is(:first-child,:last-child) { width: 27%; }
+  .ms-table-scroll td:first-child { text-wrap: balance; }
+  #jobs td:last-child { display: flex; flex-wrap: wrap; gap: 8px 12px; border: 0; }
+  #jobs td:last-child a { white-space: nowrap; padding-block: 1px; }
+  @container recipes (width >= 780px) {
+    #jobs tbody tr { border-block-end: 1px solid var(--ms-hairline); }
+  }
   .ms-table-scroll td .ms-inline-code { font-size: .88em; }
-  @container recipes (width < 730px) {
+  @container recipes (width < 780px) {
     .ms-table-scroll :is(table,tbody,tr,td) { display: block; }
     .ms-table-scroll thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
     .ms-table-scroll tr { border-block-start: 1px solid var(--ms-hairline); padding-block: 16px; }
@@ -173,6 +184,7 @@ const styles = `
     .ms-table-scroll td:first-child { font-size: 17px; }
     .ms-table-scroll td::before { display: none; }
     .ms-table-scroll td + td { margin-block-start: 9px; }
+    #jobs td:last-child { padding-inline: 4px; }
   }
   .rw-lab {
     --pad: clamp(12px, 2.2cqi, 22px);
@@ -184,7 +196,10 @@ const styles = `
   .rw-header, .rw-proof { justify-content: space-between; }
   .rw-header h3 { font-size: clamp(16px, 2.1cqi, 21px); margin: 0; }
   .rw-lab button { min-block-size: 42px; flex-shrink: 0; }
-  .rw-lab button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); box-shadow: none; }
+  .rw-lab button:disabled {
+    color: var(--ms-ink-muted); background: var(--ms-well); border-color: var(--ms-hairline);
+    opacity: .55; box-shadow: none;
+  }
   .rw-actions { flex-wrap: wrap; margin-block: var(--pad); }
   .rw-roster, .rw-lab dl { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
   .rw-roster > div {

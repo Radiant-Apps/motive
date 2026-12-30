@@ -25,46 +25,46 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Start with the job in front of you. The first four recipes below run right in the browser or clone as standalone apps; the last three are self-contained `0.1.3` TypeScript modules you can copy directly into a project and run with Node 24.12+.",
+          text: "The first four recipes run in the browser or clone as standalone starters. Below them are two self-contained 0.1.3 modules you can run directly in Node 24.12+ and one browser-safe page module you bundle behind a session gateway.",
         },
         {
           _tag: "Table",
           headers: ["Job", "What it proves", "Open or run"],
           rows: [
             [
-              "[Watch a changing key set without restarting unchanged work](/docs/recipes/overview#dynamic-watchers)",
+              "**Watch a changing key set without restarting unchanged work**",
               "`Watch.each` cancels removed `a`, keeps `b` running under its original ref, starts `c`, and rejects a late `a` reply as `Stale`.",
-              "[Try live below](/docs/recipes/overview#dynamic-watchers), [Playground](/playground?example=recipes-01), [Dynamic Families](/docs/multiplicity/dynamic-families)",
+              "[Try live below](/docs/recipes/overview#dynamic-watchers) [Playground](/playground?example=recipes-01) [Dynamic Families](/docs/multiplicity/dynamic-families)",
             ],
             [
-              "[Share a durable ticket across browser tabs](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench)",
+              "**Share a durable ticket across browser tabs**",
               "`SharedWorker` and IndexedDB keep one ticket and its 15-minute timer alive across tabs and reloads while simulation forks leave the live head untouched.",
-              "[Live Workbench](/workbench?scenario=ticket), [Starter setup](/docs/recipes/build-a-machine#starters), [Browser Engine Host](/playground?example=engines-03)",
+              "[Starter source (GitHub)](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) [Live Workbench](/workbench?scenario=ticket) [Starter setup](/docs/recipes/build-a-machine#starters) [Browser Engine Host](/playground?example=engines-03)",
             ],
             [
-              "[Serve an authenticated ticket over WebSocket RPC](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy)",
+              "**Serve an authenticated ticket over WebSocket RPC**",
               "Node with SQLite or PostgreSQL serves `banner` and `status` Views, rejects missing or bad bearer tokens with `AccessDenied`, and isolates member and inspector secrets.",
-              "[Starter setup](/docs/recipes/build-a-machine#starters), [Alchemy Host](/playground?example=alchemy-host), [Deployment](/docs/deployment/overview#standalone-starters)",
+              "[Starter source (GitHub)](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy) [Starter setup](/docs/recipes/build-a-machine#starters) [Alchemy Host](/playground?example=alchemy-host) [Deployment](/docs/deployment/overview#standalone-starters)",
             ],
             [
-              "[Keep drafts and server state alive across Back navigation](/docs/recipes/nested-routing#three-lifetimes)",
+              "**Keep drafts and server state alive across Back navigation**",
               "Pressing `Back` keeps a `ChartUI.view` draft alive, interrupts a route-scoped `ChartUI.mounted` draft, and leaves the server `TicketChart` in `Assigned`.",
-              "[Nested Routing](/docs/recipes/nested-routing#three-lifetimes), [Effect UI & ChartUI](/docs/effect-ui/overview#lifetime)",
+              "[Nested Routing](/docs/recipes/nested-routing#three-lifetimes) [Effect UI & ChartUI](/docs/effect-ui/overview#lifetime)",
             ],
             [
-              "[Verify required input and virtual retry timers](/docs/recipes/overview#modelcheck-input-and-timers)",
+              "**Verify required input and virtual retry timers**",
               '`ModelCheck.verify` with `simulator.input`, `simulator.timers`, and `timers: "advance"` proves bounded retries settle without deadlocks or infinite loops.',
-              "[Copy module below](/docs/recipes/overview#modelcheck-input-and-timers), [Model Checking](/docs/run-and-observe/model-checking), [Virtual Time](/docs/run-and-observe/virtual-time)",
+              "[Jump to module](/docs/recipes/overview#modelcheck-input-and-timers) [Model Checking](/docs/run-and-observe/model-checking) [Virtual Time](/docs/run-and-observe/virtual-time)",
             ],
             [
-              "[Throttle independent root state machines behind one pool](/docs/recipes/overview#cross-root-shared-pool)",
+              "**Throttle independent root state machines behind one pool**",
               "Two separate `Job` roots compete for a `capacity: 1` `PoolChart` via `Pools.authorize`, `Pools.instance`, and `Resource.wait` without sharing a parent.",
-              "[Copy module below](/docs/recipes/overview#cross-root-shared-pool), [Providers & Closure](/docs/resource-boundaries/providers-and-requirement-closure), [Contention & Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity)",
+              "[Jump to module](/docs/recipes/overview#cross-root-shared-pool) [Providers & Closure](/docs/resource-boundaries/providers-and-requirement-closure) [Contention & Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity)",
             ],
             [
-              "[Pair a browser page with a Motive server](/docs/recipes/overview#browser-page-with-server)",
-              "Browser code imports only `@radiantops/motive-alchemy/client`, connects through same-origin `/rpc` via `Node.serveGateway`, reconciles `banner` and `status` by sequence, and cleans up on unmount.",
-              "[Copy module below](/docs/recipes/overview#browser-page-with-server), [Browser Sessions](/docs/deployment/overview#browser-sessions), [Views & RPC](/docs/views-and-rpc/overview#receipt-floor)",
+              "**Pair a browser page with a Motive server**",
+              "Browser code imports only `@radiantops/motive-alchemy/client`, connects through same-origin `/rpc` via `Node.serveGateway`, coordinates `banner` and `status` updates by sequence, and cleans up on unmount.",
+              "[Jump to module](/docs/recipes/overview#browser-page-with-server) [Browser Sessions](/docs/deployment/overview#browser-sessions) [Views & RPC](/docs/views-and-rpc/overview#receipt-floor)",
             ],
           ],
         },
@@ -80,11 +80,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Suppose an inbox lets the user change which threads they are watching (`["a", "b"]` to `["b", "c"]`). Tearing down the whole state to remount watchers would cancel `b` and drop its live stream even though `b` never left the selection. Mount a dynamic family with `Watch.each("Watches")` and project `state.keys` into a `Map`: on each `Select`, Motive diffs by key, cancels `a`, keeps `b` running under its original incarnation ref, and starts `c`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Try it directly below. Click **Select b and c** to watch `Original b` stay `retained` while `a` disappears and `c` starts. Then click **Deliver old a** to simulate an in-flight completion arriving late from the cancelled watcher; its ref no longer matches any mounted occurrence, so the simulator rejects it as `Stale` without changing state.",
+          text: 'Suppose an inbox tracks watched thread keys and switches from `a, b` to `b, c`. Mounting `Watch.each("Watches")` over `state.keys` diffs by key on each `Select`: Motive cancels `a`, keeps `b` running under its original incarnation ref, and starts `c`. Click **Select b and c** below, then **Deliver old a** to see the late reply from the cancelled watcher rejected as `Stale`.',
         },
         DynamicWatchersExplorable,
         {
@@ -349,7 +345,7 @@ console.log(await Effect.runPromise(runContention.pipe(Effect.scoped)))
         },
         {
           _tag: "Paragraph",
-          text: 'The output is `{ events: ["acquire:job-1", "release:job-1", "acquire:job-2", "release:job-2"], outcomes: ["Done", "Done"] }`. This snippet uses `StatechartEngine.layerMemory` for local execution; swap in SQL Cluster or Browser storage and the waiting queue persists across restarts. See [Providers and Requirement Closure](/docs/resource-boundaries/providers-and-requirement-closure) for slot binding and authorization rules, and [Contention and Weighted Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity) for priority and weighted fair scheduling.',
+          text: "The run acquires and releases `job-1` before acquiring and releasing `job-2`, ending with both roots in `Done`. This snippet uses `StatechartEngine.layerMemory` for local execution; swap in SQL Cluster or Browser storage and the waiting queue persists across restarts. See [Providers and Requirement Closure](/docs/resource-boundaries/providers-and-requirement-closure) for slot binding and authorization rules, and [Contention and Weighted Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity) for priority and weighted fair scheduling.",
         },
       ],
     },
@@ -363,7 +359,7 @@ console.log(await Effect.runPromise(runContention.pipe(Effect.scoped)))
         },
         {
           _tag: "Paragraph",
-          text: "The module below is self-contained so you can copy and bundle it directly. It opens one scoped `/rpc` WebSocket connection per page, tracks positioned `banner` and `status` frames by sequence so a delayed frame from one view cannot overwrite newer state from the other, reads `banner` at `{ after: ack.position, positioned: true }` after every `Assign` send, surfaces stream or send errors in the UI, and returns an unmount function that interrupts the root fiber and removes the DOM listener.",
+          text: "The module below is self-contained so you can copy and bundle it directly. It opens one scoped `/rpc` WebSocket connection per page, drops older frames within each view stream, suppresses a stale empty `banner` or stale `Working` status when a newer sequence has already arrived on the other stream, reads `banner` at `{ after: ack.position, positioned: true }` after every `Assign` send, surfaces stream or send errors in the UI, and returns an unmount function that interrupts the root fiber and removes the DOM listener.",
         },
         {
           _tag: "Code",
@@ -581,7 +577,7 @@ export function mountTicketPage(
             {
               lead: "Put a session gateway in front:",
               detail:
-                'Serve `/rpc` on your browser origin with `Node.serveGateway` from `@radiantops/motive-alchemy/node`, validating the session cookie in `authenticateSession` and returning `{ headers: { authorization: "Bearer " + token } }` (see [Authenticate browser sessions](/docs/deployment/overview#browser-sessions) for the full gateway listing).',
+                'Serve `/rpc` on your browser origin with `Node.serveGateway` from `@radiantops/motive-alchemy/node`, validating the session cookie in `authenticateSession` and returning `{ headers: { authorization: "Bearer " + token } }`. When testing locally against `http://127.0.0.1:3000`, pass `allowInsecureLoopback: true` (production deployments require HTTPS; see [Authenticate browser sessions](/docs/deployment/overview#browser-sessions) for the full gateway listing).',
             },
             {
               lead: "Mount and tear down on the page:",
