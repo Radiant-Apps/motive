@@ -39,6 +39,31 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("keeps both Pipeline programs runnable without lesson steps", () => {
+    for (const [id, lessonAnchor] of [
+      ["macrostep-01", "beat-1"],
+      ["macrostep-02", "beat-2"],
+    ] as const) {
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item).toMatchObject({
+        lessonAnchor,
+        lessonId: "understand/macrostep",
+        mode: "browser",
+        filename: "macrostep.ts",
+      })
+      expect(item.beatId).toBeUndefined()
+      expect(item.summary).toContain("Drain")
+    }
+    expect(session(source("macrostep-01")).send("Drain")).toMatchObject({
+      activePaths: ["", "Settled"],
+      seq: 2,
+    })
+    const loop = session(source("macrostep-02"))
+    const failed = loop.run({ type: "send", tag: "Drain", fields: {} })
+    expect(failed.error).toContain("MicrostepLimitExceeded")
+    expect(failed).toMatchObject({ activePaths: ["", "Ready"], seq: 1, trace: loop.initial.trace })
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

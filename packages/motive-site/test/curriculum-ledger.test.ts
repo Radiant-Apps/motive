@@ -141,7 +141,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["understand/concepts", 0],
   ["understand/introduction", 0],
   ["understand/honest-comparison", 0],
-  ["understand/macrostep", 2],
+  ["understand/macrostep", 0],
   ["understand/macrosteps-and-atomic-publication", 3],
   ["understand/events-selection-and-refusal", 0],
   ["understand/state-topology-and-history", 2],
@@ -210,7 +210,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "understand/macrostep"
+            ? 2
+            : id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm"
+              ? 3
+              : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),

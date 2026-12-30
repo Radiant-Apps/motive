@@ -379,6 +379,21 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
+          // Both Pipeline folds show macrostep.ts. Compile the two standalone
+          // programs below under distinct IDs, checking each listing verbatim.
+          if (lesson.id === "understand/macrostep") {
+            const example = catalog.playgroundExamples.find(
+              (e) => e.lessonId === lesson.id && e.sourceCode === code,
+            )
+            if (
+              !example ||
+              example.beatId ||
+              example.filename !== filename ||
+              block.caption !== "[Open in Playground](/playground?example=" + example.id + ")"
+            )
+              throw new Error("Detached Pipeline listing: " + block.foldLabel)
+            continue
+          }
           // The Guards excerpts are checked in their enclosing module above.
           if (!filename && lesson.id === "events-and-transitions/guards") continue
           if (block.excerpt) {

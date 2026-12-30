@@ -32,6 +32,8 @@ import { wave2fLessons } from "../src/lessons/wave2f/index.js"
 import { rules } from "../src/demos/lint/presets.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
+import { inspect, presets } from "../src/demos/macrostep/bench.js"
+import { modes, runWall, type Reading } from "../src/demos/macrostep/wall.js"
 import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
 import { ReceiverChart } from "../src/demos/eventsSelection/receiver.js"
 import { DeployGate } from "../src/lessons/wave2f/charts/deployGate.js"
@@ -132,7 +134,11 @@ for (const { lesson, examples } of wave2fLessons) {
   it(lesson.id + " has live, clean, resettable programs and parseable previews", () => {
     const standalone = examples.filter((example) => !example.beatId)
     expect(standalone.map((example) => example.id)).toEqual(
-      lesson.id === "recipes/overview" ? ["recipes-01"] : [],
+      lesson.id === "recipes/overview"
+        ? ["recipes-01"]
+        : lesson.id === "understand/macrostep"
+          ? ["macrostep-01", "macrostep-02"]
+          : [],
     )
     expect(lesson.beats.length + standalone.length).toBe(examples.length)
     for (const [i, beat] of lesson.beats.entries()) {
@@ -282,24 +288,68 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   }
 })
 
-it("retains the prior head and trace for both rejected folds", () => {
-  for (const [example, id] of [
-    ["macrostep-02", "Drain"],
-    ["macrosteps-and-atomic-publication-03", "Rush"],
-  ] as const) {
-    const run = runtime(example)
-    const saved = run.snapshot()
-    const next = run.dispatch(id)
-    expect(next.activePaths).toEqual(saved.activePaths)
-    expect(next.trace).toEqual(saved.trace)
-    expect(next.seq).toBe(saved.seq)
+it("retains the prior head and trace for a rejected order", () => {
+  const run = runtime("macrosteps-and-atomic-publication-03")
+  const saved = run.snapshot()
+  const next = run.dispatch("Rush")
+  expect(next.activePaths).toEqual(saved.activePaths)
+  expect(next.trace).toEqual(saved.trace)
+  expect(next.seq).toBe(saved.seq)
+})
+
+it("projects the private queue from Pipeline winners, including a skipped raise and a regional completion", () => {
+  const drain = inspect(presets[0], true, true)
+  expect(drain.initial).toBe("Ready #1")
+  expect(drain.final).toBe("Settled #2")
+  expect(drain.rounds).toEqual([
+    { index: 1, trigger: "Drain", active: "FirstHop", queue: ["Finish"] },
+    { index: 2, trigger: "always", active: "SecondHop", queue: ["Finish"] },
+    { index: 3, trigger: "Finish", active: "Settled", queue: [], popped: "Finish" },
+  ])
+  const skipped = inspect(presets[0], false, true)
+  expect(skipped).toMatchObject({ final: "FirstHop #2", ignored: "Finish" })
+  expect(skipped.rounds).toEqual(drain.rounds.slice(0, 1))
+  const completed = inspect(presets[1], true, true)
+  expect(completed.rounds.map((r) => [r.trigger, r.queue])).toEqual([
+    ["Drain", ["State.done(FirstHop)", "Audit"]],
+    ["always", ["State.done(FirstHop)", "Audit"]],
+    ["State.done(FirstHop)", ["Audit"]],
+    ["Audit", []],
+  ])
+  expect(completed.final).toBe("Settled #2")
+  expect(inspect(presets[2], true, true)).toMatchObject({
+    initial: "Ready #1",
+    final: undefined,
+    rounds: [],
+    abort: { chart: "Pipeline", law: "MicrostepLimitExceeded", limit: 256, trigger: "" },
+  })
+})
+
+it("subscribes before sending and reclaims a failed emit without a second commit", async () => {
+  const run = async (mode: (typeof modes)[number]) => {
+    const readings: Reading[] = []
+    await Effect.runPromise(runWall(mode, (r) => readings.push(r), 1))
+    return readings
   }
-  const strip = runtime("macrostep-01").dispatch("Drain")
-  expect(strip.trace).toHaveLength(2)
-  expect(strip.readouts.filter((r) => r.label.startsWith("Round")).map((r) => r.value)).toEqual([
-    "e:Drain → FirstHop",
-    "always → SecondHop",
-    "e:Finish → Settled",
+  expect(await run(modes[0])).toMatchObject([
+    {
+      fault: "MicrostepLimitExceeded",
+      caller: 'StepDefect { phase: "Decision", law: "MicrostepLimitExceeded" }',
+      frames: ["Ready #1"],
+      published: "Ready #1",
+      attempts: [],
+    },
+  ])
+  const [first, retry] = await run(modes[1])
+  const commit = { caller: "Handled (#2)", frames: ["Ready #1", "Settled #2"], published: "Settled #2" }
+  expect(first).toMatchObject({ ...commit, attempts: [{ status: 503, redelivery: "fresh" }] })
+  expect(first!.attempts[0]!.key).toBeTruthy()
+  expect(retry).toMatchObject({
+    ...commit,
+    attempts: [first!.attempts[0], { key: first!.attempts[0]!.key, status: 200, redelivery: "reclaimed" }],
+  })
+  expect(await run(modes[2])).toMatchObject([
+    { ...commit, attempts: [{ status: 200, redelivery: "fresh" }] },
   ])
 })
 
@@ -469,7 +519,7 @@ it.each([
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const name = block.filename!
+          const name = lesson.id === "understand/macrostep" ? block.foldLabel! : block.filename!
           expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+(?:\.test)?\.ts$/u)
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)

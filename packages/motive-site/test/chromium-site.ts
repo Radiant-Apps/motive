@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(":is(.ap-lab,.dp-lab) button:enabled,.dp-jump"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -5990,7 +5991,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       [],
     )
     for (const path of [
-      "/docs/understand/macrostep",
+      "/docs/understand/macrosteps-and-atomic-publication",
       "/docs/supervision/causes-and-defect-channels",
       "/docs/time/timer-inputs",
     ]) {
@@ -8072,6 +8073,178 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     const pages = await crawl(ui, chrome, manifest, [path])
     return { pages, examples }
+  },
+  async macrostep({ ui, chrome }) {
+    const bench = '[data-explorable="drain-bench"]'
+    const wall = '[data-explorable="commit-wall"]'
+    const measurements: {
+      label: string
+      textContrast: number
+      controlContrast: number
+      minTarget: number[]
+    }[] = []
+    const click = async (lab: string, command: string) => {
+      await ui.click(lab + ' [data-command="' + command + '"]')
+      await ui.frames()
+    }
+    const waitFor = (selector: string, proof: string) =>
+      ui.wait(get(selector) + "?.textContent.includes(" + JSON.stringify(proof) + ")")
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        const name = "macrostep-" + width + "x" + height + "-" + mode
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/understand/macrostep")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        for (const anchor of ["beat-1", "beat-2", "drain-order", "limit", "commit-wall"])
+          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        assert.equal(await ui.evaluate(all(".ms-lesson-stage,.ms-exercises,.ms-eyebrow") + ".length"), 0)
+        const capture = async (lab: string, state: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.frames()
+          const label = name + "-" + state
+          await ui.capture(label, width, height)
+          const box = await ui.rect(lab)
+          assert(box.top >= (await ui.rect(".ms-header")).bottom, label)
+          // A beyond-viewport crop can paint the sticky header across the panel
+          // in forced colors. Show the rest in a second, overlapping viewport.
+          if (box.bottom > height) {
+            await ui.evaluate(get(lab) + '.scrollIntoView({block:"end",behavior:"instant"})')
+            await ui.frames()
+            assert((await ui.rect(lab)).bottom <= height, label)
+            await ui.capture(label + "-bottom", width, height)
+          }
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            label,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-table-scroll,.ms-code-scroll,.dp-lab,.dp-lab *") +
+                ".filter(el=>el.checkVisibility()&&!el.matches('.ms-sr-only')&&el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth,el.clientWidth])",
+            ),
+            [],
+            label,
+          )
+          if (mode !== "forced") {
+            const { textContrast, controlContrast, minTarget } = await activeAudit(ui, ".ms-lesson-article")
+            measurements.push({ label, textContrast, controlContrast, minTarget })
+          } else if (lab === wall || lab === bench)
+            assert.equal(
+              await ui.evaluate(
+                "getComputedStyle(" + get(lab + " button[aria-pressed=true]") + ").textDecorationLine",
+              ),
+              "underline",
+            )
+        }
+        await ui.capture(name + "-opening", width, height)
+        await capture(bench, "initial")
+        await ui.evaluate(get(bench + ' [data-command="send"]') + ".focus()")
+        await ui.key("Tab")
+        assert.equal(
+          await ui.evaluate(
+            'document.activeElement.matches(".dp-lab button:focus-visible") && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2',
+          ),
+          true,
+        )
+        await click(bench, "send")
+        await waitFor(bench + " .dp-head", "Settled #2")
+        await capture(bench, "commit")
+        await click(bench, "at-2")
+        await waitFor(bench + " .dp-head", "Ready #1")
+        assert.match(await read(ui, bench + " .dp-details"), /SecondHop.*Finish.*Waiting/su)
+        await capture(bench, "mid-fold")
+        await click(bench, "prev")
+        assert.match(await read(ui, bench + " .dp-details"), /FirstHop/u)
+        await click(bench, "next")
+        await click(bench, "toggle")
+        await waitFor(bench + " .dp-head", "FirstHop #2")
+        await click(bench, "prev")
+        await waitFor(bench + " .dp-details", "Finish skipped")
+        await capture(bench, "skipped")
+        await click(bench, "Queue with State.done")
+        await click(bench, "send")
+        await click(bench, "at-2")
+        assert.match(await read(ui, bench + " .dp-queue"), /State.done\(FirstHop\).*Audit/su)
+        await capture(bench, "completion")
+        await ui.click(".dp-jump")
+        await ui.wait(
+          get(bench + ' [data-command="Eventless cycle"]') + '.getAttribute("aria-pressed")==="true"',
+        )
+        await click(bench, "send")
+        await waitFor(bench, "Abort at 257")
+        assert.match(
+          await read(ui, bench + " .dp-abort"),
+          /MicrostepLimitExceeded.*limit: 256.*trigger: "".*committed: false/su,
+        )
+        assert.doesNotMatch(await read(ui, bench + " .dp-head"), /#2/u)
+        await capture(bench, "abort")
+        await click(wall, "send")
+        await waitFor(wall, "MicrostepLimitExceeded")
+        await capture(wall, "rollback")
+        await click(wall, "Post-commit emit failure")
+        await click(wall, "send")
+        await waitFor(wall, "HTTP 503")
+        assert.match(await read(ui, wall), /Settled #2.*Ready #1.*Settled #2.*Handled.*HTTP 503/su)
+        await capture(wall, "emit-failure")
+        await waitFor(wall, "Same idempotencyKey")
+        assert.match(await read(ui, wall), /Settled #2.*Handled.*503.*reclaimed.*delivered/su)
+        await capture(wall, "retry")
+        await click(wall, "reset")
+        assert.doesNotMatch(await read(ui, wall), /#2/u)
+        await click(wall, "Healthy commit")
+        await click(wall, "send")
+        await waitFor(wall, "delivered")
+        assert.doesNotMatch(await read(ui, wall), /503|reclaimed/u)
+        await capture(wall, "healthy")
+        for (const [section, id] of [
+          ["drain-order", "macrostep-01"],
+          ["limit", "macrostep-02"],
+        ] as const) {
+          const fold = "#" + section + " .ms-source-fold"
+          await ui.click(fold + " summary")
+          assert.equal(
+            await ui.evaluate(get(fold + " a") + ".getAttribute('href')"),
+            "/playground?example=" + id,
+          )
+          await capture(fold, "source-" + id)
+        }
+        // The old beat links now target paragraphs. Check the Playground's
+        // return address and that the fixed header clears the first line.
+        if (mode === "light") {
+          for (const index of [1, 2]) {
+            const id = "macrostep-0" + index
+            const anchor = "#beat-" + index
+            const path = "/docs/understand/macrostep" + anchor
+            await chrome.navigate("/playground?example=" + id)
+            await ui.wait(get('[data-playground="' + id + '"] a[href="' + path + '"]') + " !== null")
+            await chrome.navigate(path)
+            await ui.evaluate("document.fonts.ready.then(()=>true)")
+            await ui.frames()
+            const { top } = await ui.rect(anchor)
+            assert(top >= (await ui.rect(".ms-header")).bottom && top < height / 3, path + " at " + top)
+            await ui.capture(name + "-return-" + id, width, height)
+          }
+        }
+      }
+    }
+    return { measurements }
   },
   async provenance({ ui, chrome }) {
     const path = "/docs/observability/provenance-causation-and-tracing"
