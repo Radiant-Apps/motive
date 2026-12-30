@@ -8819,7 +8819,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async providerClosure({ ui, chrome }) {
     const placement = '[data-explorable="provider-placement"]'
     const claim = '[data-explorable="provider-claim"]'
-    const checks: { text: number; control: number; target: number[] }[] = []
+    const hoverChecks: string[] = []
+    const checks: { forced: boolean; text: number; control: number; target: number[] }[] = []
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -8881,6 +8882,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             assert.deepEqual(positions, baseline, name + " " + expected)
           }
           checks.push({
+            forced: theme === "forced",
             text: stats.textContrast,
             control: stats.controlContrast,
             target: stats.minTarget,
@@ -8904,6 +8906,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all('.pc-lab [data-command="run"]') + ".length"), 0)
         assert.doesNotMatch(await read(ui, placement + " .pc-tree"), /Standby|Fallback/u)
         assert.deepEqual(
+          await ui.evaluate(`[...${get(placement)}.querySelectorAll("dt")].map(el => el.textContent)`),
+          ["Statechart.make()", "chart.resourceRequirements", "register()", "client.start()"],
+        )
+        assert.deepEqual(
+          await ui.evaluate(`[...${get(claim)}.querySelectorAll("dt code")].map(el => el.textContent)`),
+          ["consumerRoot", "claimant"],
+        )
+        assert.deepEqual(
           await ui.evaluate(
             `[...document.querySelectorAll('.ms-prose :is(p,li) code[data-long-identifier]')].filter(el=>el.getClientRects().length>1).map(el=>el.textContent)`,
           ),
@@ -8917,6 +8927,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             ),
             3,
           )
+        } else {
+          const columns = (label: string) =>
+            ui.evaluate(`[...document.querySelectorAll('.pc-select[aria-label="${label}"] button')].map(el =>
+              [el.offsetLeft, el.offsetWidth])`)
+          assert.deepEqual(await columns("Access policy"), await columns("Pool root state"))
         }
         const full = await ui.evaluate("document.documentElement.scrollHeight")
         await ui.capture(name + "-full", width, full, screenshots, {
@@ -8959,7 +8974,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await capture(placement, "placement-closed")
         await choose(placement, "Two providers", "AmbiguousResourceProvider")
         assert.equal(await read(ui, placement + " .pc-detail"), "Working · candidates: Primary, Fallback")
-        assert.equal(await read(ui, placement + ' [data-field="register"] code'), "Not run")
+        assert.equal(await read(ui, placement + ' [data-field="register()"] code'), "Not run")
         assert.match(await read(ui, placement + " .pc-consumer"), /Ambiguous/u)
         await capture(placement, "placement-ambiguous")
         await choose(placement, "Explicit binding", primary)
@@ -8980,6 +8995,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await read(ui, claim),
           /Policy returnedtrueGate 2Provider mountMount statePool.DrainingResultClosed/u,
         )
+        const omitted = claim + ' [data-command="Omit input policy"]'
+        await ui.evaluate(get(claim) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        await ui.frames()
+        const box = await ui.rect(omitted)
+        await ui.mouse("mouseMoved", { x: box.left + box.width / 2, y: box.top + box.height / 2 })
+        await ui.wait(get(omitted) + ".matches('[aria-pressed=\"false\"]:hover')")
+        assert.deepEqual(
+          await ui.evaluate(`[...document.querySelectorAll('.pc-lab button')].filter(button =>
+            getComputedStyle(button).textDecorationLine.includes('underline') !==
+              (${theme === "forced"} && button.matches('[aria-pressed="true"]'))
+          ).map(button => button.textContent)`),
+          [],
+          name + " claim-closed button underlines",
+        )
+        hoverChecks.push(name + "-claim-closed")
         await capture(claim, "claim-closed")
         await choose(claim, "Open", success)
         assert.match(await read(ui, claim), /Mount statePool.OpenResultOpen/u)
@@ -8993,8 +9023,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(chrome.exceptions, [])
       }
     await ui.send("Emulation.setEmulatedMedia", { features: [] })
+    const forced = checks.filter((s) => s.forced)
     return {
       states: checks.length,
+      hoverChecks,
+      forcedContrast: Math.min(...forced.flatMap((s) => [s.text, s.control])),
       minimumText: Math.min(...checks.map((s) => s.text)),
       minimumControl: Math.min(...checks.map((s) => s.control)),
       minimumTarget: Math.min(...checks.flatMap((s) => s.target)),

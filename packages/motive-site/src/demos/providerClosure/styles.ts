@@ -15,7 +15,7 @@ export const styles = `
   #provider-boundary th:first-child { width: 21%; }
   #cross-root-access-and-slots th:first-child { width: 28%; }
   #provider-boundary th:nth-child(2) { width: 19%; }
-  .ms-table-scroll td .ms-inline-code { background: transparent; padding: 0; }
+  .ms-table-scroll :is(th,td) .ms-inline-code { background: transparent; padding: 0; }
   .ms-table-scroll th { text-wrap: balance; }
   .pc-lab {
     container: closure / inline-size; scroll-margin-block-start:var(--ms-header); margin-block: 24px 32px; border: 1px solid var(--ms-border);
@@ -44,7 +44,11 @@ export const styles = `
   :scope[data-polarity="dark"] .pc-lab button[aria-pressed="true"] {
     background: oklch(38% .108 255); color: oklch(98% .015 255); border-color: var(--ms-accent); box-shadow:inset 0 0 0 1px var(--ms-accent);
   }
-  .pc-lab button:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+  @media (forced-colors: none) {
+    .pc-lab button[aria-pressed="false"]:enabled:hover {
+      border-color:var(--ms-ink); background:color-mix(in srgb, var(--ms-surface-raised) 94%, var(--ms-ink));
+    }
+  }
   .pc-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
   .pc-read { background:var(--ms-well); border-block:1px solid var(--ms-hairline); padding-block: var(--pad); }
   .pc-placement { display:grid; grid-template-rows:auto 1fr; min-block-size: 29em; padding-inline:0; }
@@ -97,19 +101,30 @@ export const styles = `
   dl.pc-read, .pc-read dl { margin:0; display:grid; gap:6px; }
   .pc-field { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); align-items:baseline; gap: 2px 12px; }
   .pc-field dd { margin:0; }
-  .pc-field[data-result="Succeeded"] code { color:var(--ms-ok); }
+  .pc-field:is([data-result="OK"],[data-result="[] · Closed"],[data-result="Succeeded"],[data-result="Started"]) code { color:var(--ms-ok); }
   .pc-field[data-result="Failed"] code { color:var(--ms-error); }
   .pc-field:is([data-result="Not run"],[data-result="Unavailable"]) code { color:var(--ms-ink-muted); }
   .pc-outcome { display:grid; padding-block:var(--pad); }
   .pc-outcome[data-tone=ok] strong { color:var(--ms-ok); }
   .pc-outcome[data-tone=error] strong { color:var(--ms-error); }
 
+  @container closure (width >= 600px) {
+    .pc-select:is([aria-label="Pool root state"],[aria-label="Access policy"]) > div {
+      display:grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
   @container closure (width < 600px) {
     .pc-select { grid-template-columns: minmax(0,1fr); }
     .pc-select[aria-label="Placement"] > div { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pc-select button { flex: 1 1 auto; max-inline-size:100%; }
     .pc-select[aria-label="Access policy"] > div { display:grid; grid-auto-rows:1fr; }
-    .pc-placement { min-block-size: 35em; }
+    .pc-placement { min-block-size: 31em; }
+    .pc-diagram { padding-block: 8px; gap:6px; }
+    .pc-tree:has(.pc-branches > :only-child) .pc-node { gap: 10px; }
+    .pc-branches:has(> :only-child) { padding-block-start: 44px; }
+    .pc-branches:has(> :only-child)::before { height: 38px; }
+    .pc-branches .pc-consumer { padding-inline: 7px; }
+    .pc-branches [data-issue] { flex-direction:column; }
     .pc-field { grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); }
     .pc-field code, .pc-lab .pc-detail { font-size:12px; }
     .pc-gate dl { gap:4px; }
@@ -119,9 +134,12 @@ export const styles = `
     .pc-gate + .pc-gate { border-inline-start:0; padding-inline-start:0; border-block-start:1px solid var(--ms-border); padding-block-start:10px; }
     .pc-gate h4 { margin-block-end:6px; }
     .pc-branches .pc-node { padding-inline:0; }
-    .pc-node [data-issue] span { flex-basis:100%; }
     .pc-node code { font-size:12px; }
     .pc-node code:has(.pc-arrow) { padding-inline:4px; }
+  }
+  @container closure (340px <= width < 600px) {
+    .pc-select[aria-label="Bind target"] { grid-template-columns: auto minmax(0,1fr); }
+    .pc-select[aria-label="Bind target"] button { padding-inline: 5px; }
   }
   @media (forced-colors:active) {
     .ms-lesson-article { --ms-accent:CanvasText; }

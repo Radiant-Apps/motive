@@ -44,9 +44,9 @@ function placementRows(
   start: string,
 ): Report["rows"] {
   return [
-    ["Statechart.make", make],
+    ["Statechart.make()", make],
     ["chart.resourceRequirements", requirements],
-    ["register", register],
+    ["register()", register],
     ["client.start()", start],
   ]
 }
@@ -235,7 +235,10 @@ function field(h: UI, label: string, value: string): View.Content<typeof Message
     .class("pc-field")
     .attr("data-field", label)
     .attr("data-result", value)
-    .children(h.dt(label), h.dd(h.code(value)))
+    .children(
+      h.dt(label === "consumerRoot" || label === "claimant" ? h.code(label) : label),
+      h.dd(h.code(value)),
+    )
 }
 function choose(options: typeof Options.Type, message: string) {
   if ("placement" in options) {

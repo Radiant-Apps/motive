@@ -1,7 +1,10 @@
 import { claimLab, placementLab } from "../../demos/providerClosure/Explorables.js"
 import { defineLesson } from "../authoring.js"
 
-const prompt = `const ModelPool = Resource.make("ModelPool", { key: Schema.String, resource: Schema.String })
+const prompt = `const ModelPool = Resource.make("ModelPool", {
+  key: Schema.String,
+  resource: Schema.String,
+})
 const CompletePrompt = Activity.make("CompletePrompt", {
   input: Schema.Struct({ model: ModelPool.Input }),
   success: Schema.String,
@@ -20,7 +23,8 @@ const WorkerCompletion = ModelPool.slot("WorkerCompletion")
 const workerRules = Rules.of<typeof PromptWorker>()
 class PromptWorker extends State.Atomic<PromptWorker>()("PromptWorker") {
   static rules = workerRules(this, ({ invoke, on }) => [
-    invoke(CompletePrompt, () => ({ model: ModelPool.acquire("small") })).using(WorkerCompletion),
+    invoke(CompletePrompt, () => ({ model: ModelPool.acquire("small") }))
+      .using(WorkerCompletion),
     on(CompletePrompt.Done),
     on(CompletePrompt.Error),
   ])
@@ -33,7 +37,7 @@ export const providersAndRequirementClosure = defineLesson({
   title: "Providers and Requirement Closure",
   examplePrefix: "providers-and-requirement-closure",
   pageLayout: "reference",
-  deck: "A provider must be active whenever its consumer needs it. Move `provide(Primary)` between states to see which requirements close, which reach a parent, and which prevent a root from starting. Then follow a claim across roots to see who can use the pool.",
+  deck: "A provider must be active whenever its consumer needs it. Move a provider between states to see which requirements close, which reach a parent, and which prevent a root from starting. Then follow a claim across roots to see who can use the pool.",
   summary: "How Motive chooses a Resource provider and when to bind a named slot.",
   keywords: [
     "provider",
@@ -76,6 +80,10 @@ export const providersAndRequirementClosure = defineLesson({
         {
           _tag: "Paragraph",
           text: "When an Activity declares `ModelPool.Input` or `Report.Output`, it is asking for a provider of that exact `Resource` object. Putting `provide(ModelPool)` on a state mounts a provider occurrence there. Its hooks still come from `ModelPool.toLayer(...)`, while the state controls when that provider is open, who can reach it, and who shares its ledger.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`Primary` and `Fallback` are named provider sites created with `ModelPool.as(...)`. Both refer to the same `Resource` object.",
         },
         {
           _tag: "Paragraph",
@@ -133,7 +141,7 @@ export const providersAndRequirementClosure = defineLesson({
         placementLab,
         {
           _tag: "Paragraph",
-          text: "Inspect the full chart behind the **Exclusive sibling** and **Two providers** cases below. Mounting `provide(Fallback)` beside `provide(Primary)` on `Service` turns both into guaranteed candidates and fails `Statechart.make` with `AmbiguousResourceProvider`.",
+          text: "The chart below shows **Exclusive sibling** with **Also provide Primary on Service** selected.",
         },
         {
           _tag: "Code",
@@ -293,11 +301,7 @@ export const HostChart = Statechart.make(Host)
         },
         {
           _tag: "Paragraph",
-          text: "In this example, `Host` mounts both providers and spawns an intermediate state machine, `Relay`. `Host` pins `Primary` at spawn. `Relay` forwards that choice to `PromptWorker` through its `Completion` slot. If you want a second worker in the same `Host` to use `Fallback`, spawn the same `PromptWorkerChart` definition a second time and bind its slot to `Fallback`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Note that `.bind(...)` belongs on `spawn(...)`, not on `invoke(...)`. If two providers of the same `Resource` are guaranteed active and you need to pick one for a local Activity, wrap that work in a child state machine with a slot and bind it at the parent's `spawn(...)`, or place the consumer in a separate root bound through registration `slots`.",
+          text: "To run a second worker on `Fallback`, spawn `PromptWorkerChart` again and bind its slot to `Fallback`. The parent chooses a provider for each child, so `.bind(...)` belongs on `spawn(...)`. The worker uses `invoke(...).using(...)` to name the slot it needs.",
         },
       ],
     },
@@ -319,7 +323,7 @@ export const HostChart = Statechart.make(Host)
           items: [
             {
               detail:
-                "**On the provider root (`access`):** pass `Pools.authorize({ input, output })` to `PoolChart.toLayer(...)` or `PoolChart.register(...)`.",
+                "**On the provider root (`access`):** pass `Pools.authorize({ input, output })` to `PoolChart.toLayer(...)` or `PoolChart.register(...)`. Each direction you authorize requires the matching `ModelPool` hooks.",
             },
             {
               detail:
@@ -384,38 +388,39 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
           items: [
             {
               detail:
-                "**Only unattenuated named slots can cross roots.** Unnamed requirements cannot be routed via `options.slots`, and a `Resource` with an `.attenuate(...)` policy cannot cross independent roots (registration fails with `InvalidResourceDestination`). Attenuation belongs to parent-to-child delegation inside one tree.",
+                "**Only named slots can cross roots.** Use the same `Resource` on both sides. Registration rejects a mismatch or a resource with `.attenuate(...)` as `InvalidResourceDestination`.",
             },
             {
               detail:
-                "**Destination pinning happens at consumer root birth.** When `Job` starts, Motive resolves `Pools.instance(...)` once and pins `{ chartName, instanceId, mount }` into `Job`'s delegations. Changing registration later affects only future births. Pointing a root back at its own `(chartName, instanceId)` fails with `SameRootResourceDestination`.",
+                "**The route is fixed at startup.** Each new `Job` pins the pool’s chart, instance, and mount. Routing back to the same root fails with `SameRootResourceDestination`.",
             },
             {
               detail:
-                "**Each child makes its own claim.** If `Job` forwards `Completion` with `spawn(SandboxChart).bind(SandboxChart.Completion, Completion)`, `Sandbox` inherits the route to the pool. The pool still checks whether `Sandbox` may use it.",
+                "**Each child makes its own claim.** When `Job` forwards `Completion` to `Sandbox`, the route stays the same. The pool checks whether `Sandbox` may use it.",
             },
             {
               detail:
-                "**Omitted directions deny by default.** Passing `{ input }` alone denies cross-root `Output` publication; put both `input` and `output` in one `Pools.authorize(...)` entry (two entries for one mount fail with `DuplicateResourceAccess`). Declaring `input` or `output` in `access` also adds the matching `ModelPool` hooks to `PoolChart`'s Layer requirements.",
+                "**Use one policy per mount.** Put `input` and `output` in one `Pools.authorize(...)` call. Omitted directions deny access. A second entry fails with `DuplicateResourceAccess`.",
             },
             {
               detail:
-                '**`Unauthorized` always beats `Closed`.** Motive runs `Pools.authorize` before checking whether the provider mount is open. An unauthorized caller gets `reason: "Unauthorized"` (`ResourceUnavailable` for inputs, `ResourcePublicationRefused` for outputs) even when the pool is closed; an authorized caller hitting an inactive or ended mount gets `reason: "Closed"`. Both arrive as modeled failures on `Activity.Error`, and committed cleanup never re-checks authorization.',
+                "**Authorization comes first.** A denied claim returns `Unauthorized` even if the pool is closed. An allowed claim on an inactive mount returns `Closed`.",
             },
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "In the `Activity.Error` handler, read `event.error.reason` for both `ResourceUnavailable` on input and `ResourcePublicationRefused` on output. Once a grant or publication commits, cleanup needs no further authorization.",
         },
         {
           _tag: "Table",
           headers: ["`Pools.authorize` field", "What the policy receives"],
           rows: [
-            ["`provider`", "The mount’s `chartName`, `instanceId`, `id`, `statePath` and `occurrence`."],
-            [
-              "`consumerRoot`",
-              "The root’s `chartName` and `instanceId`. Both claims here come from `Job`.",
-            ],
+            ["`provider`", "The mount’s `chartName`, `instanceId`, `id`, `statePath`, and `occurrence`."],
+            ["`consumerRoot`", "The root’s `chartName` and `instanceId`."],
             [
               "`claimant`",
-              "The caller’s `chartName` (`Job` or `Sandbox`), `instanceId`, `ref`, `attempt` and optional `key`.",
+              "The caller’s `chartName` (`Job` or `Sandbox`), `instanceId`, `ref`, `attempt`, and optional `key`.",
             ],
             [
               "`key`, `permits`, `serviceClass`",
