@@ -1,7 +1,7 @@
 import { Selection } from "@radiantops/motive"
 import { Option, Result, Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
-import { breakIdentifier, breakLongIdentifier, type SiteView } from "../components/Html.js"
+import { breakIdentifier, type SiteView } from "../components/Html.js"
 import { tabList } from "../components/Tabs.js"
 import type { Explorable } from "../contracts.js"
 import { label, readyToShip } from "../lessons/wave2a/charts/packing-queries.js"
@@ -85,7 +85,7 @@ function perspective(h: ListUI, { anchor, run }: ListCursor) {
             ]
           : [
               h.strong("Type error"),
-              h.code(breakLongIdentifier(h, 'StrictReadMustBeProvablyActive<"Collecting", "perspective">')),
+              h.code("StrictReadMustBeProvablyActive", h.wbr, '<"Collecting", "perspective">'),
               h.span(
                 anchor === "Ready"
                   ? "Ready is mutually exclusive with Collecting."
@@ -225,13 +225,7 @@ const StationPanel = Html.component({
       .class("qh-lab", "qh-station")
       .attrs({ role: "group", "aria-label": "PackingStationChart", "data-explorable": "station-queries" })
       .children(
-        h.div
-          .class("qh-bar")
-          .children(
-            h.strong(state._tag),
-            h.code("stationId: " + show(state.stationId)),
-            h.code("picker: " + show(substates.Picking.picker)),
-          ),
+        h.div.class("qh-bar").children(h.strong(state._tag), h.code("stationId: " + show(state.stationId))),
         h.div
           .class("qh-regions")
           .children(

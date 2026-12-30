@@ -35,6 +35,16 @@ function blockView<Msg>(
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   const inline = (text: string, members = false) => {
+    if (lessonId === "data-and-queries/queries")
+      return renderInline(h, text, undefined, (view, code) =>
+        view.code
+          .class("ms-inline-code")
+          .children(
+            code.length < 24
+              ? code
+              : code.split(/(?=\.\w)/u).flatMap((part, i) => (i ? [view.wbr, part] : [part])),
+          ),
+      )
     if (lessonId === "deployment/overview")
       return renderInline(h, text, undefined, (view, code) =>
         view.code
@@ -66,7 +76,6 @@ function blockView<Msg>(
       lessonId === "versioning-and-migrations/migrations" ||
       lessonId === "events-and-transitions/on" ||
       lessonId === "actions/entry" ||
-      lessonId === "data-and-queries/queries" ||
       lessonId === "data-and-queries/query-gen"
     )
       return renderInline(h, text, "camelCase")

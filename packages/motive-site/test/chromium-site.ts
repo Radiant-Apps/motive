@@ -7829,6 +7829,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 2)
         assert.equal(await ui.evaluate(all(".ms-lesson-progress,.ms-eyebrow") + ".length"), 0)
         assert.equal(await ui.evaluate(all(".qh-expression") + ".length"), 4)
+        assert.deepEqual(
+          await ui.evaluate(`${all("article .ms-inline-code")}.filter(code =>
+            getComputedStyle(code).overflowWrap !== "normal" ||
+            [...code.querySelectorAll("wbr")].some(br => !br.nextSibling.textContent.startsWith("."))
+          ).map(code => code.textContent)`),
+          [],
+          name,
+        )
+        if (width === 320)
+          assert.ok(
+            await ui.evaluate(`(() => {
+              const count = ${get(".qh-expression")}
+              return count.getBoundingClientRect().left === count.parentElement.getBoundingClientRect().left
+            })()`),
+          )
         assert.equal(await ui.evaluate(all("#when-to-use-each-piece td a") + ".length"), 6)
         const jump = '#query-perspective-selection a[href="#when-to-use-each-piece"]'
         assert.equal(await ui.evaluate(all(jump) + ".length"), 1)
@@ -7912,7 +7927,24 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           width === 1440 ? 1 : 3,
         )
         assert.equal(await read(ui, ".qh-panel dl > div:nth-child(2) dt"), "Selection.option return type")
+        assert.doesNotMatch(await read(ui, ".qh-station .qh-bar"), /picker/u)
         await capture("station", station)
+        const regions = await ui.rect(station + " [data-tab=regions]")
+        await ui.mouse("mouseMoved", {
+          x: regions.left + regions.width / 2,
+          y: regions.top + regions.height / 2,
+        })
+        await ui.frames()
+        assert.ok(
+          await ui.evaluate(`(() => {
+            const tabs = ${all(".qh-station [role=tab]")}
+            const hovered = tabs.at(-1)
+            return hovered.matches(":hover") && getComputedStyle(hovered).color === getComputedStyle(tabs[1]).color &&
+              tabs.every(tab => getComputedStyle(tab).textDecorationLine === "none" &&
+                (getComputedStyle(tab, "::after").content !== "none") === (tab.ariaSelected === "true"))
+          })()`),
+          name,
+        )
         await command(station, "FinishPacking")
         assert.equal(await answer(), "None")
         await command(station, "PrintLabel")
@@ -7939,8 +7971,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.ok(await ui.evaluate("document.activeElement.matches(':focus-visible')"))
         assert.equal(
           await ui.evaluate("getComputedStyle(document.activeElement).textDecorationLine"),
-          "underline",
+          "none",
         )
+        assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid")
+        // A pointer click on the already keyboard-focused tab can retain :focus-visible.
+        await ui.key("Home")
         await press(ui, station + " [data-tab=parallel]")
         assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none")
         await capture("parallel", station)

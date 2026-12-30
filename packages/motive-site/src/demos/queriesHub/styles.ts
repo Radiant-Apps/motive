@@ -7,7 +7,9 @@ export const styles = `@layer site-components {
   .ms-lesson-article .ms-prose > section > :is(figure,.ms-source-fold) { max-inline-size: 850px; }
   .ms-lesson-prose .ms-prose h2 { font-size: clamp(22px,2vw,28px); line-height: 1.2; max-inline-size: 38ch; }
   .ms-lesson-prose .ms-prose > section > h3 { margin-block: 36px 12px; font-size: clamp(18px,1.5vw,21px); }
-  .ms-lesson-article .ms-prose code.ms-inline-code { padding-inline: .16em; box-decoration-break: slice; font-size: .87em; }
+  .ms-lesson-article .ms-lesson-prose .ms-prose code.ms-inline-code {
+    padding-inline: .16em; box-decoration-break: slice; font-size: .87em; overflow-wrap: normal; word-break: normal;
+  }
   .ms-lesson-article .ms-prose strong code.ms-inline-code { font-weight: 650; }
   #query-perspective-selection > p:first-child { max-inline-size: 850px; }
   #query-perspective-selection p a, #when-to-use-each-piece td a { display: inline-block; min-block-size: 24px; }
@@ -90,7 +92,7 @@ export const styles = `@layer site-components {
     display: grid; gap: 6px; margin-block-start: 14px; padding: 12px 14px;
     background: var(--ms-well); border-inline-start: 3px solid var(--ms-ok);
   }
-  .qh-proof > code:first-child, .qh-expression, .qh-panel dl > div:first-child code { overflow-wrap: normal; }
+  .qh-proof > code, .qh-expression, .qh-panel dl > div:first-child code { overflow-wrap: normal; }
   .qh-proof strong { color: var(--ms-ok); }
   .qh-proof[data-valid="false"] { border-color: var(--ms-error); }
   .qh-proof[data-valid="false"] strong { color: var(--ms-error); }
@@ -109,21 +111,23 @@ export const styles = `@layer site-components {
   }
   .qh-station .ms-tabs button {
     flex: 1 0 auto; white-space: nowrap; background: transparent; border: 0; border-radius: 0; padding-inline: 8px;
-    border-block-end: 3px solid transparent; font-weight: 610;
+    position: relative; font-weight: 610; text-decoration: none;
   }
-  .qh-station .ms-tabs button:hover { color: var(--ms-accent); }
+  .qh-station .ms-tabs button[aria-selected="false"]:hover { background: var(--ms-well); color: var(--ms-ink); }
   .qh-station .ms-tabs button[aria-selected="true"] {
-    background: var(--ms-accent-subtle); border-block-end-color: var(--ms-accent); color: var(--ms-accent);
+    background: var(--ms-accent-subtle); color: var(--ms-accent);
   }
-  .qh-station .ms-tabs button:focus-visible {
-    outline: none; text-decoration: underline 2px; text-underline-offset: 4px;
+  .qh-station .ms-tabs button[aria-selected="true"]::after {
+    content: ""; position: absolute; inset: auto 0 0; border-block-end: 3px solid currentColor;
   }
+  .qh-station .ms-tabs button:focus-visible { outline-offset: -5px; }
   .qh-panel:focus-visible { outline-offset: -4px; }
   .qh-panel { border-block-end: 0; border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
   @container qh (width < 640px) {
     .qh-regions { grid-template-columns: minmax(0,1fr); gap: 8px; }
     .qh-station .ms-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .qh-station .ms-tabs button { padding-inline: 4px; }
+    .qh-station .ms-tabs button:nth-child(n + 3) { border-block-start: 1px solid var(--ms-hairline); }
     .qh-station .ms-tabs button:last-child { grid-column: 1 / -1; }
   }
   @container qh (width < 560px) {
@@ -141,24 +145,25 @@ export const styles = `@layer site-components {
     .qh-results, .qh-perspective { padding-block: 10px; }
     .qh-lab dl > div { grid-template-columns: minmax(0,1fr); gap: 2px; padding-block: 5px; }
     .qh-results dl > div { gap: 0; padding-block: 4px; }
-    .qh-results .qh-expression { display: inline; margin-inline-start: 10px; }
+    .qh-results dt > code:first-child { margin-inline-end: 10px; }
+    .qh-results .qh-expression { display: inline; }
     .qh-lab dd code, .qh-proof code { font-size: 13px; }
     .qh-region { gap: 4px; padding: 6px 8px; }
     .qh-region > div { flex: 1 1 12ch; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .qh-lab button { transition: transform 90ms ease-out; }
-    .qh-lab button:enabled:active { transform: translateY(1px); }
+    .qh-lab button:enabled:active:where(:not([role="tab"])) { transform: translateY(1px); }
   }
   @media (forced-colors: active) {
     .qh-lab button { border: 1px solid ButtonText; }
     .qh-lab button:disabled { border-color: GrayText; color: GrayText; }
-    .qh-lab button[aria-pressed="true"]:enabled, .qh-station .ms-tabs button[aria-selected="true"] {
+    .qh-lab button[aria-pressed="true"]:enabled {
       forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: HighlightText;
       text-decoration: underline 2px; text-underline-offset: 3px;
     }
     .qh-lab button:focus-visible,.qh-panel:focus-visible { outline-color: CanvasText; }
-    .qh-station .ms-tabs button[aria-selected="true"]:focus-visible { text-decoration-style: double; }
+    .qh-station .ms-tabs button[aria-selected="true"]::after { border-color: Highlight; }
     .qh-proof,.qh-path::before,.qh-bar > strong::before { border-color: CanvasText; }
   }
  }
