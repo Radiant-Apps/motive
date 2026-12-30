@@ -108,7 +108,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["resource-boundaries/delegating-resource-authority-with-attenuation", 3],
   ["capacity-and-settlement/contention-and-weighted-capacity", 0],
   ["capacity-and-settlement/resource-settlement-and-retention", 0],
-  ["capacity-and-settlement/expiration-and-acknowledgement", 4],
+  ["capacity-and-settlement/expiration-and-acknowledgement", 0],
   ["recursive-systems/overview", 0],
   ["recursive-systems/statechart-contract", 0],
   ["recursive-systems/depth-and-recursion-queries", 0],
@@ -217,7 +217,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm"
+            ? 3
+            : id === "capacity-and-settlement/expiration-and-acknowledgement"
+              ? 4
+              : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),

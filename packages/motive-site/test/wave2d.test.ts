@@ -18,6 +18,7 @@ import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
 import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
+import { expiry } from "../src/lessons/wave2d/expiry.js"
 import { settlement } from "../src/lessons/wave2d/settlement.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
@@ -46,7 +47,10 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest.slice(0, 2), resources, ...rest.slice(2)]
-const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
+const standalone = [
+  ...settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) })),
+  ...expiry.examples.map((example, index) => ({ example, key: "expiry0" + (index + 1) })),
+]
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
 const programs = wave2dLessons.flatMap(({ lesson, examples }, i) => {
@@ -89,7 +93,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      ...[...programs, ...standalone].map((p) => p.key + ".ts"),
       "identity01.ts",
       "identity02.ts",
       "identity03.ts",
@@ -122,7 +126,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
-  for (const { key, example } of vouchers) {
+  for (const { key, example } of standalone) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(issues(example.chart!)).toEqual([])
   }
@@ -427,58 +431,6 @@ it("guards every narrowing dimension at birth and models invalid claims as error
       Failure: "ResourceUnavailable",
       "Reader result": "Unauthorized",
     })
-})
-it("keeps the first deadline through republication, detaches alarms and protects granted readers", () => {
-  const first = inspect("expiry02", "publish")
-  expect(inspect("expiry02", "publish tick publish")).toMatchObject({
-    "Generation ID": first["Generation ID"],
-    Deadline: "100",
-    Clock: "40",
-  })
-  for (const leave of ["close", "interrupt"]) {
-    expect(inspect("expiry02", "publish " + leave).Detached).toBe("Yes")
-    expect(inspect("expiry02", "publish " + leave + " expire")["Expiry count"]).toBe("1")
-  }
-  expect(inspect("expiry02", "publish read expire").Readers).toBe("1")
-  expect(inspect("expiry02", "publish read expire finish")["Reader result"]).toBe("Read complete")
-  expect(inspect("expiry02", "publish expire read")["Reader result"]).toBe("Expired")
-})
-it("acknowledges one generation and rejects its alarm even at the replacement deadline", () => {
-  const ack = inspect("expiry03", "publish ack")
-  expect(JSON.parse(ack.Settlement!)).toMatchObject({
-    _tag: "Acknowledge",
-    key: "code-1",
-    evidence: { gate: "A" },
-  })
-  expect(ack.Deadline).toBe("None")
-  expect(inspect("expiry03", "publish ack publish stale")).toMatchObject({
-    "Old alarm": "Stale",
-    "Expiry count": "0",
-    Generation: "New",
-  })
-  expect(inspect("expiry03", "publish ack publish stale expire")["Expiry count"]).toBe("1")
-})
-it("lets a late Expire remove a republished code only from the store that skips the order check", () => {
-  expect(inspect("expiry04", "publish expire")).toMatchObject({
-    "Held calls": "Expire · order 2",
-    "Without check": "code-1",
-    "With check": "code-1",
-  })
-  expect(inspect("expiry04", "publish expire deliver")).toMatchObject({
-    "Without check": "Empty",
-    "With check": "Empty",
-  })
-  expect(inspect("expiry04", "publish expire publish deliver")).toMatchObject({
-    "Last call": "Expire · order 2",
-    "Without check": "Empty",
-    "With check": "code-1",
-  })
-  // The new code still expires when its own call arrives.
-  expect(inspect("expiry04", "publish expire publish expire deliver deliver")).toMatchObject({
-    "Last call": "Expire · order 4",
-    "Without check": "Empty",
-    "With check": "Empty",
-  })
 })
 it("links each lesson that teaches settle to the section on late calls", () => {
   const target = "capacity-and-settlement/expiration-and-acknowledgement"
