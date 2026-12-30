@@ -21,8 +21,6 @@ export const banner = assignment.select(
   }),
 )
 
-export const maybeAssigned = TicketChart.at(Ticket).select(Query.option(Assigned))
-
 type Frame = SnapshotOf<typeof TicketChart>
 
 export function readOwner(frame: Frame) {
@@ -57,6 +55,20 @@ export function rejected(frame: Frame) {
     // @ts-expect-error SnapshotAt for Assigned cannot prove Resolved
     closedBy(frame)
   }
+}`
+
+const renderNote = `import type { Statechart } from "@radiantops/motive"
+import { ChartUI } from "@radiantops/motive-ui-effect"
+import { note, type TicketChart } from "./ticket.js"
+${sources.renderNote}
+export function notePanel(client: Statechart.Client<typeof TicketChart>) {
+  const source = ChartUI.fromClient(client)
+  return ChartUI.view({
+    name: "TicketNote",
+    chart: source,
+    reads: { note: source.observe(note) },
+    view: (h) => h.p.children(ChartUI.render(h.reads.note, noteCases).text),
+  })
 }`
 
 const slug = "selections-and-perspectives"
@@ -99,7 +111,7 @@ const { lesson } = defineLesson({
         ),
         perspective,
         paragraph(
-          "The ticket owns its subject. Only `Assigned` owns an assignee and a note. When you resolve the ticket, `Resolved` keeps the name of the person who closed it.",
+          "The ticket owns its subject. Only `Assigned` owns an assignee and a note. `Resolved.value` keeps the name of the assignee at resolution. The `Resolve` event carries no information about who sent it.",
         ),
         {
           _tag: "Code",
@@ -120,17 +132,17 @@ const { lesson } = defineLesson({
           _tag: "List",
           items: [
             {
-              lead: "Leaf",
+              lead: "Leaf:",
               detail:
                 "`assignment.select()` gives you the whole `Assigned` instance, including `assignee` and `note`.",
             },
             {
-              lead: "Compound",
+              lead: "Compound:",
               detail:
                 "`TicketChart.select()` and `TicketChart.at(Ticket).select()` both give you `{ state, substate }`. Switch on `substate._tag` to cover `Unassigned`, `Assigned` and `Resolved`. A history bookmark never appears here. Add a real child and TypeScript flags an exhaustive switch that missed it.",
             },
             {
-              lead: "Parallel",
+              lead: "Parallel:",
               detail: "You get `{ state, substates }`, with one entry per region keyed by its tag.",
             },
           ],
@@ -148,7 +160,7 @@ const { lesson } = defineLesson({
           "For several reads, check `assignment.isPresent(frame)` once. Inside that branch `frame` has type `Selection.SnapshotAt<typeof assignment>`. Call `owner(frame)` directly for a string. The note still has its own `Option`.",
         ),
         paragraph(
-          "Look at the last function below. The error lands on the query argument of `.select`, right where you asked for a sibling. Remove an `@ts-expect-error` comment to see it in your editor.",
+          "In `rejected`, TypeScript flags two strict reads at `.select`, an inactivity check at `.when` and a call to `closedBy` with the wrong proof. Remove any `@ts-expect-error` to see the diagnostic.",
         ),
         { _tag: "Code", filename: "perspective-proofs.ts", language: "ts", code: proofs, expand: true },
       ],
@@ -168,7 +180,11 @@ const { lesson } = defineLesson({
             ["Unassigned", "`None`", "Offer to assign the ticket."],
             ["Mina takes it", "`Some(None)`", "Open an empty note editor."],
             ["Mina adds a note", '`Some(Some("Call after lunch"))`', "Show the text."],
-            ["Resolved", "`None`", "Hide the editor. Read the closing name from `Resolved.value`."],
+            [
+              "Resolved",
+              "`None`",
+              "Hide the editor. Read the assignee at resolution from `Resolved.value`.",
+            ],
           ],
         },
         paragraph(
@@ -195,11 +211,12 @@ const { lesson } = defineLesson({
           "Use `const proof = yield* client.awaitPresent(assignment)` when you need to wait. It watches for `assignment.presence` and gives you the narrowed snapshot itself. If Mina already has the ticket, `owner(proof)` works straight away.",
         ),
         paragraph(
-          "Resolve the ticket and the final snapshot still contains `Resolved`. The note selection gives you `None`. A new wait fails with `EndedBeforePresence` because the stream ended without a match. A fresh send fails with `InstanceEnded`. Try both below.",
+          "After `Resolve`, the final snapshot still contains `Resolved`. The note selection returns `None`. A new wait for `Assigned` fails with `EndedBeforePresence`. A fresh send fails with `InstanceEnded`.",
         ),
         paragraph(
-          "There’s one catch. Interrupt an instance before birth and even the root is absent. Interrupt it later and a retained root can outlive a mounted child family. A strict `Query.each(family)` then throws `StrictEachReadRequiresMountedSite`. Selecting `Query.option(family)` at that root gives `Some(None)`.",
+          "Click **Await Assigned**, then **Assign Mina** and **Add note**. Click **Resolve** to end the ticket. Now try **Await Assigned** and **Resolve** again.",
         ),
+        delivery,
       ],
     },
     {
@@ -207,24 +224,27 @@ const { lesson } = defineLesson({
       heading: "What should the note editor show?",
       blocks: [
         paragraph(
-          "Start a wait, assign Mina and add a note. Try **Reconnecting** and then **ViewRefused**. The ticket runs in Memory. The delivery controls feed simulated connection conditions into the real `ChartUI.render`.",
-        ),
-        delivery,
-        paragraph(
-          "Put each selection beside the component that uses it. With a trusted local or worker client, `ChartUI.fromClient(client)` lets the badge and editor call `source.observe(selection)` separately. Within one registry they share one `client.changes` subscription.",
+          "The ticket runs in memory. The delivery controls above simulate a connection and pass each result to the real `ChartUI.render`. While reconnecting, you can still see the last note. A refusal hides it immediately.",
         ),
         paragraph(
-          "Pass the result to `ChartUI.render(result, noteCases)`. Loading gets its own branch. A successful read outside `Assigned` calls `absent`. An empty note calls `present` with `Option.none()`. A failure hides the previous value even if `previousSuccess` still holds it.",
+          "For a local or worker client, create a source with `ChartUI.fromClient(client)`. Register the shared observation provider from `source.observe(note)` in `reads`. The badge and editor can observe different selections on the same client and share one `client.changes` subscription within a registry.",
+        ),
+        paragraph(
+          "Pass `h.reads.note` to `ChartUI.render`. Loading has its own branch. Outside `Assigned`, a successful read calls `absent`. An empty note calls `present` with `Option.none()`. A failure hides the note even if `previousSuccess` still holds it.",
         ),
         {
           _tag: "Code",
           filename: "render-note.ts",
           language: "ts",
-          code: sources.renderNote,
+          code: renderNote,
           expand: true,
         },
+        { _tag: "Subheading", text: "When does a remote view retry?" },
         paragraph(
-          'For a remote view, `ChartUI.fromView(surface, handle, "owner")` tracks positions and retries transient failures such as HTTP 503. The delay starts at 500 ms and tops out at 5 seconds. While reconnecting, the last value stays visible with `waiting: true`. After 30 seconds without recovery, `Lost` sends the renderer to `failure`. A refusal (`ViewRefused`) or a bad view (`InvalidView`) hides the value immediately.',
+          "If the connection fails before the first live frame, `ChartUI.render` calls `failure` immediately. Once a frame arrives, `ChartUI.fromView` retries transient failures such as HTTP 503. The nominal delay grows from 500 ms to 5 s, with ±20% jitter. The last value stays visible with `waiting: true`. After 30 seconds without recovery, `Lost` routes the result to `failure` while retries continue.",
+        ),
+        paragraph(
+          'For a typed View RPC handle, pass a schema for RPC and transport errors as `fault` in `ChartUI.fromView(surface, handle, "owner", { fault })`. The handle decodes a wire `ViewRefused` into the View’s declared error. RPC authorization can fail separately with `AccessDenied`. Both hide the value immediately.',
         ),
       ],
     },
@@ -270,12 +290,34 @@ const { lesson } = defineLesson({
             ["Send a fresh command after termination", "`client.send`", "`InstanceEnded`"],
           ],
         },
-        paragraph(
-          "`Selection.isSelection` checks the brand. Pass an imitation to `Selection.option` and you get `SelectionRequired`. Pass a plain object as the snapshot and you get `SnapshotRequired`. A frame from another state machine gives `SnapshotMustBelongToChart`.",
-        ),
-        paragraph(
-          "The low-level `Query.evaluateSnapshot` helper takes a query and a reader from `Query.snapshotArgs`. It skips the perspective proof. A strict read of an inactive state there throws `SnapshotStrictReadRequiresActiveState`.",
-        ),
+        {
+          _tag: "Table",
+          foldLabel: "Runtime checks and interrupted instances",
+          headers: ["Read", "What went wrong", "Diagnostic"],
+          rows: [
+            [
+              "`Selection.option`",
+              "The selection fails the `Selection.isSelection` brand check.",
+              "`SelectionRequired`",
+            ],
+            ["`Selection.option`", "The snapshot is a plain object.", "`SnapshotRequired`"],
+            [
+              "`Selection.option`",
+              "The frame belongs to another state machine.",
+              "`SnapshotMustBelongToChart`",
+            ],
+            [
+              "`Query.evaluateSnapshot`",
+              "The reader from `Query.snapshotArgs` has no perspective proof. A strict read reached an inactive state.",
+              "`SnapshotStrictReadRequiresActiveState`",
+            ],
+            [
+              "`Query.each(family)`",
+              "An interruption can leave the root present after its child family unmounts. Select `Query.option(family)` there for `Some(None)`. Before birth, even the root is absent.",
+              "`StrictEachReadRequiresMountedSite`",
+            ],
+          ],
+        },
       ],
     },
   ],

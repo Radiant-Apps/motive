@@ -11373,7 +11373,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     const path = "/docs/run-and-observe/selections-and-perspectives"
     const lens = "[data-explorable=perspective]"
     const display = "[data-explorable=delivery]"
-    const audits: Array<{ name: string; text: number; controls: number; minTarget: number[] }> = []
+    const audits: Array<{
+      name: string
+      text: number
+      controls: number
+      minTarget: number[]
+      overflow: number
+    }> = []
     for (const [width, height] of [
       [320, 800],
       [390, 844],
@@ -11418,6 +11424,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           const stats = await activeAudit(ui, target)
           audits.push({
             name: name + state,
+            overflow: stats.overflow,
             text: stats.textContrast,
             controls: stats.controlContrast,
             minTarget: stats.minTarget,
@@ -11435,7 +11442,12 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const change = async (lab: string, command: string, expected: string, label = command) => {
           await press(ui, lab + " [data-command=" + command + "]")
           await ui.wait(
-            get(lab + " [aria-busy=false]") + "?.innerText.includes(" + JSON.stringify(expected) + ")",
+            get(
+              lab + " [aria-busy=false]" + (lab === display && command === "resolve" ? " .sp-reads" : ""),
+            ) +
+              "?.innerText.includes(" +
+              JSON.stringify(expected) +
+              ")",
           )
           await shot((lab === lens ? "lens-" : "delivery-") + label, lab)
         }
@@ -11446,7 +11458,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await press(ui, ".ms-source-fold summary")
         await shot("expanded", ".ms-source-fold[open]")
         await press(ui, ".ms-source-fold summary")
+        await press(ui, "#diagnostics summary")
+        await shot("runtime-checks", "#diagnostics details[open]")
+        await press(ui, "#diagnostics summary")
         await shot("lens-start", lens)
+        if (width === 1440) assert((await ui.rect(lens)).bottom <= height)
+        assert.deepEqual(
+          await ui.evaluate(
+            all(lens + " button:disabled") + ".map(el=>getComputedStyle(el).borderTopColor)",
+          ),
+          ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"],
+        )
         await change(lens, "guarded", "onDuty", "off-duty")
         await change(lens, "root", "Some(None)", "root-empty")
         await change(lens, "assigned", "isPresent(frame) → false", "absent")
@@ -11461,11 +11483,25 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await change(lens, "closed", "at(Resolved).select()", "closing")
         await change(lens, "resolve", "Done #4")
         await change(lens, "Reset", "Running #1")
+        const primary = async (command: string) => {
+          const actions = display + " .sp-actions"
+          assert.deepEqual(
+            await ui.evaluate(
+              all(actions + " button") +
+                ".filter(el=>getComputedStyle(el).backgroundColor!==getComputedStyle(" +
+                get(actions + " [data-command=resolve]") +
+                ").backgroundColor).filter(el=>!el.disabled).map(el=>el.dataset.command)",
+            ),
+            [command],
+          )
+        }
+        await primary("await")
         await shot("delivery-start", display)
         await change(display, "initial", "Loading ticket")
         await change(display, "live", "No active assignment")
-        await change(display, "send", "Refused", "refused-send")
+        await change(display, "resolve", "Refused", "refused-send")
         await change(display, "await", "Waiting for Assigned", "pending")
+        await primary("assign")
         await change(display, "assign", "owner(proof)")
         await change(display, "await", "SnapshotAt", "proof")
         await change(display, "note", "Call after lunch")
@@ -11479,7 +11515,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert(String(await read(ui, display + " .sp-card")).includes("Call after lunch (reconnecting)"))
         await change(display, "live", "No active assignment", "resynced")
         await change(display, "await", "EndedBeforePresence", "ended")
-        await change(display, "send", "InstanceEnded", "ended-send")
+        await change(display, "resolve", "InstanceEnded", "ended-send")
         await change(display, "Reset", "Running #1")
       }
     }

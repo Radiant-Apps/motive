@@ -38,7 +38,6 @@ function contradiction() {
 }
 
 export function inspect(frame: Frame, lens: Lens) {
-  const owner = Selection.option(T.owner, frame)
   const direct = T.assignment.isPresent(frame) ? T.owner(frame) : undefined
   const note = Selection.option(T.note, frame)
   const structure = Option.getOrThrow(Selection.option(T.structure, frame))
@@ -68,7 +67,6 @@ export function inspect(frame: Frame, lens: Lens) {
     frame,
     lens,
     nodes,
-    owner,
     direct,
     structure,
     optional,
@@ -146,7 +144,7 @@ export const openTicket = Effect.gen(function* () {
       if (Object.hasOwn(deliveries, action)) mode = action as Delivery
       if (action === "assign") yield* client.send.Assign({ assignee: "Mina" })
       if (action === "note") yield* client.send.AddNote({ text: "Call after lunch" })
-      if (action === "resolve" || action === "send") {
+      if (action === "resolve") {
         const reply = yield* Effect.result(client.send.Resolve())
         if (Result.isSuccess(reply)) sent = reply.success.outcome
         else if (reply.failure._tag === "InstanceEnded")

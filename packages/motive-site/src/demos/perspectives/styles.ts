@@ -29,10 +29,20 @@ export const styles = `
    border:1px solid var(--ms-ink-muted); font:580 13px/1.35 var(--ms-font);
    background:var(--ms-surface-raised); color:var(--ms-ink); text-wrap:balance;
  }
- .sp-instrument button:disabled { background:var(--ms-well); color:var(--ms-ink-muted); border-style:dashed; }
+ .sp-instrument button:disabled {
+   background:var(--ms-well); color:var(--ms-ink-muted); border-color:transparent; cursor:not-allowed;
+   @media (forced-colors:active) {
+     forced-color-adjust:none; background:Canvas; color:CanvasText;
+   }
+ }
  .sp-instrument button:enabled:hover { color:var(--ms-accent); border-color:var(--ms-accent); }
- .sp-instrument button:enabled:is([aria-pressed=true],[data-command=assign],[data-command=note]) {
+ .sp-instrument button:enabled:is([aria-pressed=true],
+   [data-next=await] [data-command=await], [data-next=assign] [data-command=assign],
+   [data-next=note] [data-command=note], [data-next=resolve] [data-command=resolve]) {
    color:var(--ms-on-accent); background:var(--ms-accent); border-color:var(--ms-accent);
+   @media (forced-colors:active) {
+     forced-color-adjust:none; color:ButtonFace; background:ButtonText; border-color:ButtonText;
+   }
  }
  .sp-instrument button:focus-visible { outline:3px solid var(--ms-accent); outline-offset:3px; }
  .sp-bar,.sp-commands,.sp-actions,.sp-choices,.sp-path,.sp-flat,.sp-card > div {
@@ -78,13 +88,17 @@ export const styles = `
  .sp-verdict > div { display:grid; gap:4px; }
  .sp-verdict strong,.sp-card b { font-weight:650; color:var(--ms-accent); }
  .sp-instrument [data-failed=true] :is(strong,dd,b) { color:var(--ms-error); }
- .sp-instrument > div > div > .sp-reads { padding:0 var(--pad) 10px; }
  .sp-reads > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:4px 14px; padding-block:10px; border-block-start:var(--line); }
  .sp-reads dd { font-weight:560; }
  .sp-card { padding:16px; border-radius:var(--ms-key); background:var(--ms-well); }
  .sp-card strong { font-size:19px; }
  .sp-card > div { gap:3px 18px; }
  .sp-announcement { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+ @container perspectives (width >= 760px) {
+   .sp-bar,.sp-commands { padding-block:8px; }
+   .sp-meter { padding-block:12px; gap:8px; }
+   .sp-panel { padding-block:12px; gap:10px; }
+ }
  @container perspectives (width < 760px) {
    .ms-table-scroll :is(table,tbody,tr,td) { display:block; }
    .ms-table-scroll thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
@@ -111,6 +125,7 @@ export const styles = `
    .sp-instrument h3 { font-size:16px; }
    .sp-instrument :is(.sp-result span,.sp-path,.sp-path span,.sp-flat strong) { font-size:12px; }
    .sp-actions { gap:5px; }
+   [data-explorable=delivery] .sp-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
    .sp-levels > div { padding:8px; font-size:13px; }
    .sp-levels { gap:6px; }
    .sp-instrument .sp-meter { padding-block:12px; gap:9px; }
@@ -118,9 +133,6 @@ export const styles = `
  }
  @media (forced-colors:active) {
    .sp-instrument { --ms-accent:CanvasText; --ms-ink-muted:CanvasText; --ms-error:CanvasText; }
-   .sp-instrument button:enabled:is([aria-pressed=true],[data-command=assign],[data-command=note]) {
-     forced-color-adjust:none; color:ButtonFace; background:ButtonText; border-color:ButtonText;
-   }
    .sp-instrument button[aria-pressed=true] { text-decoration:underline; }
    .sp-instrument button:focus-visible { outline:3px solid Highlight; outline-offset:2px; }
    .sp-levels [data-some=true],.sp-tree [data-proof=strict] { border:3px double CanvasText; }

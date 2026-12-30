@@ -589,7 +589,11 @@ it("hydrates both Ticket readers and maps each legacy beat to the right referenc
     expect(catalog.getPlaygroundExample(item.slug + "-0" + (index + 1))?.lessonAnchor).toBe(id)
   }
   const lens = "#proof [data-explorable=perspective] "
-  const display = "#display [data-explorable=delivery] "
+  const display = "#terminal [data-explorable=delivery] "
+  expect(host.querySelector(lens + ".sp-reads")).toBeNull()
+  expect(get(display + ".sp-actions").getAttribute("data-next")).toBe("await")
+  expect(get(display + ".sp-actions").textContent).toBe("Await AssignedAssign MinaAdd noteResolve")
+  expect(get("#diagnostics details").hasAttribute("open")).toBe(false)
   click(lens + "[data-command=assign]")
   await expect.poll(() => get(lens + ".sp-result strong").textContent).toBe("Some(None)")
   click(lens + "[data-command=impossible]")

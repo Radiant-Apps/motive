@@ -14,28 +14,33 @@ function row(h: UI, name: string, value: string, failed = false) {
   return h.div.attr("data-failed", String(failed)).children(h.dt(name), h.dd(value))
 }
 
-function commands(h: UI, s: Reading) {
+function commands(h: UI, s: Reading, lab: "perspective" | "delivery") {
   const { frame, direct } = s
   const assigned = direct !== undefined
-  return h.div
-    .class("sp-commands")
-    .children(
-      h.div
-        .class("sp-path")
-        .children(
-          h.strong(
-            frame.configuration.map((path) => path || frame.chartName + "/" + frame.instanceId).join(" → "),
-          ),
-          h.span(frame._tag + " #" + frame.seq),
+  const canAssign = !assigned && frame._tag === "Running"
+  const canAdd = assigned && Option.isNone(Option.flatten(s.note))
+  const waitingLab = lab === "delivery"
+  const first = waitingLab && !s.pending ? "await" : "assign"
+  const next = canAssign ? first : canAdd ? "note" : assigned ? "resolve" : undefined
+  return h.div.class("sp-commands").children(
+    h.div
+      .class("sp-path")
+      .children(
+        h.strong(
+          frame.configuration.map((path) => path || frame.chartName + "/" + frame.instanceId).join(" → "),
         ),
-      h.div
-        .class("sp-actions")
-        .children(
-          button(h, "assign", "Assign Mina", !assigned && frame._tag === "Running"),
-          button(h, "note", "Add note", assigned && Option.isNone(Option.flatten(s.note))),
-          button(h, "resolve", "Resolve", assigned),
-        ),
-    )
+        h.span(frame._tag + " #" + frame.seq),
+      ),
+    h.div
+      .class("sp-actions")
+      .attr("data-next", next)
+      .children(
+        waitingLab && button(h, "await", "Await Assigned", !s.pending),
+        button(h, "assign", "Assign Mina", canAssign),
+        button(h, "note", "Add note", canAdd),
+        button(h, "resolve", "Resolve", waitingLab || assigned),
+      ),
+  )
 }
 
 function choices(h: UI, label: string, items: Record<string, string>, selected: string) {
@@ -105,7 +110,7 @@ function proof(h: UI, s: Reading) {
       )
     case "guarded":
       return h.div.children(
-        h.strong("Guard.and(Guard.active(Assigned), Guard.inactive(Resolved))"),
+        h.strong("Requires Assigned · excludes Resolved"),
         h.span("Selection.option(onDuty, frame) → " + show(s.onDuty, quote)),
       )
     case "closed":
@@ -126,16 +131,14 @@ function proof(h: UI, s: Reading) {
     case "impossible":
       return h.div.children(
         h.strong(s.failure),
-        h.span(
-          "TicketChart.when(Guard.and(Guard.active(Assigned), Guard.active(Resolved))) throws. Ticket can only have one active child.",
-        ),
+        h.span("TicketChart.when throws because Assigned and Resolved can’t both be active."),
       )
   }
 }
 
 function lens(h: UI, s: Reading) {
   return h.div.children(
-    commands(h, s),
+    commands(h, s, "perspective"),
     meter(h, s),
     h.div.class("sp-panel").children(
       h.div
@@ -162,19 +165,6 @@ function lens(h: UI, s: Reading) {
         .attr("data-failed", String(!!s.failure || s.lens === "sibling"))
         .children(proof(h, s)),
     ),
-    h.dl.class("sp-reads").children(
-      row(h, "Selection.option(owner, frame)", show(s.owner, quote)),
-      row(
-        h,
-        "Selection.option(structure, frame)",
-        `Some · state.subject = ${quote(s.structure.state.subject)} · substate._tag = ${quote(s.structure.substate._tag)}`,
-      ),
-      row(
-        h,
-        "Selection.option(closedBy, frame)",
-        show(s.closed, (v) => `Resolved { value: ${quote(v.value)} }`),
-      ),
-    ),
     h.div
       .class("sp-announcement")
       .attr("role", "status")
@@ -188,11 +178,8 @@ function lens(h: UI, s: Reading) {
 function display(h: UI, s: Reading) {
   const { rendered } = s
   return h.div.children(
-    commands(h, s),
+    commands(h, s, "delivery"),
     h.div.class("sp-panel").children(
-      h.div
-        .class("sp-actions")
-        .children(button(h, "await", "Await Assigned", !s.pending), button(h, "send", "Send Resolve")),
       h.dl
         .class("sp-reads")
         .attr("aria-live", "polite")
@@ -203,12 +190,13 @@ function display(h: UI, s: Reading) {
             s.pending ? "Waiting for Assigned…" : s.waited || "Not called",
             !s.pending && s.waited.startsWith("Ended"),
           ),
-          row(h, "client.read(closedBy) · value", show(s.closing, quote)),
+          row(h, "Assignee at resolution", show(s.closing, quote)),
           row(h, "Last client.send.Resolve()", s.sent || "Not sent", s.sent.startsWith("InstanceEnded")),
         ),
     ),
     h.div.class("sp-panel").children(
       h.h4("Simulate delivery to the note editor"),
+      h.small("With a note on screen, try Reconnecting and then ViewRefused."),
       choices(h, "Delivery condition", deliveries, rendered.mode),
       h.div
         .class("sp-card")

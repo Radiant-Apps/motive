@@ -429,7 +429,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             const name = "perspectives/" + filename
             if (files.has(name)) throw new Error("Duplicate perspective module " + name)
             files.set(name, code)
-            write(name, code)
+            if (compiler === "typescript-ts6" && filename === "render-note.ts") ui.set(name, code)
+            else write(name, code)
             continue
           }
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
@@ -526,7 +527,7 @@ if (p.isPresent(snapshot)) {
       "rollout-producers.ts",
     ]) {
       const source = files.get(name)!
-      expect(readFileSync(join(dir, name), "utf8")).toBe(source)
+      expect(ui.get(name) ?? readFileSync(join(dir, name), "utf8")).toBe(source)
       expect(analyzeChartStyleSource(name, source)).toEqual([])
     }
     // Each displayed excerpt belongs to the full program opened by its link.
@@ -755,6 +756,7 @@ for (const ReviewOrder of [expectedFailure, unexpectedDie, mixedFailureAndDie, s
     // Keep the entire TS7 graph intact and pin the sole TS6 diagnostic separately.
     function checkUiPeer() {
       expect([...ui.keys()]).toEqual([
+        "perspectives/render-note.ts",
         "routing-routes-and-surface.ts",
         "routing-chartui-wiring.ts",
         "ticket-view-panel.ts",

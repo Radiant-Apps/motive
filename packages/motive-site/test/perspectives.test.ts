@@ -64,7 +64,7 @@ it("waits through assignment, hides stale notes and distinguishes terminal reads
     Effect.scoped(
       Effect.gen(function* () {
         const run = yield* openTicket
-        expect((yield* run("send")).sent).toBe("Refused")
+        expect((yield* run("resolve")).sent).toBe("Refused")
         expect((yield* run("await")).pending).toBe(true)
         expect((yield* run("initial")).rendered.branch).toBe("initial")
         expect((yield* run("live")).rendered.branch).toBe("absent")
@@ -74,7 +74,7 @@ it("waits through assignment, hides stale notes and distinguishes terminal reads
         expect(take.rendered.branch).toBe("present(None)")
         expect((yield* run("note")).rendered.branch).toBe("present(Some)")
         expect((yield* run("retry")).rendered.waiting).toBe(true)
-        const end = yield* run("send")
+        const end = yield* run("resolve")
         expect(end.sent).toBe("Handled")
         expect(end.closing).toEqual(Option.some("Mina"))
         expect(end.rendered.text).toBe("Call after lunch (reconnecting)")
@@ -91,7 +91,7 @@ it("waits through assignment, hides stale notes and distinguishes terminal reads
         expect((yield* run("await")).waited).toBe(
           'EndedBeforePresence { chartName: "Ticket", instanceId: "42" }',
         )
-        expect((yield* run("send")).sent).toBe('InstanceEnded { status: "done" }')
+        expect((yield* run("resolve")).sent).toBe('InstanceEnded { status: "done" }')
         const other = yield* openTicket
         expect((yield* other("await")).pending).toBe(true)
       }),

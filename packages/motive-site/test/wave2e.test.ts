@@ -118,7 +118,9 @@ it("quotes every chart file verbatim", async () => {
         blocks.flatMap((b) => (b._tag === "Code" ? [b.code] : [])),
       ),
     )
-    expect(examples.some((e) => e.sourceCode.includes(source)) || listings.includes(source)).toBe(true)
+    expect(
+      examples.some((e) => e.sourceCode.includes(source)) || listings.some((code) => code.includes(source)),
+    ).toBe(true)
   }
 })
 it("keeps every file and copied program browser-safe and chart-style clean", () => {
@@ -269,7 +271,12 @@ it.each(["typescript-ts6", "typescript"])(
     ])
       expect(files.has(name)).toBe(true)
     expect(files.size).toBeGreaterThan(examples.length + Object.keys(sources).length)
-    for (const [name, code] of files) writeFileSync(join(dir, name), code)
+    // Stock TS6 hits the Effect UI peer limit. Check that module separately, as in wave2f.
+    const panel = "render-note.ts"
+    for (const [name, code] of files) {
+      if (compiler === "typescript-ts6" && name === panel) continue
+      writeFileSync(join(dir, name), code)
+    }
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({
@@ -278,16 +285,25 @@ it.each(["typescript-ts6", "typescript"])(
         include: ["*.ts"],
       }),
     )
-    const result = spawnSync(
-      process.execPath,
-      [join(workspace, "node_modules", compiler, "bin/tsc"), "-p", dir, "--pretty", "false"],
-      { cwd: dir, encoding: "utf8", timeout: 180000 },
-    )
-    if (result.error) throw result.error
-    expect({ status: result.status, diagnostics: result.stdout + result.stderr }).toEqual({
-      status: 0,
-      diagnostics: "",
-    })
+    function compile() {
+      const result = spawnSync(
+        process.execPath,
+        [join(workspace, "node_modules", compiler, "bin/tsc"), "-p", dir, "--pretty", "false"],
+        { cwd: dir, encoding: "utf8", timeout: 180000 },
+      )
+      if (result.error) throw result.error
+      return { status: result.status, diagnostics: result.stdout + result.stderr }
+    }
+    expect(compile()).toEqual({ status: 0, diagnostics: "" })
+    function checkPeer() {
+      writeFileSync(join(dir, panel), files.get(panel)!)
+      const peer = compile()
+      expect(peer.status).not.toBe(0)
+      expect(peer.diagnostics.trim()).toMatch(
+        /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
+      )
+    }
+    if (compiler === "typescript-ts6") checkPeer()
   },
   190000,
 )
