@@ -68,7 +68,7 @@ function stage(h: UI, s: Handoff) {
         milestone("Child commit", "RenderJob #" + source.frame.seq, !!last),
         milestone(
           held ? "Pending delivery" : committed ? "Delivered" : "Delivery",
-          last ? "ChildOutcome · through: " + last.packet.through : "Idle",
+          last ? "ChildOutcome" : "Idle",
           !!last,
         ),
         milestone("Parent commit", "Publication #" + parent.frame.seq, committed),
@@ -94,7 +94,6 @@ function stage(h: UI, s: Handoff) {
             mode === "publish" && [arrow, state("Published", parent.state)],
             mode === "reenter" && h.span.attr("aria-label", "Re-enter").children("↻"),
           ),
-        h.code.class("hd-edge").attr("data-fired", String(committed)).children("on(Renderer.Done)"),
         h.div.class("hd-sub").children("Renderer: ", h.strong(slot?.status ?? "Retired")),
         h.div
           .class("hd-sub")
@@ -111,10 +110,27 @@ function stage(h: UI, s: Handoff) {
         h.div
           .class("hd-route")
           .children(state("Rendering", child.state), arrow, state("Rendered", child.state)),
-        h.code
-          .class("hd-edge")
-          .attr("data-fired", String(child.frame._tag === "Done"))
-          .children(child.frame._tag === "Done" ? "State.Done" : "invoke(RenderEdition)"),
+        h.div.class("hd-label").children(
+          h.strong("Render result"),
+          h.code
+            .class("hd-edge")
+            .attr("data-fired", String(child.frame._tag === "Done"))
+            .children(child.frame._tag === "Done" ? "State.Done" : "invoke(RenderEdition)"),
+        ),
+        h.div
+          .class("hd-presets")
+          .attrs({ role: "group", "aria-label": "Render result" })
+          .children(
+            (["guide", "notes"] as const).map((key) =>
+              button(
+                h,
+                key,
+                editions[key].artifact + " · " + editions[key].pages + " pages",
+                !s.canRender,
+                key === s.edition,
+              ),
+            ),
+          ),
         h.div
           .class("hd-sub")
           .children(
@@ -151,7 +167,11 @@ function stage(h: UI, s: Handoff) {
         s.ledger.map((row) =>
           h.div
             .attr("role", "listitem")
-            .children(h.code(row.name + " #" + row.seq), h.span(row.cause), h.code("→ " + row.state)),
+            .children(
+              h.code(row.name + " #" + row.seq),
+              h.span(row.cause),
+              h.code.children(arrow, " " + row.state),
+            ),
         ),
       ),
   )
@@ -190,20 +210,6 @@ const Panel = Html.component({
             ),
           code(h, rules[s.mode]),
           h.div
-            .class("hd-presets")
-            .attrs({ role: "group", "aria-label": "Render result" })
-            .children(
-              (["guide", "notes"] as const).map((key) =>
-                button(
-                  h,
-                  key,
-                  editions[key].artifact + " · " + editions[key].pages + " pages",
-                  !s.canRender,
-                  key === s.edition,
-                ),
-              ),
-            ),
-          h.div
             .class("hd-actions")
             .children(
               button(h, "render", "Finish rendering", !s.canRender),
@@ -241,7 +247,7 @@ const ShapePanel = Html.component({
           ),
         h.div
           .class("hd-check")
-          .attr("role", "status")
+          .attrs({ role: "status", "data-present": String(present) })
           .children(
             h.div.children(h.code("output"), h.strong(output)),
             h.div.children(h.code('"Done" in site'), h.strong(String(present))),

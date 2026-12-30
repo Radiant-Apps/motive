@@ -9,7 +9,7 @@ const { lesson } = defineLesson({
   title: "Child.Done",
   pageLayout: "reference",
   examplePrefix: "child-done",
-  deck: "Child completion and parent delivery happen in separate commits. Read the child's decoded output from `event.value`, decide whether to keep the settled slot or copy fields out, and omit `.Done` when a child's output is `never`.",
+  deck: "Child completion and parent delivery happen in separate commits. Read the decoded output from `event.value` and decide whether to keep the settled slot or copy fields out. Motive omits `.Done` when the child's output is `never`.",
   summary:
     "Inspect a terminal RenderJob before its result reaches Publication, then copy the PDF metadata onto Published.",
   keywords: ["Rendered", "delivery", "output", "Published", "retention", "retirement", "re-entry"],
@@ -132,7 +132,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "When a single child can succeed, it needs an unconditional handler on the mounting state, an ancestor, or a guaranteed parallel peer. Leave out `on(Renderer.Done)` or write only a guarded rule with no fallback and you get `WorkOutcomeNeedsHandler`.",
+          text: "If a single child can succeed, the parent must handle `.Done` unconditionally whenever the mounting state is active. That includes handlers on a guaranteed parallel peer or a mandatory descendant. For example, if `Publication` mounts `Renderer`, its sole substate `Preparing` can handle `Renderer.Done`. If no rule covers `Renderer.Done`, or the only rule has a guard and no fallback, Motive reports `WorkOutcomeNeedsHandler`.",
         },
         {
           _tag: "Paragraph",
