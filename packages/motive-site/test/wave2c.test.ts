@@ -10,6 +10,7 @@ import { expect, it, onTestFinished } from "vitest"
 import { syllabus, paths } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
+import { modeledErrorAndDefect } from "../src/lessons/supervision/modeledErrorAndDefect.js"
 import { childDefect } from "../src/lessons/supervision/childDefect.js"
 import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
@@ -77,7 +78,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(29)
+  expect(programs).toHaveLength(27)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -143,6 +144,7 @@ it.each(["typescript-ts6", "typescript"])(
     // The incremental Ports excerpts compile together in docs-compile.test.ts.
     for (const { lesson } of [
       ...wave2cLessons.filter(({ lesson }) => lesson.id !== "child-charts/ports"),
+      modeledErrorAndDefect,
       childDefect,
       fixedFamilies,
     ])

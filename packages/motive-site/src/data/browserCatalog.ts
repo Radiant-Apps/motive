@@ -84,7 +84,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "child-charts/child-mail-and-send": composition,
   "child-charts/child-emissions": composition,
   "child-charts/ports": composition,
-  "supervision/modeled-error-and-defect": composition,
+  "supervision/modeled-error-and-defect": async () =>
+    (await import("../lessons/supervision/modeledErrorAndDefect.js")).modeledErrorAndDefect,
   "supervision/activity-defect": composition,
   "supervision/child-defect": async () =>
     (await import("../lessons/supervision/childDefect.js")).childDefect,

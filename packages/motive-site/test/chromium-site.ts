@@ -8100,6 +8100,220 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { readings, exceptions: chrome.exceptions }
   },
+  async modeledError({ ui, chrome }) {
+    const outcomes = '[data-explorable="review-outcomes"]'
+    const listeners = '[data-explorable="review-listeners"]'
+    const samples = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"] as const) {
+        const polarity = theme === "forced" ? "light" : theme
+        await ui.viewport(width, height, polarity)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: polarity },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/supervision/modeled-error-and-defect")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const name = "review-" + width + "-" + theme + "-"
+        const ready = async (lab: string, state: string) => {
+          await ui.wait(get(lab + '[aria-busy="false"] [data-state="' + state + '"]') + " != null")
+          await ui.frames()
+          assert.deepEqual(chrome.exceptions, [])
+          assert.equal(await ui.evaluate("document.documentElement.outerHTML.includes('\u2014')"), false)
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll("html, article, article .ms-table-scroll, article .ms-code-scroll, article [data-explorable]")].filter(e=>e.scrollWidth>e.clientWidth).map(e=>[e.className,e.scrollWidth,e.clientWidth])`,
+            ),
+            [],
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll("article button,article summary,article a")].filter(e=>e.checkVisibility() && (e.offsetWidth<24 || e.offsetHeight<24)).map(e=>e.textContent)`,
+            ),
+            [],
+          )
+        }
+        const capture = async (lab: string, step: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          await ui.capture(name + step, width, height)
+        }
+        const choose = async (lab: string, action: string) => {
+          await press(ui, lab + ' [data-command="' + action + '"]')
+          await ui.frames()
+        }
+        await ready(outcomes, "NeedsManualReview")
+        await ready(listeners, "Halted")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        if (width === 1440) {
+          assert.deepEqual(
+            await ui.evaluate(
+              all("#bound-handlers [data-long-identifier]") +
+                ".map(e=>{const range=document.createRange(); range.selectNodeContents(e);" +
+                "return [e.textContent,new Set([...range.getClientRects()].map(r=>r.top)).size]})",
+            ),
+            [["ActivityInterruptedWithoutCancellation", 1]],
+          )
+        }
+        assert.equal(
+          await ui.evaluate(get("main[data-page-layout=reference]") + ".dataset.polarity"),
+          polarity,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all("article #classification,article #bound-handlers,article #payload,article #listeners") +
+              ".length",
+          ),
+          4,
+        )
+        assert.match(
+          await read(ui, outcomes),
+          /ReviewOrder.Error.*1 → 2 → 3Timeline#1Start#2WaitRetry#3Retry#4WaitRetry#5Retry#6Outcome.*UPSTREAM_503/su,
+        )
+        await ui.capture(name + "opening", width, height)
+        const fullHeight = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "full", width, fullHeight, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: fullHeight,
+          scale: 1,
+        })
+        if (theme === "forced") {
+          assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), true)
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(document.querySelector('.me-lab button')).transitionDuration",
+            ),
+            "0s",
+          )
+        }
+        if (width === 390)
+          assert.equal(
+            await ui.evaluate(
+              'getComputedStyle(document.querySelector(".me-entries div:nth-child(3) span"), "::after").display',
+            ),
+            "none",
+          )
+        const badge = await ui.evaluate(
+          "(" +
+            measure.toString() +
+            ")(" +
+            contrastRatio.toString() +
+            ', "#bound-handlers > figure .ms-file")',
+        )
+        assert.equal(badge.textCount, 1)
+        assert(badge.textContrast >= 4.5, JSON.stringify(badge))
+        samples.push({ width, theme, badgeContrast: badge.textContrast, overflow: badge.overflow })
+        await capture("#bound-handlers > figure", "handlers")
+        await capture(outcomes, "fail")
+        for (const [action, reason] of [
+          ["die", "Risk service unavailable"],
+          ["mixed", "[Fail(ReviewUnavailable), Die(TypeError)]"],
+          ["reverse", "[Die(TypeError), Fail(ReviewUnavailable)]"],
+          ["interrupt", "ActivityInterruptedWithoutCancellation"],
+        ] as const) {
+          await choose(outcomes, action)
+          await ready(outcomes, "Halted")
+          const text = await read(ui, outcomes)
+          assert.match(text, /Attempts1.*ReviewOrder.Defect.*Timeline#1Start#2Outcome/su)
+          assert.doesNotMatch(text, /WaitRetry|event[.]incident[.](origin|incidentId)|incident-/u)
+          assert(text.includes(reason), text)
+          if (theme !== "forced")
+            assert.equal(
+              await ui.evaluate("getComputedStyle(document.querySelector('.me-summary code')).color"),
+              await ui.evaluate(
+                "getComputedStyle(document.querySelector('#classification li:nth-child(2) strong code')).color",
+              ),
+            )
+          if (action === "mixed" || action === "reverse")
+            assert(text.includes("event.defect (Cause.squash)ReviewUnavailable"))
+          await capture(outcomes, action)
+        }
+        await choose(outcomes, "never")
+        await ready(outcomes, "Checking")
+        await capture(outcomes, "pending")
+        await choose(outcomes, "cancel")
+        await ready(outcomes, "Cancelled")
+        assert.match(
+          await read(ui, outcomes),
+          /None \(cancelled\).*CancelReview.*snapshot.activities.length0/su,
+        )
+        assert.equal(await ui.evaluate(all(outcomes + ' [data-event="Outcome"]') + ".length"), 0)
+        await capture(outcomes, "cancelled")
+        await choose(outcomes, "restart")
+        await ready(outcomes, "Checking")
+        await choose(outcomes, "cancel")
+        await ready(outcomes, "Cancelled")
+        await capture("#payload .ms-table-scroll", "payload")
+        await capture("#listeners .ms-table-scroll", "coverage")
+        assert.equal(await ui.evaluate(all(listeners + " button") + ".length"), 3)
+        const activeFill = (lab: string) =>
+          ui.evaluate(
+            "getComputedStyle(" + get(lab + ' .me-choices [aria-pressed="true"]') + ").backgroundColor",
+          )
+        const listenerHeight = () => ui.evaluate(get(listeners) + ".offsetHeight")
+        const handledHeight = await listenerHeight()
+        for (const [action, state, matched, source] of [
+          ["exact", "Halted", "Checking · ReviewOrder.Defect", "ReviewOrder.Defect"],
+          ["scope", "Halted", "OrderReview · State.defect(OrderReview)", "State.defect(OrderReview)"],
+          ["unhandled", "Parked", "None (root parked)", undefined],
+        ] as const) {
+          if (action !== "exact") await choose(listeners, action)
+          await ready(listeners, state)
+          assert.equal(
+            await read(ui, listeners + " .me-rule code"),
+            source
+              ? "on(" +
+                  source +
+                  ", Halted, ({ event }) => ({ incident: event.incident, defect: event.defect }))"
+              : "// no Defect or State.defect listener attached",
+          )
+          const text = await read(ui, listeners)
+          assert(text.includes("Listener matched" + matched), text)
+          await ui.soon(async () => assert.equal(await activeFill(listeners), await activeFill(outcomes)))
+          assert(
+            text.includes("Checking (#1) → " + state + (action === "unhandled" ? " (#1)" : " (#2)")),
+            text,
+          )
+          if (action === "unhandled") {
+            assert.match(
+              text,
+              /Last committed stateChecking.*Fails: InstanceParked.*Unavailable \(parked\)/su,
+            )
+            const ids = text.match(/incident-[\da-f-]+/gu)
+            assert.equal(ids?.length, 2)
+            assert.equal(ids?.[0], ids?.[1])
+            assert(text.includes(JSON.stringify([ids?.[0]])))
+          } else {
+            assert.equal(await listenerHeight(), handledHeight)
+            assert.match(
+              text,
+              /Running snapshot.*snapshot[.]activities[.]length0.*InstanceParked[.]incidentIdNone/su,
+            )
+          }
+          await capture(listeners, action)
+        }
+        await choose(listeners, "exact")
+        await ready(listeners, "Halted")
+        assert((await read(ui, listeners)).includes("Checking · ReviewOrder.Defect"))
+        await ui.evaluate(get(listeners + ' [data-command="exact"]') + ".focus()")
+        await ui.key("Tab")
+        const focused = get(listeners + ' [data-command="scope"]:focus-visible')
+        await ui.wait(focused + " !== null")
+        assert((await ui.evaluate("parseFloat(getComputedStyle(" + focused + ").outlineWidth)")) >= 2)
+        await capture(listeners, "focus")
+      }
+    }
+    return { samples, exceptions: chrome.exceptions }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

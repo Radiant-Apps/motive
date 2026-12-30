@@ -21,6 +21,7 @@ import type { DraftCall } from "../src/lessons/charts/draft.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
 import { bundleBrowser } from "../scripts/build-site.ts"
+import { listenerRules } from "../src/demos/ModeledErrorExplorables.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
 
@@ -523,6 +524,28 @@ import { requireMember } from "./policy.ts"
 
 Motive.expose(DeskSurface, { authorize: requireMember })`
     write("deploy-auth-check.ts", validAuth)
+    const review = files.get("orderReview.ts")!
+    // Move the listener from Checking to OrderReview for the scope variant.
+    const exact = /    on\(ReviewOrder\.Defect,[\s\S]*?^    \}\)\),\n/mu
+    expect(review).toMatch(exact)
+    write("review-exact.ts", review.replace(exact, "    " + listenerRules.exact + ",\n"))
+    const scope = review
+      .replace(exact, "")
+      .replace(
+        /^(  static states = .+)$/mu,
+        "$1\n  static rules = rules(this, ({ on }) => [" + listenerRules.scope + "])",
+      )
+    expect(scope).toContain(listenerRules.scope)
+    write("review-scope.ts", scope)
+    write(
+      "review-bindings.ts",
+      `import { OrderReviewChart } from "./orderReview.js"
+import { expectedFailure, unexpectedDie, mixedFailureAndDie, selfInterrupt, suspended, retries } from "./reviewHandlers.js"
+
+for (const ReviewOrder of [expectedFailure, unexpectedDie, mixedFailureAndDie, selfInterrupt, suspended]) {
+  OrderReviewChart.toLayer({ activities: { ReviewOrder }, retries })
+}`,
+    )
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     // Effect 4.2.1's UI declarations exceed the stock TS6 instantiation limit.
     // Keep the entire TS7 graph intact and pin the sole TS6 diagnostic separately.
@@ -590,6 +613,11 @@ export const fromRoot = PackingListChart.at(PackingList).select(summary)
       "reserved-name.ts",
       'import { IdentityCheckChart } from "./identityCheck.js"\nIdentityCheckChart.as("IdentityCheck")',
     )
+    // Swap the payload reads inside the actual listeners. Neither event exposes the other channel.
+    const swapped = review
+      .replace("error: event.error", "error: event.defect")
+      .replace("defect: event.defect", "defect: event.error")
+    write("orderReview.ts", swapped)
     // Keep the invalid rows isolated so they cannot poison type inference for
     // the valid event listeners or their producers.
     write(
@@ -708,7 +736,7 @@ Statechart.make(Interlocking)`,
       const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(15 + atomicFailures.length)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(17 + atomicFailures.length)
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(
@@ -736,6 +764,15 @@ Statechart.make(Interlocking)`,
     expectFailure(invalid.diagnostics, "invalid-ports.ts", 8, /TS2345:.*ReservedPortMember/u)
     expectFailure(invalid.diagnostics, "missing-input.ts", spawnLine, /MountNeedsInput/u)
     expectFailure(invalid.diagnostics, "reserved-name.ts", 2, /InvalidOccurrenceName/u)
+    for (const key of ["defect", "error"]) {
+      const row = swapped.split("\n").findIndex((line) => line.includes(": event." + key + ",")) + 1
+      expectFailure(
+        invalid.diagnostics,
+        "orderReview.ts",
+        row,
+        new RegExp("Property '" + key + "' does not exist", "u"),
+      )
+    }
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")
