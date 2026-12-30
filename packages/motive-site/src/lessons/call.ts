@@ -254,7 +254,7 @@ export const call = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "TypeScript reports `MissingSelf` at the state class declaration if you omit its `Self` type parameter. When you assemble the state machine with `Statechart.make`, TypeScript checks the tree for structural errors such as duplicate sibling tags. `@radiantops/motive-lint` catches style drift across files: declaring events before states and `Statechart.make`, ordering parent states before children, returning a namesake root class inside `Component.make`, matching class names to state tags, avoiding `Root` and `Region` suffixes, and omitting redundant `readonly` modifiers on static declarations.",
+          text: "TypeScript reports `MissingSelf` at the state class declaration if you omit its `Self` type parameter. TypeScript flags duplicate sibling tags in `States.make`, and `Statechart.make` independently rejects them at runtime. `@radiantops/motive-lint` catches style drift across files: declaring events before states and `Statechart.make`, ordering parent states before children, returning a namesake root class inside `Component.make`, matching class names to state tags, avoiding `Root` and `Region` suffixes, and omitting redundant `readonly` modifiers on static declarations.",
         },
         {
           _tag: "Code",
