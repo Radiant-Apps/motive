@@ -24,6 +24,7 @@ import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
 import * as evidence from "../src/lessons/wave2d/charts/output03.js"
 import { TestClock } from "effect/testing"
+import { admit } from "../src/demos/delegatingAuthority/engine.js"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
 import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
 import { CheckoutChart, Receipt } from "../src/demos/settlement/checkout.js"
@@ -89,6 +90,9 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
+      "scope01.ts",
+      "scope02.ts",
+      "scope03.ts",
       ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
       "identity01.ts",
       "identity02.ts",
@@ -318,6 +322,10 @@ it.each(["typescript-ts6", "typescript"])(
         "prompt-worker.ts",
         "provider-relay.ts",
         "pool-access.ts",
+        "document-policy.ts",
+        "document-delegation.ts",
+        "document-slot.ts",
+        "document-claim.ts",
       ]) {
         execFileSync(process.execPath, [name], { cwd: dir, timeout: 10000 })
       }
@@ -414,19 +422,6 @@ it("abandons uncommitted stages and confirms distinct paths before delivering ei
     "Last reply": "Stale",
     "Provider calls": "prepare → prepare → Publish evidence-1 → Publish evidence-1",
   })
-})
-it("guards every narrowing dimension at birth and models invalid claims as errors", () => {
-  expect(inspect("scope02", "narrow")["Middle boot"]).toBe("Accepted")
-  for (const id of ["prefix", "permits", "tier"])
-    expect(inspect("scope02", id)["Middle boot"]).toBe("ResourceScopeMustNarrow")
-  for (const id of ["missing", "damaged"])
-    expect(inspect("scope02", id)["Middle boot"]).toBe("ChildInputMustBeAttenuated")
-  expect(inspect("scope03", "read")["Reader result"]).toBe("Handbook")
-  for (const id of ["path", "permits", "tier"])
-    expect(inspect("scope03", id)).toMatchObject({
-      Failure: "ResourceUnavailable",
-      "Reader result": "Unauthorized",
-    })
 })
 it("keeps the first deadline through republication, detaches alarms and protects granted readers", () => {
   const first = inspect("expiry02", "publish")
@@ -672,7 +667,7 @@ it("opens only the allowed document through two live delegations", async () => {
         acquire: ({ key }) =>
           Effect.sync(() => {
             acquired.push(key)
-            return "handbook"
+            return "Handbook"
           }),
         release: () => Effect.void,
         releaseGrant: () => Effect.void,
@@ -692,8 +687,10 @@ it("opens only the allowed document through two live delegations", async () => {
         const middle = yield* owner.child(limited.middle)
         const reader = yield* middle.child(limited.reader)
         const done = yield* waitFor(engine, limited.reader.name, (f) => !f.activities.length, reader.id)
+        const probe = admit({ ...limited.handbook, path }, false)
+        expect(done._tag).toBe(probe.status)
         expect(Option.getOrThrow(done.at(limited.Reader)).result).toBe(
-          id === "public" ? "handbook" : "Unauthorized",
+          typeof probe.payload === "string" ? probe.payload : probe.payload?.reason,
         )
       }
       expect(acquired).toEqual([limited.handbook.path])

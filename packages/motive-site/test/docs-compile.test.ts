@@ -482,6 +482,10 @@ if (p.isPresent(snapshot)) {
     )
     for (const name of [
       "payment-gateway.ts",
+      "document-policy.ts",
+      "document-delegation.ts",
+      "document-slot.ts",
+      "document-claim.ts",
       "split-order.ts",
       "live-gateway.ts",
       "emit-receipt.ts",

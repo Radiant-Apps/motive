@@ -6,7 +6,7 @@ import { valueOf } from "../runtime.js"
 import { durableKeys } from "./durableKeys.js"
 import { inputs } from "./inputs.js"
 import { outputs } from "./outputs.js"
-import { authority } from "./authority.js"
+import { delegatingResourceAuthority } from "./delegatingResourceAuthority.js"
 import { contention } from "./contention.js"
 import { settlement } from "./settlement.js"
 import { expiry } from "./expiry.js"
@@ -20,7 +20,6 @@ const labs = {
   ...placements,
   ...inputs,
   ...outputs,
-  ...authority,
   ...expiry,
 }
 type Step = {
@@ -223,73 +222,7 @@ export const wave2dLessons: readonly PublishedLesson[] = [
     ],
   }),
   providersAndRequirementClosure,
-  page({
-    id: "resource-boundaries/delegating-resource-authority-with-attenuation",
-    title: "Delegating Resource Authority with Attenuation",
-    deck: "Narrow resource permissions when spawning children using .attenuate(), rejecting widening at spawn time and unauthorized claims as modeled errors.",
-    summary:
-      "Attenuate prefix, permit count, and service class across child spawns and verify both spawn-time and claim-time checks.",
-    keywords: ["delegation", "attenuation", "scope", "prefix", "tier"],
-    symbols: [".classify", ".attenuate", "narrows", "allows", "Resource.Unavailable"],
-    diagnostics: ["ResourceScopeMustNarrow", "ChildInputMustBeAttenuated"],
-    proseSections: [
-      {
-        id: "scope-boundary",
-        heading: "Spawn-time narrowing vs. claim-time enforcement",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Stage", "Policy predicate", "On failure"],
-            rows: [
-              [
-                "Child spawn (delegation)",
-                "`narrows({ parent, child })`",
-                "Rejects spawn with `ResourceScopeMustNarrow` (or `ChildInputMustBeAttenuated` if omitted)",
-              ],
-              [
-                "Claim admission (usage)",
-                "`allows({ scope, claim })`",
-                'Modeled Activity failure: `ResourceUnavailable` with `reason: "Unauthorized"`',
-              ],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "An out-of-scope claim under a valid delegation is a modeled `ResourceUnavailable` error (never a supervisory defect) that routes to `Read.Error` before opening any document. Attenuation applies only to inputs because output keys do not exist before `prepare()`.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "scope01",
-        title: "Define the parent resource scope",
-        body: "The root grants prefix `acme/`, up to two permits, and `normal` service class. `DocumentStore.attenuate` checks all three dimensions via `narrows` and `allows`.",
-        focus: [".attenuate({", "allows:", "narrows:"],
-        prompt: "Inspect the initial `Reader` binding.",
-        expected: "`Reader` is `Running` with `handbook.md` inside scope.",
-        check: shows({ Reader: "Running" }),
-      },
-      {
-        program: "scope02",
-        title: "Reject scope widening when spawning a child",
-        body: "Delegate `acme/public/` through `Middle`, then try widening the prefix, requesting three permits, or requesting `urgent` service (`ResourceScopeMustNarrow`), or dropping the scope (`ChildInputMustBeAttenuated`).",
-        focus: ["spawn(reader", "spawn(middle"],
-        prompt: "Try delegating `urgent` service to `Middle`.",
-        expected: "`Middle boot` fails with `ResourceScopeMustNarrow`.",
-        check: shows({ "Middle boot": "ResourceScopeMustNarrow" }),
-      },
-      {
-        program: "scope03",
-        title: "Handle unauthorized claims on Activity.Error",
-        body: "Read `handbook.md` and then `payroll.md` under the narrowed scope. Reading outside the prefix (or requesting extra permits or `urgent` service) returns modeled `ResourceUnavailable` (`Unauthorized`) to `Read.Error`.",
-        focus: ["on(Read.Error)", "DocumentStore.acquire"],
-        prompt: "Request `payroll.md` from the narrowed reader.",
-        expected: "`Failure` is `ResourceUnavailable` and `Reader result` is `Unauthorized`.",
-        check: shows({ Failure: "ResourceUnavailable", "Reader result": "Unauthorized" }),
-      },
-    ],
-  }),
+  delegatingResourceAuthority,
   contention,
   settlement,
   page({

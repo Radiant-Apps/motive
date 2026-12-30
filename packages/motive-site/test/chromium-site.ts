@@ -8042,6 +8042,170 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async delegatingAuthority({ ui, chrome }) {
+    const slug = "delegating-resource-authority-with-attenuation"
+    const path = "/docs/resource-boundaries/" + slug
+    const chain = "[data-explorable=delegation]"
+    const claim = "[data-explorable=admission]"
+    const results = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        const name = "delegation-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.wait(get(claim) + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        if (theme === "forced") assert(await ui.evaluate("matchMedia('(forced-colors: active)').matches"))
+        else
+          assert.equal(await ui.evaluate("getComputedStyle(document.documentElement).colorScheme"), theme)
+        const audits = []
+        const capture = async (state: string, selector?: string) => {
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const audit = await activeAudit(ui, selector ?? ".ms-lesson-article")
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".da-lab, .da-lab *, .ms-table-scroll, .ms-code-scroll, .ms-source-fold") +
+                ".filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>el.outerHTML.slice(0,130))",
+            ),
+            [],
+            name + " " + state,
+          )
+          const box = selector && (await ui.rect(selector))
+          const y = box ? Math.floor(box.top) - 10 : 0
+          const extent = box
+            ? Math.ceil(box.height) + 20
+            : Number(await ui.evaluate("document.documentElement.scrollHeight"))
+          await ui.capture(name + "-" + state, width, extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+          return { state, ...audit }
+        }
+        const change = async (lab: string, command: string) => {
+          const button = lab + ' [data-command="' + command + '"]'
+          await press(ui, button)
+          await ui.wait(get(button) + "?.ariaPressed==='true'")
+        }
+        const check = async (lab: string, state: string, expected: string) => {
+          const success = expected === "Accepted" || expected === "Read.Done"
+          assert.equal(await read(ui, lab + " .da-outcome strong"), (success ? "✓ " : "× ") + expected)
+          if (lab === claim) {
+            assert.deepEqual(
+              await ui.evaluate(all(claim + " dd") + ".slice(-3).map(el=>el.textContent)"),
+              expected === "Read.Done" ? ["1", "Yes", "Running"] : ["0", "No", "Running"],
+            )
+          }
+          return capture(state, lab)
+        }
+        audits.push(await capture("page"))
+        assert((await ui.rect(chain + " .da-chain")).bottom <= (await ui.rect(chain + " input")).top)
+        assert.equal(
+          await ui.evaluate(
+            all('.da-lab button[aria-pressed="true"]') +
+              ".every(el=>getComputedStyle(el).textDecorationLine===" +
+              JSON.stringify(theme === "forced" ? "underline" : "none") +
+              ")",
+          ),
+          true,
+        )
+        if (width < 500) {
+          for (const [lab, rows] of [
+            [chain, 2],
+            [claim, 3],
+          ] as const) {
+            const presets: number[][] = await ui.evaluate(
+              all(lab + " .da-presets button") + ".map(el=>[el.offsetTop,el.offsetWidth])",
+            )
+            assert.equal(new Set(presets.map(([top]) => top)).size, rows)
+            assert.equal(new Set(presets.map(([, size]) => size)).size, 1)
+          }
+        }
+        const wide = "StepDefect · ResourceScopeMustNarrow"
+        const invalid = "StepDefect · ChildInputMustBeAttenuated"
+        audits.push(await check(chain, "narrow", "Accepted"))
+        for (const [command, reset, state] of [
+          ["other/", "acme/public/", "prefix"],
+          ["3", "1", "max"],
+          ["urgent", "normal", "tier"],
+        ] as const) {
+          await change(chain, command)
+          audits.push(await check(chain, state, wide))
+          await change(chain, reset)
+        }
+        for (const state of ["Dropped", "Malformed"]) {
+          await change(chain, state)
+          audits.push(await check(chain, state, invalid))
+          assert(await ui.evaluate(get(chain + " fieldset") + ".disabled"))
+          assert.equal(await read(ui, chain + " .da-skipped"), "Skipped because Middle did not boot.")
+          assert.equal(
+            await ui.evaluate(all(chain + " dd") + ".every(el=>el.textContent==='Skipped')"),
+            true,
+          )
+        }
+        await change(chain, "Valid")
+        assert.equal(await ui.evaluate(get(chain + " fieldset") + ".disabled"), false)
+        const denied = "Read.Error · Unauthorized"
+        audits.push(await check(claim, "handbook", "Read.Done"))
+        for (const [command, reset, state] of [
+          ["2", "1", "permits"],
+          ["urgent", "normal", "class"],
+          ["acme/payroll.md", "acme/public/handbook.md", "payroll"],
+        ] as const) {
+          await change(claim, command)
+          audits.push(await check(claim, state, denied))
+          await change(claim, reset)
+        }
+        await change(claim, "Closed")
+        audits.push(await check(claim, "closed", "Read.Error · Closed"))
+        await change(claim, "acme/payroll.md")
+        audits.push(await check(claim, "precedence", denied))
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate(all("article .ms-source-fold[open]") + ".length"), 3)
+        audits.push(await capture("expanded"))
+        const returns = []
+        for (const index of [1, 2, 3]) {
+          const example = slug + "-0" + index
+          await chrome.navigate("/playground?example=" + example)
+          await editorReady(ui, example, false)
+          if (width < 500) await ui.click('[data-pg-action="simulator"]')
+          await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
+          await ui.capture(name + "-playground-" + index, width, height)
+          const anchor = "#beat-" + index
+          await chrome.navigate(path + anchor)
+          await ui.wait(get(anchor) + "?.checkVisibility()")
+          await ui.soon(async () => {
+            const top = (await ui.rect(anchor)).top
+            assert(top >= (await ui.rect(".ms-header")).bottom && top < height, String(top))
+          })
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          returns.push({ example, status: "Running", anchor })
+        }
+        await ui.evaluate("location.hash = 'scope-boundary'")
+        await ui.soon(async () => {
+          const top = (await ui.rect("#scope-boundary")).top
+          assert(top >= (await ui.rect(".ms-header")).bottom && top < height, String(top))
+        })
+        results.push({ width, height, theme, audits, returns })
+      }
+    }
+    return { path, results }
+  },
   async persistence({ ui, chrome }) {
     const path = "/docs/run-and-observe/persistence-and-recovery"
     const samples = []
