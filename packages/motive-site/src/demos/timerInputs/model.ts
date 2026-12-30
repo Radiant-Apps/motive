@@ -224,7 +224,7 @@ export function probe(id: Probe) {
         ? SchemaIssue.makeFormatterDefault()(error.context.cause)
         : error.message
     return {
-      source: "ChangeAndRestart({ milliseconds: 0 })",
+      source: "ChangeAndRestart.make({ milliseconds: 0 })",
       result:
         change.failure._tag +
         " · seq " +
