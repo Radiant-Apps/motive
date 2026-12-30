@@ -4,9 +4,6 @@ import { Cause, Exit, Option, Result, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, Run, childRows, control, type Chart } from "./lab.js"
-import * as spawn01 from "./charts/spawn01.js"
-import * as spawn02 from "./charts/spawn02.js"
-import * as spawn03 from "./charts/spawn03.js"
 import * as inputs01 from "./charts/inputs01.js"
 import * as inputs02 from "./charts/inputs02.js"
 import * as done01 from "./charts/done01.js"
@@ -22,31 +19,6 @@ import * as emissions02 from "./charts/emissions02.js"
 function pair(chart: Chart, worker: Chart, setup: Parameters<typeof lab>[1]) {
   return { ...demonstration(chart, lab(chart, setup)), relatedCharts: [worker] }
 }
-function onboarding(m: typeof spawn02 | typeof spawn03) {
-  return pair(m.OnboardingChart, m.IdentityCheckChart, (parent) => {
-    const child = new Run(m.IdentityCheckChart, parent)
-    return () => ({
-      relatedActivePaths: { 0: parent.childPaths(child) },
-      rows: [
-        readout("Occurrence", parent.frame.children.length ? "Verification" : "None"),
-        ...childRows(parent, child),
-      ],
-      controls: [
-        control("verify", "Verify record", child.frame._tag === "Running", () =>
-          child.accept(child.sim.send(m.Verify.make({ record: "Ada" }))),
-        ),
-        control(
-          "deliver",
-          "Deliver Verification.Done",
-          child.frame._tag === "Done" && parent.frame.children[0]?.status === "Running",
-          () => parent.deliver(child, "Verification.Done"),
-          "resolve",
-        ),
-      ],
-    })
-  })
-}
-
 function document(m: typeof inputs01 | typeof inputs02) {
   return pair(m.DocumentChart, m.ExportJobChart, (parent) => {
     let child: Run | undefined
@@ -354,26 +326,6 @@ function emissions(m: typeof emissions01 | typeof emissions02) {
 }
 
 export const children = {
-  spawn01: demonstration(
-    spawn01.OnboardingChart,
-    lab(spawn01.OnboardingChart, (run) => () => ({
-      rows: [
-        readout("Activities", run.frame.activities.length),
-        readout("Child charts", run.frame.children.length),
-      ],
-      controls: [
-        control(
-          "verify",
-          "Verify record",
-          run.frame.activities.length > 0,
-          () => run.accept(run.sim.resolve(spawn01.CheckRecord, "Ada"), "CheckRecord.Done"),
-          "resolve",
-        ),
-      ],
-    })),
-  ),
-  spawn02: onboarding(spawn02),
-  spawn03: onboarding(spawn03),
   inputs01: document(inputs01),
   inputs02: document(inputs02),
   done01: publication(done01),

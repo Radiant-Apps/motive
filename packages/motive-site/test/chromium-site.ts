@@ -7892,6 +7892,127 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async childChartsAndSpawn({ ui, chrome }) {
+    const live = '[data-explorable="spawn-lifecycle"]'
+    const gate = '[data-explorable="spawn-registration"]'
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/child-charts/child-charts-and-spawn")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const prefix = "spawn-" + width + "-" + theme
+        const ready = async (lab: string, text: string) => {
+          await ui.wait(
+            get(lab + ' [aria-busy="false"]') + "?.textContent.includes(" + JSON.stringify(text) + ")",
+          )
+          assert.equal(await ui.evaluate(get(lab + ' [role="alert"]')), null)
+          assert.deepEqual(chrome.exceptions, [])
+        }
+        const click = async (lab: string, action: string, text: string) => {
+          await press(ui, lab + ' [data-command="' + action + '"]')
+          await ready(lab, text)
+        }
+        const capture = async (name: string, lab?: string) => {
+          if (lab) await ui.evaluate(get(lab) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll("article button, article summary, .ms-prose a")].filter(e=>e.checkVisibility() && (e.offsetWidth<24 || e.offsetHeight<24)).map(e=>e.textContent)`,
+            ),
+            [],
+          )
+          await ui.capture(prefix + "-" + name, width, height)
+        }
+        await ready(live, "Submitted")
+        await ready(gate, "Start Onboarding")
+        await capture("default")
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(prefix + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await capture("lifecycle", live)
+        const begin = async () => {
+          await click(live, "Begin", "Sanctions: Clear")
+          assert.match(
+            await read(ui, live),
+            /#2 · RunningVerifying.*#1 · RunningScreeningchild-[a-f0-9]{64}.*RunSanctionsCheckRunning/su,
+          )
+        }
+        await begin()
+        await click(live, "Clear", "Verification.Done")
+        assert.match(await read(ui, live), /#3 · DoneApproved.*#2 · DoneVerified.*automated/su)
+        for (const decision of ["Approve", "Decline"]) {
+          await click(live, "Reset", "Submitted")
+          await begin()
+          await click(live, "Flagged", "AwaitingOfficerReview")
+          assert.match(
+            await read(ui, live),
+            /#2 · RunningVerifying.*#2 · RunningAwaitingOfficerReview.*chk-app-42/su,
+          )
+          if (decision === "Approve") await capture("flagged", live)
+          await click(live, decision, decision === "Approve" ? "Verification.Done" : "Verification.Error")
+          assert.match(
+            await read(ui, live),
+            decision === "Approve" ? /Approved.*Dana.*Verified/su : /Rejected.*Declined/su,
+          )
+        }
+        await click(live, "Reset", "Submitted")
+        await begin()
+        await click(live, "Withdraw", "Interrupted by parent exit")
+        await click(live, "Late", 'InstanceEnded { status: "cancelled" }')
+        assert.match(await read(ui, live), /#3 · RunningWithdrawn.*Retired.*#2 · Cancelled/su)
+        await capture("cancelled", live)
+        await capture("registration", gate)
+        await click(gate, "Start", "Started")
+        await click(gate, "Begin", 'ChartNotRegistered { chartName: "IdentityCheck" }')
+        assert.match(await read(ui, gate), /#1 · RunningSubmitted.*Timeline length1.*Not spawned yet/su)
+        await capture("missing", gate)
+        await click(gate, "Register", "Retry BeginVerification")
+        await click(gate, "Retry", "Handled")
+        assert.match(
+          await read(ui, gate),
+          /Onboarding, IdentityCheck.*#2 · RunningVerifying.*Timeline length2.*#1 · RunningScreeningchild-[a-f0-9]{64}/su,
+        )
+        await capture("retry", gate)
+        await click(gate, "Reset", "Start Onboarding")
+        assert.match(await read(ui, gate), /Not started.*Timeline length0/su)
+        assert.match(await read(ui, live), /InstanceEnded/u)
+
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+        await click(live, "Reset", "Submitted")
+        await ui.evaluate(get(live + " [data-command=Begin]") + ".focus()")
+        await ui.key("Enter")
+        await ready(live, "Sanctions: Clear")
+        await press(ui, live + " .sp-slot summary")
+        await ui.wait(get(live + " .sp-slot[open] code") + "?.textContent.includes('Verification')")
+        await click(live, "Reset", "Submitted")
+        assert.equal(await ui.evaluate(get(live + " .sp-slot")), null)
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+          0,
+        )
+      }
+    }
+    return { exceptions: chrome.exceptions }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

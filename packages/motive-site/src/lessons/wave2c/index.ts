@@ -47,61 +47,6 @@ function shows(fields: Readonly<Record<string, string>>) {
 
 export const wave2cLessons: readonly PublishedLesson[] = [
   page({
-    id: "child-charts/child-charts-and-spawn",
-    title: "Child charts and spawn",
-    deck: "Spawn an independent child state machine with spawn() when a subprocess needs its own states, history, and inspectable lifecycle.",
-    summary:
-      "Compare an Activity with a spawned IdentityCheck child chart and follow its sequence numbers through completion.",
-    keywords: ["Onboarding", "ownership", "Verification", "terminal child"],
-    symbols: ["invoke", "spawn", ".as", "Verification.Done"],
-    diagnostics: ["WorkOutcomeNeedsHandler"],
-    steps: [
-      {
-        program: "spawn01",
-        title: "Single Activity baseline",
-        body: "`CheckRecord` returns a string. Resolve it to enter `Approved`. The parent sees only the running Activity and its final result; any internal steps inside the handler remain opaque.",
-        focus: ["invoke(CheckRecord)", "on(CheckRecord.Done"],
-        prompt: "Approve the applicant by resolving `CheckRecord`.",
-        expected: "`Approved` is active with `0` Activities and `0` child charts.",
-        check: shows({ State: "Approved", Activities: "0", "Child charts": "0" }),
-      },
-      {
-        program: "spawn02",
-        title: "Spawn a child chart and settle in place",
-        body: "`spawn(Verification)` starts a separate `IdentityCheck` instance. Verify the record and compare the parent and child sequence numbers, then deliver the result: the targetless `Verification.Done` handler keeps `Verifying` active with the settled child still visible.",
-        focus: ["spawn(Verification)", "IdentityCheckChart.as", "on(Verification.Done)"],
-        prompt: "Verify the record and deliver `Verification.Done` without leaving `Verifying`.",
-        expected: "`Verifying` stays active, `Parent slot` is `Settled`, and `Child state` is `Verified`.",
-        check: shows({ State: "Verifying", "Parent slot": "Settled", "Child state": "Verified" }),
-      },
-      {
-        program: "spawn03",
-        title: "Transition out of Verifying on completion",
-        body: "Giving `Verification.Done` a target moves `Onboarding` to `Approved` and unmounts the child slot, while retaining the child's final frame for inspection.",
-        focus: ["on(Verification.Done, Approved)"],
-        prompt: "Complete `Verification` so `Onboarding` transitions to `Approved`.",
-        expected: "`Approved` is active and `Parent slot` is `Retired`.",
-        check: shows({ State: "Approved", "Parent slot": "Retired" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "ownership",
-        heading: "Registration and child lifetime",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Register both charts with the engine, then start only `Onboarding`. `Verifying` scopes the lifetime of the `Verification` child slot, and each spawn gets its own instance ID.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Any child that can reach `State.Done` requires unconditional `Done` handling. A targetless handler marks the slot settled in place; exiting the mounting state removes the slot and cancels the child if still running.",
-          },
-        ],
-      },
-    ],
-  }),
-  page({
     id: "child-charts/child-inputs-and-lifecycle",
     title: "Child inputs and lifecycle",
     deck: "Child charts capture their startup input once at spawn time and isolate later parent edits until replaced.",
