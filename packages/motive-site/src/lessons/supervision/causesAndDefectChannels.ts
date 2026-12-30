@@ -121,7 +121,7 @@ export const hasDefect = Cause.hasDies(cause)`,
               "Only modeled failures without a `Die` qualify for [retry](/docs/supervision/retry-policies-and-exhaustion). A single `Die` bypasses the policy.",
             ],
             [
-              "`error: Schema.Never` and no Resource claims",
+              "`error: Schema.Never` and no Resource inputs or outputs",
               "The outcome codec rejects any `Fail` value. There’s no modeled error to deliver. Defects and unexpected interruptions still reach `.Defect`.",
             ],
           ],
