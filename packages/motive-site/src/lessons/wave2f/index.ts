@@ -1,3 +1,4 @@
+import { recipes } from "./overview.js"
 import { gallery } from "./build-a-machine.js"
 import { routing } from "./nested-routing.js"
 import { concepts } from "./concepts.js"
@@ -11,6 +12,6 @@ import { platformLessons } from "./platform.js"
 
 export const wave2fLessons = [
   concepts,
-  ...platformLessons({ honestComparison, events, identity, laws, scxml, gallery, routing }),
+  ...platformLessons({ honestComparison, events, identity, laws, scxml, recipes, gallery, routing }),
   lint,
 ] as const

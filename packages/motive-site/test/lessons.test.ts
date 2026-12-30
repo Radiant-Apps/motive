@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { Statechart } from "@radiantops/motive"
+import { Simulator, Statechart } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { ReadModel } from "@radiantops/motive-ui"
 import { anatomyFor } from "@radiantops/motive-workbench/Diagram"
 import { contrastRatio, visions } from "@radiantops/motive-workbench/Theme"
-import { Effect, Exit, Option, Schema, Scope } from "effect"
+import { Effect, Exit, Option, Result, Schema, Scope } from "effect"
 import { Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, it, onTestFinished, vi } from "vitest"
 import {
@@ -28,6 +28,8 @@ import {
 } from "./exercisePaths.js"
 import * as gates from "../src/demos/deployGate/runtime.js"
 import { DoorChart, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
+import { InboxChart, Select } from "../src/lessons/wave2f/charts/cohort.js"
+import { sources } from "../src/lessons/wave2f/sources.js"
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { lessonId } from "../src/lessons/curriculum.js"
 import { extraExamples } from "../src/lessons/registry.js"
@@ -2074,6 +2076,119 @@ it.each(["cold", "visited"])(
     }
   },
 )
+
+it("opens the standalone Recipes program directly and links each job to a published destination", async () => {
+  const browser = createBrowserCatalog()
+  const route = Option.getOrThrow(SiteRoute.parse("/playground?example=recipes-01"))
+  await browser.loader(route)?.()
+  const program = browser.catalog.getPlaygroundExample("recipes-01")!
+  expect(program).toBe(catalog.getPlaygroundExample("recipes-01"))
+  expect(extraExamples).toContain(program)
+  expect(program.beatId).toBeUndefined()
+  expect(program.chart).toBe(InboxChart)
+  expect(program.sourceCode).toBe(sources.cohort)
+  const item = browser.catalog.getLesson("recipes/overview")!
+  expect(item).toMatchObject({ pageLayout: "hub", beats: [], exercises: [] })
+  const { host } = await render(item)
+  const article = element(host, "article")
+  expect(article.querySelector(".ms-eyebrow, .ms-lesson, .ms-lesson-progress, .ms-exercises")).toBeNull()
+  expect(article.textContent).not.toContain("—")
+  expect(article.querySelectorAll("[data-explorable]")).toHaveLength(1)
+  expect(article.querySelectorAll("#jobs tbody tr")).toHaveLength(7)
+  expect(article.querySelectorAll("#jobs tbody td:first-child strong")).toHaveLength(7)
+  expect(article.querySelector("#jobs tbody td:first-child a")).toBeNull()
+  expect(article.querySelectorAll("#jobs tbody td:last-child a")).toHaveLength(22)
+  for (const cell of article.querySelectorAll("#jobs tbody td:last-child")) {
+    const links = Array.from(cell.querySelectorAll("a"), (link) => link.getAttribute("href"))
+    expect(new Set(links).size).toBe(links.length)
+    expect(cell.textContent).not.toContain(",")
+  }
+  const starters = article.querySelectorAll('#jobs a[href^="https://github.com/"]')
+  expect(Array.from(starters, (link) => link.textContent)).toEqual([
+    "Starter source (GitHub)",
+    "Starter source (GitHub)",
+  ])
+  const source = element(article, "#dynamic-watchers [data-explorable] + figure")
+  expect(source.textContent).toContain("recipe-dynamic-watchers.ts")
+  expect(Array.from(source.querySelectorAll(".ms-source"), (line) => line.textContent).join("\n")).toBe(
+    program.sourceCode,
+  )
+  expect(article.querySelectorAll(".ms-source-fold:not([open])")).toHaveLength(3)
+  const destinations = new Set([
+    ...catalog.lessons.flatMap((target) => {
+      const path = lessonHref(target.sectionId, target.slug)
+      return [path, ...target.proseSections.map(({ id }) => path + "#" + id)]
+    }),
+    ...catalog.playgroundExamples
+      .filter((example) => example.sourceCode)
+      .map(({ id }) => "/playground?example=" + id),
+    "/workbench?scenario=ticket",
+  ])
+  for (const link of article.querySelectorAll("a[href^='/']")) {
+    const href = link.getAttribute("href")!
+    const path = href.split("#")[0]!
+    expect(SiteRoute.print(Option.getOrThrow(SiteRoute.parse(path)))).toBe(path)
+    expect(destinations).toContain(href)
+  }
+})
+
+it("keeps the live b incarnation and rejects old a without advancing the watcher snapshot", async () => {
+  const { get, click } = await mount(lesson("recipes/overview"))
+  const panel = get('#dynamic-watchers [data-explorable="dynamic-watchers"]')
+  const readings = () => Array.from(panel.querySelectorAll("dd"), (row) => row.textContent)
+  const refs = () =>
+    Array.from(panel.querySelectorAll("[data-key]"), (slot) =>
+      slot.querySelector("[data-ref]")?.getAttribute("data-ref"),
+    )
+  const states = () =>
+    Array.from(panel.querySelectorAll("[data-key]"), (slot) => slot.getAttribute("data-state"))
+  const trace = () => Array.from(panel.querySelectorAll(".rw-trace > div"), (row) => row.textContent)
+  const command = (id: string) => click('#dynamic-watchers [data-command="' + id + '"]')
+  const primary = () => panel.querySelector('[data-variant="primary"]')?.getAttribute("data-command")
+  const initial = Effect.runSync(Simulator.make(InboxChart))
+  const [a, b] = initial.snapshot.activities
+  expect(readings()).toEqual(["a, b", "active (#2)", "Init"])
+  expect(primary()).toBe("change")
+  expect(get('[data-key="b"] > span').textContent).toBe("Running")
+  expect(refs()).toEqual([a!.ref, b!.ref, undefined])
+  expect(states()).toEqual(["Running", "Running", "Not mounted"])
+  expect(get('[data-command="late"]').hasAttribute("disabled")).toBe(true)
+  command("change")
+  await expect.poll(readings).toEqual(["b, c", "retained", "Handled"])
+  const changed = Result.getOrThrow(initial.send(Select.make({ keys: ["b", "c"] })))
+  const c = changed.snapshot.activities.find((member) => member.key === "c")!
+  expect(refs()).toEqual([undefined, b!.ref, c.ref])
+  expect(states()).toEqual(["Cancelled", "Retained", "Started"])
+  expect(primary()).toBe("late")
+  expect(get('[data-key="b"] > span').textContent).toBe("Retained · original ref")
+  expect(panel.textContent).not.toContain("Verified")
+  command("late")
+  await expect.poll(readings).toEqual(["b, c", "retained", "Stale"])
+  expect(refs()).toEqual([undefined, b!.ref, c.ref])
+  expect(states()).toEqual(["Cancelled", "Retained", "Started"])
+  expect(get('[data-key="a"] > span').textContent).toBe("Cancelled · late #1 stale")
+  expect(primary()).toBeUndefined()
+  expect(trace()).toEqual(["#1 Init", '#2 Select(["b", "c"]) · Handled', "#2 Deliver old a · Stale"])
+  expect(panel.textContent).toContain("Verified: b retained, late a rejected as Stale")
+  command("clear")
+  await expect.poll(readings).toEqual(["empty", "retired", "Handled"])
+  expect(refs()).toEqual([undefined, undefined, undefined])
+  expect(trace()).toHaveLength(3)
+  expect(trace().at(-1)).toBe("#3 Select([]) · Handled")
+  command("change")
+  await expect.poll(readings).toEqual(["b, c", "retired", "Handled"])
+  expect(refs()[1]).not.toBe(b!.ref)
+  command("late")
+  await expect.poll(readings).toEqual(["b, c", "retired", "Stale"])
+  expect(panel.textContent).not.toContain("Verified")
+  command("reset")
+  await expect.poll(readings).toEqual(["a, b", "active (#2)", "Init"])
+  expect(primary()).toBe("change")
+  expect(get('[data-key="a"] > span').textContent).toBe("Running")
+  expect(refs()).toEqual([a!.ref, b!.ref, undefined])
+  expect(trace()).toEqual(["#1 Init"])
+  expect(panel.textContent).not.toContain("Verified")
+})
 
 it("mounts both nested routing instruments without a beat stage", async () => {
   const { get, click } = await mount(lesson("recipes/nested-routing"))
