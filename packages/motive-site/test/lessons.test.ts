@@ -1990,9 +1990,85 @@ it("lets a runtime replace the animated call excerpt without changing its Playgr
   expect(element(host, ".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=call-07")
 })
 
+it("keeps Advance live after reset and compares a crash and a fork from one reservation", async () => {
+  const { host, get, click } = await mount(lesson("time/timers-and-arm"))
+  expect(host.querySelector(".ms-lesson, .ms-eyebrow, .ms-exercises")).toBeNull()
+  const act = async (id: string, command: string, expected: string) => {
+    const panel = '[data-explorable="' + id + '"]'
+    const selector = panel + ' [data-command="' + command + '"]'
+    expect(get(selector).hasAttribute("disabled")).toBe(false)
+    click(selector)
+    await expect.poll(() => get(panel + ' [role="status"]').textContent).toContain(expected)
+  }
+  const holdControls = host.querySelectorAll('[data-explorable="hold-lifetime"] button')
+  expect([...holdControls].map((button) => button.textContent)).toEqual(
+    expect.arrayContaining(["Reset", "Reserve seat", "Advance +15 min", "Fire retired ref"]),
+  )
+  const seat = (command: string, expected: string) => act("hold-lifetime", command, expected)
+  const race = (command: string, expected: string) => act("cutoff-race", command, expected)
+  expect(host.querySelector(".ht-outcome")).toBeNull()
+  await seat("reserve", "Held (ord-402)")
+  await seat("reset", "Available")
+  expect(host.querySelector(".ht-outcome")).toBeNull()
+  expect(get("#checkout #beat-1").textContent).toContain("setTimeout")
+  expect(get("#state-lifetime #beat-2").textContent).toContain("arm(HoldExpiry)")
+  expect(get("#state-lifetime #beat-3").textContent).toContain("arm HoldExpiry")
+  await seat("15", "Noop")
+  expect(get(".ht-hint").textContent).toContain("no timer armed")
+  expect(host.querySelector(".ht-source")).toBeNull()
+  await seat("reserve", "Deadline 18:30:00Z (15m left)")
+  expect(get(".ht-outcome").textContent).toBe("Step")
+  expect(get(".ht-trace").textContent).toContain("armed HoldExpiry")
+  await seat("5", "10m left")
+  expect(get(".ht-node[aria-current]").textContent).toContain("10m left")
+  expect(get(".ht-outcome").textContent).toBe("Noop")
+  expect(host.querySelector(".ht-source")).toBeNull()
+  await seat("reset", "Available")
+  await seat("reserve", "Held (ord-402)")
+  expect(get(".ht-source").textContent).toContain("arm(HoldExpiry)")
+  for (const rule of host.querySelectorAll<HTMLElement>("[data-rule]")) {
+    const source = get('#state-lifetime [data-line="' + rule.dataset.rule + '"] .ms-source')
+    expect(rule.textContent).toContain(source.textContent!.trim())
+  }
+  await seat("release", "Available")
+  await seat("reserve", "Held (ord-403)")
+  await seat("fire", "Stale · Superseded")
+  expect(get(".ht-outcome").textContent).toBe("Stale · Superseded")
+  expect(get(".ht-hint").textContent).toContain("ord-403 still has the seat")
+  expect(host.querySelector(".ht-source")).toBeNull()
+  expect(get(".ht-status").textContent).toContain("seq 4")
+  expect([...host.querySelectorAll(".ht-fields dt")].map((el) => el.textContent)).toEqual([
+    "Live ref",
+    "Retired ref",
+  ])
+  await seat("early", "Stale · NotArmed")
+  expect(get(".ht-hint").textContent).toContain("Confirmed")
+  expect(host.querySelector(".ht-source")).toBeNull()
+  await seat("expiry", "Expired (ord-402)")
+  expect(get(".ht-source").textContent).toContain("{ lastOrderId: state.orderId }")
+  const ready = () => {
+    const panel = get('[data-explorable="cutoff-race"]')
+    expect(panel.querySelector(".ht-status strong")?.textContent).toBe("Held")
+    expect(panel.querySelector(".ht-status code")?.textContent).toBe("18:55:00Z")
+    expect(panel.querySelector(".ht-table")?.textContent).toContain("19:05:00Z")
+    expect(panel.querySelector(".ht-table")?.textContent).toContain("19:00:00Z")
+    for (const command of ["crash", "fork"]) {
+      const button = panel.querySelector<HTMLButtonElement>('[data-command="' + command + '"]')
+      expect(button?.disabled).toBe(false)
+    }
+  }
+  ready()
+  await race("fork", "19:10:00Z")
+  await race("crash", "19:05:00Z")
+  await race("next", "window-cutoff")
+  expect(get('[data-explorable="cutoff-race"] .ht-status').textContent).toContain("Timers: 0")
+  await race("reset", "18:55:00Z")
+  ready()
+})
+
 it("defaults to six reads and retains the rest in Evidence", async () => {
-  const item = lesson("time/timers-and-arm")
-  const { host } = await render({ ...item, beats: [beat(item, 3)] })
+  const item = lesson("time/restart-and-cancel")
+  const { host } = await render({ ...item, beats: [beat(item, 2)] })
   expect(host.querySelectorAll(".ms-lesson-readouts dt")).toHaveLength(6)
   expect(element(host, ".ms-more-reads").textContent).toContain("+1 more read")
 })
