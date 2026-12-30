@@ -701,13 +701,20 @@ function topology(
     )
 }
 
-function evidence(h: SiteView<Message>, snapshot: LessonBeatSnapshot, beat: LessonBeat) {
+function evidence(
+  h: SiteView<Message>,
+  snapshot: LessonBeatSnapshot,
+  beat: LessonBeat,
+  latestFirst: boolean,
+) {
+  // Keep the latest bench event beside the reads it produced.
+  const trace = latestFirst ? snapshot.trace.toReversed() : snapshot.trace
   return h.div.class("ms-lesson-evidence").children(
     h.h3("Current reads"),
     readouts(h, snapshot.readouts),
     h.h3("Execution trace"),
     h.ol.class("ms-lesson-trace").children(
-      snapshot.trace.map((entry, i) =>
+      trace.map((entry, i) =>
         h.li
           .key(String(i))
           .attr("data-outcome", entry.outcome)
@@ -1143,7 +1150,7 @@ function stage(
                 ]
               : tab === "Evidence"
                 ? snapshot
-                  ? evidence(h, snapshot, beat)
+                  ? evidence(h, snapshot, beat, !!bench)
                   : h.p("Static source step (no runtime attached).")
                 : h.div
                     .key("source")

@@ -5,16 +5,19 @@ import type { SiteView } from "../components/Html.js"
 import type { Explorable, LessonBeatSnapshot, LessonControls, LessonDefinition } from "../contracts.js"
 import { valueOf } from "../lessons/runtime.js"
 import { Completed, Events, NeedsReview, OrderChart } from "../lessons/wave2a/charts/fulfilling.js"
-import { dimensions, Locker, pair } from "./parallelStates/runtime.js"
+import { dimensions } from "./parallelStates/runtime.js"
 import { styles } from "./parallelStates/styles.js"
 
-function eventButton<M>(h: SiteView<M>, id: string, controls: LessonControls<M>, enabled = true) {
-  return h.button
-    .key(id)
-    .attrs({ type: "button", "data-action": id })
-    .disabled(!enabled)
-    .on("click", () => controls.send(id))
-    .children(id)
+function eventButton<M>(h: SiteView<M>, id: string, controls: LessonControls<M>, enabled: boolean) {
+  return (
+    h.button
+      .key(id)
+      .attrs({ type: "button", "data-action": id, "data-refused": String(!enabled) })
+      // Reset stays sendable so the reader can observe a refusal at seq 1.
+      .disabled(!enabled && id !== "Reset")
+      .on("click", () => controls.send(id))
+      .children(id)
+  )
 }
 
 function restart<M>(h: SiteView<M>, controls: LessonControls<M>) {
@@ -62,6 +65,7 @@ function commit<M>(h: SiteView<M>, view: LessonBeatSnapshot) {
       steps &&
         h.dl
           .class("ps-phases")
+          .attr("data-start", String(!before))
           .children(
             phases.map(([name, paths]) =>
               h.div.children(
@@ -98,16 +102,7 @@ function channel<M>(
           h.strong(region),
           h.span.class("ps-query").children("Query.", h.wbr, "substate(" + region + ")"),
         ),
-      h.button
-        .class("ps-leaf")
-        .attrs({
-          type: "button",
-          role: "switch",
-          "aria-label": region === "Door" ? "Door open" : "Payment paid",
-          "aria-checked": leaf !== first ? "true" : "false",
-        })
-        .on("click", () => controls.send(events[leaf === first ? 0 : 1]))
-        .children(h.span.class("ps-switch").attr("aria-hidden", "true").children(h.span()), leaf),
+      h.span.class("ps-leaf").children(leaf),
       h.div
         .class("ps-actions")
         .children(
@@ -131,11 +126,11 @@ const Multiplier = Html.component({
       h.div.children(h.strong(label), h.span(leaves + " leaves, " + rules + " rules"))
     return h.div.class("ps-multiplier").children(
       h.div.class("ps-bar").children(
-        h.strong("Door × Payment"),
+        h.strong(latch ? "Door × Payment × Latch" : "Door × Payment"),
         h.button
           .attrs({ type: "button", "aria-pressed": latch ? "true" : "false", "data-command": "Latch" })
           .on("click", "toggle")
-          .children("+ Latch", h.span(" (Unlocked / Locked)")),
+          .children(latch ? "✓ Latch" : "+ Latch", h.span(" (Unlocked / Locked)")),
       ),
       h.div
         .class("ps-counts")
@@ -157,38 +152,44 @@ function flatModel<M>(h: SiteView<M>, controls: LessonControls<M>) {
   const row = view.trace.at(-1)!
   const command = row.trigger === "Start" ? "OpenDoor" : row.trigger
   const winner = row.transitions?.[0]?.traceId.split("#")[0]
+  const active = dimensions.copies.find(({ name }) => view.activePaths.includes(name))!
   const leaves = dimensions.copies.map(({ name, rules }) => ({
     name,
     rule: rules.find(({ event }) => event === command),
   }))
-  return h.div
-    .class("ps-flat")
-    .children(
-      h.div
-        .class("ps-grid")
-        .children(
-          leaves.map(({ name }) =>
-            h.span.attr("data-active", String(view.activePaths.includes(name))).children(name),
-          ),
+  return h.div.class("ps-flat").children(
+    h.div
+      .class("ps-grid")
+      .children(
+        leaves.map(({ name }) => h.span.attr("data-active", String(active.name === name)).children(name)),
+      ),
+    h.div.class("ps-actions").children(
+      view.actions.map(({ id }) =>
+        eventButton(
+          h,
+          id,
+          controls,
+          active.rules.some(({ event }) => event === id),
         ),
-      h.div.class("ps-actions").children(view.actions.map(({ id }) => eventButton(h, id, controls))),
-      h.div
-        .class("ps-copies")
-        .children(
-          leaves.map(
-            ({ name, rule }) =>
-              rule &&
-              h.div
-                .attr("data-won", String(name === winner))
-                .children(
-                  h.span(name),
-                  h.code("on(" + rule.event + ", " + rule.target + ")"),
-                  name === winner && h.strong("Ran"),
-                ),
-          ),
+      ),
+    ),
+    h.div
+      .class("ps-copies")
+      .children(
+        leaves.map(
+          ({ name, rule }) =>
+            rule &&
+            h.div
+              .attr("data-won", String(name === winner))
+              .children(
+                h.span(name),
+                h.code("on(" + rule.event + ", " + rule.target + ")"),
+                name === winner && h.strong("Ran"),
+              ),
         ),
-      Multiplier(h, { key: "dimensions", props: {} }),
-    )
+      ),
+    Multiplier(h, { key: "dimensions", props: {} }),
+  )
 }
 
 export const bench: NonNullable<LessonDefinition["bench"]> = {
@@ -210,8 +211,17 @@ export const bench: NonNullable<LessonDefinition["bench"]> = {
                   channel(h, controls, "Door", "Closed", ["OpenDoor", "CloseDoor"]),
                   channel(h, controls, "Payment", "Unpaid", ["Pay", "Refund"]),
                 ),
-              controls.runtime instanceof Locker &&
-                h.div.class("ps-trigger").children(eventButton(h, "Reset", controls)),
+              view.actions.some(({ id }) => id === "Reset") &&
+                h.div
+                  .class("ps-trigger")
+                  .children(
+                    eventButton(
+                      h,
+                      "Reset",
+                      controls,
+                      view.activePaths.includes("Door.Open") || view.activePaths.includes("Payment.Paid"),
+                    ),
+                  ),
             ]
           : flatModel(h, controls),
         commit(h, view),
@@ -224,56 +234,6 @@ export const bench: NonNullable<LessonDefinition["bench"]> = {
                 h.dd("{ " + Object.keys(JSON.parse(regions)).join(", ") + " }"),
               ),
             ),
-      )
-  },
-}
-
-export const explorer: Explorable = {
-  _tag: "Explorable",
-  title: "Every Reset configuration",
-  outcome: "One Reset can move both regions, just one, or neither.",
-  render(h, key, controls) {
-    if (!controls || !(controls.runtime instanceof Locker)) throw new Error("Missing locker runtime")
-    const run = controls.runtime
-    const view = run.snapshot()
-    const current = pair(view)
-    return h.div
-      .key(key)
-      .class("ps-lab", "ps-box")
-      .attr("data-explorable", "configurations")
-      .children(
-        h.div.class("ps-bar", "ps-toolbar").children(h.strong("Before Reset"), restart(h, controls)),
-        run.rows.map(({ label, events, preview }) => {
-          const tested = run.tested.get(label)
-          const result = tested ?? preview
-          const active = view.trace.at(-1)?.trigger === "Reset" ? tested === view : current === label
-          return h.div
-            .class("ps-row")
-            .key(label)
-            .attr("data-tested", String(!!tested))
-            .children(
-              h.button
-                .attrs({
-                  type: "button",
-                  "aria-pressed": active ? "true" : "false",
-                  "data-position": label,
-                })
-                .on("click", () => controls.send(label))
-                .children(
-                  h.span.children(h.strong(label), h.span(events.join(" → ") || "Start · seq 1")),
-                  h.span.children(
-                    h.span("Winning sources", h.strong(valueOf(result, "Winning sources"))),
-                    h.span("Exited together", h.strong(valueOf(result, "Exited together"))),
-                  ),
-                  h.span.children(
-                    h.strong("seq +" + delta(result) + " · " + result.trace.at(-1)!.outcome),
-                    tested && h.span("✓ Tested"),
-                  ),
-                ),
-            )
-        }),
-        h.div.class("ps-current").children(h.strong("Now · " + current), eventButton(h, "Reset", controls)),
-        commit(h, view),
       )
   },
 }
@@ -351,7 +311,7 @@ const Probe = Html.component({
               .class("ps-channel")
               .children(
                 h.strong("Payment"),
-                h.span.class("ps-leaf").children(payment),
+                h.span.class("ps-leaf").attr("data-leaf", payment).children(payment),
                 h.div
                   .class("ps-actions")
                   .children(

@@ -1,6 +1,5 @@
 import { Selection, Simulator, type Snapshot } from "@radiantops/motive"
 import { Effect, Option, Result, Schema } from "effect"
-import type { LessonBeatRuntime, LessonBeatSnapshot } from "../../contracts.js"
 import { action, evidence, experiment, readout, valueOf, type Execution } from "../../lessons/runtime.js"
 import { OrderChart as flat } from "../../lessons/wave2a/charts/orderFlat.js"
 import * as parallel from "../../lessons/wave2a/charts/orderParallel.js"
@@ -45,53 +44,25 @@ export const independent = experiment(
   (run) => project(run, parallel),
   (run, id) => Result.getOrThrow(run.send(Schema.decodeUnknownSync(parallel.OrderEvent)({ _tag: id }))),
 )
-const together = experiment(
+export const together = experiment(
   () => Effect.runSync(Simulator.make(reset.OrderChart)),
   (run) => project(run, reset),
   (run, id) => Result.getOrThrow(run.send(Schema.decodeUnknownSync(reset.OrderEvent)({ _tag: id }))),
 )
 
-export function pair(snapshot: LessonBeatSnapshot) {
-  return valueOf(snapshot, "Query.substate(Door)") + " / " + valueOf(snapshot, "Query.substate(Payment)")
-}
-
-function prime(events: readonly string[]) {
+// Branch each row from a fresh simulator so the table never follows the live cursor.
+export const resetRows = [["OpenDoor", "Pay"], ["OpenDoor"], ["Pay"], []].map((events) => {
   const run = together()
   for (const event of events) run.dispatch(event)
-  return run
-}
-
-// Generate the untested rows for static HTML with independent simulator branches.
-// Keep the reader's actual attempts separate, including refusals at sequence 1.
-function configurations() {
-  return [["OpenDoor", "Pay"], ["OpenDoor"], ["Pay"], []].map((events) => {
-    const run = prime(events)
-    const label = pair(run.snapshot())
-    return { label, events, preview: run.dispatch("Reset") }
-  })
-}
-
-export class Locker implements LessonBeatRuntime {
-  readonly rows = configurations()
-  readonly tested = new Map<string, LessonBeatSnapshot>()
-  #run = together()
-  snapshot = () => this.#run.snapshot()
-  reset = () => {
-    this.tested.clear()
-    return this.#run.reset()
-  }
-  dispatch = (id: string) => {
-    const row = this.rows.find(({ label }) => label === id)
-    if (row) {
-      this.#run = prime(row.events)
-      return this.snapshot()
-    }
-    const before = this.snapshot()
-    const next = this.#run.dispatch(id)
-    if (id === "Reset") this.tested.set(pair(before), next)
-    return next
-  }
-}
+  const before = run.snapshot()
+  const after = run.dispatch("Reset")
+  return [
+    valueOf(before, "Query.substate(Door)") + " / " + valueOf(before, "Query.substate(Payment)"),
+    valueOf(after, "Winning sources")!,
+    valueOf(after, "Exited together")!,
+    after.trace.at(-1)!.outcome + " · seq +" + (after.seq - before.seq),
+  ]
+})
 
 // The latch is a sizing question. Count the two compiled models first, then
 // duplicate the flat rules and add one latch edge per new combination.

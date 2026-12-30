@@ -1752,45 +1752,63 @@ it("keeps parallel-region wire data in Evidence and separates Reset from Reset d
   )
 })
 
-it("shares one locker trace between the bench and all four Reset trials", async () => {
+it("matches every static Reset row against the live parallel locker", async () => {
   const { get, click, selected, seq, host } = await mount(lesson("state-modeling/parallel-states"))
   expect(selected()).toBe("beat-3")
-  const explorer = "#test-the-topology "
+  expect(host.querySelector(".ps-channel [role=switch]")).toBeNull()
+  expect(host.querySelectorAll('[data-action="Reset"]')).toHaveLength(1)
+  const rows = host.querySelectorAll("#test-the-topology tbody tr")
+  expect(rows).toHaveLength(4)
   const checked = () => host.querySelectorAll(".ms-exercises [data-passed=true]").length
-  const tested = () => host.querySelectorAll(explorer + "[data-tested=true]").length
-  expect(tested()).toBe(0)
-  for (const [position, before, after, exits, winners, entries] of [
+  const reset = '[data-action="Reset"]'
+  for (const [i, [position, events, exits, winners, entries]] of (
     [
-      "Open / Paid",
-      "3",
-      "4",
-      "Payment.Paid, Door.Open",
-      "Door.Open, Payment.Paid",
-      "Door.Closed, Payment.Unpaid",
-    ],
-    ["Open / Unpaid", "2", "3", "Door.Open", "Door.Open", "Door.Closed"],
-    ["Closed / Paid", "2", "3", "Payment.Paid", "Payment.Paid", "Payment.Unpaid"],
-    ["Closed / Unpaid", "1", "1", "None", "None", "None"],
-  ] as const) {
-    click(explorer + '[data-position="' + position + '"]')
-    await expect.poll(() => get(explorer + ".ps-current").textContent).toContain(position)
-    expect(seq()).toBe(before)
-    click((before === "3" ? ".ms-lesson " : explorer) + '[data-action="Reset"]')
-    await expect
-      .poll(() => get(explorer + ".ps-commit [data-outcome]").dataset.outcome)
-      .toBe(before === after ? "Refused" : "Handled")
-    expect(seq()).toBe(after)
-    expect([...host.querySelectorAll(".ms-lesson .ps-phases dd")].map((node) => node.textContent)).toEqual([
+      [
+        "Open / Paid",
+        ["OpenDoor", "Pay"],
+        "Payment.Paid, Door.Open",
+        "Door.Open, Payment.Paid",
+        "Door.Closed, Payment.Unpaid",
+      ],
+      ["Open / Unpaid", ["OpenDoor"], "Door.Open", "Door.Open", "Door.Closed"],
+      ["Closed / Paid", ["Pay"], "Payment.Paid", "Payment.Paid", "Payment.Unpaid"],
+      ["Closed / Unpaid", [], "None", "None", "None"],
+    ] as const
+  ).entries()) {
+    for (const event of events) {
+      const before = Number(seq())
+      click('[data-action="' + event + '"]')
+      await expect.poll(seq).toBe(String(before + 1))
+    }
+    const before = Number(seq())
+    const outcome = events.length ? "Handled" : "Refused"
+    expect(get(reset).dataset.refused).toBe(String(!events.length))
+    click(reset)
+    await expect.poll(() => get(".ps-commit [data-outcome]").dataset.outcome).toBe(outcome)
+    expect(Number(seq())).toBe(before + Number(events.length > 0))
+    expect(get(reset).dataset.refused).toBe("true")
+    expect([...host.querySelectorAll(".ps-phases dd")].map((node) => node.textContent)).toEqual([
       exits,
       winners,
       entries,
     ])
+    expect([...rows[i]!.querySelectorAll("td")].map((node) => node.textContent)).toEqual([
+      position,
+      winners,
+      exits,
+      outcome + " · seq +" + (Number(seq()) - before),
+    ])
+    const current = seq()
+    click(".ms-lesson-tabs button:last-child")
+    await expect
+      .poll(() => get(".ms-lesson-trace-head").textContent)
+      .toBe("#" + current + "Reset" + outcome)
+    click(".ms-lesson-tabs button:first-child")
+    await expect.poll(seq).toBe(current)
   }
   expect(checked()).toBe(2)
-  expect(tested()).toBe(4)
-  click(explorer + ".ms-reset")
+  click(".ms-lesson-status .ms-reset")
   await expect.poll(checked).toBe(0)
-  expect(tested()).toBe(0)
   expect(seq()).toBe("1")
 })
 
@@ -1798,6 +1816,8 @@ it("highlights the actual flat rule and compares a third switch", async () => {
   const { get, click, selected } = await mount(lesson("state-modeling/parallel-states"))
   click("#beat-1")
   await expect.poll(selected).toBe("beat-1")
+  expect(get("[data-action=CloseDoor]").hasAttribute("disabled")).toBe(true)
+  expect(get("[data-action=Refund]").hasAttribute("disabled")).toBe(true)
   for (const [event, source] of [
     ["OpenDoor", "ClosedUnpaid"],
     ["Pay", "OpenUnpaid"],
@@ -1807,11 +1827,18 @@ it("highlights the actual flat rule and compares a third switch", async () => {
     click('[data-action="' + event + '"]')
     await expect.poll(() => get(".ps-copies [data-won=true] span").textContent).toBe(source)
   }
+  expect(get("[data-action=OpenDoor]").hasAttribute("disabled")).toBe(true)
+  expect(get("[data-action=Pay]").hasAttribute("disabled")).toBe(true)
   expect(get(".ps-counts").textContent).toBe("Flat4 leaves, 8 rulesParallel4 leaves, 4 rules")
   click("[data-command=Latch]")
   await expect
     .poll(() => get(".ps-counts").textContent)
     .toBe("Flat8 leaves, 24 rulesParallel6 leaves, 6 rules")
+  expect(get(".ps-multiplier strong").textContent).toBe("Door × Payment × Latch")
+  expect(get("[data-command=Latch]").textContent).toBe("✓ Latch (Unlocked / Locked)")
+  click("[data-command=Latch]")
+  await expect.poll(() => get(".ps-multiplier strong").textContent).toBe("Door × Payment")
+  expect(get("[data-command=Latch]").textContent).toBe("+ Latch (Unlocked / Locked)")
 })
 
 it.each(["Settle", "Decline"] as const)(

@@ -1,5 +1,5 @@
-import { bench, explorer, probe } from "../../demos/ParallelStatesExplorable.js"
-import { independent, Locker } from "../../demos/parallelStates/runtime.js"
+import { bench, probe } from "../../demos/ParallelStatesExplorable.js"
+import { independent, resetRows, together } from "../../demos/parallelStates/runtime.js"
 import { defineLesson, demonstration, excerpt } from "../authoring.js"
 import { switches } from "../runtime.js"
 import { OrderChart as flat } from "./charts/orderFlat.js"
@@ -50,13 +50,13 @@ export const parallelStates = defineLesson({
       body: "Swap `Order` from `State.Compound` to `State.Parallel`. Motive enters both child compounds together. Each region enters its first child, so you start with `Door.Closed` and `Payment.Unpaid`.\n\nClick `Pay`, then `OpenDoor`, then `CloseDoor`. `Query.substate(Door)` goes from `Closed` to `Open` and back. `Query.substate(Payment)` stays `Paid` the whole time. Each event is written once. If you add a `Latch` region next week, `Door` and `Payment` stay untouched.",
     },
     {
-      ...demonstration(reset, () => new Locker()),
+      ...demonstration(reset, together),
       source: sources.orderReset,
       filename: "orderReset.ts",
       focus: ["on(Reset, Closed)", "on(Reset, Unpaid)"],
       title: "Reset both regions in one commit",
       body: "Click `OpenDoor`, then `Pay`, then `Reset` once. The sequence advances by one. Both `Door.Open` and `Payment.Paid` win in the same microstep. A subscriber never sees a half-reset frame with the door closed and the order still paid.\n\nThe regions move independently, but they belong to the same state machine. Motive checks every active leaf for the same event. Here we added `Reset` to `OrderEvent`, with `on(Reset, Closed)` on `Open` and `on(Reset, Unpaid)` on `Paid`.",
-      note: "Use `Reset demo` to clear the trace and start again at sequence 1. Try [all four starting positions](#test-the-topology).",
+      note: "Use `Reset demo` to clear the trace and start again at sequence 1. Compare [all four starting positions](#test-the-topology).",
     },
   ],
   proseSections: [
@@ -136,9 +136,13 @@ export const parallelStates = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Pick a starting position. Each row starts a fresh run and sends the events shown. Click `Reset` to test that combination. Try `Closed / Unpaid` last and watch the sequence number.",
+          text: "One `Reset` can move both regions, just one, or neither.",
         },
-        explorer,
+        {
+          _tag: "Table",
+          headers: ["Before Reset", "Winning sources", "Exited together", "Outcome"],
+          rows: resetRows,
+        },
         {
           _tag: "Subheading",
           text: "What runs first?",
