@@ -250,7 +250,7 @@ export function predict(parent: Frame) {
         },
         {
           _tag: "Paragraph",
-          text: "Run standalone examples in the Playground for [child identity](/playground?example=child-lifecycle-and-restart-01), [checkpoint recovery](/playground?example=child-lifecycle-and-restart-02), and [key replacement](/playground?example=child-lifecycle-and-restart-03).",
+          text: "In the Playground, you can edit [the basic JobRunner chart](/playground?example=child-lifecycle-and-restart-01), [the version with an Active selection](/playground?example=child-lifecycle-and-restart-02), or [the version with a retry policy](/playground?example=child-lifecycle-and-restart-03). Use the lab above to restore the parent and child from wire checkpoints.",
         },
       ],
     },
