@@ -1139,6 +1139,8 @@ it("hydrates one watcher lab and compares both layers of presence on the same sn
   expect(get('#settled-count a[href="/docs/multiplicity/dynamic-families"]').textContent).toBe(
     "Dynamic Families with .each",
   )
+  const optionalReads = get('#settled-count a[href="/docs/data-and-queries/query-option#nested-option"]')
+  expect(optionalReads.textContent).toBe("Optional Reads")
   expect(get(".fv-detail").textContent?.match(/Ref\/v1/gu)).toHaveLength(2)
   const unmounted = () => {
     expect(get(".fv-roster").textContent?.match(/Family unmounted/gu)).toHaveLength(2)

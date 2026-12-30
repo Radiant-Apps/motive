@@ -334,7 +334,7 @@ export const settledCount = WorkspaceChart.at(Workspace).select(
         },
         {
           _tag: "Paragraph",
-          text: "For how the roster changes, see [Dynamic Families with .each](/docs/multiplicity/dynamic-families) and [Keys and Incarnation Identity](/docs/multiplicity/keys-and-incarnation-identity). For the same pattern with state data, see [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) and [Optional Reads](/docs/data-and-queries/optional-reads).",
+          text: "For how the roster changes, see [Dynamic Families with .each](/docs/multiplicity/dynamic-families) and [Keys and Incarnation Identity](/docs/multiplicity/keys-and-incarnation-identity). For the same pattern with state data, see [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) and [Optional Reads](/docs/data-and-queries/query-option#nested-option).",
         },
       ],
     },
