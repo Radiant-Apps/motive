@@ -115,7 +115,7 @@ const article = defineLesson({
       heading: "Two lifetimes per attempt",
       blocks: [
         paragraph(
-          "Acquire the draft, then cancel mid-check. Compare the exit that `release` sees with the disposition that `releaseGrant` receives. Reset and try a process crash. Which hook still runs?",
+          "Acquire the draft, then cancel mid-check. Compare the exit that `release` sees with the disposition that `releaseGrant` receives. Replay the release, then reset and try a process crash. Which hook still runs?",
         ),
         grants,
         table(
@@ -175,7 +175,7 @@ const article = defineLesson({
         list([
           [
             "Deduplicate by grant and commit.",
-            "The grant carries `id`, `arming` and `attempt`. The commit carries `id`, `chartName`, `instanceId`, `seq` and `actionIndex`. Replaying the same release preserves both IDs.",
+            "The grant carries its `id`, the Activity invocation ID (`arming`) and the `attempt` number. The commit carries `id`, `chartName`, `instanceId`, `seq` and `actionIndex`. Replaying the same release preserves both IDs.",
           ],
           [
             "Resuming an attempt keeps its grant.",
@@ -183,7 +183,7 @@ const article = defineLesson({
           ],
           [
             "Account for a late worker.",
-            "A paused worker can wake up after its successor resumes the same attempt. Both have the same `grant.id`. On takeover, install the new runner’s `CurrentGrant` with `ProviderFence`. At the provider, check the runner’s `(epoch, start_id)` and perform the write in one transaction. Deduplicate repeated calls by their full operation identity.",
+            "A paused worker can wake up after its successor resumes the same attempt. Both have the same `grant.id`. On takeover, install the new runner’s proof of ownership (`CurrentGrant`) with `ProviderFence`, which rejects stale writers. The provider checks `(epoch, start_id)`, the ownership generation and instance start ID, in the same transaction as the write. Deduplicate repeated calls by their full operation identity.",
           ],
         ]),
       ],
@@ -230,7 +230,7 @@ const article = defineLesson({
           [
             [
               "Before commit,",
-              "`prepare` stages material out of sight and returns a key. Recovery can repeat preparation under the same identity. If the attempt ends without committing the manifest, keyless `abandon` clears its staging across paths at that provider.",
+              "`prepare` stages material out of sight and returns a key. Recovery can repeat preparation under the same identity. If the attempt ends before commit, keyless `abandon` clears all staged paths at that provider by grant ID alone.",
             ],
             [
               "At commit,",
@@ -254,7 +254,7 @@ const article = defineLesson({
         ),
         publication,
         paragraph(
-          "Try the crash before commit. Recovery sends `Recheck` to replace the unfinished attempt. That replacement lets the lab abandon the old grant’s staging. The crash alone leaves the check eligible to resume.",
+          "Try the crash before commit. The attempt can still resume until the lab sends `Recheck`, a command that starts a fresh attempt on the same draft. That replacement lets the lab abandon the old grant’s staging.",
         ),
         code(
           "acknowledgeDraftStep.ts",

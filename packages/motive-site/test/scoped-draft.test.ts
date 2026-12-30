@@ -33,7 +33,9 @@ it.each([
     const { snapshot } = lab.run
     expect(snapshot.program.nodes[snapshot.active.at(-1)!]!.tag).toBe(leaf)
     expect(snapshot._tag).toBe(status)
+    expect(lab.primaryAction).toBe("replay")
     lab.dispatch("replay")
+    expect(lab.primaryAction).toBe("reset")
     expect(lab.provider.replays).toBe(1)
     expect(lab.provider.closed.size).toBe(1)
     expect(lab.run.snapshot).toBe(snapshot)
@@ -50,13 +52,16 @@ it("cancels an open check only once on disposal", () => {
 it("abandons only the displaced preparation and erases only the acknowledged key", () => {
   const lab = new Desk()
   const first = lab.run.snapshot.activities[0]!.ref
+  expect(lab.primaryAction).toBe("reject")
   lab.dispatch("stage")
+  expect(lab.primaryAction).toBe("reject")
   expect(lab.run.snapshot.activities[0]!.ref).not.toBe(first)
   expect(Option.isSome(lab.run.snapshot.at(Publishing))).toBe(true)
   expect(lab.provider.staged.size).toBe(0)
   expect(lab.provider.cells.size).toBe(0)
   expect(lab.drafts.size).toBe(2)
   lab.dispatch("publish")
+  expect(lab.primaryAction).toBe("reset")
   expect(Option.isSome(lab.run.snapshot.at(Idle))).toBe(true)
   expect(lab.desk).toMatchObject({ headRevision: 1, latestKey: "rev-1", queue: [{ draftKey: "draft-43" }] })
   expect([...lab.drafts.keys()]).toEqual(["draft-43"])
@@ -65,6 +70,7 @@ it("abandons only the displaced preparation and erases only the acknowledged key
 it("publishes the rejection before blocking, then ignores its late replay after a successful revision", () => {
   const lab = new Desk()
   lab.dispatch("reject")
+  expect(lab.primaryAction).toBe("publish")
   expect(lab.blocked?.rejectionKey).toBe("rev-1")
   expect(lab.drafts.size).toBe(2)
   expect(lab.desk.headRevision).toBe(0)
@@ -73,7 +79,9 @@ it("publishes the rejection before blocking, then ignores its late replay after 
   lab.dispatch("publish")
   const current = lab.provider.cells.get("rev-1")!
   expect(current.order).toBeGreaterThan(old.order)
+  expect(lab.primaryAction).toBe("stale")
   lab.dispatch("stale")
+  expect(lab.primaryAction).toBe("reset")
   expect(lab.provider.ignored).toBe(1)
   expect(lab.provider.cells.get("rev-1")).toBe(current)
   expect([...lab.drafts.keys()]).toEqual(["draft-43"])

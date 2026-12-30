@@ -58,12 +58,17 @@ export class Desk {
   get blocked() {
     return Option.getOrUndefined(this.run.snapshot.at(Blocked))
   }
+  get primaryAction() {
+    if (this.blocked) return "publish"
+    if (!this.archive.length) return "reject"
+    return this.archive.length > 1 && !this.provider.ignored ? "stale" : "reset"
+  }
   get actions() {
     const active = Option.isSome(this.run.snapshot.at(Publishing))
     return [
-      ["stage", "Stage & crash before commit", active],
-      ["publish", "Publish revision", active || !!this.blocked],
       ["reject", "Publish rejection", active],
+      ["publish", "Publish revision", active || !!this.blocked],
+      ["stage", "Stage & crash before commit", active],
       ["stale", "Replay older settlement", this.archive.length > 1],
     ] as const
   }

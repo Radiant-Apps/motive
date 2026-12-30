@@ -46,9 +46,10 @@ function lines(h: UI, file: keyof typeof sources, needles: [string, boolean, str
     }),
   )
 }
-function button(h: UI, id: string, label: string, enabled = true) {
+function button(h: UI, primary: string, id: string, label: string, enabled = true) {
   return h.button
     .attrs({ type: "button", "data-command": id })
+    .attr("data-primary", primary === id ? "true" : undefined)
     .disabled(!enabled)
     .on("click", id)
     .children(label)
@@ -70,7 +71,6 @@ function status(lab: Grants | Desk): [string, Tone?] {
 function evidence(h: UI, lab: Grants | Desk) {
   if (lab instanceof Grants) {
     const { provider, claim, release, lost } = lab
-    const { grant } = claim
     const local = provider.exits[0]
     const handle = Array.from(provider.handles)[0]
     return [
@@ -90,13 +90,6 @@ function evidence(h: UI, lab: Grants | Desk) {
         ["Disposition", release?.disposition ?? "Pending", release && grantTone(release.disposition)],
         ["Replays ignored", provider.replays],
       ]),
-      h.div
-        .class("sd-id")
-        .children(
-          h.span("Attempt " + grant.attempt),
-          h.code("grant.id"),
-          h.code.attr("title", grant.id).children(grant.id.slice(0, 8) + "…" + grant.id.slice(-7)),
-        ),
     ]
   }
   const { provider, desk, blocked } = lab
@@ -155,7 +148,8 @@ function source(h: UI, lab: Grants | Desk) {
   ]
 }
 
-function instrument(name: string, title: string, outcome: string, start: () => Grants | Desk): Explorable {
+function instrument(name: string, verb: string, outcome: string, start: () => Grants | Desk): Explorable {
+  const title = verb + " draft-42"
   class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>(name + "Cursor")({}) {
     current = start()
     dispose() {
@@ -188,18 +182,18 @@ function instrument(name: string, title: string, outcome: string, start: () => G
       const frame = lab.run.snapshot
       const path = frame.active.map((i) => frame.program.nodes[i]!.tag).join(" → ")
       const [label, tone] = status(lab)
-      const finished = !lab.actions.some(
-        ([key, , enabled]) => enabled && key !== "replay" && key !== "stale",
-      )
+      const primary = lab.primaryAction
       return h.section
         .class("sd-lab")
-        .attrs({ "data-explorable": name, "aria-label": title, "data-finished": String(finished) })
+        .attrs({ "data-explorable": name, "aria-label": title })
         .onMount(Lifetime({ cursor }))
         .children(
-          h.div.class("sd-header").children(h.h3(title), button(h, "reset", "Reset")),
+          h.div
+            .class("sd-header")
+            .children(h.h3(verb + " ", h.code("draft-42")), button(h, primary, "reset", "Reset")),
           h.div
             .class("sd-actions")
-            .children(lab.actions.map(([key, label, enabled]) => button(h, key, label, enabled))),
+            .children(lab.actions.map(([key, label, enabled]) => button(h, primary, key, label, enabled))),
           h.div
             .class("sd-result")
             .attr("role", "status")
@@ -237,13 +231,13 @@ function instrument(name: string, title: string, outcome: string, start: () => G
 }
 export const grants = instrument(
   "DraftGrants",
-  "Checking draft-42",
+  "Checking",
   "Cancel interrupts the local scope and releases a Cancelled grant. A simulated crash skips the local release. Recovery interrupts the state machine and a second delivery closes nothing twice.",
   () => new Grants(),
 )
 export const publication = instrument(
   "DraftPublication",
-  "Publishing draft-42",
+  "Publishing",
   "A confirmed rejection keeps both drafts. A confirmed revision advances the head and acknowledges draft-42 alone. An older settlement cannot overwrite it.",
   () => new Desk(),
 )

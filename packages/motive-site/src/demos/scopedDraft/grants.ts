@@ -16,6 +16,11 @@ export class Grants {
   lost = false
   release?: { commit: Resource.Commit; disposition: Resource.Disposition }
 
+  get primaryAction() {
+    if (this.release) return this.provider.replays ? "reset" : "replay"
+    return this.finish ? "complete" : "acquire"
+  }
+
   get actions() {
     const active = !!this.finish
     const fresh = !active && !this.release

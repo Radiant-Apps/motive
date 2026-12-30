@@ -39,11 +39,15 @@ export function makeDraftProvider(store: ReadonlyMap<string, string>) {
   }
 }
 
-export const check = (draft: { readonly text: string }) => Effect.succeed({ characters: draft.text.length })
+export const check = (draft: { readonly text: string }) =>
+  Effect.succeed({ characters: draft.text.length })
 
 export function makeDraftReviewLayer(store: ReadonlyMap<string, string>) {
   const { hooks } = makeDraftProvider(store)
   return DraftReviewChart.toLayer({
     activities: { CheckDraft: ({ input }) => check(input.draft) },
-  }).pipe(Layer.provide(DraftFile.toLayer(hooks)), Layer.provideMerge(StatechartEngine.layerMemory))
+  }).pipe(
+    Layer.provide(DraftFile.toLayer(hooks)),
+    Layer.provideMerge(StatechartEngine.layerMemory),
+  )
 }
