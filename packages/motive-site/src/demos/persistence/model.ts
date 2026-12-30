@@ -34,6 +34,7 @@ export const initial = () => ({
   ...checkpoint(false),
   cut: "initial",
   policy: policies[0] as Policy,
+  epoch: 1,
   ready: false,
   delivered: false,
   outcome: "Pending (#1)",
@@ -62,31 +63,34 @@ export function operate(s: Boundary, action: string): Boundary {
     case "edited":
     case "expire": {
       if (s.cut === "initial") return s
+      if (action === "expire" && !s.receipt) return s
+      // An awaited Apply activates the successor even on a receipt hit.
+      // The readiness scan can finish later under that same reservation.
+      const active = { ...s, epoch: 2 }
       const event = action === "edited" ? edited : command
       if (!s.receipt) {
-        if (action === "expire") return s
         return {
-          ...s,
+          ...active,
           ...checkpoint(true, event),
           outcome: "Handled (#2)",
-          note: event.approver + " approved the order. The retry committed first.",
+          note: event.approver + " approved the order. The retry won at epoch 2.",
         }
       }
       if (action === "expire" || !s.receipt.digest)
         return {
-          ...s,
+          ...active,
           receipt: { ...s.receipt, digest: null, seq: null },
           outcome: "ReceiptExpired",
           note: "Only the key survives. Inspect the head before trying a new command.",
         }
       if (digest(event) !== s.receipt.digest)
         return {
-          ...s,
+          ...active,
           outcome: "Conflict",
-          note: event.approver + " used the same key with different bytes. No rows changed.",
+          note: event.approver + " used the same key with different bytes. The approval stands.",
         }
       return {
-        ...s,
+        ...active,
         outcome: "Receipt replayed",
         note: "The receipt points to #2. No new step or duty.",
       }
@@ -96,10 +100,11 @@ export function operate(s: Boundary, action: string): Boundary {
       return {
         ...s,
         ...(!s.receipt && checkpoint(true)),
+        epoch: 2,
         ready: true,
         outcome: "Successor ready",
         note: s.receipt
-          ? "The successor reserved epoch 2. The scan scheduled delivery."
+          ? "The scan scheduled delivery under epoch 2."
           : "Ada’s saved Apply ran first. Her approval committed at #2.",
       }
     case "deliver":

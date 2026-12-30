@@ -31,7 +31,8 @@ const order = sources.approval
   .trimEnd()
   .replace(/\b(?:Simulator|Effect|Result),\s*/gu, "")
 const crash =
-  `import { Simulator } from "@radiantops/motive"
+  `// Save the chart as order.ts beside this file.
+import { Simulator } from "@radiantops/motive"
 import { Effect, Result } from "effect"
 import { Approve, Approved, OrderChart } from "./order.js"
 
@@ -119,7 +120,7 @@ const { lesson } = defineLesson({
   proseSections: [
     {
       id: "order-42",
-      heading: "One approval, four places a process can die",
+      heading: "How an order gets approved",
       blocks: [
         p(
           "Did the order change? Did the ledger get its receipt? After a crash, the answer to the first question can be yes while the second is still open.",
@@ -138,7 +139,7 @@ const { lesson } = defineLesson({
       heading: "What commits together in one SQL transaction",
       blocks: [
         p(
-          "`ClusterStatechartEngine.layerSingle()` runs the `Apply` handler with Effect Cluster’s `WithTransaction`. Cluster and SQL storage must share one `SqlClient` or setup fails with `JointTransactionRequiresSharedSqlClient`.",
+          "Calling `ClusterStatechartEngine.layerSingle()` configures Effect Cluster to run `Apply` with `WithTransaction`. Cluster and SQL storage must share one `SqlClient` or setup fails with `JointTransactionRequiresSharedSqlClient`.",
         ),
         p(
           "Motive validates the command, runs the rules to rest and encodes the checkpoint and duties before commit. `Approved` is atomic, so the checkpoint stays `Running`. Only migrations and `Done`, `Error` or `Escalated` outcomes get a full frame decode check here. The worker decodes `ReceiptRequested` at delivery.",
@@ -198,14 +199,12 @@ const { lesson } = defineLesson({
       heading: "Crash before commit",
       blocks: [
         p(
-          "Ada’s runner computes `Approved` at `#2` and dies before commit. SQL rolls back to `Pending` at `#1`. At that moment there’s no `ReceiptRequested` duty and no receipt for `appr-order-42-v1`.",
+          "Ada’s runner computes `Approved` at `#2` and dies before commit. SQL rolls back to `Pending` at `#1`. At that moment there’s no `ReceiptRequested` duty and no receipt for Ada’s key `appr-order-42-v1`.",
         ),
         p(
-          "Cluster persisted the `Apply` request separately. If a successor replays it first, Ada’s approval commits and Sam’s retry with the same key gets `Conflict`. If Sam’s retry reaches the decision first, Sam can approve the order.",
+          "Cluster saved Ada’s `Apply` request separately. Another reviewer, Sam, retries with Ada’s key. If the successor replays Ada’s request first, Sam gets `Conflict`. If Sam’s retry arrives first, Sam approves the order.",
         ),
-        p(
-          "Fork the surviving snapshot with `Simulator.fromSnapshot`. Save the chart as `order.ts` beside these examples.",
-        ),
+        p("Fork the surviving snapshot with `Simulator.fromSnapshot`."),
         excerpt(crash, "const before =", "return {"),
         moduleCode("crash-boundary.ts", crash),
         p(
@@ -263,12 +262,12 @@ const { lesson } = defineLesson({
         ),
         excerpt(storage, "export const inspectOrders", "// Disposable"),
         p(
-          "Use `bootDemo` only with a disposable local database. Its logging handler acknowledges the emit and lets the worker delete the duty without writing the ledger. For live orders, use an [idempotent receiver](/docs/run-and-observe/persistence-and-recovery#receiver-fences).",
+          "The full `storage-and-recovery.ts` example also includes `bootDemo` for a disposable database. Its logging handler acknowledges the emit without writing to the ledger. For live orders, use an [idempotent receiver](/docs/run-and-observe/persistence-and-recovery#receiver-fences).",
         ),
         moduleCode("storage-and-recovery.ts", storage),
         sub("A successor runner boots"),
         p(
-          "Register the chart and its real handlers on the same store. The successor advances the epoch when it reserves the head after taking the shard. `RecoveryReadiness.awaitReady` waits for a clean scan of current registrations and assigned shards.",
+          "Register the chart and its real handlers on the same store. The successor reserves the head and advances the epoch before handling a retry, even if the recovery scan is still running. `RecoveryReadiness.awaitReady` waits for a clean scan of current registrations and assigned shards.",
         ),
         p(
           "The scan schedules eligible work, including pending and previously claimed duties. Delivery can still be outstanding. The [SQLite restart example](/playground?example=recovery-readiness-01) holds the handler open so you can see the difference.",
@@ -308,39 +307,24 @@ const { lesson } = defineLesson({
     },
     {
       id: "one-chart-three-runtimes",
-      heading: "One chart across three runtimes",
+      heading: "Recovering the approval in a browser",
       blocks: [
         p(
-          "Keep `OrderChart` and [choose an engine](/docs/run-and-observe/choose-an-engine) by what must survive. Memory lasts for one Effect scope. IndexedDB can survive a reload. Cluster with durable SQL can survive a runner loss.",
+          "[Choose an engine](/docs/run-and-observe/choose-an-engine) by what must survive. Memory lasts for one Effect scope. IndexedDB can survive a reload. Cluster with durable SQL can survive a runner loss.",
         ),
-      ],
-    },
-    {
-      id: "browser-sharedworker-and-idb",
-      heading: "Resident SharedWorker and IndexedDB transactions",
-      blocks: [
+        { _tag: "Subheading", id: "browser-sharedworker-and-idb", text: "When the browser owns the order" },
         p(
           "A [SharedWorker](/docs/run-and-observe/engines#worker) commits the head, retained step, duties and receipt in one IndexedDB transaction. On handoff, awaited keyed sends can retry. `StoreLost` stops retries. Unkeyed sends can report `GenerationOutcomeUnknown`.",
         ),
         moduleCode("worker.ts", worker),
-      ],
-    },
-    {
-      id: "server-views-and-causal-reads",
-      heading: "Server-projected Views, revocation, and causal reads",
-      blocks: [
+        { _tag: "Subheading", id: "server-views-and-causal-reads", text: "When the server owns the order" },
         p(
           "Expose just the approval through a [View](/docs/views-and-rpc/overview). Pass `{ after: ack.position }` to `handle.read` to wait for at least the committed position. A configured `authorize` hook checks each eligible frame before duplicate suppression.",
         ),
         moduleCode("order-rpc.ts", rpc),
-      ],
-    },
-    {
-      id: "effect-ui-binding",
-      heading: "Binding charts to effect/ui without duplicating state",
-      blocks: [
+        { _tag: "Subheading", id: "effect-ui-binding", text: "While the client reconnects" },
         p(
-          "A delivered refusal selects the `failure` branch of `ChartUI.render`, even if the result retains `previousSuccess`. During a transient reconnect, [Effect UI](/docs/effect-ui/overview) can show the last success with `waiting: true` for up to 30 seconds. Hide sensitive values while waiting.",
+          "Hide sensitive values while `waiting` is true. See how [Effect UI handles reconnects and revoked access](/docs/effect-ui/overview#views-disconnect-and-hydration).",
         ),
       ],
     },
@@ -402,7 +386,7 @@ const { lesson } = defineLesson({
             ["`SQLiteNamespaceCaseCollision`", "Keep SQLite prefix casing consistent across hosts."],
             [
               "`CheckpointIncompatible`",
-              "Check [manifest and codec compatibility](/docs/versioning-and-migrations/overview). `BeforeCommit` and `Read` changed nothing. `Reply` means the step committed but the reply failed to decode.",
+              "Check [manifest and codec compatibility](/docs/versioning-and-migrations/overview) for this release. `BeforeCommit` and `Read` changed nothing. `Reply` means the step committed but the reply failed to decode.",
             ],
             [
               "`InstanceParked`",

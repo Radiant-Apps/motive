@@ -3,7 +3,16 @@ import { Html, HtmlHead } from "effect/ui/html"
 import type { Explorable } from "../../contracts.js"
 import { command } from "../../lessons/charts/approval.js"
 import { button, type Content, type UI } from "../scopedInstrument.js"
-import { advance, initial, operate, policies, replay, retainedSteps, startRace } from "./model.js"
+import {
+  type Boundary,
+  advance,
+  initial,
+  operate,
+  policies,
+  replay,
+  retainedSteps,
+  startRace,
+} from "./model.js"
 import { styles } from "./styles.js"
 
 function panel<S>(
@@ -14,10 +23,11 @@ function panel<S>(
   outcome: string,
   start: () => S,
   update: (s: S, action: string) => S,
-  draw: (h: UI, s: S) => Content[],
+  draw: (h: UI, s: S, previous: S | undefined) => Content[],
 ): Explorable {
   class Cursor extends Schema.Class<Cursor, { readonly brand: unique symbol }>("Persistence/" + id)({}) {
     state = start()
+    previous: S | undefined
   }
   const Lab = Html.component({
     name: "Persistence-" + id,
@@ -28,6 +38,7 @@ function panel<S>(
   }).make({
     init: () => ({ cursor: new Cursor(), revision: 0 }),
     update: ({ model: { cursor, revision } }, action) => {
+      cursor.previous = action === "reset" ? undefined : cursor.state
       cursor.state = action === "reset" ? start() : update(cursor.state, action)
       return { cursor, revision: revision + 1 }
     },
@@ -39,19 +50,26 @@ function panel<S>(
         .children(
           h.div.class("pr-head").children(h.h3(title), button(h, "reset", "Reset")),
           h.small.class("pr-note").children(note),
-          ...draw(h, cursor.state),
+          ...draw(h, cursor.state, cursor.previous),
           h.small.class("pr-disclosure").children(disclosure),
         )
     },
   })
   return { _tag: "Explorable", title, outcome, render: (h, key) => Lab(h, { props: {}, key }) }
 }
-function record(h: UI, name: string, ...rows: [string, string][]) {
+type Fields = Record<string, string>
+function record(h: UI, name: string, fields: Fields, previous?: Fields) {
   return h.div
     .class("pr-table")
     .children(
       h.h4(name),
-      h.dl.children(rows.map(([column, value]) => h.div.children(h.dt(column), h.dd(value)))),
+      h.dl.children(
+        Object.entries(fields).map(([column, value]) =>
+          h.div
+            .attr("data-changed", previous && previous[column] !== value ? "true" : undefined)
+            .children(h.dt(column), h.dd(value)),
+        ),
+      ),
     )
 }
 const statuses = {
@@ -82,6 +100,37 @@ function lane(h: UI, ...items: [string, string, boolean][]) {
       ),
     )
 }
+function boundaryTables(s: Boundary): Record<string, Fields> {
+  const approved = Option.getOrUndefined(s.approved)
+  const r = s.receipt
+  const rows = retainedSteps(s)
+  return {
+    orders_heads: {
+      "seq · epoch": s.recoveredSeq + " · " + s.epoch,
+      status: "running",
+      "active state": approved ? "Approved" : "Pending",
+      approver: approved?.approver ?? "Absent",
+    },
+    orders_duties: {
+      kind: s.duty ? "Emit" : "Empty",
+      destination: s.duty ?? "–",
+      status: s.duty ? "pending" : "–",
+      attempts: s.duty ? "0" : "–",
+    },
+    orders_receipts: {
+      receipt_key: r?.key ?? "–",
+      content_digest: r ? (r.digest ? r.digest.slice(0, 10) + "…" : "NULL") : "–",
+      position_seq: r ? String(r.seq ?? "NULL") : "–",
+      state: r ? (r.digest ? "Live" : "Tombstoned") : "Empty",
+    },
+    "orders_steps · recovery": {
+      retained: rows.map((n) => "#" + n).join(", ") || "0 rows",
+      "undo_json · #2": rows.includes(2) ? "Restore Pending" : "–",
+      awaitReady: s.ready ? "Resolved" : s.epoch === 2 ? "Waiting" : "–",
+      delivery: s.delivered ? "Settled" : s.ready && s.duty ? "Scheduled" : "–",
+    },
+  }
+}
 export const boundary = panel(
   "crash-boundary",
   "Crash order-42",
@@ -90,7 +139,8 @@ export const boundary = panel(
   "Before commit, Pending survives at #1. After commit, Approved and one pending emit survive at #2. Retry the same command, change the approver or expire the receipt.",
   initial,
   operate,
-  (h, s) => {
+  (h, s, previous) => {
+    const prior = previous && boundaryTables(previous)
     const started = s.cut !== "initial"
     const approved = Option.getOrUndefined(s.approved)
     const r = s.receipt
@@ -98,6 +148,7 @@ export const boundary = panel(
     return [
       h.div
         .class("pr-controls", "pr-cuts")
+        .attr("data-start", String(!started))
         .children(
           button(h, "before", "Crash before commit", true, s.cut === "before"),
           button(h, "after", "Crash after commit", true, s.cut === "after"),
@@ -130,7 +181,7 @@ export const boundary = panel(
             h.div
               .class("pr-controls")
               .children(
-                button(h, "boot", "Boot successor", started && !s.ready),
+                button(h, "boot", s.epoch === 1 ? "Boot successor" : "Finish scan", started && !s.ready),
                 button(h, "deliver", "Deliver duty", s.ready && !!s.duty),
               ),
           ),
@@ -149,37 +200,8 @@ export const boundary = panel(
       h.div
         .class("pr-records")
         .children(
-          record(
-            h,
-            "orders_heads",
-            ["seq · epoch", s.recoveredSeq + " · " + (s.ready ? 2 : 1)],
-            ["status", "running"],
-            ["active state", approved ? "Approved" : "Pending"],
-            ["approver", approved?.approver ?? "Absent"],
-          ),
-          record(
-            h,
-            "orders_duties",
-            ["kind", s.duty ? "Emit" : "Empty"],
-            ["destination", s.duty ?? "–"],
-            ["status", s.duty ? "pending" : "–"],
-            ["attempts", s.duty ? "0" : "–"],
-          ),
-          record(
-            h,
-            "orders_receipts",
-            ["receipt_key", r?.key ?? "–"],
-            ["content_digest", r ? (r.digest ? r.digest.slice(0, 10) + "…" : "NULL") : "–"],
-            ["position_seq", r ? String(r.seq ?? "NULL") : "–"],
-            ["state", r ? (r.digest ? "Live" : "Tombstoned") : "Empty"],
-          ),
-          record(
-            h,
-            "orders_steps · recovery",
-            ["retained", rows.map((n) => "#" + n).join(", ") || "0 rows"],
-            ["undo_json · #2", rows.includes(2) ? "Restore Pending" : "–"],
-            ["awaitReady", s.ready ? "Resolved" : "–"],
-            ["delivery", s.delivered ? "Settled" : s.ready && s.duty ? "Scheduled" : "–"],
+          ...Object.entries(boundaryTables(s)).map(([name, fields]) =>
+            record(h, name, fields, prior?.[name]),
           ),
         ),
     ]
@@ -187,8 +209,8 @@ export const boundary = panel(
 )
 export const takeover = panel(
   "receiver-fence",
-  "Two runners, one receipt",
-  "Wake A after B takes over. Switch off the fence to see which write reaches the ledger.",
+  "Test a stale write",
+  "Choose whether to drop B’s ack before takeover. Reset to change it later. Toggle the fence at any step.",
   "Simulated SQL, leases and Cluster delivery. Both runs use the same unique key at the receiver.",
   "Runner B reclaims the emit. A receiver fence rejects Runner A’s late write, while the unique key absorbs a repeat from B.",
   startRace,
@@ -248,38 +270,30 @@ export const takeover = panel(
                 : "Pending emit",
         notes[phase]!,
       ),
-      h.div
-        .class("pr-records")
-        .children(
-          record(
-            h,
-            "orders_heads · orders_duties",
-            ["epoch", active ? "2" : "1"],
-            ["claim_epoch", settled || !phase ? "–" : active ? "2" : "1"],
-            ["attempts", settled ? "–" : String(r.attempts)],
-            ["duty", settled ? "Empty" : phase ? "delivering" : "pending"],
-            ["last delivery", active ? "reclaimed" : phase ? "fresh" : "–"],
-            ["delivery key", phase ? r.key : "–"],
-          ),
-          record(
-            h,
-            "receipts_provider_fences",
-            ["epoch", String(r.installed?.epoch ?? "–")],
-            ["start_id", r.installed?.startId ?? "–"],
-            ["check", r.verdict],
-            ["inserts tried", String(r.writes)],
-            ["writes blocked", String(fenced && phase === 4 ? 1 : 0)],
-            ["rows saved", String(r.count)],
-          ),
-          record(
-            h,
-            "order_receipts",
-            ["idempotency_key", active ? r.key : "–"],
-            ["approval_id", active ? command.approvalId : "–"],
-            ["approver", active ? command.approver : "–"],
-            ["written by", r.writer ?? "–"],
-          ),
-        ),
+      h.div.class("pr-records").children(
+        record(h, "orders_heads · orders_duties", {
+          epoch: active ? "2" : "1",
+          claim_epoch: settled || !phase ? "–" : active ? "2" : "1",
+          attempts: settled ? "–" : String(r.attempts),
+          duty: settled ? "Empty" : phase ? "delivering" : "pending",
+          "last delivery": active ? "reclaimed" : phase ? "fresh" : "–",
+          "delivery key": phase ? r.key : "–",
+        }),
+        record(h, "receipts_provider_fences", {
+          epoch: String(r.installed?.epoch ?? "–"),
+          start_id: r.installed?.startId ?? "–",
+          check: r.verdict,
+          "inserts tried": String(r.writes),
+          "writes blocked": String(fenced && phase === 4 ? 1 : 0),
+          "rows saved": String(r.count),
+        }),
+        record(h, "order_receipts", {
+          idempotency_key: active ? r.key : "–",
+          approval_id: active ? command.approvalId : "–",
+          approver: active ? command.approver : "–",
+          "written by": r.writer ?? "–",
+        }),
+      ),
     ]
   },
 )

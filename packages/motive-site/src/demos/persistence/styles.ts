@@ -20,9 +20,12 @@ export const styles = `
    border:1px solid var(--ms-border); border-radius:var(--ms-key); background:var(--ms-well);
    font:570 13px/1.45 var(--ms-mono); overflow-wrap:anywhere;
  }
+ #sql-transaction td:nth-child(2) .ms-inline-code { white-space:nowrap; }
+ #sql-transaction td:nth-child(2) wbr { display:none; }
  .ms-table-scroll th { background:var(--ms-well); }
  .ms-prose .ms-code-frame :is(pre,code,.ms-code-line) { white-space:pre-wrap; overflow-wrap:anywhere; }
  @container recovery (width < 810px) {
+   #diagnostics .ms-table-scroll td::before { display:none; }
    .ms-table-scroll {
     & :is(table,tbody,tr,td) { display:block; }
     & table thead { position:absolute; block-size:1px; inline-size:1px; clip-path:inset(50%); overflow:hidden; }
@@ -65,7 +68,7 @@ export const styles = `
  .pr-lab button:disabled { border-style:dashed; box-shadow:none; color:var(--ms-ink-muted); background:var(--ms-well); border-color:var(--ms-border); cursor:default; }
  :scope[data-polarity=dark] .pr-lab button:disabled { color:oklch(.68 .015 260); background:var(--ms-canvas); border-color:oklch(.47 .02 260); }
  .pr-lab button:enabled:hover { color:var(--ms-accent); background:var(--ms-accent-subtle); border-color:var(--ms-accent); }
- .pr-lab :is(.pr-race,.pr-recovery) button:enabled { color:var(--ms-on-accent); background:var(--ms-accent); border-color:var(--ms-accent); }
+ .pr-lab :is(.pr-race,.pr-recovery,.pr-cuts[data-start=true]) button:enabled { color:var(--ms-on-accent); background:var(--ms-accent); border-color:var(--ms-accent); }
  .pr-lab button:focus-visible { outline:3px solid var(--ms-accent); outline-offset:3px; }
  .pr-lane { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); margin-inline:var(--pad); background:var(--ms-well); border-radius:var(--ms-key); }
  .pr-lane > div { display:grid; align-content:start; gap:3px; padding:14px; position:relative; text-align:center; }
@@ -90,6 +93,13 @@ export const styles = `
  .pr-table:last-child:nth-child(odd) { grid-column:1/-1; }
  .pr-table h4 { font:620 14px/1.6 var(--ms-mono); margin-block-end:6px; }
  .pr-table dl > div { display:flex; justify-content:space-between; align-items:baseline; gap:6px; padding-block:2px; }
+ .pr-cuts ~ .pr-records dl { margin-inline:-8px; }
+ .pr-cuts ~ .pr-records dl > div { padding-inline:8px; }
+ .pr-table dl > div[data-changed] {
+   padding-inline-start:6px; border-inline-start:2px solid var(--ms-accent);
+   background:var(--ms-accent-subtle);
+ }
+ .pr-table [data-changed] dd { color:var(--ms-accent); }
  .pr-table dd { font:520 13px/1.5 var(--ms-mono); text-align:end; }
  .pr-table:last-child:nth-child(odd) dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
  .pr-table:last-child:nth-child(odd) dl > div { display:block; }
@@ -122,11 +132,19 @@ export const styles = `
    .pr-group:first-child button:last-child { grid-column:1/-1; }
  }
  @media (forced-colors: active) {
-   .pr-lab { --ms-accent:CanvasText; --ms-on-accent:Canvas; border-color:CanvasText; }
-   .pr-lab .pr-controls button { border-color:ButtonText; }
-   .pr-lab button[aria-pressed=true] { border-color:Highlight; text-decoration:underline; }
-   :scope[data-polarity] .pr-lab button:disabled { forced-color-adjust:none; color:ButtonText; background:ButtonFace; border-style:dashed; border-color:GrayText; }
-   .pr-lab button:focus-visible { outline-color:Highlight; }
+   .pr-lab { --ms-accent:CanvasText; border-color:CanvasText; }
+   .pr-lab .pr-controls button { color:ButtonText; background:ButtonFace; border-color:ButtonText; }
+   .pr-lab :is(.pr-race,.pr-recovery,.pr-cuts[data-start=true]) button:enabled {
+     color:ButtonText; background:ButtonFace; border-color:ButtonText;
+     outline:2px solid ButtonText; outline-offset:-3px;
+   }
+   .pr-lab .pr-controls button[aria-pressed=true] { border-color:ButtonText; text-decoration:underline; }
+   :scope[data-polarity] .pr-lab button:disabled { forced-color-adjust:none; color:GrayText; background:Canvas; border-color:GrayText; }
+   @media (prefers-color-scheme: light) {
+     /* GrayText can be mid-gray on white (3.95:1). Keep the system hue and lift contrast. */
+     :scope[data-polarity] .pr-lab button:disabled { color:color-mix(in srgb,GrayText 90%,CanvasText); }
+   }
+   :scope[data-polarity] .pr-lab .pr-controls button:focus-visible { outline:3px solid Highlight; outline-offset:3px; }
    .pr-result { border-block:1px solid CanvasText; }
  }
 }

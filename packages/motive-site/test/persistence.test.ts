@@ -18,6 +18,7 @@ it("rolls back the decision and lets either a new retry or the persisted Apply a
   expect(before).toMatchObject({
     proposedSeq: 2,
     recoveredSeq: 1,
+    epoch: 1,
     duty: undefined,
     receipt: undefined,
     plannedOutbox: [],
@@ -26,13 +27,18 @@ it("rolls back the decision and lets either a new retry or the persisted Apply a
   expect(before.snapshot.at(Approved)).toEqual(Option.none())
   expect(operate(before, "exact")).toMatchObject({
     outcome: "Handled (#2)",
+    epoch: 2,
+    ready: false,
     recoveredSeq: 2,
     duty: "ReceiptRequested",
   })
   const sam = operate(before, "edited")
-  expect(Option.getOrThrow(operate(sam, "boot").approved).approver).toBe("Sam Patel")
+  expect(sam).toMatchObject({ recoveredSeq: 2, epoch: 2, ready: false })
+  expect(Option.getOrThrow(sam.approved).approver).toBe("Sam Patel")
+  expect(operate(sam, "boot")).toMatchObject({ epoch: 2, ready: true, snapshot: sam.snapshot })
   expect(operate(sam, "exact").outcome).toBe("Conflict")
   const ada = operate(before, "boot")
+  expect(ada).toMatchObject({ recoveredSeq: 2, epoch: 2, ready: true })
   expect(Option.getOrThrow(ada.approved).approver).toBe("Ada Chen")
   expect(operate(ada, "edited").outcome).toBe("Conflict")
 })
@@ -50,6 +56,8 @@ it("answers with the original position, a conflict or a tombstone independently 
     plannedOutbox: ["ReceiptRequested"],
   })
   expect(Option.getOrThrow(after.approved).approver).toBe("Ada Chen")
+  for (const action of ["exact", "edited", "expire"])
+    expect(operate(after, action)).toMatchObject({ recoveredSeq: 2, epoch: 2, ready: false })
   const replayed = operate(after, "exact")
   expect(replayed.outcome).toBe("Receipt replayed")
   expect(replayed.snapshot).toBe(after.snapshot)
@@ -102,6 +110,7 @@ it("separates stale grants from duplicate inserts under one grant", () => {
     count: 1,
   })
   const lost = advance(advance(paused, "lose"), "takeover")
+  expect(advance(lost, "lose")).toBe(lost)
   expect(advance(lost, "resume")).toBe(lost)
   expect(replay(advance(lost, "repeat"))).toMatchObject({
     installed: { epoch: 2, startId: "s-01" },

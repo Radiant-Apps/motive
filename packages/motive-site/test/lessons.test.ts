@@ -584,6 +584,9 @@ it("keeps the approval anchors, live panels and standalone programs on the recov
   const { host, click, close } = await mount(persistence)
   expect(host.querySelector(".ms-lesson-stage,.ms-lesson-intro .ms-eyebrow")).toBeNull()
   for (const id of [
+    "order-42",
+    "sql-transaction",
+    "diagnostics",
     "beat-1",
     "beat-2",
     "keeping-the-head",
@@ -600,8 +603,17 @@ it("keeps the approval anchors, live panels and standalone programs on the recov
     expect(catalog.getPlaygroundExample(id)?.lessonId).toBe(persistence.id)
   }
   const lab = element(host, '[data-explorable="crash-boundary"]')
+  const changed = () => Array.from(lab.querySelectorAll("[data-changed] dd"), (cell) => cell.textContent)
+  click('[data-command="before"]')
+  await expect.poll(() => lab.textContent).toContain("Rolled back")
+  click('[data-command="edited"]')
+  await expect.poll(changed).toContain("2 · 2")
+  expect(changed()).toEqual(expect.arrayContaining(["Sam Patel", "Waiting", "ReceiptRequested"]))
+  expect(element(lab, '[data-command="boot"]').textContent).toBe("Finish scan")
+  click('[data-command="boot"]')
+  await expect.poll(changed).toEqual(["Resolved", "Scheduled"])
   click('[data-command="after"]')
-  await expect.poll(() => lab.textContent).toContain("ReceiptRequested")
+  await expect.poll(() => lab.textContent).toContain("Committed · reply lost")
   click('[data-command="edited"]')
   await expect.poll(() => lab.textContent).toContain("Conflict")
   await close()
