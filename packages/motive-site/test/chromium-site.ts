@@ -8961,6 +8961,61 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     assert.deepEqual(chrome.exceptions, [])
     return { samples, focus }
   },
+  async childMail({ ui, chrome }) {
+    const one = '[data-explorable="child-envelope"]'
+    const family = '[data-explorable="child-family"]'
+    const samples: ReturnType<typeof measure>[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 700],
+    ] as const) {
+      for (const mode of ["light", "dark"] as const) {
+        await ui.viewport(width, height, mode)
+        await chrome.navigate("/docs/child-charts/child-mail-and-send")
+        await ui.wait(get(family + " [data-command=pdf]") + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        assert.equal(await ui.evaluate(all("article .ms-code-frame") + ".length"), 3)
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        const click = async (lab: string, id: string, text: string) => {
+          await press(ui, lab + " [data-command=" + id + "]")
+          await ui.wait(get(lab) + ".textContent.includes(" + JSON.stringify(text) + ")")
+        }
+        const audit = async (lab: string) => {
+          samples.push(await activeAudit(ui, lab))
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article *") +
+                '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest(".ms-sr-only,thead")).map(el=>el.outerHTML.slice(0,100))',
+            ),
+            [],
+          )
+        }
+        await click(one, "local", "No pending mail")
+        await click(one, "export", "Handled · Parent only")
+        await click(one, "send", "No pending mail")
+        await click(one, "export", "Matches live child")
+        await audit(one)
+        await click(one, "replace", "Stale recipient (fenced)")
+        await audit(one)
+        await click(one, "deliver", "Fenced · Retired recipient")
+        assert.match(await read(ui, one), /Parent seq 3 · Child seq 1/u)
+        await click(one, "export", "Matches live child")
+        await click(one, "deliver", "Rendering")
+        await click(one, "finish", "Renderer · Retired")
+        await click(family, "pdf", "Rendering")
+        await click(family, "settle", "Rendered")
+        await click(family, "settled", "SendTargetMustBeRunning")
+        await click(family, "missing", "ChildSendTargetMustExist")
+        await click(family, "drop", '"epub" stays in the queue')
+        assert.match(await read(ui, family), /Parent seq 3 → 3 · unchanged/u)
+        await audit(family)
+        await click(family, "reset", "Choose a destination")
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    return { samples }
+  },
   async statechartContract({ ui, chrome }) {
     const closure = '[data-explorable="contract-closure"]'
     const tree = '[data-explorable="contract-tree"]'

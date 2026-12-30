@@ -79,7 +79,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(23)
+  expect(programs).toHaveLength(20)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -215,16 +215,6 @@ it("saves only reasons that crossed the terminal boundary", () => {
   run.reset()
   run.dispatch("escalate")
   expect(valueOf(run.dispatch("deliver"), "Saved reasons")).toBe("2")
-})
-it("keeps held mail addressed to its retired recipient", () => {
-  const run = start("mail03")
-  const held = run.dispatch("export")
-  expect(valueOf(held, "Envelope")).toBe("Render · guide-42")
-  expect(valueOf(run.dispatch("replace"), "Child instance")).not.toBe(valueOf(held, "Child instance"))
-  expect(valueOf(run.dispatch("release"), "Mail")).toBe("Retired recipient")
-  expect(valueOf(run.snapshot(), "Child state")).toBe("Waiting")
-  run.dispatch("export")
-  expect(valueOf(run.dispatch("release"), "Child state")).toBe("Rendering")
 })
 it("distinguishes an inactive Activity slot, an unexpected interruption and cancellation", () => {
   const rendering = start("activity01")
