@@ -52,6 +52,9 @@ it("restores full durations on forks and preserves the deadline on crash", () =>
   expect(prose("understand/testing-simulation-and-conformance")).toMatch(
     /crash\(\).*preserves every committed deadline.*fromSnapshot.*relative timers restart.*absolute timers resolve/su,
   )
+  const timers = prose("time/timers-and-arm")
+  expect(timers).toMatch(/`HoldExpiry`.*`19:05Z`.*fork.*`19:10Z`.*`WindowCutoff`.*`19:00Z`/u)
+  expect(timers).toContain("`ListenerAlwaysPreempted` Assembly")
   expect(prose("run-and-observe/virtual-time")).toContain("failed `Result` with `CannotReverseClock`")
 })
 
@@ -60,7 +63,6 @@ it("names the actual controls and every reserved event prefix", () => {
   expect(parallel.note).toContain("`Reset demo`")
   const tags = prose("events-and-transitions/event-schemas")
   for (const prefix of reservedEventPrefixes) expect(tags).toContain("`" + prefix + "`")
-  expect(prose("time/timers-and-arm")).toMatch(/`Reset`.*`Reserve seat`.*`Advance \+15 min`/u)
 })
 
 it("separates membership and running counts, alias diagnostics and retained refs", () => {

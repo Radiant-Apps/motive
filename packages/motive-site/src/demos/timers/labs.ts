@@ -48,7 +48,7 @@ function button(h: UI, id: string, label: string, enabled = true, pressed?: bool
     })
     .disabled(!enabled)
     .on("click", id)
-    .children(label)
+    .children(pressed === undefined ? label : h.span(label))
 }
 
 function lab<S>(
@@ -101,16 +101,19 @@ function ref(h: UI, timer: { ref: string; revision: number } | undefined) {
   return h.code.attr("title", timer.ref).children("gen " + timer.revision + " · " + suffix)
 }
 
-function diagram(h: UI, active: string) {
+function diagram(h: UI, active: string, remaining: number | undefined) {
   const node = (name: string) =>
     h.span
       .class("ht-node")
       .attr("aria-current", active === name ? "step" : undefined)
-      .children(name, name === "Held" && h.code("arm(HoldExpiry)"))
+      .children(
+        name === "Held" && remaining !== undefined ? "Held · " + remaining + "m left" : name,
+        name === "Held" && h.code("arm(HoldExpiry)"),
+      )
   const arrow = (text: string) => h.span.class("ht-route").attr("aria-hidden", "true").children(text)
   return h.div
     .class("ht-map")
-    .attrs({ role: "group", "aria-label": "Active state " + active })
+    .attrs({ role: "group", "aria-label": "Active state " + active, "data-active": active })
     .children(
       node("Available"),
       arrow("⇄"),
@@ -142,6 +145,15 @@ function holdHint({ last, active, order, live }: ReturnType<typeof describeHold>
   }
 }
 
+function holdOutcome({ last, active }: ReturnType<typeof describeHold>) {
+  if (last.outcome === "Stale") return "The ref check stopped this wake before any rule ran."
+  if (last.outcome === "Noop") return "No deadline was due. No rule ran."
+  if (last.op === "make") return "The chart started in Available."
+  if (active === "Held") return "Entering Held armed HoldExpiry."
+  if (active === "Expired") return "HoldExpiry fired."
+  return "Leaving Held cancelled HoldExpiry."
+}
+
 export const holdLab = lab(
   "hold-lifetime",
   "Seat hold and late wakes",
@@ -157,7 +169,7 @@ export const holdLab = lab(
     const deadline = live?.deadline
     const remaining = deadline === undefined ? undefined : (deadline - now) / minute
     return h.div.children(
-      diagram(h, active),
+      diagram(h, active, remaining),
       h.div
         .class("ht-actions")
         .children(
@@ -177,7 +189,6 @@ export const holdLab = lab(
         .class("ht-evidence")
         .attr("role", "status")
         .children(
-          h.div.class("ht-hint").children(holdHint(hold)),
           h.div
             .class("ht-status")
             .children(
@@ -190,14 +201,14 @@ export const holdLab = lab(
               ),
               h.span("seq " + run.snapshot.seq),
             ),
+          h.div.class("ht-hint").children(holdHint(hold)),
           h.div.class("ht-trace").children(
             h.div.children(
               h.strong
                 .class("ht-outcome")
                 .attr("data-outcome", last.outcome)
                 .children(last.outcome + (last.reason ? " · " + last.reason : "")),
-              last.outcome === "Stale" && h.div("The ref check stopped this wake before any rule ran."),
-              last.outcome === "Noop" && h.div("No deadline was due. No rule ran."),
+              h.div(holdOutcome(hold)),
             ),
             h.dl
               .class("ht-fields")
@@ -215,6 +226,7 @@ export const holdLab = lab(
                         .slice(n - 1, n + 2)
                         .map((l) => l.trim())
                         .join(" ")
+                        .replace(", }", " }")
                     : lines[n - 1]!.trim(),
                 )
               }),

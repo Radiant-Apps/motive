@@ -109,7 +109,7 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-3",
-          text: "After `Reset`, click `Reserve seat` to enter `Held`, then `Advance +15 min` to see the hold expire. For a late wake, click `Reserve seat`, `Release`, and `Reserve seat` again. Now click `Fire retired ref`. Which order still has the seat?",
+          text: "Reserve the seat to arm `HoldExpiry`, or use the scenarios below to see how Motive rejects stale wakes.",
         },
         holdLab,
         { _tag: "Paragraph", text: "Here is how `arm(HoldExpiry)` behaves across transitions." },
@@ -216,7 +216,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Click `Reserve at 18:50Z`, then `Advance +5 min`. Compare recovery and a fork from the same instant. Which deadline wins when you advance to the next one?",
+          text: "Reserve at `18:50Z` and advance five minutes. Why does recovery keep `HoldExpiry` at `19:05Z` while a snapshot fork moves it to `19:10Z`? Watch `WindowCutoff` stay at `19:00Z` in both runs.",
         },
         cutoffLab,
       ],
@@ -312,7 +312,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Notice that `holdChart.ts` never hardcodes `15 minutes` or `2026-06-01T19:00:00Z`. The state machine declares **what** timers exist and **what** happens when they fire. The runtime layer (or the simulator) binds **when** they fire.",
+          text: "Notice that `holdWithCutoff.ts` never hardcodes `15 minutes` or `2026-06-01T19:00:00Z`. The state machine declares **what** timers exist and **what** happens when they fire. The runtime layer (or the simulator) binds **when** they fire.",
         },
         { _tag: "Subheading", text: "Production bindings with `chart.toLayer({ timers })`" },
         {
@@ -350,6 +350,11 @@ const { lesson } = defineLesson({
               "`ListenerCannotBeActive`",
               "Assembly",
               "The listener and the state that arms the timer can never be active together.",
+            ],
+            [
+              "`ListenerAlwaysPreempted`",
+              "Assembly",
+              "Whenever `T.Done` can fire, a nearer unconditional handler blocks every path from a live leaf to this listener.",
             ],
             [
               "`MissingTimerBinding`",

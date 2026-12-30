@@ -13,6 +13,7 @@ export const styles = `@layer site-components {
   .ms-lesson-prose .ms-table-scroll td:first-child {font-weight:600}
   @media (width >= 560px) {
     #clock .ms-table-scroll {max-inline-size:none}
+    #clock :is(th,td):first-child {padding-inline-end:20px}
     #clock td:first-child .ms-inline-code {display:inline-block;inline-size:max-content;white-space:nowrap;overflow-wrap:normal}
     #clock td:first-child wbr {display:none}
     #clock td:nth-child(2) {width:19%}
@@ -43,11 +44,11 @@ export const styles = `@layer site-components {
     border-color:color-mix(in srgb,var(--ms-ink-muted) 62%,var(--ms-well));
     color:color-mix(in srgb,var(--ms-ink-muted) 80%,var(--ms-well));
   }
-  .ht-lab:not(:has(.ht-actions button:enabled)) .ht-header button,
+  .ht-lab:is(:has([data-active=Confirmed]),:not(:has(.ht-actions button:enabled))) .ht-header button,
   .ht-lab button[data-command=reserve]:enabled,
   .ht-lab button[aria-pressed=true] {background:var(--ms-accent);color:var(--ms-on-accent);border-color:var(--ms-accent)}
-  .ht-lab button[aria-pressed]::before {content:"✓" / "";inline-size:1em}
-  .ht-lab button[aria-pressed=false]::before {visibility:hidden}
+  .ht-buttons button[aria-pressed] {display:flex;align-items:center;justify-content:center;gap:6px;flex:1;text-wrap:balance}
+  .ht-buttons button[aria-pressed=true]::before {content:"✓" / ""}
   .ht-lab :focus-visible {outline:2px solid var(--ms-accent);outline-offset:3px}
   .ht-map {
     display:flex;align-items:center;justify-content:center;background:var(--ms-well);
@@ -173,6 +174,9 @@ export const styles = `@layer site-components {
     .ht-table td:nth-child(2) {text-align:end;color:var(--ms-ink-muted)}
     .ht-table td:last-child::after {content:" left"}
   }
+  @container hold (width < 410px) {
+    .ht-buttons button[aria-pressed] span {max-inline-size:7.25em}
+  }
   @container hold (width < 350px) {
     .ht-bindings span span {display:block;padding-inline-start:2ch}
     .ht-status {display:grid;grid-template-columns:auto auto}
@@ -183,8 +187,9 @@ export const styles = `@layer site-components {
   }
   @media (forced-colors:active) {
     .ht-node,.ht-lab button,.ht-pin::before {border-color:CanvasText}
+    .ht-route {forced-color-adjust:none;color:CanvasText}
     .ht-pin::after,.ht-axis span::before {forced-color-adjust:none;background:CanvasText}
-    .ht-lab:not(:has(.ht-actions button:enabled)) .ht-header button,
+    .ht-lab:is(:has([data-active=Confirmed]),:not(:has(.ht-actions button:enabled))) .ht-header button,
     .ht-lab button[data-command=reserve]:enabled,.ht-lab button[aria-pressed=true] {
       forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight;
     }
