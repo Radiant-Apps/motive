@@ -240,6 +240,7 @@ describe("catalog search", () => {
     expect(excerpt).toContain("Query.option(Assigned)")
     expect(excerpt).toContain("requires proof")
     expect(hits.filter((item) => item.group === "Playground").map((item) => item.href)).toEqual([
+      "/playground?example=dynamic-family-views-02",
       "/playground?example=strict-read",
     ])
     expect(searchSite(catalog, "playground Query.option")[0]?.href).toBe("/playground?example=strict-read")

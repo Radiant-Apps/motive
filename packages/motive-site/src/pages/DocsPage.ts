@@ -58,6 +58,7 @@ function blockView<Msg>(
           ),
       )
     if (
+      lessonId === "multiplicity/dynamic-family-views" ||
       lessonId === "child-charts/child-mail-and-send" ||
       lessonId === "child-charts/child-emissions" ||
       lessonId === "components/parameterization-safety-and-identity" ||

@@ -1,3 +1,4 @@
+import { dynamicFamilyViews } from "./dynamicFamilyViews.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
@@ -532,94 +533,5 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "multiplicity/dynamic-family-views",
-    title: "Dynamic Family Views",
-    deck: "Query mounted family members directly from a snapshot and distinguish an unmounted site from an empty roster.",
-    summary:
-      "Read Watchers strictly under Watching and optionally from Workspace to tell a paused workspace apart from zero open documents.",
-    keywords: ["standing view", "workspace", "selection", "Option", "replacement", "Publishing"],
-    symbols: [
-      "Query.gen",
-      "Query.each",
-      "Query.option",
-      "Query.optionEach",
-      "Selection.option",
-      "Watchers",
-    ],
-    diagnostics: ["StrictEachReadRequiresMountedSite"],
-    steps: [
-      {
-        program: "views01",
-        title: "Read member status under Watching",
-        body: "Finish `guide` while `spec` stays pending, fail `spec`, then remove `guide` and close all. Compare a missing key with a mounted key whose `exit` is `None`.",
-        focus: ["return yield* Watchers", "WorkspaceChart.at(Watching)"],
-        prompt: "Finish `guide` while leaving `spec` pending.",
-        expected: "`guide` is `Some(Success)` and `spec` is `None`.",
-        check: shows({ guide: "Some(Success)", spec: "None" }),
-      },
-      {
-        program: "views02",
-        title: "Distinguish paused vs. empty with Query.option",
-        body: "Finish `guide`, replace it, pause `Workspace`, and resume with no documents. `Site` switches between `None` (paused) and `Some({})` (mounted and empty), while `Counted events` retains past completions.",
-        focus: ["Query.option(Watchers)", "Query.optionEach(Watchers)", "on(Replace)"],
-        prompt: "Complete `guide`, replace it, pause, and resume with an empty roster.",
-        expected: "`Site` is `Some({})`, `Counted events` is `1`, and `Settled now` is `0`.",
-        check: (s) =>
-          shows({ Site: "Some({})", "Counted events": "1", "Settled now": "0" })(s) &&
-          s.trace.some(
-            (entry, i) =>
-              entry.trigger === "Finish guide" &&
-              entry.outcome === "Step" &&
-              ["Replace", "Pause", "Resume"].every((trigger, offset) => {
-                const next = s.trace[i + offset + 1]
-                return next?.trigger === trigger && next.outcome === "Handled"
-              }),
-          ),
-      },
-    ],
-    proseSections: [
-      {
-        id: "presence",
-        heading: "Strict vs. optional family queries",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "`yield* Watchers` (shorthand for `yield* Query.each(Watchers)`) must be anchored at a state where `Watchers` is mounted. Reading it strictly from an ancestor while `Watching` is inactive triggers `StrictEachReadRequiresMountedSite`.",
-          },
-          {
-            _tag: "Code",
-            filename: "watcher-view.ts",
-            language: "ts",
-            code: [
-              'import type { Exit, Option } from "effect"',
-              "export type WatcherView<A, E> = Readonly<Record<string, {",
-              "  readonly ref: string",
-              "  readonly exit: Option.Option<Exit.Exit<A, E>>",
-              "}>>",
-            ].join("\n"),
-            caption: "Snapshot shape returned by a mounted family query.",
-          },
-          {
-            _tag: "Table",
-            headers: ["Query result", "Meaning"],
-            rows: [
-              ["Key absent", "No member currently mounted for that key."],
-              ["`exit: Option.none()`", "Member is still running."],
-              [
-                "`exit: Option.some(exit)`",
-                "Member has settled (check work status if external publication is still in flight).",
-              ],
-              ["`Option.some({})`", "Site is mounted with zero members."],
-              ["`Option.none()`", "Site is not mounted (e.g. `Workspace` is paused)."],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "A selection adds one outer `Option` for whether its anchor state is active. While paused, `WorkspaceChart.at(Watching)` returns `Option.none()`, whereas `WorkspaceChart.at(Workspace)` stays `Some` and contains `Option.none()` from `Query.option(Watchers)`. The same query APIs apply to `.batch` families.",
-          },
-        ],
-      },
-    ],
-  }),
+  dynamicFamilyViews,
 ]

@@ -1,4 +1,4 @@
-import { Selection, type OccurrenceMember } from "@radiantops/motive"
+import type { OccurrenceMember } from "@radiantops/motive"
 import { Delivery } from "@radiantops/motive/driver"
 import { Cause, Exit, Option, Schema } from "effect"
 import { demonstration } from "../authoring.js"
@@ -12,8 +12,6 @@ import * as epochs02 from "./charts/epochs02.js"
 import * as regions01 from "./charts/regions01.js"
 import * as regions02 from "./charts/regions02.js"
 import * as regions03 from "./charts/regions03.js"
-import * as views01 from "./charts/views01.js"
-import * as views02 from "./charts/views02.js"
 
 function list(keys: readonly string[]) {
   return keys.join(" · ") || "∅"
@@ -261,85 +259,6 @@ function rollout(m: typeof regions01 | typeof regions02 | typeof regions03) {
   return { ...demonstration(m.RolloutChart, createRuntime), relatedCharts }
 }
 
-function views(m: typeof views01 | typeof views02) {
-  return demonstration(
-    m.WorkspaceChart,
-    lab(m.WorkspaceChart, (run) => () => {
-      const strict = Selection.option(m.watcherView, run.frame)
-      const site =
-        "workspaceView" in m ? Option.getOrThrow(Selection.option(m.workspaceView, run.frame)) : strict
-      const rows = Option.getOrUndefined(site)
-      const keys = Object.keys(rows ?? {})
-      const settled = Object.values(rows ?? {}).filter((item) => Option.isSome(item.exit)).length
-      // This deliberately counts deliveries without accounting for replacement.
-      const count = run.trace
-        .flatMap((entry) => entry.step?.family ?? [])
-        .filter((change) => change._tag === "Settled").length
-      const set = (keys: string[]) => run.accept(run.sim.send(m.SetDocuments.make({ keys })))
-      return {
-        rows: [
-          readout("Watching selection", strict._tag),
-          readout("Site", rows ? (keys.length ? "Some({" + keys.join(", ") + "})" : "Some({})") : "None"),
-          ...["guide", "spec"].flatMap((key) => {
-            const row = rows?.[key]
-            return [
-              readout(
-                key,
-                !row
-                  ? "Missing"
-                  : Option.isNone(row.exit)
-                    ? "None"
-                    : "Some(" + describeExit(row.exit.value) + ")",
-              ),
-              readout(key + " ref", row?.ref ?? "—"),
-            ]
-          }),
-          readout("Settled now", rows ? settled : "—"),
-          ...("Replace" in m ? [readout("Counted events", count)] : []),
-        ],
-        controls: [
-          ...["guide", "spec"].flatMap((key) => {
-            const row = rows?.[key]
-            const pending = !!row && Option.isNone(row.exit)
-            return [
-              control(
-                "finish-" + key,
-                "Finish " + key,
-                pending,
-                () => run.accept(run.sim.resolve(m.Watchers, key + ".md", { key }), "Finish " + key),
-                "resolve",
-              ),
-              control(
-                "fail-" + key,
-                "Fail " + key,
-                pending,
-                () => run.accept(run.sim.reject(m.Watchers, Cause.fail("offline"), { key }), "Fail " + key),
-                "reject",
-              ),
-            ]
-          }),
-          control("remove", "Remove guide", !!rows?.guide, () =>
-            set(keys.filter((key) => key !== "guide")),
-          ),
-          control("clear", "Close all", !!keys.length, () => set([])),
-          control("open", "Open both", !!rows && keys.length < 2, () => set(["guide", "spec"])),
-          ...("Pause" in m
-            ? [
-                control("replace", "Replace guide", !!rows?.guide, () =>
-                  run.accept(run.sim.send(m.Replace.make({ key: "guide" }))),
-                ),
-                control("pause", "Pause watching", !!rows, () =>
-                  run.accept(run.sim.send(m.Pause.make({}))),
-                ),
-                control("resume", "Resume empty", !rows, () => run.accept(run.sim.send(m.Resume.make({})))),
-              ]
-            : []),
-        ],
-      }
-    }),
-  )
-}
-
 export const multiplicity = {
   identity01: identity(identity01),
   identity02: identity(identity02),
@@ -349,6 +268,4 @@ export const multiplicity = {
   regions01: rollout(regions01),
   regions02: rollout(regions02),
   regions03: rollout(regions03),
-  views01: views(views01),
-  views02: views(views02),
 }

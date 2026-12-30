@@ -3632,7 +3632,6 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
       2,
       ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
     ],
-    ["multiplicity/dynamic-family-views", 1, ["finish-guide"]],
   ] as const) {
     await ui.viewport(1440, 900, "dark")
     await chrome.navigate("/docs/" + id)
@@ -9663,6 +9662,116 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     )
     assert.deepEqual(chrome.exceptions, [])
     return { samples, focus }
+  },
+  async dynamicFamilyViews({ ui, chrome }) {
+    const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
+    const path = "/docs/multiplicity/dynamic-family-views"
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.rect(".fv")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const name = ["watchers", width + "x" + height, theme].join("-")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(
+          await ui.evaluate(all("article #presence,article #beat-1,article #beat-2") + ".length"),
+          3,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all("article .ms-lesson,article .ms-exercises,article .ms-eyebrow") + ".length",
+          ),
+          0,
+        )
+        const capture = async (state: string, selector = ".fv") => {
+          const stats = await activeAudit(ui, "article")
+          samples.push({ name, state, ...stats })
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article *") +
+                '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest(".ms-sr-only")).map(el=>el.outerHTML.slice(0,120))',
+            ),
+            [],
+            name,
+          )
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          if (selector === "") return ui.capture(name + "-" + state, width, height)
+          const rect = await ui.rect(selector)
+          const y = Math.max(0, Math.floor(rect.top) - 6)
+          const h =
+            selector === "html"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(rect.height) + 12
+          return ui.capture(name + "-" + state, width, h, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: h,
+            scale: 1,
+          })
+        }
+        const act = async (command: string, expected: string, selector = ".fv") => {
+          await ui.click(".fv [data-command=" + command + "]")
+          await ui.soon(async () =>
+            assert((await read(ui, selector)).includes(expected), command + " → " + expected),
+          )
+          await capture(command)
+        }
+        const strict = ".fv-lens:first-child .fv-value"
+        const optional = ".fv-lens:last-child .fv-value"
+        await capture("opening", "")
+        await capture("full", "html")
+        await act("finish-guide", 'Some(Exit.succeed("guide.md"))', strict)
+        await act("replace", "New ref")
+        assert.match(await read(ui, ".fv-totals"), /Settled now0Settled in the trace1/u)
+        await act("pause", "Some(None)", optional)
+        assert.equal(await read(ui, strict), "None")
+        await act("resume", "Some(Some({}))", optional)
+        assert.equal(await read(ui, strict), "Some({})")
+        await act("open", "guide:", strict)
+        await act("fail-guide", 'Exit.fail("offline")', strict)
+        await act("finish-spec", "Settled now2")
+        await act("replace-spec", "New ref", ".fv-member:last-child")
+        await act("fail-spec", 'Exit.fail("offline")', ".fv-member:last-child")
+        await act("remove", "Key absent", ".fv-member:first-child")
+        await act("remove-spec", "Some({})", strict)
+        await act("add-guide", "guide:", strict)
+        await act("add-spec", "spec:", strict)
+        await act("clear", "Some(Some({}))", optional)
+        await act("interrupt", "StrictEachReadRequiresMountedSite", strict)
+        await act("reset", "Snapshot #1")
+        await act("empty", "Some({})", strict)
+        await act("paused", "Some(None)", optional)
+        await ui.click(".fv-detail summary")
+        await capture("paused-comparison")
+        await act("interrupted", "StrictEachReadRequiresMountedSite", strict)
+        assert.equal(await read(ui, optional), "Some(None)")
+        assert.match(await read(ui, ".fv-snapshot"), /Watching \(retained\).*Watchers unmounted/u)
+        await act("populated", "Some(Some({", optional)
+        await ui.click(".fv-detail summary")
+        await ui.click("article .ms-source-fold summary")
+        await ui.wait("!!" + get("article .ms-source-fold[open]"))
+        for (const section of ["beat-1", "presence", "beat-2", "interrupted", "settled-count"])
+          await capture("section-" + section, "article #" + section)
+        await capture("source", "article .ms-source-fold")
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    return { samples }
   },
   async childMail({ ui, chrome }) {
     const one = '[data-explorable="child-envelope"]'

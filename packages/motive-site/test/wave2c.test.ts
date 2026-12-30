@@ -22,6 +22,7 @@ import { namedOccurrences } from "../src/lessons/wave2c/namedOccurrences.js"
 import * as identity from "../src/lessons/wave2c/charts/identity03.js"
 import * as queue from "../src/lessons/wave2c/charts/epochs02.js"
 import * as rollout from "../src/lessons/wave2c/charts/regions03.js"
+import { project, start as startViews, step } from "../src/demos/familyViews/runtime.js"
 import * as views from "../src/lessons/wave2c/charts/views02.js"
 
 const root = join(import.meta.dirname, "../src/lessons/wave2c")
@@ -79,7 +80,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(18)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -347,19 +348,58 @@ it("consumes a mixed Exit record only while the final member leaves its owner ac
 })
 
 it("shows recorded outcomes, missing keys, replacement drift and both levels of absence", () => {
-  const run = start("views02")
-  const success = run.dispatch("finish-guide")
-  const replacement = run.dispatch("replace")
-  expect(valueOf(replacement, "guide ref")).not.toBe(valueOf(success, "guide ref"))
-  expect(valueOf(replacement, "Counted events")).toBe("1")
-  expect(valueOf(replacement, "Settled now")).toBe("0")
-  expect(valueOf(run.dispatch("fail-spec"), "spec")).toBe("Some(Failure)")
-  expect(valueOf(run.dispatch("remove"), "guide")).toBe("Missing")
-  expect(valueOf(run.dispatch("clear"), "Site")).toBe("Some({})")
-  const paused = run.dispatch("pause")
-  expect(valueOf(paused, "Watching selection")).toBe("None")
-  expect(valueOf(paused, "Site")).toBe("None")
-  expect(valueOf(run.dispatch("resume"), "Site")).toBe("Some({})")
+  const initial = startViews()
+  const success = step(initial, "finish-guide")
+  const finished = project(success)
+  expect(finished.members?.guide?.exit).toEqual(Option.some(Exit.succeed("guide.md")))
+  expect(finished.members?.spec?.exit).toEqual(Option.none())
+  expect(finished.settled).toEqual(Option.some(Option.some(1)))
+  const replacement = step(success, "replace")
+  const fresh = project(replacement)
+  expect(fresh.members?.guide?.ref).not.toBe(finished.members?.guide?.ref)
+  expect(fresh.members?.spec?.ref).toBe(finished.members?.spec?.ref)
+  expect(fresh.members?.guide?.exit).toEqual(Option.none())
+  expect(fresh).toMatchObject({ counted: 1, current: 0 })
+  const failed = step(replacement, "fail-spec")
+  expect(project(failed).members?.spec?.exit).toEqual(Option.some(Exit.fail("offline")))
+  const removed = step(failed, "remove")
+  expect(project(removed).members).not.toHaveProperty("guide")
+  const empty = step(removed, "clear")
+  expect(project(empty).strict).toEqual(Option.some({}))
+  const paused = step(replacement, "pause")
+  expect(project(paused).strict).toEqual(Option.none())
+  expect(project(paused).watching).toEqual(Option.none())
+  expect(project(paused).optional).toEqual(Option.some(Option.none()))
+  const resumed = project(step(paused, "resume"))
+  expect(resumed.optional).toEqual(Option.some(Option.some({})))
+  expect(resumed).toMatchObject({ counted: 1, current: 0 })
+  expect(project(step(empty, "open")).members).toHaveProperty("guide")
+})
+
+it("retains the interrupted owner without inventing an empty mount", () => {
+  const run = startViews()
+  for (const command of ["populated", "empty", "paused", "interrupted"]) {
+    const view = project(step(run, command))
+    expect(view.optional).toEqual(Selection.option(views.optionalView, view.snapshot))
+    expect(view.optional).toEqual(
+      Selection.option(
+        views.WorkspaceChart.at(views.Workspace).select(Query.option(Query.each(views.Watchers))),
+        view.snapshot,
+      ),
+    )
+  }
+  const stopped = project(step(run, "interrupt"))
+  expect(stopped.snapshot._tag).toBe("Interrupted")
+  expect(stopped.snapshot.configuration).toEqual(["", "Watching"])
+  expect(stopped.snapshot.work).toEqual({})
+  expect(stopped.strict).toMatchObject({ _tag: "StrictEachReadRequiresMountedSite", detail: "Watchers" })
+  for (const selection of [stopped.optional, stopped.watching, stopped.settled])
+    expect(selection).toEqual(Option.some(Option.none()))
+  expect(stopped.current).toBeUndefined()
+  const paused = project(step(step(run, "pause"), "interrupt"))
+  expect(paused.strict).toEqual(Option.none())
+  expect(paused.watching).toEqual(Option.none())
+  expect(paused.optional).toEqual(Option.some(Option.none()))
 })
 
 function inMemory<E>(effect: Effect.Effect<void, E, StatechartEngine.StatechartEngine>) {
@@ -473,20 +513,4 @@ it("projects live Query.each and both optional forms from the same frame", async
       }
     }),
   )
-})
-
-it("requires a successful guide settlement before replacement and a subsequent pause and resume", () => {
-  const lesson = wave2cLessons.find((p) => p.lesson.slug === "dynamic-family-views")!.lesson
-  const exercise = lesson.exercises[1]!
-  for (const commands of [
-    "finish-spec replace pause resume",
-    "replace finish-guide pause resume",
-    "fail-guide replace pause resume",
-    "finish-guide pause resume open replace pause resume",
-    "finish-guide replace pause resume",
-  ]) {
-    const run = lesson.beats[1]!.createRuntime!()
-    for (const command of commands.split(" ")) run.dispatch(command)
-    expect(exercise.check!(run.snapshot())).toBe(commands === "finish-guide replace pause resume")
-  }
 })

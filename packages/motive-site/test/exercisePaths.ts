@@ -60,7 +60,7 @@ export const syllabus = [
   ["multiplicity/keys-and-incarnation-identity", "identity", 3],
   ["multiplicity/membership-epochs", "epochs", 2],
   ["multiplicity/member-outcomes-and-aggregate-barriers", "regions", 3],
-  ["multiplicity/dynamic-family-views", "views", 2],
+  ["multiplicity/dynamic-family-views", "views", 0],
 ] as const
 export const standalonePrograms = [
   "emissions01",
@@ -69,6 +69,8 @@ export const standalonePrograms = [
   "mail02",
   "mail03",
   "ports03",
+  "views01",
+  "views02",
 ] as const
 type ExerciseKey = Exclude<keyof typeof sources, (typeof standalonePrograms)[number]>
 export const paths: Record<ExerciseKey, string> = {
@@ -90,8 +92,6 @@ export const paths: Record<ExerciseKey, string> = {
   regions01: "finish-eu-west",
   regions02: "finish-us-east reject-eu-west",
   regions03: "finish-us-east reject-eu-west die-ap-south",
-  views01: "finish-guide",
-  views02: "finish-guide replace pause resume",
 }
 
 export const resourceSyllabus = [

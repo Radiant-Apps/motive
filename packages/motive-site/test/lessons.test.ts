@@ -1124,6 +1124,31 @@ it("adopts the fixed family lab before the folded source and reports the real ba
   await expect.poll(primary).toBe("Reset")
 })
 
+it("hydrates one watcher lab and compares both layers of presence on the same snapshot", async () => {
+  const item = lesson("multiplicity/dynamic-family-views")
+  const { host, get, click } = await mount(item)
+  expect(host.querySelector(".ms-lesson, .ms-exercises")).toBeNull()
+  expect(host.querySelectorAll("article #beat-1, article #beat-2, article #presence")).toHaveLength(3)
+  const act = async (id: string, selector: string, value: string) => {
+    click('[data-command="' + id + '"]')
+    await expect.poll(() => get(selector).textContent).toContain(value)
+  }
+  const strict = ".fv-lens:first-child .fv-value"
+  const optional = ".fv-lens:last-child .fv-value"
+  expect(get(optional).textContent).toContain("Some(Some({")
+  await act("finish-guide", strict, 'Some(Exit.succeed("guide.md"))')
+  await act("replace", ".fv-totals", "Settled now0Settled in the trace1")
+  expect(get(".fv-key").textContent).toContain("New ref")
+  await act("pause", optional, "Some(None)")
+  expect(get(strict).textContent).toBe("None")
+  await act("resume", optional, "Some(Some({}))")
+  expect(get(strict).textContent).toBe("Some({})")
+  await act("interrupt", strict, "StrictEachReadRequiresMountedSite")
+  expect(get(optional).textContent).toBe("Some(None)")
+  await act("reset", strict, "guide")
+  expect(get(".fv-totals").textContent).toBe("Settled now0Settled in the trace0")
+})
+
 it("adopts both dynamic families labs without a stepper and copies every inline example", async () => {
   const item = lesson("multiplicity/dynamic-families")
   const { host, get, click } = await mount(item)

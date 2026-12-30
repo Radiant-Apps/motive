@@ -98,7 +98,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["multiplicity/keys-and-incarnation-identity", 3],
   ["multiplicity/membership-epochs", 2],
   ["multiplicity/member-outcomes-and-aggregate-barriers", 3],
-  ["multiplicity/dynamic-family-views", 2],
+  ["multiplicity/dynamic-family-views", 0],
   ["resource-boundaries/overview", 0],
   ["resource-boundaries/confidential-and-external-data", 3],
   ["resource-boundaries/durable-keys-and-resource-input", 0],
@@ -217,7 +217,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm"
+            ? 3
+            : id === "multiplicity/dynamic-family-views"
+              ? 2
+              : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),

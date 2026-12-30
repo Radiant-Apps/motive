@@ -39,6 +39,24 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("keeps both watcher programs runnable at their original URLs", () => {
+    for (const number of [1, 2]) {
+      const item = catalog.getPlaygroundExample("dynamic-family-views-0" + number)!
+      expect(item.beatId).toBeUndefined()
+      expect(item).toMatchObject({
+        lessonId: "multiplicity/dynamic-family-views",
+        lessonAnchor: "beat-" + number,
+        mode: "browser",
+        filename: "dynamic-family-views.ts",
+      })
+      const { initial, send } = session(item.sourceCode)
+      expect(initial.activePaths).toEqual(["", "Watching"])
+      expect(send("SetDocuments", { keys: [] }).activePaths).toEqual(["", "Watching"])
+    }
+    const { send } = session(source("dynamic-family-views-02"))
+    expect(send("Pause").activePaths).toEqual(["", "Paused"])
+    expect(send("Resume").activePaths).toEqual(["", "Watching"])
+  })
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!
