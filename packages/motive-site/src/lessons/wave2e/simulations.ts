@@ -1,69 +1,8 @@
 import { Simulator, type OccurrenceMember } from "@radiantops/motive"
 import { Cause, DateTime, Effect, Result } from "effect"
 import { action, evidence, experiment, readout } from "../runtime.js"
-import * as D from "./charts/door.js"
 import * as W from "./charts/serviceWindow.js"
 import * as C from "./charts/coordinator.js"
-
-export const doors = experiment(
-  () => {
-    const saved = Effect.runSync(D.start)
-    return { saved, sim: saved, opened: "—", locked: "—", fork: "—" }
-  },
-  ({ saved, sim, opened, locked, fork }) => {
-    const last = sim.trace.at(-1)
-    const step = last?.step
-    return evidence(
-      sim,
-      [
-        action("Open", "Open door"),
-        action("Close", "Close door"),
-        action("A", "Open from saved", "preset"),
-        action("B", "Lock from saved", "preset"),
-        action("Fork", "Fork here", "preset"),
-      ],
-      [
-        readout("Current", sim.snapshot.configuration.at(-1)!, "active"),
-        readout("UTC", DateTime.formatIso(sim.now)),
-        readout("Saved", saved.snapshot.configuration.at(-1)! + " #" + saved.snapshot.seq),
-        readout("A", opened),
-        readout("B", locked),
-        readout("Trace entries", sim.trace.length),
-        readout("Fork origin", fork),
-        readout("Operation", last ? last.op + " · " + last.from + " → " + last.to + " ms" : "—"),
-        readout("Simulator", last?.outcome ?? "—"),
-        readout("Kernel", step?.outcome ?? "—"),
-        readout("Committed", String(step?.committed ?? "—")),
-        readout("Microsteps", step?.microsteps ?? "—"),
-        readout("Plan", step?.plan.length ?? "—"),
-        readout(
-          "Winning rules",
-          step?.trace?.flatMap((row) => row.winners.map((w) => w.source + "#" + w.position)).join(", ") ||
-            "—",
-        ),
-      ],
-    )
-  },
-  (s, id) => {
-    if (id === "Fork")
-      return {
-        ...s,
-        sim: Effect.runSync(Simulator.fromSnapshot(D.DoorChart, s.sim.snapshot, { startAt: s.sim.now })),
-        fork: "#" + s.sim.snapshot.seq,
-      }
-    const sim = Result.getOrThrow(
-      id === "A"
-        ? s.saved.send(D.OpenDoor.make({}))
-        : id === "B"
-          ? s.saved.send(D.Lock.make({}))
-          : id === "Close"
-            ? s.sim.send(D.CloseDoor.make({}))
-            : s.sim.send(D.OpenDoor.make({})),
-    )
-    const state = sim.snapshot.configuration.at(-1)!
-    return { ...s, sim, opened: id === "A" ? state : s.opened, locked: id === "B" ? state : s.locked }
-  },
-)
 
 type WindowSim = Simulator.Simulator<typeof W.ServiceWindowChart>
 function timer(sim: WindowSim, site: typeof W.RightDeadline | typeof W.LeftDeadline) {
