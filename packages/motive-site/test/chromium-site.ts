@@ -7066,6 +7066,7 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
   for (const [width, height] of [
     [1440, 900],
     [390, 844],
+    [320, 700],
   ] as const) {
     for (const theme of [...themes, "forced"]) {
       await ui.viewport(width, height, theme === "forced" ? "light" : theme)
@@ -7086,6 +7087,11 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
       assert.equal(await ui.evaluate(all("article figure") + ".length"), 7)
       assert.equal(await ui.evaluate(all("article table") + ".length"), 3)
       for (const id of [
+        "beat-1",
+        "beat-2",
+        "beat-3",
+        "state-scoped-lifetimes",
+        "startup-seeding",
         "state-owns-the-lifetime",
         "initialization-covers-the-active-path",
         "schemas-defaults-and-types",
@@ -7165,18 +7171,28 @@ async function checkDataAndFacets(ui: UI, chrome: Chrome) {
       const snapshot = () => read(ui, seeds + " [data-snapshot]")
       assert.match(await snapshot(), /billing-worker/u)
       assert.doesNotMatch(await snapshot(), /changeTicket/u)
-      await send(seeds, "Promote")
-      assert.doesNotMatch(await snapshot(), /Canary|minPercent|maxPercent/u)
+      assert.equal(await ui.evaluate(all(control(seeds, "Promote")) + ".length"), 0)
+      assert.match(await snapshot(), /Traffic.*\{\}.*Canary/su)
       for (const [action, law] of [
-        ["Drop Telemetry seed", "InitiallyEnteredStatesNeedSeeds"],
+        ["Omit init", "Assembly · InitiallyEnteredStatesNeedSeeds"],
+        ["Drop Telemetry seed", "Boot · SimulatorDefect"],
         ["Seed RolledBack", "SeedMustBeInitiallyEntered"],
         ["Duplicate Canary", "DuplicateSeed"],
         ["Omit input schema", "InitRequiresInput"],
       ] as const) {
         await send(seeds, action)
-        assert((await read(ui, seeds + " .df-feedback")).includes(law))
+        const feedback = await read(ui, seeds + " .df-feedback")
+        assert(feedback.includes(law), feedback)
+        assert.equal(
+          await ui.evaluate(get(control(seeds, "billing-v19")) + ".getAttribute('aria-pressed')"),
+          "true",
+        )
         assert.equal(await snapshot(), "No snapshot")
-        if (action === "Drop Telemetry seed") await capture("missing-seed", seeds + " .df-tuple")
+        if (action === "Drop Telemetry seed") {
+          assert.match(feedback, /dashboardUrl/u)
+          assert.doesNotMatch(feedback, /InitiallyEnteredStatesNeedSeeds/u)
+          await capture("missing-seed", seeds + " .df-tuple")
+        }
       }
       await send(seeds, "api-v42")
       assert.match(await read(ui, seeds + " .df-shapes"), /canary.span === 40.*"maxErrorBps": "25"/su)

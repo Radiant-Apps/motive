@@ -54,76 +54,22 @@ export const dataAndFacets = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Most state machine bugs with data come from the same habit: sticking every field on a single root context object and making half of them nullable or optional. Before long, `rollbackReason` is sitting on a live deployment, `canaryPercent` is still `25` after you promoted to 100%, and every consumer has to remember which flags mean which fields are safe to read.",
+          text: "You promote a canary release to full traffic. The dashboard still shows a 25% cap. If the cap lives on the deployment, every path out of the canary phase has to remember to clear it.",
         },
         {
           _tag: "Paragraph",
-          text: "Motive splits an instance's data across the active states themselves. Each active state holds its own typed data object (a **facet**). When a state enters, its facet is constructed and validated. While that state stays active, its facet stays put across child transitions. The moment that state exits, its facet disappears from the snapshot automatically.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Everything on this page uses one machine: a **Deployment** rollout that moves through preflight checks, a parallel rollout phase (traffic shifting alongside telemetry), and either a live release or a rollback.",
+          text: "In Motive, each active state owns a typed data object called a **facet**. Put the cap on `Canary` and an ordinary transition to `Full` drops it. The deployment ID stays on `Deployment` through both phases.",
         },
       ],
     },
     {
       id: "state-owns-the-lifetime",
+      headingAlias: "beat-1",
       heading: "Choosing where a field belongs",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Put a field on the narrowest state that stays active for the entire time that field should exist. If a value belongs to the whole machine, put it on the root. If it belongs to one phase or one region, put it on that state instead.",
-        },
-        { _tag: "Paragraph", text: "Take a deployment rollout with this shape:" },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "`Deployment` (`State.Compound`, root) owns `deploymentId`, `service`, and `commitSha`.",
-            },
-            { detail: "`Preflight` (`State.Atomic`) owns `requestedBy` and `checksPassed`." },
-            {
-              detail:
-                "`Rollout` (`State.Parallel`) owns `channel` and `startedBy`, with two parallel regions:",
-              points: [
-                "`Traffic` (`State.Compound`, no fields) chooses between `Canary` (`minPercent`, `maxPercent`, `maxErrorBps`, `retries`) and `Full` (`promotedBy`).",
-                "`Telemetry` (`State.Atomic`) owns `dashboardUrl` and `alertsMuted`.",
-              ],
-            },
-            { detail: "`Live` (`State.Atomic`) owns `finishedBy`." },
-            { detail: "`RolledBack` (`State.Atomic`) owns `reason`." },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "Look at what that tree buys you without writing a single cleanup action:",
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Parent fields survive child transitions.",
-              detail:
-                "Moving from `Canary` to `Full` keeps `Deployment` (`service`, `commitSha`), `Rollout` (`channel`, `startedBy`), and the parallel peer `Telemetry` (`dashboardUrl`, `alertsMuted`) untouched.",
-            },
-            {
-              lead: "Exiting states drop their data automatically.",
-              detail:
-                "Leaving `Preflight` drops `requestedBy` and `checksPassed`. Leaving `Canary` for `Full` drops the canary window and retry count. Triggering `Rollback` on `Rollout` exits `Rollout`, `Traffic`, `Canary` or `Full`, and `Telemetry` together, leaving only `Deployment` and `RolledBack.reason` on the snapshot.",
-            },
-            {
-              lead: "Re-entry starts fresh.",
-              detail:
-                "If `RetryRollout` leaves `RolledBack` and enters `Rollout` again, `RolledBack.reason` is gone and `Canary.retries` and `Telemetry.alertsMuted` construct fresh from their defaults. Stale state from the failed attempt cannot leak into the retry.",
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "When you inspect a snapshot directly, `snapshot.at(StateClass)` returns `Option.Option<State.DataOf<typeof StateClass>>`: `Option.some(facet)` while that state is active, and `Option.none()` once it exits. There is no ambiguity between an absent canary phase (`Option.none()`) and a canary with `retries: 0`. (In [Queries](/docs/data-and-queries/queries), you will see how `Query.gen` and `chart.at(Canary).select(...)` turn that same ownership tree into strict, non-optional reads wherever activation is proven.)",
+          text: "After `Preflight`, this deployment state machine enters `Rollout`. Its two regions run in parallel. `Traffic` chooses between `Canary` and `Full`, while `Telemetry` keeps the dashboard URL and alert settings. A rollback leaves both regions together.",
         },
         {
           _tag: "Code",
@@ -132,23 +78,33 @@ export const dataAndFacets = defineLesson({
           expand: false,
           code: sources.deployment,
         },
-        { _tag: "Subheading", id: "state-scoped-lifetimes", text: "State-scoped lifetimes" },
+        {
+          _tag: "Subheading",
+          id: "state-scoped-lifetimes",
+          headingAlias: "beat-2",
+          text: "State-scoped lifetimes",
+        },
         lifetimeLab,
         {
           _tag: "List",
-          ordered: true,
           items: [
             {
-              lead: "Prove parallel survival:",
               detail:
-                "Start the rollout, mute alerts in `Telemetry`, then send `Promote`. Check that `Canary` is `None`, `Full` is active, and `Telemetry.alertsMuted` is still `true` alongside `Rollout.channel` and `Deployment.commitSha`.",
+                "Try `StartRollout`, `BumpCanary`, then `MuteAlerts`. When you send `Promote`, what happens to `Canary.retries`? Why are the alerts still muted?",
             },
             {
-              lead: "Prove fresh re-entry:",
               detail:
-                "Trigger `Rollback`, confirm `Rollout`, `Full`, and `Telemetry` are all `None` while `Deployment` survives, then send `RetryRollout`. Check that `RolledBack` is `None`, `Canary.retries` reset to `0`, and `Telemetry.alertsMuted` reset to `false`.",
+                "Send `Rollback`, then `RetryRollout`. The deployment ID stays the same. The new `Canary` and `Telemetry` start with their defaults again.",
             },
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "`snapshot.at(Canary)` returns `Option.some(facet)` if `Canary` belongs to the snapshot's configuration and `Option.none()` otherwise. A canary with zero retries is still present. Motive retains the final configuration through terminal exit, including interruption, so a facet can still be present after the state machine stops.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "See [Queries](/docs/data-and-queries/queries) for how to read a facet directly when TypeScript can prove the state is present.",
         },
       ],
     },
@@ -175,7 +131,7 @@ export class MyState extends State.Atomic<MyState>()("MyState", fieldsOrStruct) 
           _tag: "Paragraph",
           text: 'Pass the class itself as the first type argument (`Self`), or TypeScript reports `MissingSelf`. The tag must not contain `/` or `.`, and `_tag` is reserved by the class itself. (If two cousins in different branches need the same tag name, you can pass a brand as the second type argument `State.Atomic<MyState, Brand>()("Waiting")`, just like `Schema.TaggedClass`.)',
         },
-        { _tag: "Paragraph", text: "For the second argument, you have two choices:" },
+        { _tag: "Paragraph", text: "The second argument describes the fields." },
         {
           _tag: "List",
           ordered: true,
@@ -229,7 +185,6 @@ const props: CanaryInput = { minPercent: 10, maxPercent: 50, maxErrorBps: 25 }
 export const canary: CanaryFacet = new Canary(props)
 export const encoded = Schema.encodeSync(Canary)(canary)`,
         },
-        { _tag: "Paragraph", text: "Three Schema features show up constantly on real states:" },
         {
           _tag: "List",
           ordered: false,
@@ -254,7 +209,7 @@ export const encoded = Schema.encodeSync(Canary)(canary)`,
         { _tag: "Subheading", text: "`State.PropsOf` vs `State.DataOf`" },
         {
           _tag: "Paragraph",
-          text: "When you write helper functions, producer factories, or UI props around a state class, reach for these two type helpers instead of re-declaring interfaces by hand:",
+          text: "Use `State.PropsOf` for what you pass to the constructor and `State.DataOf` for what you read back.",
         },
         {
           _tag: "Table",
@@ -323,7 +278,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
   ],
 })`,
         },
-        { _tag: "Paragraph", text: "A few rules govern `init({ input, instanceId })`:" },
+        { _tag: "Paragraph", text: "Here’s how `init({ input, instanceId })` works." },
         {
           _tag: "List",
           ordered: false,
@@ -331,7 +286,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
             {
               lead: "It is pure and receives decoded `input`.",
               detail:
-                "By the time `init` runs, Motive has already decoded the caller's startup payload through `input` and validated `instanceId`.",
+                "The client and engine validate root IDs on admission. `Simulator.make` passes the supplied `name` straight through as `instanceId`.",
             },
             {
               lead: "It returns a fixed tuple of concrete state instances.",
@@ -344,7 +299,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
                 "If a `State.Parallel` state is active at startup, every region is entered on boot, so `init` has to seed every region (and initial descendant) that has required fields. Same if a `State.Compound` uses `States.make(..., { initial: () => Target })` to jump straight to a deeper descendant: every state along that initial path with required fields needs a seed.",
             },
             {
-              lead: "States with defaults are optional in the tuple.",
+              lead: "You can omit states with no required fields.",
               detail:
                 "Above, `Preflight.checksPassed` has a constructor default (`0`), so `new Preflight({ requestedBy: input.requestedBy })` omits it. If `Preflight` had only defaulted fields, you could omit `new Preflight(...)` completely and Motive would still construct it with its defaults (or include it to override a default at startup).",
             },
@@ -358,8 +313,8 @@ export const DeploymentChart = Statechart.make(Deployment, {
         {
           _tag: "Callout",
           tone: "note",
-          title: "Why `input` is not copied onto the snapshot automatically",
-          text: "A Motive snapshot has no hidden `snapshot.input` bag. Once `init` finishes, any field from `input` that you did not place on an active state is gone (like `changeTicket` above if you only used it to derive something or never stored it). That is deliberate: startup payloads often carry bootstrap-only data (an intake ticket, an initial checklist, a requester) that should live on an initial child state and disappear when that phase finishes, rather than clinging to every checkpoint for the rest of the instance's life. If a startup fact needs to survive every transition, put it on the root state in `init`.",
+          title: "Which input fields reach the snapshot?",
+          text: "The snapshot keeps the fields you put on states. Here `changeTicket` stays out of the snapshot, `requestedBy` lasts through preflight, and `commitSha` stays on the root throughout the deployment.",
         },
         { _tag: "Subheading", text: "Parallel initial paths" },
         {
@@ -418,11 +373,11 @@ export const DeploymentChart = Statechart.make(Deployment, {
         },
         {
           _tag: "Paragraph",
-          text: "Drop `new Telemetry(...)`, add `new RolledBack(...)`, or pass `new Canary(...)` twice, and TypeScript catches the mistake right at `Statechart.make` (and Motive checks actual constructors again at assembly and boot so casts cannot sneak broken seeds past it).",
+          text: "TypeScript checks the tuple at `Statechart.make`. During assembly, Motive reports `InitiallyEnteredStatesNeedSeeds` if you omit `init` when seeds are required. At boot, Motive calls `init` and checks the constructors of the returned instances.",
         },
         {
           _tag: "Table",
-          headers: ["Seed mistake in `init`", "Diagnostic"],
+          headers: ["Seed mistake in `init`", "TypeScript diagnostic"],
           rows: [
             [
               "Omit a required initially active state (including a parallel region)",
@@ -441,22 +396,24 @@ export const DeploymentChart = Statechart.make(Deployment, {
         {
           _tag: "Subheading",
           id: "startup-seeding",
+          headingAlias: "beat-3",
           text: "Startup seeding, parallel paths, and Schema checks",
         },
         startupLab,
         {
           _tag: "List",
-          ordered: true,
           items: [
             {
-              lead: "Start `billing-v19` and inspect boot `#1`:",
               detail:
-                "Confirm all four required states (`Deployment`, `Rollout`, `Canary`, `Telemetry`) are populated in parallel at `#1`, `Traffic` has no fields to seed, and `changeTicket` does not appear on the snapshot.",
+                "Try `billing-v19`. Where did `changeTicket` go? Compare `maxErrorBps` in the constructor input and the encoded JSON.",
             },
             {
-              lead: "Break `init`, then break `TrafficBand`:",
               detail:
-                "Trigger `Drop Telemetry seed` to observe `InitiallyEnteredStatesNeedSeeds`, return to a valid preset, and trigger the inverted `80..20%` canary window to see the `Schema.Struct` filter reject the step without changing `seq`.",
+                "Compare `Omit init` with `Drop Telemetry seed`. The incomplete tuple gets past assembly in this lab because it bypasses TypeScript. At boot, constructing `Telemetry` without `dashboardUrl` fails with `SimulatorDefect`.",
+            },
+            {
+              detail:
+                "Choose a preset again and try `80..20%`. The filter rejects the patch at `maxPercent`, so the snapshot number stays put.",
             },
           ],
         },
@@ -473,7 +430,7 @@ export const DeploymentChart = Statechart.make(Deployment, {
         { _tag: "Subheading", text: "Single target vs multi-state pair lists" },
         {
           _tag: "Paragraph",
-          text: "When a transition enters one state that needs data, pass a producer function (or a `Query`) as the third argument:",
+          text: "A positional producer (a function or a `Query`) supplies the explicit target. Pass it as the third argument of `on` or the second argument of `always`. Here the target is `Full`.",
         },
         {
           _tag: "Code",
@@ -500,22 +457,11 @@ export const TrafficChart = Statechart.make(Traffic, { accepts: [Promote] })`,
         },
         {
           _tag: "Paragraph",
-          text: "When a transition enters **more than one** state that needs data, pass a pair list `[[StateClass, producer], ...]` instead. This happens in two common cases:",
+          text: "Use a pair list `[[StateClass, producer], ...]` when several states need data, or when the only state needing data is an ancestor or a default child of the target. For example, `on(Start, Leaf, [[Parent, makeParent]])` supplies just the parent.",
         },
         {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Entering a `Compound` parent and its initial child together",
-              detail: "(or targeting a deep leaf inside a compound parent).",
-            },
-            {
-              lead: "Entering a `Parallel` state",
-              detail:
-                "(or targeting orthogonal regions `[Canary, Telemetry]` together), where the parent and multiple regions all enter in the same step.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "Here `FastTrack` targets `Full` directly, while `StartRollout` targets `Rollout` and enters `Canary` by default. Both paths also enter `Telemetry`.",
         },
         {
           _tag: "Code",
@@ -578,24 +524,16 @@ export class Telemetry extends State.Atomic<Telemetry>()("Telemetry", {
 
 export const DeploymentChart = Statechart.make(Deployment, { accepts: [FastTrack, StartRollout] })`,
         },
+        { _tag: "Subheading", text: "When producers run" },
         {
           _tag: "Paragraph",
-          text: "Even with a single target, a pair list works whenever an enclosing parent or default child along the entry path needs fields too (`on(Start, Leaf, [[Parent, makeParent], [Leaf, makeLeaf]])`).",
-        },
-        { _tag: "Subheading", text: "One timing rule to keep in mind" },
-        {
-          _tag: "Paragraph",
-          text: "All entry producers run **before** any target state enters. That means every producer in `[[Parent, makeParent], [Leaf, makeLeaf]]` reads from the **source** configuration (the states active before the transition) plus the triggering `event` and `meta`. The `Leaf` producer cannot read the newly constructed `Parent` yet.",
+          text: "All entry producers run **before** any target state enters. That means every producer in `[[Parent, makeParent], [Leaf, makeLeaf]]` reads from the **source** configuration (the states active before the transition) plus `meta` and, for `on`, the triggering `event`. The `Leaf` producer cannot read the newly constructed `Parent` yet.",
         },
         {
           _tag: "Paragraph",
-          text: "If a leaf genuinely needs a value computed from the newly constructed parent, you have two clean options: compute that value once in a helper called from the event/source, or enter a default-constructible first child and take an `always` edge whose producer reads the now-active parent.",
+          text: "If the leaf needs a value from that new parent, enter a first child with no required fields. Its `always` transition can then read the parent and supply the leaf.",
         },
         { _tag: "Subheading", text: "Patching vs re-entering" },
-        {
-          _tag: "Paragraph",
-          text: "Notice the difference between changing a state that stays active and entering it fresh:",
-        },
         {
           _tag: "List",
           ordered: false,
@@ -603,7 +541,7 @@ export const DeploymentChart = Statechart.make(Deployment, { accepts: [FastTrack
             {
               lead: "`.update(StateClass, ({ target, event }) => patch)`",
               detail:
-                "modifies a state that stays active across the transition. `target` is the current facet of `StateClass` (while `state` is the facet of the rule's owning state). You only return the fields you want to change; untouched fields survive, and the merged result is re-validated against the state's Schema.",
+                "modifies a state that stays active across the transition. `target` is the current facet of `StateClass` (while `state` is the facet of the rule's owning state). Return just the fields you want to change. Motive validates the merged result against the state's Schema.",
             },
             {
               lead: "`.reenter()`",
@@ -619,7 +557,7 @@ export const DeploymentChart = Statechart.make(Deployment, { accepts: [FastTrack
           rows: [
             [
               "Missing a required state anywhere on the entry path (parent, leaf, or parallel region)",
-              "`EnteredStatesNeedProducers` (typecheck) / `TargetOfFieldedStateNeedsProducer` (assembly)",
+              "`EnteredStatesNeedProducers` (TypeScript) or `TargetOfFieldedStateNeedsProducer` (assembly)",
             ],
             [
               "Supplying entry props for a state that is not entered (or retained without `.reenter()`)",

@@ -1,4 +1,4 @@
-import { Option, Result, Schema } from "effect"
+import { Result, Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
@@ -37,7 +37,6 @@ const RolloutPanel = Html.component({
   view(h, { cursor: { run, previous, trigger } }) {
     const enabled = lifetime.available(run)
     const rows = lifetime.inspect(run, previous)
-    const outcome = run.trace.at(-1)!.outcome
     return h.div
       .class("df-lab")
       .attrs({
@@ -46,28 +45,22 @@ const RolloutPanel = Html.component({
         "data-explorable": "deployment-facets",
       })
       .children(
-        h.div.class("df-buttons").children(
-          commands.map((command) =>
-            h.button
-              .key(command)
-              .attrs({ type: "button", "data-command": command })
-              .disabled(!enabled[command])
-              .on("click", command)
-              .children(command),
-          ),
-          h.button
-            .attrs({ type: "button", "data-command": "Reset" })
-            .on("click", "Reset")
-            .children("Reset"),
-        ),
         h.div
-          .class("df-trace")
-          .attrs({ role: "status", "aria-atomic": "true" })
+          .class("df-buttons")
           .children(
+            commands.map((command) =>
+              h.button
+                .key(command)
+                .attrs({ type: "button", "data-command": command })
+                .disabled(!enabled[command])
+                .on("click", command)
+                .children(command),
+            ),
+          ),
+        h.div.class("df-trace").children(
+          h.div.attrs({ role: "status", "aria-atomic": "true" }).children(
             h.strong("#" + run.snapshot.seq),
             h.code(trigger),
-            "→",
-            h.code(outcome),
             h.span.class("ms-sr-only").children(
               rows
                 .filter((row) => row.badge && row.badge !== "Survived")
@@ -75,6 +68,11 @@ const RolloutPanel = Html.component({
                 .join(", "),
             ),
           ),
+          h.button
+            .attrs({ type: "button", "data-command": "Reset" })
+            .on("click", "Reset")
+            .children("Reset"),
+        ),
         h.dl
           .class("df-tree")
           .attrs({ "aria-label": "Live facet inspector" })
@@ -112,14 +110,7 @@ class StartupCursor extends Schema.Class<StartupCursor, { readonly brand: unique
   issue: string | undefined
 }
 
-const StartupMessage = Schema.Literals([
-  "api-v42",
-  "billing-v19",
-  ...startup.faults,
-  "Promote",
-  "10..50%",
-  "80..20%",
-])
+const StartupMessage = Schema.Literals(["api-v42", "billing-v19", ...startup.faults, "10..50%", "80..20%"])
 const StartupPanel = Html.component({
   name: "ParallelStartup",
   props: Schema.Struct({}),
@@ -138,7 +129,6 @@ const StartupPanel = Html.component({
         cursor.fault = undefined
         cursor.failure = undefined
         break
-      case "Promote":
       case "10..50%":
       case "80..20%": {
         const result = startup.update(cursor.run, action)
@@ -150,15 +140,15 @@ const StartupPanel = Html.component({
         break
       }
       default:
-        cursor.fault = action
-        cursor.failure = startup.probe(cursor.preset, action)
+        cursor.fault = cursor.fault === action ? undefined : action
+        cursor.failure = cursor.fault && startup.probe(cursor.preset, cursor.fault)
     }
     return { cursor, revision: revision + 1 }
   },
   view(h, { cursor: { preset, run, fault, failure, issue } }) {
     const input = startup.presets[preset]
     const shapes = startup.shapes(run, preset)
-    const button = (command: typeof StartupMessage.Type, disabled = false, selected?: boolean) =>
+    const button = (command: typeof StartupMessage.Type, selected?: boolean) =>
       h.button
         .key(command)
         .attrs({
@@ -166,15 +156,10 @@ const StartupPanel = Html.component({
           "data-command": command,
           "aria-pressed": selected === undefined ? undefined : selected ? "true" : "false",
         })
-        .disabled(disabled)
         .on("click", command)
         .children(command)
-    const columns = (label: string, data: object, extra?: string) =>
-      h.div.children(
-        h.dt(h.code(label)),
-        h.dd(h.code(JSON.stringify(data, null, 2)), extra && h.code(extra)),
-      )
-    const disabled = !!failure || Option.isNone(shapes)
+    const columns = (label: string, data: object, caption: string) =>
+      h.div.children(h.dt(h.code(label)), h.dd(h.code(JSON.stringify(data, null, 2)), h.code(caption)))
     const tuple = failure?.tuple ?? startup.init({ input, instanceId: preset }).map((seed) => seed._tag)
     return h.div
       .class("df-lab")
@@ -184,26 +169,34 @@ const StartupPanel = Html.component({
         "data-explorable": "parallel-seeds",
       })
       .children(
-        h.div
-          .class("df-buttons")
-          .children(
-            button("api-v42", false, !failure && preset === "api-v42"),
-            button("billing-v19", false, !failure && preset === "billing-v19"),
-            button("Promote", disabled),
-          ),
-        h.div
-          .class("df-buttons", "df-faults")
-          .children(startup.faults.map((name) => button(name, false, fault === name))),
+        h.div.class("df-set").children(
+          h.div
+            .class("df-buttons")
+            .attrs({ role: "group", "aria-label": "Boot preset" })
+            .children(
+              h.strong("Boot preset"),
+              button("api-v42", preset === "api-v42"),
+              button("billing-v19", preset === "billing-v19"),
+            ),
+          h.div
+            .class("df-buttons", "df-faults")
+            .attrs({ role: "group", "aria-label": "Break init" })
+            .children(
+              h.strong("Break init"),
+              startup.faults.map((name) => button(name, fault === name)),
+            ),
+        ),
         h.div.class("df-tuple").children(
           fault === "Omit input schema"
-            ? h.strong("Statechart.make(Deployment, { init })")
-            : h.code("init →"),
+            ? h.code("Statechart.make(Deployment, { init })")
+            : fault === "Omit init"
+              ? h.code("Statechart.make(Deployment, { input: ParallelInput })")
+              : h.code("init →"),
           tuple.map((name, index) =>
             h.code
               .attr("data-fault", String(index >= 4 || (fault === "Duplicate Canary" && name === "Canary")))
               .children("new " + name + "(…)"),
           ),
-          failure?.missing && h.strong("Missing Telemetry"),
         ),
         h.div
           .class("df-feedback")
@@ -211,19 +204,12 @@ const StartupPanel = Html.component({
           .children(
             failure
               ? [
-                  failure.missing && h.strong(failure.missing.law + " · " + failure.missing.path),
-                  h.code(failure.error.message),
+                  h.strong(failure.stage + " · " + failure.error._tag),
                   ...startup
                     .validationIssues(failure.error)
                     .map((item) => h.code(JSON.stringify(item.path) + " " + item.message)),
                 ]
-              : h.strong(
-                  preset +
-                    " · Snapshot #" +
-                    run.snapshot.seq +
-                    " · " +
-                    run.snapshot.states.map((s) => ("_tag" in s ? String(s._tag) : "")).join(" / "),
-                ),
+              : undefined,
           ),
         h.div.class("df-compare").children(
           h.div.children(
@@ -231,47 +217,40 @@ const StartupPanel = Html.component({
             h.div.class("df-values").children(fields(h, Object.entries(input))),
           ),
           h.div.attr("data-snapshot", "").children(
-            h.strong(failure ? "No snapshot" : "Snapshot #" + run.snapshot.seq),
+            h.strong
+              .attr("role", "status")
+              .children(failure ? "No snapshot" : "Snapshot #" + run.snapshot.seq),
             !failure &&
-              run.snapshot.states.map((state) =>
-                h.div.class("df-values").children(
-                  h.code("_tag" in state ? String(state._tag) : ""),
-                  fields(
-                    h,
-                    Object.entries(state).filter(([key]) => key !== "_tag"),
-                  ),
-                ),
+              h.dl.class("df-tree").children(
+                run.snapshot.states.map((state, index) => {
+                  const path = run.snapshot.configuration[index]!
+                  const entries = Object.entries(state).filter(([key]) => key !== "_tag")
+                  return h.div
+                    .key(path)
+                    .attr("data-depth", String(path ? path.split(".").length : 0))
+                    .children(
+                      h.dt(h.code(path.split(".").at(-1) || startup.parallelChart.name)),
+                      h.dd.class("df-values").children(entries.length ? fields(h, entries) : h.code("{}")),
+                    )
+                }),
               ),
           ),
         ),
-        h.div
-          .class("df-buttons", "df-window")
-          .children(h.strong("BumpCanary"), button("10..50%", disabled), button("80..20%", disabled)),
+        !failure &&
+          h.div
+            .class("df-buttons", "df-window")
+            .children(h.strong("BumpCanary"), button("10..50%"), button("80..20%")),
         h.div
           .class("df-feedback")
           .attrs({ role: "status", "aria-atomic": "true", "data-rejected": String(!!issue) })
-          .children(
-            !failure &&
-              (issue
-                ? [h.code(issue), h.strong("Rejected · seq unchanged at #" + run.snapshot.seq)]
-                : h.code(
-                    Option.isNone(shapes)
-                      ? "snapshot.at(Canary) → Option.none()"
-                      : "Canary · #" + run.snapshot.seq,
-                  )),
-          ),
+          .children(issue && [h.code(issue), h.strong("Rejected · seq unchanged at #" + run.snapshot.seq)]),
         !failure &&
-          Option.isSome(shapes) &&
           h.dl
             .class("df-shapes")
             .children(
-              columns("State.PropsOf<typeof Canary>", shapes.value.props, "Constructor input"),
-              columns(
-                "State.DataOf<typeof Canary>",
-                shapes.value.facet,
-                "canary.span === " + shapes.value.facet.span,
-              ),
-              columns("Encoded JSON", shapes.value.encoded),
+              columns("State.PropsOf<typeof Canary>", shapes.props, "Constructor input"),
+              columns("State.DataOf<typeof Canary>", shapes.facet, "canary.span === " + shapes.facet.span),
+              columns("Encoded JSON", shapes.encoded, "maxErrorBps encoded as a string"),
             ),
       )
   },

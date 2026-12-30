@@ -1145,7 +1145,11 @@ function restoreProseAnchor(lesson: LessonDefinition, anchor: string) {
       ({ id, headingAlias, blocks }) =>
         id === anchor ||
         headingAlias === anchor ||
-        blocks.some((block) => "id" in block && block.id === anchor),
+        blocks.some(
+          (block) =>
+            ("id" in block && block.id === anchor) ||
+            (block._tag === "Subheading" && block.headingAlias === anchor),
+        ),
     )
   )
     window.requestAnimationFrame(() => {

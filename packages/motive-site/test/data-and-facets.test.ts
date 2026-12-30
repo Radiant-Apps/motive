@@ -17,7 +17,7 @@ import {
 } from "../src/lessons/wave2a/charts/deployment.js"
 import { dataAndFacets } from "../src/lessons/wave2a/data-and-facets.js"
 
-it("keeps both lifetime anchors and two labs on the reference page", () => {
+it("preserves published fragments and two labs on the reference page", () => {
   const { lesson } = dataAndFacets
   expect(lesson.pageLayout).toBe("reference")
   expect(lesson.beats).toEqual([])
@@ -29,6 +29,11 @@ it("keeps both lifetime anchors and two labs on the reference page", () => {
     "supplying-data-on-transitions",
   ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
+  expect(lesson.proseSections.find((s) => s.headingAlias === "beat-1")?.id).toBe("state-owns-the-lifetime")
+  expect(blocks.filter((b) => b._tag === "Subheading" && b.id)).toMatchObject([
+    { id: "state-scoped-lifetimes", headingAlias: "beat-2" },
+    { id: "startup-seeding", headingAlias: "beat-3" },
+  ])
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
   expect(blocks.filter((b) => b._tag === "Table").map((b) => b.rows.length)).toEqual([2, 6, 5])
   expect(JSON.stringify(blocks)).not.toContain("—")
@@ -111,6 +116,14 @@ it("retains parent and peer instances across a child transition, then drops ever
   }
 })
 
+it("retains the final configuration and facets through interruption", () => {
+  const running = send(start(), "StartRollout")
+  const stopped = Result.getOrThrow(running.interrupt()).snapshot
+  expect(stopped._tag).toBe("Interrupted")
+  expect(stopped.configuration).toEqual(running.snapshot.configuration)
+  expect(stopped.at(Canary)).toEqual(running.snapshot.at(Canary))
+})
+
 it.each(["api-v42", "billing-v19"] as const)(
   "seeds both regions of %s and encodes only the wire value",
   (name) => {
@@ -127,7 +140,7 @@ it.each(["api-v42", "billing-v19"] as const)(
     expect(Option.getOrThrow(run.snapshot.at(Rollout)).channel).toBe(input.channel)
     expect(run.snapshot.at(Traffic)).toEqual(Option.some(new Traffic()))
     expect(Option.getOrThrow(run.snapshot.at(Telemetry)).dashboardUrl).toBe(input.dashboardUrl)
-    const { props, facet, encoded } = Option.getOrThrow(startup.shapes(run, name))
+    const { props, facet, encoded } = startup.shapes(run, name)
     expect(props).toEqual({
       minPercent: input.minPercent,
       maxPercent: input.maxPercent,
@@ -148,9 +161,6 @@ it.each(["api-v42", "billing-v19"] as const)(
     })
     expect(Schema.decodeSync(Canary)(encoded)).toEqual(facet)
     expect(() => Schema.decodeSync(Canary)({ ...encoded, maxPercent: 101 })).toThrow(/maxPercent/u)
-    const promoted = Result.getOrThrow(startup.update(run, "Promote"))
-    expect(startup.shapes(promoted, name)).toEqual(Option.none())
-    expect(JSON.stringify(promoted.snapshot.states)).not.toMatch(/minPercent|maxPercent|changeTicket/u)
   },
 )
 
@@ -165,13 +175,21 @@ it("rejects the inverted window at maxPercent without publishing or changing the
   ])
   expect(run.snapshot.seq).toBe(2)
   expect(Option.getOrThrow(run.snapshot.at(Canary))).toBe(before)
-  expect(Result.getOrThrow(startup.update(run, "Promote")).snapshot.seq).toBe(3)
+  expect(Result.getOrThrow(startup.update(run, "10..50%")).snapshot.seq).toBe(3)
 })
 
-it("shows the required path and the constructor failure behind the missing region", () => {
-  const { missing, tuple, error } = startup.probe("api-v42", "Drop Telemetry seed")
+it("detects an omitted init at assembly without calling it", () => {
+  const { stage, tuple, error } = startup.probe("api-v42", "Omit init")
+  expect(stage).toBe("Assembly")
+  expect(tuple).toEqual([])
+  expect(error._tag).toBe("InitiallyEnteredStatesNeedSeeds")
+})
+
+it("reports the actual boot failure when init omits Telemetry", () => {
+  const { stage, tuple, error } = startup.probe("api-v42", "Drop Telemetry seed")
+  expect(stage).toBe("Boot")
   expect(tuple).toEqual(["Deployment", "Rollout", "Canary"])
-  expect(missing).toEqual({ law: "InitiallyEnteredStatesNeedSeeds", path: "Deployment.Rollout.Telemetry" })
+  expect(error._tag).toBe("SimulatorDefect")
   expect(startup.validationIssues(error)).toEqual([{ path: ["dashboardUrl"], message: "Missing key" }])
 })
 
