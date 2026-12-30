@@ -1076,6 +1076,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
     "motive-ui/dist/index",
     "motive-storage/dist/index",
     "motive-browser/dist/index",
+    "motive-browser/dist/internal",
     "motive-cluster/dist/index",
     "motive-rpc/dist/index",
     "motive-ui-effect/dist/index",

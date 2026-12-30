@@ -33,6 +33,8 @@ import { serialize } from "../src/lessons/wave2d/inputs.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
 import { compile, Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
+import { compare, probe, replay, tamper } from "../src/demos/childLifecycle/engine.js"
+import { childLifecycleAndRestart } from "../src/lessons/wave2d/childLifecycleAndRestart.js"
 import * as reloaded from "../src/lessons/wave2d/charts/restart02.js"
 import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
@@ -46,7 +48,9 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest.slice(0, 2), resources, ...rest.slice(2)]
-const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
+const standalone = [settlement, childLifecycleAndRestart].flatMap(({ examples }, i) =>
+  examples.map((example, index) => ({ example, key: (i ? "restart0" : "voucher0") + (index + 1) })),
+)
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
 const programs = wave2dLessons.flatMap(({ lesson, examples }, i) => {
@@ -89,7 +93,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      ...[...programs, ...standalone].map((p) => p.key + ".ts"),
       "identity01.ts",
       "identity02.ts",
       "identity03.ts",
@@ -122,7 +126,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
-  for (const { key, example } of vouchers) {
+  for (const { key, example } of standalone) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(issues(example.chart!)).toEqual([])
   }
@@ -161,7 +165,10 @@ it("keeps every browser file and every copied program within the current authori
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((f) => f.isFile())
     .map((f) => ({ filename: f.name, sourceCode: readFileSync(join(f.parentPath, f.name), "utf8") }))
-  for (const { filename, sourceCode } of [...files, ...programs.map((p) => p.example)]) {
+  for (const { filename, sourceCode } of [
+    ...files,
+    ...[...programs, ...standalone].map((p) => p.example),
+  ]) {
     expect(sourceCode).not.toMatch(
       /node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema|StatechartProxy|Instance\.Ancestry|ComponentNamesMustBeChartUnique|StatechartError\.RecursiveDepthExceeded|CapacityCount|chart\.definition\.resourceRequirements/u,
     )
@@ -774,33 +781,78 @@ it("decodes cold wire images with no new birth and resumes child mail at the ret
       event: jobs.Ready.make({}),
     }),
   ).toMatchObject({ committed: false, outcome: "Duplicate", plan: [] })
-  expect(
-    start("restart03")
-      .dispatch("retry")
-      .trace.map((t) => t.trigger),
-  ).toEqual(["ChildRetry", "Retry", "ChildEmit"])
-  const original = inspect("restart03")
-  const recovered = inspect("restart03", "recover")
-  expect(recovered).toMatchObject({
-    Reference: original.Reference,
-    Generation: original.Generation,
-    Attempt: "1",
-    "Child ID": original["Child ID"],
-    childThrough: "1",
-    "Old delivery": "Duplicate",
+  expect(Kernel.step(b.parent.program, b.parent, { ...saved.packet, n: 3 })).toMatchObject({
+    outcome: "Gap",
+    committed: false,
   })
-  const retried = inspect("restart03", "retry")
-  expect(retried).toMatchObject({
-    Reference: original.Reference,
-    Generation: original.Generation,
-    Attempt: "2",
-    childThrough: "0",
-    "Old delivery": "Stale",
+})
+
+it("shows the exact JobRunner module used by the ledger", () => {
+  const block = childLifecycleAndRestart.lesson.proseSections
+    .flatMap((s) => s.blocks)
+    .find((b) => b._tag === "Code" && b.filename === "job-runner.ts")
+  expect(block).toMatchObject({
+    code: readFileSync(join(root, "../../demos/childLifecycle/job-runner.ts"), "utf8").trimEnd(),
   })
-  expect(retried["Child ID"]).not.toBe(original["Child ID"])
-  const replaced = inspect("restart03", "replace")
-  expect(replaced).toMatchObject({ Attempt: "1", childThrough: "0", "Old delivery": "Stale" })
-  for (const key of ["Generation", "Reference", "Child ID"]) expect(replaced[key]).not.toBe(original[key])
+})
+it.each(["recover", "retry", "replace"] as const)(
+  "checks %s against cold frames and an independent Memory client",
+  async (branch) => {
+    const comparison = compare(branch)
+    const { before, after, steps, captured } = comparison
+    const first = before.parent.children[0]!
+    const current = after.parent.children[0]!
+    expect([before.parent.seq, before.child.seq, first.childThrough]).toEqual([2, 1, 1])
+    expect(after.child.instanceId).toBe(Identity.child(current))
+    expect(after.child.ancestry[0]?.instanceId).toBe(after.parent.instanceId)
+    expect(after.parent.seq).toBe(branch === "recover" ? 2 : 4)
+    expect(current.ref === first.ref).toBe(branch !== "replace")
+    expect(current.input).toEqual({ file: branch === "replace" ? "b.csv" : "a.csv" })
+    expect(current.attempt).toBe(branch === "retry" ? 2 : 1)
+    expect(current.childThrough).toBe(branch === "recover" ? 1 : 0)
+    expect(after.child.instanceId === before.child.instanceId).toBe(branch === "recover")
+    expect(replay(comparison)).toMatchObject({
+      outcome: branch === "recover" ? "Duplicate" : "Stale",
+      committed: false,
+      plan: [],
+    })
+    expect(steps.map((s) => s.label)).toEqual(
+      branch === "retry" ? ["ChildRetry", "Retry"] : branch === "replace" ? ["Remove", "Add"] : [],
+    )
+    expect(Boolean(current.retryJournal)).toBe(branch === "retry")
+    const result = await Effect.runPromise(probe(branch))
+    expect(result).toMatchObject({
+      original: before.child.instanceId,
+      current: after.child.instanceId,
+      status: branch === "replace" ? "Cancelled" : "Error",
+      seq: 2,
+      fresh: "Running",
+      outcome: branch === "recover" ? "Handled" : "InstanceEnded",
+    })
+    expect(captured._tag).toBe(branch === "recover" ? "Running" : result.status)
+    for (const [damage, law] of [
+      ["seq", "InvalidSequence"],
+      ["ordinal", "InvalidOccurrenceRef"],
+      ["through", "InvalidMemberPhase"],
+    ] as const) {
+      const { fault, law: actual } = tamper(after.parent, damage)
+      expect(fault).toMatchObject({
+        _tag: "CheckpointIncompatible",
+        artifact: "Snapshot",
+        phase: "Read",
+        seq: damage === "seq" ? 0 : after.parent.seq,
+      })
+      expect(actual).toContain(law)
+    }
+    Snapshot.validate(after.parent.program, after.parent)
+  },
+)
+it("retains the backoff journal when the deadline issues a fresh child", () => {
+  const { after, steps } = compare("retry")
+  const waiting = steps[0]!.decision.snapshot.children[0]!
+  expect(waiting).toMatchObject({ status: "Retrying", deadline: 3 })
+  expect(after.parent.children[0]!.retryJournal).toEqual(waiting.retryJournal)
+  expect(tamper(after.parent, "journal").law).toContain("MissingRetryJournal")
 })
 it("retries a failing child in memory and then replaces its entire generation", async () => {
   await inMemory(

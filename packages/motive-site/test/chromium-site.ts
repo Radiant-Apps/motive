@@ -8410,6 +8410,50 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path, samples, programs }
   },
+  async childLifecycle({ ui, chrome, manifest }) {
+    const path = "/docs/recursive-systems/child-lifecycle-and-restart"
+    await ui.viewport(1440, 900, "dark")
+    await chrome.navigate(path + "#restart-boundary")
+    for (const anchor of ["restart-boundary", "beat-1", "beat-2", "beat-3"])
+      assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+    const panel = '[data-explorable="child-lifecycle"]'
+    const command = (id: string) => press(ui, panel + ' [data-command="' + id + '"]')
+    const check = (text: string) =>
+      ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(text) + ")")
+    await check("Recover runner · Parent #2 · Child #1 · Attempt 1")
+    await command("birth")
+    await command("boot")
+    await command("ready")
+    await check("childThrough = 1")
+    await command("close")
+    for (const branch of ["recover", "retry", "replace"]) {
+      await command(branch)
+      await command("replay")
+      await check(branch === "recover" ? "Duplicate" : "Stale")
+      await command("probe")
+      await check(branch === "recover" ? "Handled" : "InstanceEnded")
+      await command("child")
+      await check("ancestors")
+      await command("parent")
+      for (const [commandId, diagnostic] of [
+        ["seq", "InvalidSequence"],
+        ["ordinal", "InvalidOccurrenceRef"],
+        ["through", "InvalidMemberPhase"],
+        ["journal", "MissingRetryJournal"],
+      ] as const) {
+        if (commandId === "journal" && branch !== "retry") continue
+        await command(commandId)
+        await check(diagnostic)
+      }
+    }
+    for (const n of [1, 2, 3])
+      assert(
+        await ui.evaluate(
+          get('a[href="/playground?example=child-lifecycle-and-restart-0' + n + '"]') + " !== null",
+        ),
+      )
+    return { pages: await crawl(ui, chrome, manifest, [path]) }
+  },
   async settlement({ ui, chrome, manifest }) {
     const path = "/docs/capacity-and-settlement/resource-settlement-and-retention"
     await ui.viewport(1440, 900, "light")

@@ -88,11 +88,12 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(section.id.trim().length).toBeGreaterThan(0)
       expect(sectionIds.has(section.id)).toBe(false)
       sectionIds.add(section.id)
-      const voucherAnchor =
-        doc.id === "capacity-and-settlement/resource-settlement-and-retention" &&
+      const legacyAnchor =
+        (doc.id === "capacity-and-settlement/resource-settlement-and-retention" ||
+          doc.id === "recursive-systems/child-lifecycle-and-restart") &&
         /^beat-[123]$/u.test(section.id)
       const unheaded =
-        voucherAnchor ||
+        legacyAnchor ||
         (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||
@@ -105,7 +106,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         (doc.id === "supervision/required-and-optional-defect-dispositions" &&
           section.id === "supervise-a-release")
       expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)
-      expect(section.blocks.length === 0).toBe(voucherAnchor)
+      expect(section.blocks.length === 0).toBe(legacyAnchor)
       for (const block of section.blocks) {
         const text =
           "text" in block

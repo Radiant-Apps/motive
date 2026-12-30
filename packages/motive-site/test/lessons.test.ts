@@ -2556,6 +2556,31 @@ it("reruns Child.Defect in one click and compares the prior policy across fresh 
   expect(get(lab + " .cd-hierarchy").textContent).toMatch(/Active.*Build.*Compiling.*Caught here.*Audit/su)
 })
 
+it("hydrates the child ledger at the delivered Ready and preserves its original links", async () => {
+  const browser = createBrowserCatalog()
+  const slug = "child-lifecycle-and-restart"
+  await browser.loader(SiteRoute.DocsLesson({ params: { section: "recursive-systems", slug } }))!()
+  const item = browser.catalog.getLesson("recursive-systems/" + slug)!
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { host, get, click } = await mount(item, browser.catalog)
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(1)
+  expect(host.querySelector(".ms-lesson-intro .ms-eyebrow, .ms-lesson-stage, .ms-exercises")).toBeNull()
+  for (const anchor of ["beat-1", "beat-2", "beat-3", "restart-boundary"])
+    expect(host.querySelectorAll("#" + anchor)).toHaveLength(1)
+  for (const n of [1, 2, 3])
+    expect(get('article a[href="/playground?example=' + slug + "-0" + n + '"]')).toBeDefined()
+  const status = () => get(".cl-intro").textContent
+  expect(status()).toContain("Recover runner · Parent #2 · Child #1 · Attempt 1")
+  click('[data-command="retry"]')
+  await expect.poll(status).toContain("Modeled retry · Parent #4 · Child #1 · Attempt 2")
+  click('[data-command="journal"]')
+  await expect.poll(() => get(".cl-wire").textContent).toContain("MissingRetryJournal")
+  click('[data-command="replace"]')
+  await expect.poll(status).toContain("Remove & re-add · Parent #4 · Child #1 · Attempt 1")
+  expect(host.querySelector(".cl-fault")).toBeNull()
+  expect(get(".cl-ledger").textContent).toContain("b.csv")
+})
+
 it("hydrates the descended recursive tree, publishes both reports and probes both missing bindings", async () => {
   const browser = createBrowserCatalog()
   const id = "recursive-systems/recursive-resource-propagation"

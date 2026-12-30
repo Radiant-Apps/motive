@@ -39,6 +39,20 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("keeps all three original JobRunner programs runnable at their lesson anchors", () => {
+    for (const n of [1, 2, 3]) {
+      const id = "child-lifecycle-and-restart-0" + n
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item.beatId).toBeUndefined()
+      expect(item.lessonId).toBe("recursive-systems/child-lifecycle-and-restart")
+      expect(item.lessonAnchor).toBe("beat-" + n)
+      const { initial, send } = session(source(id))
+      expect(initial.activePaths).toContain("Active")
+      expect(send("Remove").seq).toBe(initial.seq + 1)
+      expect(send("Add").seq).toBe(initial.seq + 2)
+    }
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

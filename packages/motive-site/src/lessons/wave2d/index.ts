@@ -12,11 +12,10 @@ import { settlement } from "./settlement.js"
 import { expiry } from "./expiry.js"
 import { sources } from "./sources.js"
 import { statechartContract } from "./statechartContract.js"
-import { restart } from "./restart.js"
+import { childLifecycleAndRestart } from "./childLifecycleAndRestart.js"
 import { placements } from "./placements.js"
 import { parameterization } from "./parameterization.js"
 const labs = {
-  ...restart,
   ...placements,
   ...inputs,
   ...outputs,
@@ -454,84 +453,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
   }),
   statechartContract,
   depthAndRecursionQueries,
-  page({
-    id: "recursive-systems/child-lifecycle-and-restart",
-    title: "Child Lifecycle & Restart",
-    deck: "Child instance IDs derive deterministically from (ref, attempt): recovery reuses the same child, retries mint a fresh child under the same ref, and key replacement allocates a new ref.",
-    summary:
-      "Validate and restore parent/child wire checkpoints after runner loss, then compare recovery, modeled retry, and remove/re-add.",
-    keywords: ["checkpoint", "retry", "recovery", "generation", "incarnation"],
-    symbols: ["Identity.child", "Snapshot.validate", "ChildRetry", "Retry", "childThrough"],
-    diagnostics: ["CheckpointIncompatible"],
-    proseSections: [
-      {
-        id: "restart-boundary",
-        heading: "Comparing recovery, retry, and key replacement",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Before spawning a child, the parent commits its `revision`, `microstep`, `ordinal`, `ref`, and `attempt`, and `Identity.child` derives the child's instance ID from `(ref, attempt)`.",
-          },
-          {
-            _tag: "Table",
-            headers: ["Operation", "Parent `ref`", "Attempt", "Child instance ID"],
-            rows: [
-              ["Runner recovery", "Same", "Same", "Same"],
-              [
-                "Modeled retry (`ChildRetry` → `Retry`)",
-                "Same",
-                "Incremented",
-                "Fresh (resets `childThrough`)",
-              ],
-              ["Remove and re-add key", "Fresh", "1", "Fresh"],
-            ],
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "restart01",
-        title: "Deterministic child ID from parent metadata",
-        body: "Before spawning `alpha`, the parent already holds its `ref` and `attempt`. Predict `Identity.child(member)` and start the child to verify the exact ID match.",
-        focus: ["spawn(", "Self.each"],
-        prompt: "Start `alpha` once.",
-        expected: "`Births` is `1` and the child ID matches `Identity.child(member)`.",
-        check: shows({ Births: "1" }),
-      },
-      {
-        program: "restart02",
-        title: "Validate and restore wire checkpoints",
-        body: "Snapshot both charts and discard the live runners. Reject a corrupted copy with `Snapshot.validate` (`CheckpointIncompatible`), then restore the intact pair: the parent deduplicates the replayed `Ready` emission via `childThrough` without spawning a second child.",
-        focus: ["entry().emit(Ready)", "chart.at(Active)"],
-        prompt: "Reject the corrupted checkpoint and restore both valid frames.",
-        expected:
-          "`Negative control` is `CheckpointIncompatible`, `Recovered` is `Both frames`, `Ready replay` is `Duplicate`, and `Extra births` is `0`.",
-        check: shows({
-          "Negative control": "CheckpointIncompatible",
-          Recovered: "Both frames",
-          "Ready replay": "Duplicate",
-          "Extra births": "0",
-        }),
-      },
-      {
-        program: "restart03",
-        title: "Modeled retry vs. remove and re-add",
-        body: "Modeled retry keeps the parent `ref` and captured input while incrementing `attempt`, resetting `childThrough`, and deriving a new child ID. Removing and re-adding `alpha` allocates a fresh parent `ref` at attempt `1`.",
-        focus: [".retry(Again)", "on(Remove)", "on(Add)"],
-        prompt: "Run modeled retry on `alpha`.",
-        expected:
-          "`Operation` is `Retry`, `Attempt` is `2`, `childThrough` is `0`, `Parent reference` is `Same`, and `Child identity` is `Fresh`.",
-        check: shows({
-          Operation: "Retry",
-          Attempt: "2",
-          childThrough: "0",
-          "Parent reference": "Same",
-          "Child identity": "Fresh",
-        }),
-      },
-    ],
-  }),
+  childLifecycleAndRestart,
   page({
     id: "components/component-definitions-and-placements",
     title: "Component Definitions and Placements",
