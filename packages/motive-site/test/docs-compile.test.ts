@@ -481,6 +481,13 @@ if (p.isPresent(snapshot)) {
       "approvals-namespace.ts",
       "approvals-client.ts",
       "approvals-simulator.ts",
+      "deployment-rollout.ts",
+      "state-fields.ts",
+      "traffic-band.ts",
+      "deployment-init.ts",
+      "parallel-init.ts",
+      "promote-canary.ts",
+      "rollout-producers.ts",
     ]) {
       const source = files.get(name)!
       expect(readFileSync(join(dir, name), "utf8")).toBe(source)
