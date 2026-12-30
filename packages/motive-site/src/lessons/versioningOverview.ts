@@ -92,7 +92,7 @@ export const versioningOverview = defineLesson({
           ],
           rows: [
             [
-              "Edit rules, guards, actions, or handler code (same `lineage`)",
+              "Edit rules, guards, actions, or handler code without changing manifest outputs or subscriptions (same `lineage`)",
               "Same (`ruleDigest` can change)",
               "Succeeds",
               "Ship directly. No migration.",
@@ -351,12 +351,12 @@ export const v2Manifest = Migration.versioned(v2, {
             {
               lead: "A message from an unlisted build waits.",
               detail:
-                'When both sides are versioned and `Migration.readsMessages` returns `false`, the recipient reports `CheckpointIncompatible` with `phase: "BeforeCommit"`. Delivery retries without parking. For `ChildOutcome`, the child is already `done`. Its outcome stays pending and the parent keeps running. The delay in milliseconds is `min(60_000, 100 * 2 ** attempt)`, starting at attempt 1.',
+                'When both sides are versioned and `Migration.readsMessages` returns `false`, the recipient reports `CheckpointIncompatible` with `phase: "BeforeCommit"`. Delivery retries without parking. For `ChildOutcome`, the child has already ended. Its outcome stays pending and the parent keeps running. The delay in milliseconds is `min(60_000, 100 * 2 ** attempt)`, starting at attempt 1.',
             },
             {
               lead: "Other decode failures follow normal error handling.",
               detail:
-                "If the sender is listed, the builds match, or either side is unversioned, the failure signals a contract bug. A child escalates `ChildContractMismatch` and a root parks.",
+                "If the sender is listed, the builds match, or either side is unversioned, the failure signals a contract bug. For a running recipient, a child escalates `ChildContractMismatch` and a root parks.",
             },
           ],
         },
@@ -404,7 +404,7 @@ export const v2Manifest = Migration.versioned(v2, {
         },
         {
           _tag: "Paragraph",
-          text: "Test how `outgoingMessage`, `Migration.readsMessages`, and `readMessage` interact across rolling upgrades, rollbacks, unlisted senders, and control duties below.",
+          text: "Test how wire payloads, `Migration.readsMessages`, and recipient decoding interact across rolling upgrades, rollbacks, unlisted senders, and control duties below.",
         },
         rollingRelease,
         {

@@ -6896,7 +6896,7 @@ async function checkVersioning(ui: UI, chrome: Chrome) {
       await has(wire, "SchemaError")
       await choose(wire, "unlisted")
       await has(wire, "BeforeCommit")
-      await has(wire, "The child is done. Its outcome stays pending")
+      await has(wire, "The child has already ended. Its outcome stays pending")
       await has(wire + ' [aria-current="true"]', "V1 → V2 false")
       await check()
       for (const duty of ["Stop", "Expiry"]) {

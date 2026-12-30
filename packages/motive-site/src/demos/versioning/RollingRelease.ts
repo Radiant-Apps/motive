@@ -98,20 +98,20 @@ function routing(h: UI, s: Routing) {
             : outcome === "Contract"
               ? [
                   h.strong("SchemaError"),
-                  " The decoder rejected the payload. A child escalates ChildContractMismatch and a root parks.",
+                  " The decoder rejected the payload. For a running recipient, a child escalates ChildContractMismatch and a root parks.",
                   h.details.children(h.summary("Decoder error"), h.pre(String(result.error))),
                 ]
               : [
                   h.div.children(
                     `The ${recipient} recipient could not decode the incoming ${sender} ${s.duty} payload (`,
                     h.code(`phase: "${result.error.phase}"`),
-                    "). ",
+                    ").\u00A0",
                     h.code("Migration.readsMessages"),
                     " returned false.",
                   ),
                   h.h4("Delivery retries without parking"),
                   s.duty === "ChildOutcome" &&
-                    "The child is done. Its outcome stays pending and the parent keeps running. ",
+                    "The child has already ended. Its outcome stays pending and the parent keeps running. ",
                   `Delivery resumes when a ${sender}-capable recipient returns.`,
                   h.div
                     .class("rel-delays")

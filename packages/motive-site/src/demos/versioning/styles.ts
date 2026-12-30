@@ -33,10 +33,11 @@ export const styles = `
   #ship-or-migrate tbody tr:nth-child(-n+2) { background: color-mix(in srgb, var(--ms-ok) 6%, transparent); }
   #ship-or-migrate tbody tr:nth-child(-n+2) td:nth-child(3) { color: var(--ms-ok); font-weight: 650; }
   #ship-or-migrate tbody tr:nth-child(3) { border-block-start: 2px solid var(--ms-border); }
-  #ship-or-migrate tbody td:nth-child(3) code { color: var(--ms-warn); }
+  #ship-or-migrate tbody td:nth-child(3) code { color: var(--ms-warn); white-space: nowrap; }
   .ms-table-scroll td:first-child { font-weight: 590; }
-  #ship-or-migrate th:nth-child(2) { width: 20%; }
-  #ship-or-migrate th:last-child { width: 30%; }
+  #ship-or-migrate th:nth-child(2) { width: 19%; }
+  #ship-or-migrate th:nth-child(3) { width: 27%; }
+  #ship-or-migrate th:last-child { width: 28%; }
   #error-phases th:first-child { width: 16%; }
   #error-phases th:first-child:nth-last-child(3) { width: 26%; }
   #error-phases th:nth-child(2) { width: 21%; }
