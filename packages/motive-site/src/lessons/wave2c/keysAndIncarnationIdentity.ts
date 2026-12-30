@@ -147,6 +147,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Table",
+          id: "operations-matrix",
           caption: "Starting with a running watcher on v1, with v2 desired after the edit.",
           headers: [
             "Action",
@@ -168,6 +169,12 @@ const { lesson } = defineLesson({
           filename: "watcher.ts",
           language: "ts",
           code: sources.incarnation.trimEnd(),
+          displayCode: sources.incarnation
+            .trimEnd()
+            .replace("// oxfmt-ignore\n", "")
+            .replace(/Schema\.withConstructorDefault\([\s\S]*?\n    \)/gu, (call) =>
+              call.replace(/,?\n +/gu, ""),
+            ),
         },
         {
           _tag: "Paragraph",

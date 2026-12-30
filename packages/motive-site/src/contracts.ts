@@ -73,6 +73,7 @@ export type DocBlock =
       readonly _tag: "Code"
       readonly expand?: boolean
       readonly foldLabel?: string
+      readonly displayCode?: string
       readonly excerpt?: string
       readonly revealLine?: number
       readonly filename?: string
@@ -88,6 +89,7 @@ export type DocBlock =
     }
   | {
       readonly _tag: "Table"
+      readonly id?: string
       readonly foldLabel?: string
       readonly renderCode?: <Msg>(h: SiteView<Msg>, code: string) => View.Content<Msg>
       readonly caption?: string

@@ -102,10 +102,14 @@ function blockView<Msg>(
     case "Paragraph":
       return h.p.attr("id", block.id).children(inline(block.text, wrapMembers))
     case "Code":
+      const code = block.displayCode ?? block.code
       const figure = h.figure
         .key(key)
-        .children(CodeFrame(h, { ...block, key }), block.caption && h.figcaption(inline(block.caption)))
-      const lines = block.code.split("\n").length
+        .children(
+          CodeFrame(h, { ...block, code, key }),
+          block.caption && h.figcaption(inline(block.caption)),
+        )
+      const lines = code.split("\n").length
       if (!block.filename || (block.expand ?? lines <= 20)) return figure
       const full = h.details
         .class("ms-source-fold")
@@ -148,6 +152,7 @@ function blockView<Msg>(
     case "Table":
       const table = h.div
         .class("ms-table-scroll")
+        .attr("id", block.id)
         .attrs({
           role: "region",
           tabindex: "0",
@@ -244,7 +249,10 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
       lesson.proseSections.map((section) =>
         view.section
           .key(section.id)
-          .attr("id", section.id)
+          .attr(
+            "id",
+            section.blocks.some((b) => b._tag === "Table" && b.id === section.id) ? undefined : section.id,
+          )
           .children(
             section.heading &&
               !(isAtlas && section.id === "atlas") &&

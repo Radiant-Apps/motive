@@ -18,7 +18,12 @@ it("keeps one comparison, the section anchors and all three original programs", 
   expect(lesson.exercises).toEqual([])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(1)
-  expect(blocks.find((b) => b._tag === "Code")?.code).toBe(sources.incarnation.trimEnd())
+  const watcher = blocks.find((b) => b._tag === "Code")
+  expect(watcher?.code).toBe(sources.incarnation.trimEnd())
+  expect(watcher?.displayCode).not.toContain("oxfmt-ignore")
+  expect(watcher?.displayCode).toContain('Schema.withConstructorDefault(Effect.succeed("guide-v1.md"))')
+  expect(watcher?.displayCode).toContain("Schema.withConstructorDefault(Effect.succeed(true))")
+  expect(blocks.find((b) => b._tag === "Table")?.id).toBe("operations-matrix")
   expect(lesson.proseSections.flatMap((s) => [s.id, s.headingAlias])).toEqual(
     expect.arrayContaining([
       "coordinates",
@@ -143,7 +148,13 @@ it("runs the modeled handler through the retry journal and fences the previous a
   run.dispatch("Fail")
   expect(run.member?.status).toBe("Retrying")
   run.dispatch("Cancel")
+  expect(run.before.status).toBe("Retrying")
   expect(run.member?.status).toBe("Settled")
+  expect(run.canDeliver).toBe(true)
+  const cancelled = run.runner.frame
+  run.dispatch("Late")
+  expect(run.history[0]?.verdict).toBe("Stale · seq unchanged")
+  expect(run.runner.frame).toBe(cancelled)
 })
 
 it("exhausts one retry and restarts a settled failure", () => {

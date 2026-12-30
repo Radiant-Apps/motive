@@ -66,7 +66,7 @@ export class WatchRun {
     return (
       this.retired ||
       this.before.attempt !== this.member?.attempt ||
-      (this.before.status === "Running" && this.member?.status !== "Running")
+      this.before.status !== this.member?.status
     )
   }
 

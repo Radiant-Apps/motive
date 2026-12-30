@@ -4,7 +4,9 @@ export const styles = `
     .ms-lesson-intro .ms-eyebrow { display: none; }
     .ms-prose :is(p,li) a { padding-block: 3px; }
     .ms-lesson-prose .ms-prose .ms-inline-code { overflow-wrap: anywhere; }
-    .ki-stage, #operations-matrix :is(.ms-table-scroll, .ms-source-fold) { max-inline-size: 800px; }
+    .ki-stage, #operations-matrix, #operations-matrix + .ms-source-fold { max-inline-size: 800px; }
+    #operations-matrix { scroll-margin-block-start: calc(var(--ms-header) + 20px); }
+    .ms-source-fold .ms-source [data-token] { display: inline-block; text-indent: 0; white-space: pre; }
     .ms-source-fold[open] { position: relative; }
     .ms-source-fold[open] summary { position: absolute; inset: 0 6rem auto 0; z-index: 1; background: transparent; border-color: transparent; }
     .ms-source-fold[open] summary span,.ms-source-fold .ms-code-head .ms-file { display: none; }
@@ -105,7 +107,7 @@ export const styles = `
     .ki-log { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: var(--pad); border-block-start: 1px solid var(--ms-hairline); padding-block: 14px; font-size: 13px; }
     .ki-log code { display: block; margin-block-start: 6px; user-select: all; }
     .ki-step { display: grid; grid-template-columns: max-content 12ch 1fr; gap: 8px; padding-block: 2px; }
-    .ki-step > span:first-child { color: var(--ms-ink-muted); white-space: nowrap; }
+    .ki-step > span:first-child { min-inline-size: 6ch; color: var(--ms-ink-muted); white-space: nowrap; }
     @container ki (width < 740px) {
       .ki-actions { grid-template-columns: 1fr 1fr; }
       .ki-log { grid-template-columns: minmax(0,1fr); }
