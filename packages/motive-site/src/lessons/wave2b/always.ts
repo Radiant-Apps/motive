@@ -45,11 +45,11 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-1",
-          text: "You send `Begin`. Checkout stops in `Preparing` until you send `Continue`. What if there’s nothing to wait for?",
+          text: "Sometimes a state finishes its setup the moment it enters and has no external event to wait for. Instead of making callers send a synthetic follow-up command, give that state an `always` rule.",
         },
         {
           _tag: "Paragraph",
-          text: "In the rule builder for `Preparing`, change `{ on }` to `{ always }` and `on(Continue, Ready)` to `always(Ready)`. Remove `Continue` from `accepts`. Now the state machine reaches `Ready` in the same [macrostep](/docs/understand/macrostep) as `Begin`.",
+          text: "In the checkout state machine below, sending `Begin` enters `Preparing`. From there, `always` rules carry the instance through `Validating` and into `Ready` inside the same [macrostep](/docs/understand/macrostep), so subscribers never see the transient steps in between.",
         },
         checkoutLab,
         {
