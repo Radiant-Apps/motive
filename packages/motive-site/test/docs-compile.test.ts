@@ -23,7 +23,6 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
-import { probes } from "../src/demos/ports/runtime.js"
 
 const catalog = createSiteCatalog()
 it("shows complete TypeScript declarations around every lesson focus", () => {
@@ -678,7 +677,6 @@ Statechart.make(Interlocking)`,
       ],
     ]
     for (const [file, source] of atomicFailures) write(file, source)
-    const scenarios = Object.values(probes)
     write(
       "invalid-ports.ts",
       [
@@ -686,7 +684,10 @@ Statechart.make(Interlocking)`,
         'import { Port, StatechartEngine } from "@radiantops/motive"',
         'import { Effect } from "effect"',
         'const authorize = () => Effect.succeed({ authId: "test" })',
-        ...scenarios.map(({ call }) => call),
+        "Gateway.of({ authorize })",
+        'OrderChart.toLayer({ activities: { "Gateway.authorize": authorize } })',
+        "Effect.runPromise(OrderChart.register().pipe(Effect.provide(StatechartEngine.layerMemory)))",
+        'Port.make("Bad", { of: Port.emit({}) })',
       ].join("\n"),
     )
     const invalid = compile()
@@ -717,16 +718,10 @@ Statechart.make(Interlocking)`,
         rejectedLine,
         /StrictReadMustBeProvablyActive<"Collecting", "perspective">/u,
       )
-    for (const [i, { check, code }] of scenarios.entries()) {
-      const diagnostic = expectFailure(
-        invalid.diagnostics,
-        "invalid-ports.ts",
-        i + 5,
-        new RegExp(code, "u"),
-      )
-      // Both compilers print the interface name without its public namespace.
-      expect(diagnostic).toContain(check.replace("Port.Service<", "Service<"))
-    }
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 5, /TS2345:[\s\S]*Property 'audit' is missing/u)
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 6, /TS2345:.*parameter of type 'undefined'/u)
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 7, /TS2379:[\s\S]*Service<"Gateway">/u)
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 8, /TS2345:.*ReservedPortMember/u)
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

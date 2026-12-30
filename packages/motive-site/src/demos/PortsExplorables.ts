@@ -1,7 +1,6 @@
-import { Effect, Schema } from "effect"
-import { breakIdentifier } from "../components/Html.js"
+import { Effect } from "effect"
 import { button, commandPanel, type Draw, type UI } from "./CommandPanel.js"
-import { openGateway, probe, probes } from "./ports/runtime.js"
+import { openGateway } from "./ports/runtime.js"
 import { styles } from "./ports/styles.js"
 
 type Reading = Effect.Success<ReturnType<Effect.Success<typeof openGateway>>>
@@ -11,17 +10,16 @@ function metric(h: UI, name: string, value: string) {
 function gateway(s: Reading): Draw {
   return (h) =>
     h.div.children(
-      h.div
-        .class("pt-layers")
-        .attrs({ role: "group", "aria-label": "Switch Layer" })
-        .children(
-          h.strong("Active Layer"),
-          ...(["Sandbox", "Per-Instance"] as const).map((mode) =>
-            button(h, mode, mode === "Sandbox" ? "Sandbox" : "Per-instance scoped", {
-              pressed: mode === s.mode,
-            }),
+      h.div.class("pt-layers").children(
+        h.strong("Active Layer"),
+        h.div
+          .class("pt-switch")
+          .attrs({ role: "group", "aria-label": "Active Layer" })
+          .children(
+            button(h, "Sandbox", "Sandbox", { pressed: s.mode === "Sandbox" }),
+            button(h, "Per-Instance", "Per-instance scoped", { pressed: s.mode === "Per-Instance" }),
           ),
-        ),
+      ),
       h.div
         .class("pt-orders")
         .attrs({ role: "group", "aria-label": "Order instances" })
@@ -75,46 +73,4 @@ export const gatewayLab = commandPanel(
   "One `Port.make` binding serves both `.as()` occurrences with distinct `address.occurrence` values, swapping the Layer swaps the behavior without touching `SplitOrder`, and per-instance scoped state isolates activation and finalizer cleanup across instances.",
   Effect.map(openGateway, (dispatch) => (action) => Effect.map(dispatch(action), gateway)),
   { prefix: "pt", styles, loading: "LiveGateway" },
-)
-
-const Choice = Schema.Literals(["audit", "direct", "missing", "reserved"])
-function diagnostic({ key, message }: Effect.Success<ReturnType<typeof probe>>): Draw {
-  const { code, check, call, stage } = probes[key]
-  return (h) =>
-    h.div.children(
-      h.div
-        .class("pt-probes")
-        .attrs({ role: "group", "aria-label": "Scenario" })
-        .children(Choice.literals.map((id) => button(h, id, probes[id].label, { pressed: id === key }))),
-      h.div
-        .class("pt-result")
-        .attr("role", "status")
-        .children(
-          h.div
-            .class("pt-example")
-            .children(
-              h.h4("Compile-time (TypeScript)"),
-              h.dl.children(
-                h.div.children(h.dt("Example"), h.dd.children(h.code.children(breakIdentifier(h, call)))),
-                metric(h, "Diagnostic", code + " · " + check),
-              ),
-            ),
-          h.div
-            .class("pt-runtime")
-            .children(
-              h.h4.children("Runtime (types bypassed)", h.span("Live")),
-              h.dl.children(metric(h, "Stage caught", stage), metric(h, "Runtime violation", message)),
-            ),
-        ),
-    )
-}
-
-export const bindingProbe = commandPanel(
-  "port-bindings",
-  "Live boundary enforcement probe",
-  "Here is what TypeScript and the Motive runtime catch when a Port boundary is wired incorrectly:",
-  Effect.succeed((action: string) =>
-    Effect.map(probe(Schema.is(Choice)(action) ? action : "audit"), diagnostic),
-  ),
-  { prefix: "pt", loading: "Gateway.of", resettable: false },
 )

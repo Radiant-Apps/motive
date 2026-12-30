@@ -1,7 +1,9 @@
-import { StatechartEngine as Engine } from "@radiantops/motive"
-import { Effect, Layer, Logger } from "effect"
+import { Port, Rules, State, Statechart, StatechartEngine as Engine, Violation } from "@radiantops/motive"
+import { activation } from "@radiantops/motive/driver"
+import { Cause, Context, Effect, Exit, Layer, Logger, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
-import { openGateway, orders, probe, probeRegistration } from "../src/demos/ports/runtime.js"
+import { Gateway } from "../src/demos/ports/charts.js"
+import { openGateway, orders } from "../src/demos/ports/runtime.js"
 import { ports } from "../src/lessons/wave2c/ports.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { buildSearchIndex } from "../src/search/index.js"
@@ -14,7 +16,7 @@ it("keeps Port.make and complete bindings addressable without exercise beats", (
     lesson.proseSections.flatMap((section) =>
       section.blocks.filter((b) => b._tag === "Explorable").map(() => section.id),
     ),
-  ).toEqual(["beat-1", "handlers"])
+  ).toEqual(["beat-1"])
   expect(lesson.proseSections.find((s) => s.id === "handlers")?.heading).toBe("Complete Port bindings")
   const catalog = createSiteCatalog()
   expect(querySearchIndex(buildSearchIndex(catalog), "Port.make")[0]?.href).toBe(
@@ -72,6 +74,60 @@ it("uses the same two aliases across Layer swaps and closes only the interrupted
     ),
   )
 })
+
+const rules = Rules.of<typeof Order>()
+
+class Order extends State.Atomic<Order>()("Order", {
+  amountCents: Schema.Int,
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Gateway.authorize, ({ state }) => ({ amountCents: state.amountCents })),
+    on(Gateway.authorize.Done).emit(Gateway.audit, ({ event }) => ({
+      stage: "accepted" as const,
+      detail: event.value.authId,
+    })),
+    on(Gateway.authorize.Error).emit(Gateway.audit, ({ event }) => ({
+      stage: "declined" as const,
+      detail: event.error.reason,
+    })),
+  ])
+}
+
+const OrderChart = Statechart.make(Order, {
+  input: Schema.Struct({ amountCents: Schema.Int }),
+  init: ({ input }) => [new Order(input)],
+})
+
+const authorize = () => Effect.succeed({ authId: "test" })
+function probeRegistration(key: "direct" | "missing") {
+  return key === "direct"
+    ? OrderChart.registration({ activities: { "Gateway.authorize": authorize } } as never).pipe(
+        Effect.provide(Gateway.toLayer(Gateway.of({ authorize, audit: () => Effect.void }))),
+      )
+    : OrderChart.registration().pipe(
+        Effect.provideContext(Context.makeUnsafe<Port.Service<"Gateway">>(new Map())),
+      )
+}
+
+function probe(key: "audit" | "direct" | "missing" | "reserved") {
+  const attempt = Effect.gen(function* () {
+    if (key === "audit") return Gateway.of({ authorize } as never)
+    if (key === "reserved") return Port.make("Bad", { of: Port.emit({}) } as never)
+    const reg = yield* probeRegistration(key)
+    const scope = yield* Scope.fork(yield* Effect.scope)
+    return yield* activation(
+      reg,
+      { chartName: OrderChart.name, instanceId: Statechart.id(orders[0]) },
+      scope,
+    )
+  }).pipe(Effect.scoped, Effect.exit)
+  return Effect.map(attempt, (exit) => {
+    if (Exit.isSuccess(exit)) throw new Error("Expected a Port violation")
+    const err = Cause.squash(exit.cause)
+    if (!(err instanceof Violation)) throw err
+    return { key, tag: err._tag, message: err.message }
+  })
+}
 
 it.each([
   ["audit", "PortRequiresEveryHandler", "Gateway"],

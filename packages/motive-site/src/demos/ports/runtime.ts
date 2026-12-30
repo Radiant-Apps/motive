@@ -1,7 +1,6 @@
-import { Port, Statechart, StatechartEngine, Violation } from "@radiantops/motive"
-import { activation } from "@radiantops/motive/driver"
-import { Cause, Context, Effect, Exit, Layer, Queue, Scope } from "effect"
-import { handlers, Gateway, OrderChart, SplitOrderChart } from "./charts.js"
+import { Statechart, StatechartEngine } from "@radiantops/motive"
+import { Effect, Exit, Layer, Queue, Scope } from "effect"
+import { handlers, Gateway, SplitOrderChart } from "./charts.js"
 
 type Audit = Pick<typeof Gateway.audit.Type, "stage" | "detail">
 type Mode = "Sandbox" | "Per-Instance"
@@ -79,68 +78,3 @@ export const openGateway = Effect.gen(function* () {
     return yield* session.run(action === "Start" ? orders[0] : action).pipe(Effect.timeout("5 seconds"))
   })
 })
-
-export const probes = {
-  audit: {
-    label: "Omit audit handler",
-    stage: "Gateway.of",
-    code: "TS2345",
-    check:
-      "Property 'audit' is missing in type '{ authorize: () => Effect.Effect<{ authId: string; }, never, never>; }'",
-    call: "Gateway.of({ authorize })",
-  },
-  direct: {
-    label: "Bind Gateway.authorize directly on OrderChart",
-    stage: "Driver activation",
-    code: "TS2345",
-    check: `Argument of type '{ activities: { "Gateway.authorize": () => Effect.Effect<{ authId: string; }, never, never>; }; }' is not assignable to parameter of type 'undefined'.`,
-    call: 'OrderChart.toLayer({ activities: { "Gateway.authorize": authorize } })',
-  },
-  missing: {
-    label: "Omit Gateway Layer at activation",
-    stage: "Driver activation",
-    code: "TS2379",
-    check: `Type 'Port.Service<"Gateway">' is not assignable to type 'never'.`,
-    call: "Effect.runPromise(OrderChart.register().pipe(Effect.provide(StatechartEngine.layerMemory)))",
-  },
-  reserved: {
-    label: "Reserved member name 'of'",
-    stage: "Port.make",
-    code: "TS2345",
-    check: 'Problem<"ReservedPortMember", "of">',
-    call: 'Port.make("Bad", { of: Port.emit({}) })',
-  },
-} as const
-
-// Only deliberately invalid inputs cross the type boundary. Use the same
-// registration for the live driver probe and the memory engine test.
-const authorize = () => Effect.succeed({ authId: "test" })
-export function probeRegistration(key: "direct" | "missing") {
-  return key === "direct"
-    ? OrderChart.registration({ activities: { "Gateway.authorize": authorize } } as never).pipe(
-        Effect.provide(Gateway.toLayer(Gateway.of({ authorize, audit: () => Effect.void }))),
-      )
-    : OrderChart.registration().pipe(
-        Effect.provideContext(Context.makeUnsafe<Port.Service<"Gateway">>(new Map())),
-      )
-}
-
-export function probe(key: keyof typeof probes) {
-  const attempt = Effect.gen(function* () {
-    if (key === "audit") return Gateway.of({ authorize } as never)
-    if (key === "reserved") return Port.make("Bad", { of: Port.emit({}) } as never)
-    const reg = yield* probeRegistration(key)
-    const scope = yield* Scope.fork(yield* Effect.scope)
-    return yield* activation(
-      reg,
-      { chartName: OrderChart.name, instanceId: Statechart.id(orders[0]) },
-      scope,
-    )
-  }).pipe(Effect.scoped, Effect.exit)
-  return Effect.map(attempt, (exit) => {
-    if (Exit.isSuccess(exit)) throw new Error("Expected a Port violation")
-    const err = Cause.squash(exit.cause)
-    if (!(err instanceof Violation)) throw err
-    return { key, tag: err._tag, message: err.message }
-  })
-}

@@ -17,29 +17,6 @@ export const Gateway = Port.make("Gateway", {
   }),
 })
 
-const rules = Rules.of<typeof Order>()
-
-export class Order extends State.Atomic<Order>()("Order", {
-  amountCents: Schema.Int,
-}) {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(Gateway.authorize, ({ state }) => ({ amountCents: state.amountCents })),
-    on(Gateway.authorize.Done).emit(Gateway.audit, ({ event }) => ({
-      stage: "accepted" as const,
-      detail: event.value.authId,
-    })),
-    on(Gateway.authorize.Error).emit(Gateway.audit, ({ event }) => ({
-      stage: "declined" as const,
-      detail: event.error.reason,
-    })),
-  ])
-}
-
-export const OrderChart = Statechart.make(Order, {
-  input: Schema.Struct({ amountCents: Schema.Int }),
-  init: ({ input }) => [new Order(input)],
-})
-
 export const Deposit = Gateway.authorize.as("Deposit")
 export const Balance = Gateway.authorize.as("Balance")
 

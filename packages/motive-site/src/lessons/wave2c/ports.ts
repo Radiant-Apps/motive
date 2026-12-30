@@ -1,4 +1,4 @@
-import { gatewayLab, bindingProbe } from "../../demos/PortsExplorables.js"
+import { gatewayLab } from "../../demos/PortsExplorables.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { OrderChart } from "./charts/ports03.js"
 import { sources } from "./sources.js"
@@ -112,7 +112,11 @@ export const OrderLive = OrderChart.toLayer().pipe(
         },
         {
           _tag: "Paragraph",
-          text: 'Two things follow immediately. First, `OrderChart.toLayer()` takes no handlers because every Activity and outbound emit belongs to `Gateway`; the Layer carries the `Port.Service<"Gateway">` requirement so you cannot finish wiring `OrderLive` without providing a `Gateway` Layer. Second, every Activity on a Port automatically inherits that Port\'s `Port.emit` facts, so `authorize` can call `emit(Gateway.audit, ...)` without listing `audit` in its own `emits` array. Use `Gateway.of(...)` for contextual parameter inference (passing a plain object directly to `Gateway.toLayer(...)` runs the same checks).',
+          text: 'Two things follow immediately. `OrderChart.toLayer()` takes no handlers because every Activity and outbound emit belongs to `Gateway`, and the Layer carries the `Port.Service<"Gateway">` requirement so you cannot finish wiring `OrderLive` without providing a `Gateway` Layer.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Every Activity on a Port also inherits that Port's `Port.emit` facts automatically, so `authorize` can call `emit(Gateway.audit, ...)` without listing `audit` in its own `emits` array. Use `Gateway.of(...)` for contextual parameter inference (passing a plain object directly to `Gateway.toLayer(...)` runs the same checks).",
         },
         {
           _tag: "Paragraph",
@@ -324,30 +328,30 @@ export const LiveGateway = Gateway.toLayer(
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'The lower-level driver reports `PortBindingRequired` and `DuplicatePortBinding` directly. If you bypass TypeScript, the memory engine can register the chart but fail when the instance starts. It logs the original violation and returns `InvalidRegistrable` with `reason: "ActivationFailed"`.',
+          text: 'Motive enforces Port boundaries at compile time first (through missing or excess keys, excluded `toLayer` members, and the `Port.Service<"Gateway">` Layer requirement) and backs every check with a runtime guardrail. Where the lower-level driver reports `PortBindingRequired` or `DuplicatePortBinding` directly, `StatechartEngine.layerMemory` logs that violation when the instance activates and returns `InvalidRegistrable` with `reason: "ActivationFailed"`.',
         },
         {
           _tag: "Table",
-          headers: ["Mistake", "TypeScript check", "Runtime check (if types are bypassed)"],
+          headers: ["Mistake", "TypeScript check", "Runtime check"],
           rows: [
             [
               "Missing or extra handler key in `Gateway.of(...)` / `Gateway.toLayer(...)`",
-              "Missing property or excess key constrained to `never`",
+              "Missing property or excess key constrained to `never` (`TS2345`)",
               "`PortRequiresEveryHandler`",
             ],
             [
               "Forgetting to provide `Gateway.toLayer(...)` to `OrderChart.toLayer()` or `OrderChart.register()`",
-              'Unsatisfied `Port.Service<"Gateway">` requirement on the Layer or Effect',
-              "`PortBindingRequired` at driver activation",
+              'Unsatisfied `Port.Service<"Gateway">` requirement on the Layer or Effect (`TS2345`)',
+              "`PortBindingRequired` at driver activation (`InvalidRegistrable` / `ActivationFailed` on `layerMemory`)",
             ],
             [
               "Binding `Gateway.authorize` or `Gateway.audit` directly inside `OrderChart.toLayer({ activities, emits })`",
-              "The handler map for `chart.toLayer` excludes Port members",
-              "`DuplicatePortBinding` at driver activation",
+              "The handler map for `chart.toLayer` excludes Port members (`TS2379` / excess property)",
+              "`DuplicatePortBinding` at driver activation (`InvalidRegistrable` / `ActivationFailed` on `layerMemory`)",
             ],
             [
               "Naming a member `_tag`, `name`, `members`, `of`, or `toLayer` in `Port.make(...)`",
-              "`ReservedPortMember` type diagnostic on the member map",
+              '`Problem<"ReservedPortMember", ...>` type diagnostic on the member map',
               "`ReservedPortMember` at `Port.make`",
             ],
             [
@@ -362,7 +366,6 @@ export const LiveGateway = Gateway.toLayer(
             ],
           ],
         },
-        bindingProbe,
       ],
     },
   ],

@@ -1762,7 +1762,7 @@ async function checkCodeWidth(ui: UI, selector = ".ms-code-scroll"): Promise<num
       `.filter(el=>el.checkVisibility()).map(el=>({
       client: el.clientWidth, scroll: el.scrollWidth, overflow: getComputedStyle(el).overflowX,
       plan: !!el.closest(".ms-iae"),
-      lines: el.closest('.ms-lesson-source, [data-lesson="deployment/overview"] .ms-prose') ? [...el.querySelectorAll(".ms-code-line")].map(row=>row.clientHeight) : null,
+      lines: el.closest('.ms-lesson-source, :is([data-lesson="deployment/overview"], [data-lesson="child-charts/ports"]) .ms-prose') ? [...el.querySelectorAll(".ms-code-line")].map(row=>row.clientHeight) : null,
       preview: !!el.closest(".ms-lesson-preview"),
       lesson: el.closest("[data-lesson]")?.dataset.lesson,
       window: el.hasAttribute("data-long-preview") ? {
@@ -6842,11 +6842,10 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
 async function checkPorts(ui: UI, chrome: Chrome) {
   const path = "/docs/child-charts/ports"
   const lab = "#beat-1 [data-explorable=gateway-layers]"
-  const probe = "#handlers [data-explorable=port-bindings]"
-  const ready = (panel: string) => ui.wait(get(panel + ' [aria-busy="false"]') + " != null")
-  const choose = async (panel: string, id: string) => {
-    await press(ui, panel + ' [data-command="' + id + '"]')
-    await ready(panel)
+  const ready = () => ui.wait(get(lab + ' [aria-busy="false"]') + " != null")
+  const choose = async (id: string) => {
+    await press(ui, lab + ' [data-command="' + id + '"]')
+    await ready()
   }
   const results = []
   for (const [width, height] of [
@@ -6866,8 +6865,7 @@ async function checkPorts(ui: UI, chrome: Chrome) {
       // Enter from a separate document so repeat hash visits also exercise initial scrolling.
       await chrome.navigate("/docs")
       await chrome.navigate(path + "#beat-1")
-      await ready(lab)
-      await ready(probe)
+      await ready()
       await ui.evaluate("document.fonts.ready.then(()=>true)")
       await ui.soon(async () => {
         const top = (await ui.rect(lab)).top
@@ -6879,11 +6877,17 @@ async function checkPorts(ui: UI, chrome: Chrome) {
       for (const selector of ["#handlers", "#when-to-use-a-port", ".ms-pagination"])
         assert.equal((await ui.rect(selector)).right, (await ui.rect(lab)).right)
       assert.equal(await ui.evaluate(all("article figure") + ".filter(el=>el.checkVisibility()).length"), 3)
-      if (width === 390)
+      assert.equal(await checkCodeWidth(ui, "article .ms-code-scroll"), 3)
+      if (width === 390) {
         assert.equal(
-          (await ui.rect(".pt-layers button")).width,
-          (await ui.rect(".pt-layers button:last-child")).width,
+          await ui.evaluate(all("article .ms-code-scroll") + ".every(el=>el.scrollWidth>el.clientWidth)"),
+          true,
         )
+        assert.equal(
+          (await ui.rect(".pt-switch button")).top,
+          (await ui.rect(".pt-switch button:last-child")).top,
+        )
+      }
       const audits: ReturnType<typeof measure>[] = []
       async function capture(state: string, panel?: string) {
         await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
@@ -6892,11 +6896,11 @@ async function checkPorts(ui: UI, chrome: Chrome) {
         assert.deepEqual(
           await ui.evaluate(
             all("article *") +
-              '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
+              '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.matches(".ms-code-scroll") && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
           ),
           [],
         )
-        audits.push(await activeAudit(ui, panel ?? "article"))
+        audits.push(await activeAudit(ui, panel ?? "article", panel !== "#handlers"))
         const region = panel && (await ui.rect(panel))
         const y = region ? Math.floor(region.top) - 12 : 0
         const extent = region
@@ -6925,59 +6929,43 @@ async function checkPorts(ui: UI, chrome: Chrome) {
           )
       }
       await capture("page")
+      await capture("bindings", "#handlers")
       if (theme === "forced") {
         if (width === 1440) audits.push(await activeAudit(ui, ".ms-lesson-sidebar"))
         audits.push(await activeAudit(ui, ".ms-pagination"))
         await capture("pagination", ".ms-pagination")
       }
-      assert.equal(await read(ui, probe + " .pt-example h4"), "Compile-time (TypeScript)")
-      assert.equal(await read(ui, probe + " .pt-runtime h4 span"), "Live")
-      assert.equal(await read(ui, probe + " .pt-runtime dl > div:last-child dt"), "Runtime violation")
       const actions = () =>
         ui.evaluate(all(lab + " .pt-orders button:enabled") + ".map(el=>el.textContent)")
       pair(await receipts(), "order-101")
       assert.deepEqual(await stats(), ["1", "order-101", "None"])
       assert.deepEqual(await actions(), ["Interrupt order-101", "Start order-102"])
       await capture("default", lab)
-      await choose(lab, "order-102")
+      await choose("order-102")
       const both = await receipts()
       pair(both.slice(4), "order-102")
       assert.deepEqual(await stats(), ["2", "order-101, order-102", "None"])
       await capture("scoped", lab)
       assert.deepEqual(await actions(), ["Interrupt order-101", "Interrupt order-102"])
-      await choose(lab, "order-101")
+      await choose("order-101")
       assert.deepEqual(await stats(), ["2", "order-102", "Closed order-101"])
       assert.deepEqual(await receipts(), both)
       assert.deepEqual(await actions(), ["Restart order-101", "Interrupt order-102"])
       await capture("interrupt", lab)
-      await choose(lab, "order-101")
+      await choose("order-101")
       pair((await receipts()).slice(8), "order-101.2")
       assert.deepEqual(await stats(), ["3", "order-102, order-101.2", "Closed order-101"])
-      await choose(lab, "order-102")
+      await choose("order-102")
       assert.deepEqual(await actions(), ["Interrupt order-101.2", "Restart order-102"])
-      await choose(lab, "Sandbox")
+      await choose("Sandbox")
       assert.deepEqual(await receipts(), [])
-      await choose(lab, "order-101")
+      await choose("order-101")
       pair(await receipts(), "sandbox")
       assert.deepEqual(await stats(), ["Static (shared record)", "None", "None"])
       await capture("sandbox", lab)
-      await choose(lab, "Per-Instance")
+      await choose("Per-Instance")
       assert.deepEqual(await receipts(), [])
-      for (const [key, tag, detail, code] of [
-        ["direct", "DuplicatePortBinding", "authorize", "TS2345"],
-        ["missing", "PortBindingRequired", "Gateway", "TS2379"],
-        ["reserved", "ReservedPortMember", "of", "TS2345"],
-        ["audit", "PortRequiresEveryHandler", "Gateway", "TS2345"],
-      ] as const) {
-        await choose(probe, key)
-        const values = await ui.evaluate(all(probe + " dd") + ".map(el=>el.textContent)")
-        assert.equal(values.length, 4)
-        assert.equal(values[3], tag + " (" + detail + ")")
-        assert(values[1].startsWith(code))
-        if (key === "missing") assert(values[1].includes('Port.Service<"Gateway">'))
-        await capture("probe-" + key, probe)
-      }
-      await choose(lab, "reset")
+      await choose("reset")
       assert.deepEqual(await stats(), ["1", "order-101", "None"])
       pair(await receipts(), "order-101")
       assert.deepEqual(chrome.exceptions, [])
