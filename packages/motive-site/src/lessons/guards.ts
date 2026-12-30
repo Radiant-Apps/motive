@@ -1,102 +1,454 @@
-import { Simulator, type StateRef, type Statechart } from "@radiantops/motive"
-import { Effect, Option, Result, Schema } from "effect"
-import { defineLesson } from "./authoring.js"
-import * as open from "./charts/keypad01.js"
-import * as inline from "./charts/keypad02.js"
-import * as named from "./charts/keypad03.js"
-import { action, evidence, experiment, observed, readout } from "./runtime.js"
+import { fallbackLab, proofLab } from "../demos/guards/Labs.js"
+import type { DocBlock } from "../contracts.js"
+import { KeypadChart as unguarded } from "./charts/keypad01.js"
+import { KeypadChart as inline } from "./charts/keypad02.js"
+import { KeypadChart as named } from "./charts/keypad03.js"
+import { defineLesson, excerpt, type PublishedLesson } from "./authoring.js"
 import { sources } from "./sources/guards.js"
 
-const presets = ["0000", "1234"].map((id) => action(id, `EnterCode("${id}")`, "preset"))
-
-function keypad(
-  model: {
-    readonly KeypadChart: Statechart.AnyStatechart
-    readonly EnterCode: typeof open.EnterCode
-    readonly Unlocked: StateRef
-  },
-  source: string,
-  ...focus: string[]
-) {
-  const chart = model.KeypadChart
-  const createRuntime = experiment(
-    () => Effect.runSync(Simulator.make(chart)),
-    (run) => {
-      const event = run.trace.at(-1)?.event
-      const unlocked = run.snapshot.at(model.Unlocked)
-      return evidence(run, presets, [
-        readout("snapshot.at(Unlocked)", unlocked._tag, Option.isSome(unlocked) ? "ok" : "neutral"),
-        readout("Last code", Schema.is(model.EnterCode)(event) ? event.code : "None"),
-        ...(chart === named.KeypadChart
-          ? [readout("Keypad.accessCode", Option.getOrThrow(run.snapshot.at(named.Keypad)).accessCode)]
-          : []),
-      ])
-    },
-    (run, code) => Result.getOrThrow(run.send(model.EnterCode.make({ code }))),
-  )
-  return { chart, source, focus, createRuntime, presets }
+function code(filename: string, code: string): Extract<DocBlock, { _tag: "Code" }> {
+  return { _tag: "Code", filename, language: "ts", code }
 }
 
-export const guards = defineLesson({
+const full = sources.doorAccess
+function rulesExcerpt(from: string, until: string): DocBlock {
+  return { _tag: "Code", language: "ts", code: excerpt(full, from, until).replace(/^    /gmu, "") }
+}
+
+const dualCode = code("dual-custody.ts", sources.dualCustody)
+const predicates = excerpt(full, "const matchesOverridePin", "const supervisorOverride")
+const overrideCode = code(
+  "override.ts",
+  `import { Guard, Query, State, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const EnterPin = Schema.TaggedStruct("EnterPin", { pin: Schema.String, clearance: Schema.Int })
+
+${predicates}
+class DoorAccess extends State.Compound<DoorAccess>()("DoorAccess", { overridePin: Schema.String }) {
+  static states = States.make(() => [Operational, Lockout])
+}
+class Operational extends State.Compound<Operational>()("Operational") {
+  static states = States.make(() => [Locked, Unlocked])
+}
+class Locked extends State.Atomic<Locked>()("Locked") {}
+class Unlocked extends State.Atomic<Unlocked>()("Unlocked") {}
+class Lockout extends State.Atomic<Lockout>()("Lockout") {}
+
+export const supervisorOverride = Guard.and(matchesOverridePin, hasClearance(4))`,
+)
+const andCode = code(
+  "active-badge.ts",
+  `import { Guard, Query, State } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const AuditSession = Schema.TaggedStruct("AuditSession", { badgeId: Schema.String })
+
+${excerpt(full, "export const matchesActiveBadge", "const buildAuditRecord")}
+class Unlocked extends State.Atomic<Unlocked>()("Unlocked", { badgeId: Schema.String }) {}
+
+export const activeBadgeMatches = Guard.and(Guard.active(Unlocked), matchesActiveBadge)
+
+// In Operational.rules, .when(reversed) fails with
+// StrictReadMustBeProvablyActive<"Unlocked", "guard">
+// const reversed = Guard.and(matchesActiveBadge, Guard.active(Unlocked))`,
+)
+const orCode = code(
+  "operational.ts",
+  `import { Guard, State, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+${excerpt(full, "export class Operational", "  static rules")}
+}
+class Locked extends State.Atomic<Locked>()("Locked") {}
+class Unlocked extends State.Atomic<Unlocked>()("Unlocked") {}
+
+export const isOperational = Guard.or(Guard.active(Unlocked), Guard.active(Locked))`,
+)
+
+const { lesson } = defineLesson({
   id: "events-and-transitions/guards",
   title: "Guards",
-  examplePrefix: "keypad",
-  deck: "Schema validation checks an event’s shape; guards decide whether a transition is allowed right now.",
-  summary: "Send the same wrong code to three keypads to separate schema decoding from transition guards.",
-  keywords: ["guard", "Keypad", "EnterCode", "permission", "Refused", "predicate"],
-  symbols: ["Query.event", "Query.gen", ".when", "Rules.of", "Schema.TaggedStruct"],
-  diagnostics: ["StrictReadMustBeProvablyActive"],
-  beats: [
-    {
-      ...keypad(open, sources.keypad01, "code: Schema.String", "on(EnterCode"),
-      title: "An unguarded rule accepts any string",
-      body: "The schema checks only that `code` is a string, and the rule has no `.when(...)` check. Send `0000` and see that the door still unlocks.",
-    },
-    {
-      ...keypad(inline, sources.keypad02, ".when("),
-      guardLabels: { "Locked#0": 'event.code === "1234"' },
-      title: "Add an inline guard",
-      body: 'Add `.when` to require `event.code === "1234"`. When the guard returns false and no other rule matches, the chart refuses the event.',
-    },
-    {
-      ...keypad(named, sources.keypad03, "Query.event(EnterCode)", "yield* Keypad", ".when(codeMatches)"),
-      guardLabels: { "Locked#0": "codeMatches" },
-      title: "Compare against state data in a named query",
-      body: "Move the check into a named `Query.gen`. Because `Locked` sits inside `Keypad`, the guard can read both `Keypad.accessCode` and the incoming `EnterCode` payload.",
-      note: "Reset before trying a new pair of codes. Never store real credentials in durable state; this inline code is only for the example.",
-    },
+  pageLayout: "reference",
+  examplePrefix: "guards",
+  deck: "Event schemas check an event's shape. Guards decide whether a rule can fire right now.",
+  summary:
+    "Trace a declined guard through sibling and ancestor rules, and see which strict reads each structural guard proves.",
+  keywords: ["guard", "predicate", "fallback", "short-circuit", "DoorAccess", "proof", "Refused"],
+  symbols: [
+    ".when",
+    "Guard.active",
+    "Guard.inactive",
+    "Guard.done",
+    "Guard.not",
+    "Guard.and",
+    "Guard.or",
+    "Query.gen",
+    "Query.fn",
+    "Query.event",
+    "Rules.of",
+  ],
+  diagnostics: [
+    "StrictReadMustBeProvablyActive",
+    "GuardMayAppearOnce",
+    "GuardMustReturnBoolean",
+    "GuardNeedsTwoClauses",
+    "GuardMustBelongToChart",
+    "ReferenceMustBelongToChart",
+    "UseActiveOrInactive",
+    "StateCannotComplete",
+    "ActiveGuardIsVacuous",
+    "InactiveGuardIsImpossible",
+    "StructuralGuardRequired",
+    "UpdateTargetMustBeActive",
+  ],
+  beats: [],
+  exercises: [],
+  opening: [
+    "A missing `pin` or a non-integer `clearance` makes an `EnterPin` event malformed. Once the event decodes, each rule can use `.when(...)` to decide whether to handle it.",
+    "The examples below use a door access controller (`DoorAccess`). Its `Operational` state has two children, `Locked` and `Unlocked`. Three wrong PINs while locked send the door into `Lockout`, a sibling of `Operational`.",
   ],
   proseSections: [
     {
       id: "when-a-guard-fails",
-      heading: "How fallback rules work when a guard fails",
+      heading: "Evaluation order, fallbacks, and Refused",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "If one guard returns false, Motive checks later rules on the same state and then walks up to ancestor states. An event is refused only when no rule anywhere in the active hierarchy is enabled.",
+          id: "beat-1",
+          text: "A guard that returns `false` does not stop dispatch. Motive starts at each active leaf in document order and tries matching rules in written order until one passes. If all three rules on `Locked` decline, its parent `Operational` gets a turn.",
+        },
+        rulesExcerpt(
+          "    on(EnterPin, Unlocked, sessionData).when(matchesStandardAccess)",
+          "    on(CheckLock)",
+        ),
+        {
+          _tag: "Paragraph",
+          text: "Try `9911` with clearance 4. The override PIN matches neither the standard PIN nor the wrong-PIN checks. All three guards decline, and `Operational` unlocks the door with `.when(supervisorOverride)`.",
+        },
+        fallbackLab,
+        { ...code("door-access.ts", full), foldLabel: "Full DoorAccess chart" },
+        {
+          _tag: "Paragraph",
+          text: "If no rule in the active hierarchy is enabled, the send returns `Refused`. No actions run, nothing commits, and the snapshot sequence (`seq`) stays unchanged.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Notice the rule-ordering consequence on `Locked`: `tripsLockout` must come before `recordsFailedAttempt`. Because `recordsFailedAttempt` only checks that the PIN is wrong, putting it first would shadow the lockout rule forever.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Each edge accepts at most one `.when(...)`. After you call `.when(...)`, TypeScript removes `.when` from the returned builder type, and the runtime rejects a second guard with `GuardMayAppearOnce`. To require multiple conditions on one edge, combine them inside one predicate or query, or compose structural checks with `Guard.and(...)`.",
+        },
+        {
+          _tag: "Callout",
+          tone: "note",
+          title: "Guarded edges vs. `match`",
+          text: "Separate `on(Event, Target).when(...)` rules are for cases where declining to an ancestor or returning `Refused` is the intended behavior. If one state owns the event and must handle every case totally (for instance, required completion channels like `Activity.Error`, `Timer.Done`, or `State.done`), use `on(Event, ({ match }) => ...)` instead. Guarded `.when(...)` edges alone never satisfy required channel coverage, even if you write `.when(() => true)`.",
+        },
+      ],
+    },
+    {
+      id: "inline-predicates-and-queries",
+      heading: "Inline predicates, Query guards, and purity",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          id: "beat-2",
+          text: "Use an **inline callback** when the check needs only the source state, the event, or step metadata.",
+        },
+        {
+          _tag: "Paragraph",
+          id: "beat-3",
+          text: "Use **Query.gen** to name a check that reads the event and a provably active state, such as the door that owns the override PIN.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Use **Query.fn** to give a check a parameter, then pass the resulting query to `.when(hasClearance(4))`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          code: `on(EnterPin).when(({ event }) => event.clearance >= 4)
+${predicates}`,
+        },
+        overrideCode,
+        {
+          _tag: "Paragraph",
+          text: "Guards must be synchronous and pure. Motive evaluates guards inside the in-memory decision fold before committing anything. A guard cannot suspend on an `Effect` or wait for I/O, and if a guard mutates external state, declining the transition (or rolling back a later failure in the same macrostep) will not undo that side effect. Put I/O, clock checks, and credential verification in an Activity or behind a Resource.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "TypeScript checks that every predicate or query passed to `.when(...)` returns `boolean` (failing with `ExactConstructorInputRequired` if it returns anything else). If untyped code or a cast returns a non-boolean at runtime, the kernel fails with `GuardMustReturnBoolean`. Both `GuardMustReturnBoolean` and any thrown exception inside a guard abort the step before commit and surface as a `StepDefect` on the engine (or `Result.fail` with the violation / `SimulatorDefect` in `Simulator`), leaving the previous snapshot intact.",
+        },
+        {
+          _tag: "Callout",
+          tone: "warning",
+          title: "Keep real credentials out of durable state",
+          text: "This example stores `expectedPin` and `overridePin` on `DoorAccess` so you can try both PINs in the simulator. In production, never store raw secrets, passwords, or PINs in durable state snapshots. Verify credentials in an Activity or behind a Resource boundary, and keep only non-sensitive policy metadata or verification outcomes in state.",
         },
       ],
     },
     {
       id: "put-the-guard-first",
-      heading: "Put the guard before the actions it protects",
+      heading: "Put .when(...) before the actions it protects",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "A guard such as `.when(Guard.active(Assigned))` lets the actions after it read `Assigned`. The compiler checks a rule from left to right, so write `.when(...)` first. An action placed before it fails with `StrictReadMustBeProvablyActive`.",
+          text: "TypeScript checks a rule chain from left to right. Whatever a structural guard proves active becomes available only to actions chained *after* `.when(...)`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Suppose `Operational` handles an `AuditSession` command and wants to emit `SessionAudited` with the current holder's `badgeId` and `clearance` from `Unlocked`. From `Operational`, `Unlocked` is only one of two possible children (`Locked` might be active instead), so a strict `yield* Unlocked` in `buildAuditRecord` requires proof.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Put `.when(...)` first, and the proof flows straight into `.emit(...)`:",
+        },
+        rulesExcerpt("    on(AuditSession)", "  ])"),
+        {
+          _tag: "Paragraph",
+          text: 'The diagnostic `"rule, before any later .when"` describes how TypeScript checks the chain from left to right. At `.emit(...)`, a later `.when(...)` cannot supply the missing proof. The same applies to `.raise(...)`, `.send(...)`, `.restart(...)`, `.cancel(...)`, and `.acknowledge(...)`. At runtime, Motive separates guards from actions and evaluates guards to select the winning rules before running any actions in that microstep.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Two practical details catch engineers off guard the first time they rely on guard proofs:",
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "Target entry producers on `on(Event, Target, producer)`:",
+              detail:
+                "TypeScript checks the third argument (`producer`) *before* `.when(...)` is chained on the returned arm, so `.when(Guard.active(Unlocked))` does not extend the proof inside that positional producer. When a target producer needs a guard proof, write the rule with [match](/docs/events-and-transitions/match), where the guard comes before `then`: `on(Event, ({ match }) => match.when(Guard.active(Unlocked), (then) => then(Target, producer)).orElse(...))`, or move the rule onto `Unlocked` itself.",
+            },
+            {
+              lead: "`.update(S, ...)` is not unlocked by `Guard.active(S)`:",
+              detail:
+                "Guard proofs authorize strict *reads*, not mutating a possibly-inactive descendant. Calling `.update(Unlocked, ...)` from `Operational` still fails with `UpdateTargetMustBeActive` (at both compile time and assembly). Put the `.update(...)` on `Unlocked`, or update a guaranteed ancestor that stays active across the transition.",
+            },
+          ],
+          ordered: false,
+        },
+      ],
+    },
+    {
+      id: "structural-guards-and-proofs",
+      heading: "Structural guards and activation proofs",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "Motive ships six structural guard combinators in `Guard`. Unlike opaque boolean callbacks, TypeScript understands what these combinators prove about the active state tree and propagates those proofs across clauses and actions. At runtime, they evaluate directly against the step's active configuration and short-circuit left to right.",
+        },
+        {
+          _tag: "Subheading",
+          text: "Guard.and: left-to-right proofs and short-circuiting",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`Guard.and(a, b, ...)` requires at least two clauses (`GuardNeedsTwoClauses` otherwise) and evaluates them left to right. Each clause receives the union of the source state's proof plus every proof established by earlier clauses in the `Guard.and`.",
+        },
+        andCode,
+        {
+          _tag: "Paragraph",
+          text: "Operand order matters both at compile time and at runtime. In `activeBadgeMatches`, if `Unlocked` is inactive, `Guard.active(Unlocked)` returns `false` and `Guard.and` short-circuits immediately so `matchesActiveBadge` never runs. In `reversed`, TypeScript rejects `matchesActiveBadge` at clause 1 when you pass the group to `.when(...)` because nothing has proved `Unlocked` active yet.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Remember that `Guard.and`, `Guard.or`, and `Guard.not` accept structural guards and `Query` predicates (`Query.gen` or a called `Query.fn`), not bare inline callbacks.",
+        },
+        {
+          _tag: "Subheading",
+          text: "Guard.or: only shared proofs survive",
+        },
+        {
+          _tag: "Paragraph",
+          text: "`Guard.or(a, b, ...)` also requires at least two clauses (`GuardNeedsTwoClauses`) and short-circuits on the first `true` clause. Because any branch could be the one that succeeded, `Guard.or` exports only the proofs common to *every* branch, and earlier branches never feed proofs to later branches.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "In `DoorAccess`, suppose a rule sits on the root `DoorAccess` (where `Operational` is not guaranteed active because `Lockout` might be active instead):",
+        },
+        orCode,
+        {
+          _tag: "List",
+          items: [
+            {
+              detail: "Branch 1 proves `{ DoorAccess, Operational, Unlocked }`.",
+            },
+            {
+              detail: "Branch 2 proves `{ DoorAccess, Operational, Locked }`.",
+            },
+            {
+              detail: "The intersection exported by `isOperational` is `{ DoorAccess, Operational }`.",
+            },
+          ],
+          ordered: false,
+        },
+        {
+          _tag: "Paragraph",
+          text: 'After `.when(isOperational)`, a strict `yield* Operational` compiles cleanly (reading `(yield* Operational).shift`), while a strict `yield* Unlocked` fails with `StrictReadMustBeProvablyActive<"Unlocked", ...>`. If instead you wrote `Guard.or(Guard.active(Unlocked), Guard.active(Lockout))`, their only common state is `DoorAccess`, so neither `Operational` nor `Unlocked` is proved.',
+        },
+        {
+          _tag: "Subheading",
+          text: "`Guard.inactive(S)` vs. `Guard.not(...)`",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Use `Guard.inactive(Lockout)` to require that a state is not currently active. It returns `true` when `Lockout` is absent and proves no state active.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Do not negate `Guard.active` or `Guard.inactive` with `Guard.not(...)`. Both `Guard.not(Guard.active(Lockout))` and `Guard.not(Guard.inactive(Lockout))` fail at compile time and at runtime with `UseActiveOrInactive`. Spell presence directly with `Guard.active(S)` and absence directly with `Guard.inactive(S)`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Use `Guard.not(...)` for everything else: negating a boolean `Query`, negating `Guard.done(S)`, or negating a `Guard.and` / `Guard.or` group. Like `Guard.inactive`, `Guard.not(...)` grants no activation proof.",
+        },
+        { _tag: "Subheading", id: "guard-proof-inspector", text: proofLab.title },
+        proofLab,
+        {
+          _tag: "Subheading",
+          text: "Guard.done(S): completion plus presence",
+        },
+        {
+          _tag: "Paragraph",
+          text: "A successful `Guard.done(S)` proves that `S` and its ancestors are active. What counts as done depends on the kind of state.",
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              detail:
+                "For a `Compound` state, `Guard.done(S)` is `true` only when an immediate `State.Done` child of `S` is active. A direct `State.Error` child settles the compound but leaves the guard `false`.",
+            },
+            {
+              detail:
+                "For a `Parallel` state, `Guard.done(S)` is `true` once every region has settled (including regions that settled into a modeled `State.Error`, because a `Parallel` completes as `Done` with per-region `Exit` values).",
+            },
+          ],
+          ordered: false,
+        },
+        {
+          _tag: "Paragraph",
+          text: "In a dual-custody extension of `DoorAccess`, say a `DualCustody` parallel state owns two regions, `PrimaryCheck` (`AwaitingPrimary` → `PrimaryApproved` as `State.Done`) and `EscortCheck` (`AwaitingEscort` → `EscortApproved` as `State.Done`). Inside `DualCustody`, `Guard.done(PrimaryCheck)` checks that the primary badge cleared and proves `PrimaryCheck` active, and `Guard.not(Guard.done(PrimaryCheck))` is legal for gating actions that only apply while primary approval is still pending.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Passing a state that cannot complete (an `Atomic` state like `Locked`, or a `Compound` with no `State.Done` child like `Operational`) fails with `StateCannotComplete`.",
+        },
+        dualCode,
+        {
+          _tag: "Subheading",
+          text: "Vacuous and impossible checks",
+        },
+        {
+          _tag: "Paragraph",
+          text: "At `.when(...)`, TypeScript checks what the source state guarantees and what earlier clauses in `Guard.and` have already proved.",
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "`ActiveGuardIsVacuous`:",
+              detail:
+                "testing `Guard.active(S)` when `S` is already guaranteed active. For example, checking `Guard.active(Locked)` or `Guard.active(Operational)` on a rule inside `Locked`, or repeating `Guard.and(Guard.active(Unlocked), Guard.active(Unlocked))`.",
+            },
+            {
+              lead: "`InactiveGuardIsImpossible`:",
+              detail:
+                "testing `Guard.inactive(S)` when `S` is already guaranteed active. For example, checking `Guard.inactive(Operational)` from `Locked`, or writing `Guard.and(Guard.active(Unlocked), Guard.inactive(Unlocked))`.",
+            },
+          ],
+          ordered: false,
+        },
+        {
+          _tag: "Paragraph",
+          text: "`Statechart.make` checks for both diagnostics throughout the guard tree using only the source state's topology. From `Locked`, the parent `Operational` is always active. From `Operational`, the child `Unlocked` is optional, so only TypeScript catches the repeated or contradictory clauses above.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'For a state outside the chart, TypeScript reports `GuardMustBelongToChart` and assembly reports `ReferenceMustBelongToChart`. Passing a plain `{ operator: "present", ... }` object in place of a structural guard fails assembly with `StructuralGuardRequired`.',
+        },
+        {
+          _tag: "Subheading",
+          text: "Structural guard reference",
+        },
+        {
+          _tag: "Table",
+          headers: ["Combinator", "Runtime check", "Proof exported", "Key diagnostics"],
+          rows: [
+            [
+              "`Guard.active(S)`",
+              "`S` is currently active",
+              "`S`, ancestors, mandatory descendants",
+              "`ActiveGuardIsVacuous`, `GuardMustBelongToChart`",
+            ],
+            [
+              "`Guard.inactive(S)`",
+              "`S` is not active",
+              "None",
+              "`InactiveGuardIsImpossible`, `GuardMustBelongToChart`",
+            ],
+            [
+              "`Guard.done(S)`",
+              "`Compound` has an active direct `State.Done` child, or every `Parallel` region has settled, including modeled errors",
+              "`S`, ancestors, mandatory descendants",
+              "`StateCannotComplete`, `GuardMustBelongToChart`",
+            ],
+            [
+              "`Guard.not(clause)`",
+              "Boolean negation of `clause`",
+              "None",
+              "`UseActiveOrInactive` (on `active`/`inactive`)",
+            ],
+            [
+              "`Guard.and(a, b, ...)`",
+              "Short-circuiting all-true, left to right",
+              "Union of all operand proofs (fed left to right)",
+              "`GuardNeedsTwoClauses`, `StrictReadMustBeProvablyActive`",
+            ],
+            [
+              "`Guard.or(a, b, ...)`",
+              "Short-circuiting any-true, left to right",
+              "Intersection of proofs common to every branch",
+              "`GuardNeedsTwoClauses`, `StrictReadMustBeProvablyActive`",
+            ],
+          ],
         },
       ],
     },
   ],
-  exercises: [
+})
+
+// Keep the three published Keypad programs runnable independently of the reference page.
+const keypad = { lessonId: lesson.id, filename: "keypad.ts", mode: "browser" } as const
+export const guards: PublishedLesson = {
+  lesson,
+  examples: [
     {
-      beatId: "beat-3",
-      prompt: "Try a wrong code before the correct one.",
-      expected: "One refusal leaves the sequence untouched, then a handled attempt unlocks the door.",
-      check: (s) =>
-        observed(s, "EnterCode", "Refused") &&
-        s.trace.at(-1)?.outcome === "Handled" &&
-        s.activePaths.includes("Unlocked"),
+      ...keypad,
+      id: "keypad-01",
+      title: "Guards · An unguarded rule accepts any string",
+      summary: "Send EnterCode with any string and watch the door unlock.",
+      chart: unguarded,
+      sourceCode: sources.keypad01,
+    },
+    {
+      ...keypad,
+      id: "keypad-02",
+      title: "Guards · Add an inline guard",
+      summary: "Try a wrong code, then send 1234 to pass the inline guard.",
+      chart: inline,
+      sourceCode: sources.keypad02,
+    },
+    {
+      ...keypad,
+      id: "keypad-03",
+      title: "Guards · Compare against state data in a named query",
+      summary: "Send EnterCode with 1234 and follow the query that reads Keypad.accessCode.",
+      chart: named,
+      sourceCode: sources.keypad03,
     },
   ],
-})
+}

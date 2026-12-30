@@ -209,6 +209,83 @@ function expectFailure(diagnostics: string, file: string, line: number, pattern:
 }
 
 describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s", (compiler) => {
+  it("compiles standalone Guards programs and checks the rejected rules in their source states", () => {
+    const dir = mkdtempSync(join(import.meta.dirname, "../.guards-"))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    const blocks = catalog
+      .getLesson("events-and-transitions/guards")!
+      .proseSections.flatMap((s) => s.blocks)
+    const listings = blocks.filter((b) => b._tag === "Code")
+    const programs = listings.filter((b) => b.filename)
+    const excerpts = listings.filter((b) => !b.filename)
+    const chart = programs.find((b) => b.filename === "door-access.ts")!
+    expect(programs).toHaveLength(5)
+    expect(excerpts).toHaveLength(3)
+    const [rules, predicates, audit] = excerpts
+    for (const { code } of [rules!, audit!]) expect(chart.code).toContain(code.replace(/^/gmu, "    "))
+    const [callback, ...queries] = predicates!.code.split("\n")
+    expect(queries).toHaveLength(7)
+    expect(chart.code).toContain(queries.join("\n"))
+    // Give the inline example its real Rules.of context for contextual typing.
+    const rule = "on(EnterPin, Unlocked, sessionData).when(supervisorOverride)"
+    expect(chart.code).toContain(rule)
+    writeFileSync(join(dir, "inline.ts"), chart.code.replace(rule, callback!))
+    expect(programs.find((b) => b.filename === "operational.ts")!.code).toContain("shift: Schema.String")
+    for (const { filename, code } of programs) {
+      expect(analyzeChartStyleSource(filename!, code)).toEqual([])
+      expect(code).not.toMatch(/from ["']\.|@ts-|\bdeclare\b/u)
+      writeFileSync(join(dir, filename!), code)
+    }
+    const compile = () =>
+      spawnSync(
+        process.execPath,
+        [
+          join(workspace, "node_modules", compiler, "bin/tsc"),
+          "-p",
+          ".",
+          "--pretty",
+          "false",
+          "--noErrorTruncation",
+        ],
+        { cwd: dir, encoding: "utf8", timeout: 90_000 },
+      )
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+          types: [],
+          target: "ES2023",
+          module: "NodeNext",
+          moduleDetection: "force",
+        },
+        include: ["*.ts"],
+      }),
+    )
+    const valid = compile()
+    expect([valid.status, valid.stdout, valid.stderr]).toEqual([0, "", ""])
+    const file = "door-access.ts"
+    const source = readFileSync(join(dir, file), "utf8")
+    const rows = source.split("\n").flatMap((line, i) => (line.includes("// on(") ? [i + 1] : []))
+    const expected = [
+      /StrictReadMustBeProvablyActive<"Unlocked", "rule, before any later .when">/u,
+      /StrictReadMustBeProvablyActive<"Unlocked", "guard">/u,
+      /StrictReadMustBeProvablyActive<"Unlocked", "rule, before any later .when">/u,
+      /ActiveGuardIsVacuous.*"Operational"/u,
+      /InactiveGuardIsImpossible.*"Operational"/u,
+      /UseActiveOrInactive/u,
+      /StateCannotComplete/u,
+    ]
+    expect(rows).toHaveLength(expected.length)
+    writeFileSync(join(dir, file), source.replaceAll("// on(", "on("))
+    const invalid = compile()
+    expect([1, 2]).toContain(invalid.status)
+    expect(invalid.stdout.match(/error TS\d+:/gu)).toHaveLength(expected.length)
+    rows.forEach((row, i) => expectFailure(invalid.stdout, file, row, expected[i]!))
+  }, 120_000)
+
   function consumer() {
     // Compile as an ESM consumer of the built packages, including server-only
     // dependencies that the browser package deliberately does not import.
@@ -301,6 +378,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { filename, code } = block
+          // The Guards excerpts are checked in their enclosing module above.
+          if (!filename && lesson.id === "events-and-transitions/guards") continue
           if (filename === "packing-queries.ts" && lesson.id === "data-and-queries/queries") {
             // Preserve the reading order of the four excerpts from the query module.
             files.set(filename, [files.get(filename), code].filter(Boolean).join("\n\n"))
