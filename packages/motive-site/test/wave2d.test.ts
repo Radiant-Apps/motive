@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { execFileSync, spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -5,12 +6,13 @@ import { issues, Migration, Selection, Statechart, StatechartEngine, type Frame 
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Deferred, Effect, Layer, Option, Schema, Stream } from "effect"
 import ts from "typescript-ts6"
-import { expect, expectTypeOf, it, onTestFinished } from "vitest"
+import { expect, expectTypeOf, it, onTestFinished, vi } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { resourceOverview } from "../src/lessons/wave2d/resourceOverview.js"
 import { recursiveOverview } from "../src/lessons/wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
+import { parameterizedComponentFactories } from "../src/lessons/wave2d/parameterizedComponentFactories.js"
 import { recursiveResourcePropagation } from "../src/lessons/wave2d/recursiveResourcePropagation.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
@@ -25,7 +27,6 @@ import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
 import * as fast from "../src/lessons/wave2d/charts/capacity03.js"
 import * as redeem from "../src/lessons/wave2d/charts/voucher02.js"
 import { serialize } from "../src/lessons/wave2d/inputs.js"
-import { destinationOf } from "../src/lessons/runtime.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
 import { compile, Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
@@ -34,8 +35,9 @@ import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
 import * as player from "../src/lessons/wave2d/charts/playback02.js"
 import * as dashboard from "../src/lessons/wave2d/charts/indicator03.js"
-import * as factory from "../src/lessons/wave2d/charts/factory02.js"
-import * as reviewers from "../src/lessons/wave2d/charts/factory03.js"
+import { Comparison, OrderRun, escalatedOrder, manifestDigest } from "../src/demos/approval/orders.js"
+import * as factory from "../src/demos/approval/approval-factory.js"
+import * as reviewers from "../src/demos/approval/approval-runtime-data.js"
 import * as versions from "../src/lessons/wave2d/charts/identity03.js"
 import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
@@ -107,6 +109,30 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     expect(beat.sourceCode).toBe(example.sourceCode)
   }
 })
+it("displays both live approval modules verbatim, expanded and free of chart-style violations", async () => {
+  const { lesson } = parameterizedComponentFactories
+  expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const blocks = lesson.proseSections.flatMap((section) => section.blocks)
+  expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
+  const snippets = blocks.filter((b) => b._tag === "Code")
+  const examples = [
+    ["factorySource", "approval-factory.ts"],
+    ["runtimeSource", "approval-runtime-data.ts"],
+  ] as const
+  expect(snippets.map((b) => b.filename)).toEqual(examples.map(([, file]) => file))
+  let generated = "// Generated from demos/approval by wave2d.test.ts --update.\n"
+  for (const [variable, filename] of examples) {
+    const code = readFileSync(join(root, "../../demos/approval", filename), "utf8")
+    generated += "export const " + variable + " = " + literal(code) + "\n"
+    expect(analyzeChartStyleSource(filename, code)).toEqual([])
+  }
+  await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/approvalSources.ts")
+  for (const snippet of snippets) {
+    expect(snippet.expand).toBe(true)
+    expect(snippet.code).toBe(readFileSync(join(root, "../../demos/approval", snippet.filename!), "utf8"))
+  }
+})
+
 it("keeps every browser file and every copied program within the current authoring rules", () => {
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((f) => f.isFile())
@@ -160,9 +186,6 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "repeated-placements-and-occurrence-identity-01",
     "repeated-placements-and-occurrence-identity-02",
     "repeated-placements-and-occurrence-identity-03",
-    "parameterized-component-factories-01",
-    "parameterized-component-factories-02",
-    "parameterized-component-factories-03",
     "parameterization-safety-and-identity-01",
     "parameterization-safety-and-identity-02",
     "parameterization-safety-and-identity-03",
@@ -250,6 +273,7 @@ it.each(["typescript-ts6", "typescript"])(
       recursiveOverview,
       mutuallyRecursiveGroups,
       recursiveResourcePropagation,
+      parameterizedComponentFactories,
     ])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
@@ -259,7 +283,7 @@ it.each(["typescript-ts6", "typescript"])(
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
-    expect(files.size).toBeGreaterThanOrEqual(56)
+    expect(files.size).toBeGreaterThanOrEqual(55)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     // Execute the same files once to catch ordering errors that types cannot detect.
     if (compiler === "typescript") {
@@ -930,9 +954,6 @@ it("routes local and shared pings with two distinct live Pulse occurrences", asy
   )
 })
 it("decodes modes before assembly, preserving only the escalated variant’s extra state", () => {
-  const switched = start("factory02").dispatch("escalated")
-  const variant = destinationOf(switched.trace.at(-1))!
-  expect([...variant.paths.values()]).toContain("OrderApproval.Escalated")
   const Standard = factory.approval("standard")
   const Escalated = factory.approval("escalated")
   class First extends Standard.as<First>()("First") {}
@@ -941,25 +962,111 @@ it("decodes modes before assembly, preserving only the escalated variant’s ext
   expectTypeOf<"Escalated" extends keyof typeof Second ? true : false>().toEqualTypeOf<true>()
   expect("Escalated" in First).toBe(false)
   expect(Second.Escalated).toBeDefined()
-  expect(() => factory.assemble("urgent")).toThrow(Schema.SchemaError)
-  expect(inspect("factory02", "escalated approve").State).toBe("Escalated")
-  expect(inspect("factory02", "escalated approve confirm").State).toBe("Approved")
-  expect(inspect("factory03", "Ada").Topology).toEqual(inspect("factory03", "Grace").Topology)
+  expect(() => factory.assembleOrder("urgent")).toThrow(Schema.SchemaError)
+})
+it("rejects urgent before assembly and preserves both running branches", () => {
+  const make = vi.spyOn(Statechart, "make")
+  onTestFinished(() => {
+    make.mockRestore()
+  })
+  const pair = new Comparison()
+  expect(make).toHaveBeenCalledTimes(2)
+  expect(pair.standard.sim.snapshot.program.manifest.accepts).toEqual(["Approve"])
+  expect(pair.escalated.sim.snapshot.program.manifest.accepts).toEqual(["Approve", "Confirm"])
+  pair.standard.dispatch("approve")
+  pair.escalated.dispatch("approve")
+  const a = pair.standard.sim.snapshot
+  const b = pair.escalated.sim.snapshot
+  expect(a).toMatchObject({ _tag: "Done", seq: 2, configuration: ["", "Fulfilled"] })
+  expect(b).toMatchObject({
+    _tag: "Running",
+    seq: 2,
+    configuration: ["", "OrderApproval", "OrderApproval.Escalated"],
+  })
+  pair.build("urgent")
+  expect(pair.error).toContain('Expected "standard" | "escalated"')
+  expect(make).toHaveBeenCalledTimes(2)
+  expect(pair.standard.sim.snapshot).toBe(a)
+  expect(pair.escalated.sim.snapshot).toBe(b)
+  pair.escalated.dispatch("confirm")
+  expect(pair.escalated.sim.snapshot).toMatchObject({ _tag: "Done", seq: 3 })
+  for (const run of [pair.standard, pair.escalated])
+    expect(run.lastStep).toContain("OrderApproval.Approved → State.done(OrderApproval) → Fulfilled")
+  const original = pair.standard.chart
+  pair.build("standard")
+  expect(pair.standard.chart.root).not.toBe(original.root)
+  expect(Migration.canonical(compile(pair.standard.chart).manifest)).toBe(
+    Migration.canonical(compile(original).manifest),
+  )
+  expect(make).toHaveBeenCalledTimes(3)
+  expect(pair.standard.sim.snapshot.seq).toBe(1)
+  expect(pair.escalated.sim.snapshot.seq).toBe(3)
+})
+
+it("runs independent reviewers on one manifest and preserves the receipt after a terminal send", () => {
+  const first = new OrderRun(escalatedOrder, "PO-1042")
+  const second = new OrderRun(escalatedOrder, "PO-1043")
+  const manifest = Migration.canonical(compile(escalatedOrder).manifest)
+  expect(manifestDigest).toBe(createHash("sha256").update(manifest).digest("hex"))
+  expect(first.sim.snapshot.program).toBe(second.sim.snapshot.program)
+  expect(first.reviewer).toBeUndefined()
+  second.dispatch("Ada")
+  const pending = second.sim.snapshot
+  first.dispatch("Ada")
+  expect(first.sim.trace.at(-1)?.step?.trace).toMatchObject([{ entries: [], exits: [] }])
+  first.dispatch("approve")
+  expect(first.reviewer).toBe("Ada")
+  first.dispatch("Grace")
+  expect(first.sim.snapshot.configuration.at(-1)).toBe("OrderApproval.Escalated")
+  expect(first.reviewer).toBe("Grace")
+  first.dispatch("confirm")
+  const settled = first.sim.snapshot
+  expect(settled).toMatchObject({
+    instanceId: "PO-1042",
+    seq: 5,
+    _tag: "Done",
+    value: { reviewer: "Grace" },
+  })
+  first.dispatch("Ada")
+  expect(first.sim.trace.at(-1)).toMatchObject({ outcome: "AlreadyTerminal", step: { committed: false } })
+  expect(first.sim.snapshot).toBe(settled)
+  expect(second.sim.snapshot).toBe(pending)
+  expect(second.reviewer).toBe("Ada")
+  for (const run of [first, second]) {
+    expect(run.unchanged).toBe(true)
+    for (const row of run.sim.trace)
+      expect(Migration.canonical(row.step!.snapshot.program.manifest)).toBe(manifest)
+  }
+  first.dispatch("reset")
+  first.dispatch("approve")
+  first.dispatch("confirm")
+  expect(first.sim.snapshot.value).toStrictEqual({})
+  const standard = new OrderRun(reviewers.assembleOrder("standard"), "standard")
+  standard.dispatch("approve")
+  expect(standard.sim.snapshot).toMatchObject({ _tag: "Done", seq: 2, value: {} })
 })
 it("assigns runtime reviewers without changing the live release representation", async () => {
   await inMemory(
     Effect.gen(function* () {
       const engine = yield* StatechartEngine.StatechartEngine
-      yield* reviewers.chart.register()
-      yield* engine.start(reviewers.chart.name, "live")
-      const snapshot = () => engine.snapshot(reviewers.chart.name, "live")
+      const chart = reviewers.assembleOrder("escalated")
+      yield* chart.register()
+      yield* engine.start(chart.name, "live")
+      const snapshot = () => engine.snapshot(chart.name, "live")
       const before = Migration.canonical((yield* snapshot()).program.manifest)
       for (const reviewer of ["Ada", "Grace"]) {
-        yield* engine.send(reviewers.chart.name, "live", reviewers.Assign.make({ reviewer }))
+        yield* engine.send(chart.name, "live", reviewers.Assign.make({ reviewer }))
         const current = yield* snapshot()
         expect(current.states[1]).toMatchObject({ reviewer })
         expect(Migration.canonical(current.program.manifest)).toBe(before)
       }
+      yield* engine.send(chart.name, "live", reviewers.Approve.make({}))
+      yield* engine.send(chart.name, "live", reviewers.Confirm.make({}))
+      expect((yield* snapshot()).value).toEqual({ reviewer: "Grace" })
+      const ended = yield* Effect.flip(
+        engine.send(chart.name, "live", reviewers.Assign.make({ reviewer: "Ada" })),
+      )
+      expect(ended._tag).toBe("InstanceEnded")
     }),
   )
 })

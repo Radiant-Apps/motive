@@ -1274,6 +1274,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
+    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -6975,6 +6976,147 @@ async function checkPorts(ui: UI, chrome: Chrome) {
   return { path, results }
 }
 
+async function checkApprovalFactories(ui: UI, chrome: Chrome) {
+  const path = "/docs/components/parameterized-component-factories"
+  const modes = '[data-explorable="approval-modes"]'
+  const reviewers = '[data-explorable="approval-reviewers"]'
+  const order = (name: string) => '[data-order="' + name + '"]'
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of ["dark", "light", "forced"]) {
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate(path)
+      await ui.wait(get(reviewers) + " !== null")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.frames()
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(
+        await ui.evaluate(all("article .ms-eyebrow, article details, .ms-exercises") + ".length"),
+        0,
+      )
+      assert.equal(await ui.evaluate(all("article figure .ms-code-frame") + ".length"), 2)
+      assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+      const digest = await ui.evaluate(get(".ap-digest code") + ".title")
+      assert.match(digest, /^[a-f0-9]{64}$/u)
+      const prefix = width + "x" + height + "-" + theme
+      const audits: ReturnType<typeof measure>[] = []
+      const capture = async (state: string, panel?: string) => {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const name = prefix + "-" + state
+        const overflow = await ui.evaluate(
+          all("article,article *") +
+            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
+        )
+        assert.deepEqual(overflow, [], name)
+        if (theme !== "forced" || panel === modes || panel === reviewers)
+          audits.push(await activeAudit(ui, panel ?? "article", panel !== ".ms-table-scroll"))
+        if (theme === "forced") {
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+          )
+          // Chromium can paint an opaque backplate over a HighlightText label in forced colors.
+          assert.deepEqual(
+            await ui.evaluate(
+              all('.ap-actions button:enabled:is([data-command$="-approve"],[data-command$="-confirm"])') +
+                '.filter(el=>getComputedStyle(el).forcedColorAdjust!=="none").map(el=>el.textContent)',
+            ),
+            [],
+          )
+        }
+        if (panel) {
+          const box = await ui.rect(panel)
+          if (box.height + 120 > height) {
+            const y = Math.floor(box.top) - 24
+            const extent = Math.ceil(box.height) + 48
+            await ui.capture(name + "-complete", width, extent, screenshots, {
+              x: 0,
+              y,
+              width,
+              height: extent,
+              scale: 1,
+            })
+          }
+          await ui.evaluate(
+            get(panel) +
+              '.scrollIntoView({block:"' +
+              (box.height + 120 > height ? "start" : "center") +
+              '",behavior:"instant"})',
+          )
+          await ui.frames()
+        }
+        await ui.capture(name, width, height)
+      }
+      const click = async (command: string, selector: string, text: string) => {
+        await ui.click('.ap-lab [data-command="' + command + '"]')
+        await ui.wait(get(selector) + ".textContent.includes(" + JSON.stringify(text) + ")")
+        assert.equal(await ui.evaluate(get(".ap-digest code") + ".title"), digest)
+        assert.match(await read(ui, ".ap-digest strong"), /Unchanged/)
+      }
+      const first = order("PO-1042"),
+        second = order("PO-1043")
+      const standard = order("standard"),
+        escalated = order("escalated")
+      await capture("intro")
+      await capture("table", ".ms-table-scroll")
+      await capture("modes", modes)
+      assert.doesNotMatch(await read(ui, standard + " .ap-tree"), /Escalated/u)
+      assert.equal(await read(ui, standard + " .ap-accepts code"), "Approve")
+      assert.equal(await read(ui, escalated + " .ap-accepts code"), "Approve, Confirm")
+      if (width === 1440)
+        assert.equal(
+          (await ui.rect(standard + " .ap-accepts")).top,
+          (await ui.rect(escalated + " .ap-accepts")).top,
+        )
+      await click("standard-approve", standard, "State.done(OrderApproval)")
+      await click("escalated-approve", escalated + " .ap-status", "OrderApproval.Escalated")
+      await click("urgent", ".ap-probe", "SchemaError")
+      assert.match(await read(ui, ".ap-probe"), /2 builds · 1 rejected/u)
+      assert.match(await read(ui, ".ap-probe"), /Expected "standard" \| "escalated"/u)
+      assert.match(await read(ui, standard + " .ap-status"), /DoneFulfilled#2/u)
+      assert.match(await read(ui, escalated + " .ap-status"), /RunningOrderApproval.Escalated#2/u)
+      await capture("invalid", modes)
+      await click("escalated-confirm", escalated, "State.done(OrderApproval)")
+      assert.match(await read(ui, escalated + " .ap-status"), /DoneFulfilled#3/u)
+      await capture("done", modes)
+      await click("standard", ".ap-probe", "3 builds")
+      await click("escalated", ".ap-probe", "4 builds")
+      await capture("factory-source", "#validated-factory-overloads figure")
+      await capture("reviewers", reviewers)
+      await click("PO-1042-Ada", first + " dd", "Ada")
+      await click("PO-1042-approve", first + " .ap-status", "Escalated")
+      assert.equal(await read(ui, first + " dd"), "Ada")
+      await click("PO-1043-Ada", second + " dd", "Ada")
+      await click("PO-1042-Grace", first + " dd", "Grace")
+      await capture("reassigned", reviewers)
+      await click("PO-1042-confirm", first + " dd:last-child", '{"reviewer":"Grace"}')
+      await capture("receipt", reviewers)
+      await click("PO-1042-Ada", first, "AlreadyTerminal")
+      assert.equal(await read(ui, first + " dd:last-child"), '{"reviewer":"Grace"}')
+      assert.equal(await read(ui, first + " .ap-status"), "DoneFulfilled#5")
+      assert.equal(await read(ui, second + " .ap-status"), "RunningOrderApproval.Pending#2")
+      assert.equal(await read(ui, second + " dd"), "Ada")
+      await capture("terminal", reviewers)
+      await capture("reviewer-source", "#runtime-state-data figure")
+      await click("PO-1042-reset", first, "Unassigned")
+      assert.equal(await read(ui, second + " dd"), "Ada")
+      results.push({ width, height, theme, digest, audits })
+    }
+  }
+  return { path, results }
+}
+
 async function checkVersioning(ui: UI, chrome: Chrome) {
   const path = "/docs/versioning-and-migrations/overview"
   const lab = '[data-explorable="release-activation"]'
@@ -9588,6 +9730,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     return { path }
   },
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
+  factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)
