@@ -3,9 +3,8 @@ import { expect, it } from "vitest"
 import { compare, gate, incoming } from "../src/demos/childError/runtime.js"
 
 it("separates child commits from delivery and preserves the exact boundary reasons", () => {
-  const ready = compare("ready", false, false)
-  const held = compare("held", false, false)
-  expect(ready.map(({ child }) => child.seq)).toEqual([1, 1, 1])
+  const held = compare("held")
+  expect(held.map(({ path }) => path)).toEqual(["copy", "translate", "forward"])
   expect(held.map(({ child }) => [child.seq, child._tag])).toEqual([
     [2, "Error"],
     [2, "Error"],
@@ -22,7 +21,7 @@ it("separates child commits from delivery and preserves the exact boundary reaso
     expect(item.cause).toBeUndefined()
   }
   for (const targetless of [false, true]) {
-    for (const item of compare("delivered", targetless, false)) {
+    for (const item of compare(targetless ? "stay" : "transition")) {
       expect(item.parent.seq).toBe(2)
       expect(item.state).toBe(targetless ? "Preparing" : "NeedsRevision")
       expect(item.slot).toBe(targetless ? "Settled" : "Retired")
@@ -30,9 +29,6 @@ it("separates child commits from delivery and preserves the exact boundary reaso
       expect(item.error).toEqual(item.child.cause!.reasons.find(Cause.isFailReason)!.error)
       expect(item.parent.children[0]?.exit).toEqual(targetless ? Exit.failCause(item.cause!) : undefined)
     }
-    const [nested] = compare("delivered", targetless, true)
-    expect(nested!.child._tag).toBe("Escalated")
-    expect(nested!.cause).toEqual(Cause.fail("missing-artwork"))
   }
 })
 

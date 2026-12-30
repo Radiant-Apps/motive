@@ -6,8 +6,7 @@ const MissingAsset = Schema.TaggedStruct("MissingAsset", { file: Schema.NonEmpty
 const AssetAuditFailed = Schema.TaggedStruct("AssetAuditFailed", {
   files: Schema.Array(Schema.NonEmptyString),
 })
-const Artwork = Schema.Literal("missing-artwork")
-const Failure = Schema.Union([MissingAsset, AssetAuditFailed, Artwork])
+const Failure = Schema.Union([MissingAsset, AssetAuditFailed])
 const RenderEdition = Activity.make("RenderEdition", { success: Schema.Never, error: MissingAsset })
 const CancelPublication = Schema.TaggedStruct("CancelPublication", {})
 
@@ -62,26 +61,7 @@ function forward() {
   return Statechart.make(RenderJob)
 }
 
-function nested() {
-  const rules = Rules.of<typeof RenderJob>()
-  class RenderJob extends State.Compound<RenderJob>()("RenderJob") {
-    static states = States.make(() => [AssetPass])
-    static rules = rules(this, ({ on }) => [on(State.error(AssetPass)).escalate()])
-  }
-  class AssetPass extends State.Compound<AssetPass>()("AssetPass") {
-    static states = States.make(() => [Rendering, RenderFailed])
-  }
-  class Rendering extends State.Atomic<Rendering>()("Rendering") {
-    static rules = rules(this, ({ invoke, on }) => [
-      invoke(RenderEdition),
-      on(RenderEdition.Error, RenderFailed, () => "missing-artwork" as const),
-    ])
-  }
-  class RenderFailed extends State.Error<RenderFailed>()("RenderFailed", Artwork) {}
-  return Statechart.make(RenderJob)
-}
-
-const children = { copy: copy(), translate: translate(), forward: forward(), nested: nested() }
+const children = { copy: copy(), translate: translate(), forward: forward() }
 type Path = keyof typeof children
 
 function publication(path: Path, targetless: boolean) {
@@ -127,12 +107,11 @@ function publication(path: Path, targetless: boolean) {
 }
 
 type Ending = "fail" | "mixed" | "interrupt" | "cancel"
-type Phase = "ready" | "held" | "delivered"
+type View = "held" | "transition" | "stay"
 
-// Replaying from birth lets a reader change either rule while keeping the
-// same point of comparison. Only delivery advances the parent's timeline.
-function simulate(path: Path, targetless: boolean, phase: Phase, ending: Ending = "fail") {
-  const { chart, Renderer, NeedsRevision, EscalatedToOps } = publication(path, targetless)
+// Replay the same failure from birth. Only delivery advances the parent.
+function simulate(path: Path, view: View, ending: Ending = "fail") {
+  const { chart, Renderer, NeedsRevision, EscalatedToOps } = publication(path, view === "stay")
   const parent = new Run(chart)
   const child = new Run(children[path], parent)
   if (ending === "cancel") {
@@ -143,9 +122,9 @@ function simulate(path: Path, targetless: boolean, phase: Phase, ending: Ending 
     // interrupt as a child outcome, not an Activity interruption.
     child.accept(child.sim.interrupt())
     parent.accept(parent.sim.rejectChild(Renderer, Cause.interrupt()))
-  } else if (phase !== "ready") {
+  } else {
     child.accept(child.sim.reject(RenderEdition, ending === "mixed" ? mixed : incoming))
-    if (phase === "delivered") parent.deliver(child, "ChildOutcome")
+    if (view !== "held") parent.deliver(child, "ChildOutcome")
   }
   const slot = parent.frame.children[0]
   const saved = Option.getOrUndefined(parent.frame.at(NeedsRevision))
@@ -166,11 +145,11 @@ function simulate(path: Path, targetless: boolean, phase: Phase, ending: Ending 
   }
 }
 
-export function compare(phase: Phase, targetless: boolean, nestedSource: boolean) {
-  const paths: Path[] = nestedSource ? ["nested"] : ["copy", "translate", "forward"]
-  return paths.map((path) => simulate(path, targetless, phase))
+export function compare(view: View) {
+  const paths: Path[] = ["copy", "translate", "forward"]
+  return paths.map((path) => simulate(path, view))
 }
 
-export function gate(ending?: Ending) {
-  return simulate("forward", false, ending ? "delivered" : "ready", ending)
+export function gate(ending: Ending) {
+  return simulate("forward", "transition", ending)
 }

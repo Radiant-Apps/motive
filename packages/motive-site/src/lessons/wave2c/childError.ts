@@ -9,7 +9,7 @@ const { lesson } = defineLesson({
   title: "Child.Error",
   pageLayout: "reference",
   examplePrefix: "child-error",
-  deck: "When a child state machine fails with a modeled error, its parent hears about it on `Site.Error` with both `event.error` and the full `event.cause`. Whether secondary reasons survive depends on whether the child enters `State.Error` or forwards the `Cause` with `.escalate()`.",
+  deck: "On `Site.Error`, the parent gets the first modeled failure in `event.error` and the full cause the child sent in `event.cause`.",
   summary:
     "Compare collapsing, translating, and escalating multi-reason child failures side by side, see how `Statechart.BoundaryFailure` shapes `Site.Error`, and trace where modeled failures stop and `Child.Defect` takes over.",
   keywords: [
@@ -40,7 +40,7 @@ const { lesson } = defineLesson({
     "EscalationCannotHaveTarget",
     "EscalationMustBeOnlyAction",
     "EscalationRequiresCause",
-    "ListenerNeedsProducer",
+    "ContractErrorMustMatchClosure",
     "ChildInterruptedWithoutCancellation",
   ],
   beats: [],
@@ -49,49 +49,41 @@ const { lesson } = defineLesson({
     {
       id: "collapse-or-escalate",
       headingAlias: "beat-1",
-      heading: "What happens to a multi-reason failure at the child boundary",
+      heading: "Three ways to handle the same failure",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Suppose your `Publication` state machine [spawns](/docs/child-charts/child-charts-and-spawn) a `RenderJob` child under the slot name `Renderer`, and inside `RenderJob` an Activity called `RenderEdition` fails. In Effect, a failure is not always a single value. `RenderEdition` might check every graphic on the page in parallel and reject with a `Cause` holding two modeled `Fail` reasons: `MissingAsset("cover.svg")` and `MissingAsset("map.png")`.',
+          text: "`Publication` [spawns](/docs/child-charts/child-charts-and-spawn) a `RenderJob` in the `Renderer` slot. Its `RenderEdition` activity finds two missing files and reports both in one Effect `Cause`.",
         },
         {
           _tag: "Paragraph",
-          text: "Before `Publication` ever hears about that failure, `RenderJob` has to decide what crosses the child boundary.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Click **Fail RenderEdition** in the stage below to feed that exact `Cause` into a separate real `RenderJob` state machine for each path at the same time, then click **Deliver to Publication** to watch the outcome cross into each parent.",
+          text: "Which paths tell Publication that `map.png` is missing?",
         },
         comparatorLab,
-        {
-          _tag: "Paragraph",
-          text: 'Look closely at what happened to `"map.png"` across the lanes:',
-        },
         {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "When the child copies `event.error` into `State.Error`",
+              lead: "Copy the first failure with `event.error`",
               detail:
-                '`State.Error` is a terminal leaf whose single field is `error`. When `RenderJob` enters `RenderFailed` with `({ event }) => event.error`, Motive settles the child root with `Exit.fail(state.error)`. That builds a brand-new `Cause` with one `Fail` reason (`MissingAsset("cover.svg")`) and commits child status `Error`. The second reason (`"map.png"`) was dropped inside the child before `Publication` ever ran. Even if `Publication` saves `event.cause`, it can only save what crossed the boundary.',
+                'Entering `RenderFailed` with `({ event }) => event.error` stores only `MissingAsset("cover.svg")`. Motive settles the child with `Exit.fail(state.error)`, which builds a new cause with one `Fail` reason. Even if Publication saves `event.cause`, it cannot recover the missing map.',
             },
             {
-              lead: "When the child maps `event.cause` into a domain `State.Error`",
+              lead: "Translate the cause into a domain error",
               detail:
-                'Sometimes you do not want the parent coupled to an internal Activity\'s raw failure list. You can inspect `event.cause.reasons` inside the child\'s transition producer, pull out every `MissingAsset` with `Cause.isFailReason`, and enter a domain `State.Error` like `AssetAuditFailed({ files: ["cover.svg", "map.png"] })`. The child still commits `Error` with one `Fail` reason, and nothing was lost by accident because the child intentionally summarized the failure into its own contract.',
+                'RenderJob can instead collect both filenames from `event.cause.reasons` and enter `State.Error` with `AssetAuditFailed({ files: ["cover.svg", "map.png"] })`. Publication still receives one `Fail` reason, but it knows which two files need fixing.',
             },
             {
-              lead: "When the child calls `.escalate()`",
+              lead: "Forward the cause with `.escalate()`",
               detail:
-                'Calling `on(RenderEdition.Error).escalate()` skips `State.Error` altogether. The child commits status `Escalated` with the incoming `Cause` untouched, so both `Fail(MissingAsset("cover.svg"))` and `Fail(MissingAsset("map.png"))` arrive in `Publication`\'s `event.cause` in their original order.',
+                "`on(RenderEdition.Error).escalate()` skips `State.Error`. RenderJob commits `Escalated` and Publication receives both `Fail` reasons in their original order.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Here is the compact shape of the translating path on `RenderJob` and the receiving handler on `Publication`:",
+          text: "In the translating rule, `Cause.isFailReason` selects the modeled failures before RenderJob collects their filenames.",
         },
         {
           _tag: "Code",
@@ -173,7 +165,7 @@ export const PublicationChart = Statechart.make(Publication)`,
         },
         {
           _tag: "Paragraph",
-          text: "Notice how `Publication` reacts once `Renderer.Error` arrives, and toggle the parent handler lever in the stage above to watch the `Renderer` slot:",
+          text: "The parent handler determines how long the Renderer slot keeps the result.",
         },
         {
           _tag: "List",
@@ -182,18 +174,18 @@ export const PublicationChart = Statechart.make(Publication)`,
             {
               lead: "Targetless handler (`on(Renderer.Error)`)",
               detail:
-                "`Publication` stays in `Preparing`. The `Renderer` slot flips from `Running` to `Settled` and retains the child's terminal `Exit.failCause(...)` record until `Preparing` exits.",
+                "Publication stays in `Preparing`. The Renderer slot changes from `Running` to `Settled` and retains the child's terminal `Exit.failCause(...)` record until `Preparing` exits.",
             },
             {
               lead: "Transitioning out (`on(Renderer.Error, NeedsRevision, ({ event }) => ...)`)",
               detail:
-                "`Publication` exits `Preparing`, retires the `Renderer` slot, and copies whatever you need onto `NeedsRevision`. If you want to keep the full failure `Cause` on `NeedsRevision`, declare the field with `Schema.Cause(ErrorSchema, Schema.Defect())`.",
+                "Publication exits `Preparing` and retires the Renderer slot. To keep the cause, copy `event.cause` into a field on `NeedsRevision` declared with `Schema.Cause(ErrorSchema, Schema.Defect())`.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Either way, the child's terminal commit and the parent's `Renderer.Error` commit are separate steps on separate timelines. Inspecting the child's own snapshot still shows its terminal `Error` or `Escalated` state after `Publication` has moved on.",
+          text: "The state machines commit separately. Select **Before delivery** to see RenderJob already at `Error` or `Escalated` while Publication still lists Renderer as `Running`.",
         },
       ],
     },
@@ -204,11 +196,7 @@ export const PublicationChart = Statechart.make(Publication)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Sometimes the child has no business summarizing or rewriting an error. A quota error, an upstream rate limit, or a multi-asset failure might belong directly to the parent's recovery policy. That is what `.escalate()` is for.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "You can attach `.escalate()` directly to an error rule, guard it with `.when(...)`, or use `then.escalate()` inside `match.tag(...)` so the child translates the failures it owns and forwards the rest untouched:",
+          text: "RenderJob can handle a missing asset itself and leave quota decisions to Publication. Use `then.escalate()` inside `match.tag(...)` to forward just the quota case. You can also guard an escalation with `.when(...)` if you supply a fallback for the other failures.",
         },
         {
           _tag: "Code",
@@ -293,10 +281,6 @@ export const PublicationChart = Statechart.make(Publication)`,
             'on(RenderEdition.Error, ({ match }) =>\n  match\n    .tag("MissingAsset", (then) => then(RenderFailed, ({ event }) => event.error))\n    .tag("QuotaExceeded", (then) => then.escalate())\n    .exhaustive(),\n),',
         },
         {
-          _tag: "Paragraph",
-          text: "What `.escalate()` actually does at runtime and in the type system:",
-        },
-        {
           _tag: "List",
           ordered: false,
           items: [
@@ -313,12 +297,12 @@ export const PublicationChart = Statechart.make(Publication)`,
             {
               lead: "`event.error` narrows in `match.tag(...)`, while `event.cause` stays wide.",
               detail:
-                'Matching `.tag("QuotaExceeded", ...)` checks `event.error._tag`, which is the first `Fail` reason in the `Cause`. A secondary `Fail` reason in that same `Cause` can still be a `MissingAsset`, so TypeScript narrows `event.error` to `QuotaExceeded` while keeping `event.cause` typed over the full union, and `then.escalate()` adds the full `RenderEditionError` schema to `RenderJob`\'s boundary error contract.',
+                "The first `Fail` determines `event.error`. In the `QuotaExceeded` arm, a later reason can still be a `MissingAsset`. TypeScript keeps the full union for `event.cause`, and `then.escalate()` adds the whole `RenderEditionError` schema to the boundary contract.",
             },
             {
               lead: "Escalating a nested `State.error(Sub)` forwards `Sub`'s replacement cause.",
               detail:
-                "If an inner compound state enters its own `State.Error` with a replacement value and an enclosing state listens with `on(State.error(Sub)).escalate()`, Motive escalates `Sub`'s single replacement `Cause.fail(...)`. It does not reach back past `Sub` to an earlier Activity cause that `Sub` already translated. Toggle the source failure lever in the stage above to see that happen directly.",
+                "If a compound state enters its own `State.Error` with a replacement value, `on(State.error(Sub)).escalate()` forwards the new `Cause.fail(...)`. The original activity cause is already gone.",
             },
           ],
         },
@@ -326,11 +310,11 @@ export const PublicationChart = Statechart.make(Publication)`,
     },
     {
       id: "boundary-failure",
-      heading: "What survives across the child error channel",
+      heading: "chart.error and chart.boundaryError",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every child state machine exposes both `chart.error` and `chart.boundaryError`, and telling them apart avoids surprises when you wire a parent or a forward contract:",
+          text: "A child can forward a modeled error without declaring a terminal error state. The two schemas describe different sets of failures.",
         },
         {
           _tag: "List",
@@ -344,13 +328,13 @@ export const PublicationChart = Statechart.make(Publication)`,
             {
               lead: "`chart.boundaryError`",
               detail:
-                "(and the type helper `Statechart.BoundaryFailure<typeof Root>`) unions direct root `State.Error` payloads with every modeled error schema forwarded out of the child by `.escalate()`.",
+                "combines direct root `State.Error` payloads with every modeled error schema forwarded by `.escalate()`. Use `Statechart.BoundaryFailure<typeof Root>` for the corresponding type.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "`chart.boundaryError` is the schema that governs the parent boundary:",
+          text: "The parent uses `chart.boundaryError` to determine which errors it can receive and must handle.",
         },
         {
           _tag: "List",
@@ -364,17 +348,17 @@ export const PublicationChart = Statechart.make(Publication)`,
             {
               lead: "Forward contracts",
               detail:
-                "When you declare a forward interface with `Statechart.contract({ name, output, error })`, closing the contract checks `error` against `chart.boundaryError`, not `chart.error`.",
+                "When you declare a forward interface with `Statechart.contract({ name, output, error })`, closing the contract checks `error` against `chart.boundaryError`, including escalations.",
             },
             {
               lead: "Required parent coverage",
               detail:
-                "Whenever `Renderer.Error` exists on a singular child, or `Workers.MemberError` exists on an `.each` family, `Statechart.make` requires a guaranteed unconditional handler on the mounting state, an ancestor, or a guaranteed parallel peer. Leaving it unhandled or covering it only with a `.when(...)` guard fails assembly with `WorkOutcomeNeedsHandler`. Use `.orElse(...)` or `.exhaustive()` on a `match`, or add an unguarded fallback rule. On a `.batch` family, `MemberError` is optional because the required aggregate `Done` channel delivers every member's `Exit` (successes and failures alike) in `event.value`.",
+                "When a single child exposes `Renderer.Error` or an `.each` family exposes `Workers.MemberError`, the parent must handle it whenever the mounting state is active. Put the handler on that state, an ancestor, or a state guaranteed to be active alongside it, such as a compound’s only child or a mandatory parallel peer. A lone `.when(...)` guard leaves a gap and triggers `WorkOutcomeNeedsHandler`. Add an unguarded fallback or close a `match` with `.orElse(...)` or `.exhaustive()`. For `.batch`, `MemberError` is optional because the required aggregate `Done` carries each member’s `Exit` in `event.value`.",
             },
             {
               lead: "Schema round-trip per `Fail` reason",
               detail:
-                "When the child finishes with `Error` or `Escalated` and its `Cause` has no `Die` reasons, the engine encodes every `Fail` reason with the child's `boundaryError` schema and decodes it with the parent's child contract error schema, preserving order and duplicates.",
+                "Cluster encodes the child’s exit before queuing delivery. The parent decodes each modeled failure against the child contract. The cause preserves reason order and duplicates.",
             },
           ],
         },
@@ -386,17 +370,9 @@ export const PublicationChart = Statechart.make(Publication)`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'It is tempting to assume that `Renderer.Error` catches "anything that went wrong in the child." Motive keeps a strict line between modeled failures and defects, and the engine checks the whole `Cause` before choosing a channel.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Test each child ending in the gate below to see which parent channel fires and whether `spawn(Renderer).retry(...)` would get a turn:",
+          text: "Motive checks the whole cause before it chooses a parent channel or considers `spawn(Renderer).retry(...)`. A single `Die` changes both decisions.",
         },
         gateLab,
-        {
-          _tag: "Paragraph",
-          text: "The routing rule inside the engine is exact:",
-        },
         {
           _tag: "List",
           ordered: false,
@@ -404,43 +380,45 @@ export const PublicationChart = Statechart.make(Publication)`,
             {
               lead: "Modeled `Fail` reasons with no `Die` → `Renderer.Error`.",
               detail:
-                "If the child's `Cause` contains at least one `Fail` reason and `Cause.hasDies(cause)` is false, the failure stays on the modeled error track. If the parent attached `spawn(Renderer).retry(RetryPolicy)`, the retry policy runs here. Once retries exhaust, the last `Cause` arrives on `Renderer.Error`. Even if an `Interrupt` reason sits alongside a `Fail` reason (with no `Die`), the `Fail` reason still routes to `Renderer.Error` with the full `Cause` intact.",
+                "With at least one `Fail` and no `Die`, the parent can retry the child. Once retries run out, `Renderer.Error` receives the last cause, including any `Interrupt` alongside the failures.",
             },
             {
               lead: "Any `Die` anywhere in the `Cause` → `Renderer.Defect`.",
               detail:
-                'Even if a modeled `Fail(MissingAsset("cover.svg"))` is the very first reason in the `Cause`, a single `Die` reason beside it disqualifies the whole `Cause` from `Renderer.Error` and bypasses retry. Motive delivers it to `Renderer.Defect` (or escalates it further if unhandled). Watch out for one subtle detail visible in the gate above: `event.defect` is computed with `Cause.squash(cause)`, which picks the first modeled failure when a mixed `Cause` contains both a `Fail` and a `Die`. Always inspect `event.incident.cause` when you need every reason.',
+                "A mixed cause bypasses retry and reaches `Renderer.Defect`. Without a handler, the defect propagates. In the mixed example, `event.defect` still shows the missing cover because `Cause.squash(cause)` picks the first modeled failure. Inspect `event.incident.cause` to see the corrupt font too.",
             },
             {
               lead: "Unexpected self-interruption → `Renderer.Defect`.",
               detail:
-                "If a child terminates with an empty or interrupt-only `Cause` (no `Fail` and no `Die`) while the parent still expects it to be running, Motive wraps that cause as `ChildInterruptedWithoutCancellation` and delivers it to `Renderer.Defect`.",
+                "If the parent still owns the child and receives an interrupt-only `Cause`, Motive raises `ChildInterruptedWithoutCancellation`. An empty cause fails validation earlier with `InvalidWorkCause`.",
             },
             {
               lead: "Parent-initiated cancellation → silent.",
               detail:
-                "If `Publication` leaves `Preparing`, the child commits `Cancelled` and sends neither `Renderer.Error` nor `Renderer.Defect`.",
+                "If Publication leaves `Preparing` while the child is running, the child commits `Cancelled` and sends neither `Renderer.Error` nor `Renderer.Defect`.",
             },
             {
-              lead: "Boundary codec mismatch → neither rule runs on a root parent.",
+              lead: "Parent decoding failure → neither handler runs.",
               detail:
-                "If a child emits a modeled error that fails encoding or fails decoding against the parent's child contract, `Publication`'s `Renderer.Error` and `Renderer.Defect` rules never run for that delivery. A root parent parks so an operator can inspect the schema drift; an intermediate parent escalates to its own parent's `Defect`.",
+                "If Publication cannot decode a modeled failure against its child contract, neither `Renderer.Error` nor `Renderer.Defect` runs for that delivery. A root parent parks for inspection. An intermediate parent escalates the defect to its own parent.",
             },
           ],
         },
-        {
-          _tag: "Subheading",
-          text: "Diagnostics",
-        },
+      ],
+    },
+    {
+      id: "diagnostics",
+      heading: "Diagnostics",
+      blocks: [
         {
           _tag: "Table",
           headers: ["Diagnostic", "Stage", "When it triggers", "How to fix"],
           rows: [
             [
               "`WorkOutcomeNeedsHandler`",
-              "Assembly",
-              "A child exposes `.Error` (or `.MemberError` on `.each`) with no guaranteed unconditional handler on the mounting state, an ancestor, or a guaranteed parallel peer.",
-              "Add an unguarded `on(Site.Error, ...)` rule, or close a `match` with `.exhaustive()` or `.orElse(...)`.",
+              "Compile time / Assembly",
+              "A single child’s `.Error` or an `.each` family’s `.MemberError` lacks total coverage while its mounting state is active.",
+              "Add an unguarded handler on the mounting state, an ancestor, a mandatory descendant, or a guaranteed parallel peer.",
             ],
             [
               "`EscalationCannotHaveTarget`",
@@ -461,14 +439,14 @@ export const PublicationChart = Statechart.make(Publication)`,
               "Call `.escalate()` only on `Error`, `Defect`, `MemberError`, `MemberDefect`, `State.error(S)`, or `State.defect(scope)`, with no target or sibling actions.",
             ],
             [
-              "`ListenerNeedsProducer`",
-              "Assembly",
-              "A state listens for a `.Error` channel that the child cannot produce.",
-              "Confirm the child declares a root `State.Error` or escalates a modeled failure, or remove the unreachable listener.",
+              "`ContractErrorMustMatchClosure`",
+              "Compile time / Assembly",
+              "The forward contract’s `error` differs from the child’s `chart.boundaryError`.",
+              "Include both direct root errors and modeled failures forwarded by `.escalate()` in the contract.",
             ],
             [
               "`ChildInterruptedWithoutCancellation`",
-              "Runtime (`Site.Defect`)",
+              "Runtime",
               "A child ends with an interrupt-only `Cause` (no `Fail`, no `Die`) while its parent still owns it.",
               "Handle unexpected interruption on `Site.Defect`, or cancel the child by exiting its mounting state.",
             ],
@@ -476,7 +454,7 @@ export const PublicationChart = Statechart.make(Publication)`,
         },
         {
           _tag: "Paragraph",
-          text: "From here, follow how child successes cross the boundary on [Child.Done](/docs/child-charts/child-done), how unhandled defects propagate and park roots on [Child.Defect](/docs/supervision/child-defect), how `spawn(Site).retry(...)` retries modeled child failures on [Retry Policies and Exhaustion](/docs/supervision/retry-policies-and-exhaustion), how `Statechart.contract` validates `boundaryError` on [Statechart.contract](/docs/recursive-systems/statechart-contract), or how `.batch` and `.each` report per-member outcomes on [Member Outcomes and Aggregate Barriers](/docs/multiplicity/member-outcomes-and-aggregate-barriers).",
+          text: "See [Child.Done](/docs/child-charts/child-done) for successful results and [Child.Defect](/docs/supervision/child-defect) for unhandled defects. For recovery and delivery rules, see [Retry Policies and Exhaustion](/docs/supervision/retry-policies-and-exhaustion), [Statechart.contract](/docs/recursive-systems/statechart-contract), and [Member Outcomes and Aggregate Barriers](/docs/multiplicity/member-outcomes-and-aggregate-barriers).",
         },
       ],
     },

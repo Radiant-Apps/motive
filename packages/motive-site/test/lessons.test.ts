@@ -2288,19 +2288,22 @@ it("hydrates the Child.Error comparison and routing gate independently", async (
   const first = '[data-explorable="child-cause"]'
   const gate = '[data-explorable="child-gate"]'
   const run = (lab: string, action: string) => click(lab + ' [data-command="' + action + '"]')
-  const phase = () => get(first + " [data-phase]").dataset.phase
-  run(first, "fail")
-  await expect.poll(phase).toBe("held")
+  const delivery = () => get(first + " [data-delivery]").dataset.delivery
+  expect(delivery()).toBe("transition")
+  expect(get(gate).textContent).toContain("Renderer.Error")
+  expect(host.querySelector(gate + " [data-command=reset]")).toBeNull()
+  run(first, "held")
+  await expect.poll(delivery).toBe("held")
   expect(get(first + " s").textContent).toContain("map.png")
-  run(first, "deliver")
-  await expect.poll(phase).toBe("delivered")
+  expect(get(first).textContent).toContain("Renderer · Running")
   run(first, "stay")
   await expect.poll(() => get(first).textContent).toContain("Renderer · Settled")
   run(gate, "mixed")
   await expect.poll(() => get(gate).textContent).toContain("Corrupt font table")
   expect(get(gate).textContent).toContain("Renderer.Defect")
-  run(first, "reset")
-  await expect.poll(phase).toBe("ready")
+  run(first, "transition")
+  await expect.poll(delivery).toBe("transition")
+  expect(get(first).textContent).toContain("Renderer · Retired")
   expect(get(gate).textContent).toContain("Renderer.Defect")
 })
 

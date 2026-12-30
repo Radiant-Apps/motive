@@ -9503,6 +9503,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         for (const [i, id] of ["collapse-or-escalate", "escalate-intact"].entries())
           assert.equal(await ui.evaluate(get("#beat-" + (i + 1)) + "?.closest('section')?.id"), id)
         await ui.rect("#boundary-failure")
+        await ui.rect("#diagnostics h2")
+        assert.equal(await ui.evaluate(all(first + " [data-path]") + ".length"), 3)
+        if (width === 1440) {
+          for (const path of ["copy", "translate", "forward"])
+            assert((await ui.rect(first + " [data-path=" + path + "] .ce-child")).bottom <= height)
+        }
+        assert.match(await read(ui, first), /NeedsRevision/u)
+        assert.match(await read(ui, gate), /Renderer.Error/u)
+        assert.doesNotMatch(await read(ui, first), /#\d/u)
+        assert.doesNotMatch(await read(ui, gate), /#\d|Reset|Awaiting outcome/u)
         const audit = async (selector: string) => {
           await ui.frames()
           assert.deepEqual(
@@ -9537,38 +9547,35 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await shot("hero")
         await audit("article")
-        await shot("ready", first)
-        const fail = get(first + " [data-command=fail]")
-        await ui.evaluate(get(first + " [data-command=reset]") + ".focus()")
+        await shot("delivered", first)
+        const transition = get(first + " [data-command=transition]")
+        await ui.evaluate(get(first + " [data-command=held]") + ".focus()")
         await ui.key("Tab")
-        await ui.wait(fail + " === document.activeElement")
+        await ui.wait(transition + " === document.activeElement")
         const ring = await ui.evaluate(
           "(" +
             focusRing.toString() +
             ")(" +
             contrastRatio.toString() +
             "," +
-            fail +
+            transition +
             "," +
             get(first) +
             ")",
         )
         assert(ring >= 3, JSON.stringify({ mode, width, ring }))
+        await ui.key("Tab")
         await ui.key("Enter")
-        await ui.wait(get(first + " [data-phase=held]") + "?.checkVisibility()")
+        await ui.wait(get(first + " [data-delivery=stay]") + "?.checkVisibility()")
         await audit(first)
-        assert.match(await read(ui, first), /Dropped at State.Error/u)
-        await shot("held", first)
-        await click(first, "deliver", "[data-phase=delivered]")
-        assert.match(await read(ui, first), /#2 NeedsRevision/u)
-        await shot("delivered", first)
-        await click(first, "stay", "[data-command=stay][aria-pressed=true]")
         assert.match(await read(ui, first), /Renderer · Settled/u)
         await shot("settled", first)
-        await click(first, "nested", "[data-path=nested]")
-        assert.match(await read(ui, first), /missing-artwork/u)
-        await shot("nested", first)
-        await click(first, "reset", "[data-phase=ready]")
+        await click(first, "held", "[data-delivery=held]")
+        assert.match(await read(ui, first), /Dropped at State.Error/u)
+        assert.match(await read(ui, first), /Renderer · Running/u)
+        await shot("held", first)
+        await click(first, "transition", "[data-delivery=transition]")
+        assert.match(await read(ui, first), /Renderer · Retired/u)
         for (const [action, outcome] of [
           ["fail", "Renderer.Error"],
           ["mixed", "Corrupt font table"],
@@ -9576,17 +9583,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ["cancel", "No outcome (Cancelled)"],
         ] as const) {
           await click(gate, action, "[data-ending=" + action + "]")
-          assert.ok((await read(ui, gate)).includes(outcome))
+          const text = await read(ui, gate)
+          assert.ok(text.includes(outcome))
+          assert.ok(text.includes(action === "fail" ? "Retry · Eligible" : "Retry · Bypassed"))
+          assert.doesNotMatch(text, /#\d/u)
           await shot("gate-" + action, gate)
         }
-        await click(gate, "reset", "[data-ending=ready]")
+        await click(gate, "fail", "[data-ending=fail]")
         await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
         await audit("article")
         for (const [name, selector] of [
           ["translation", "#collapse-or-escalate .ms-source-fold"],
           ["escalation", "#escalate-intact"],
           ["contract", "#boundary-failure"],
-          ["diagnostics", "#error-vs-defect"],
+          ["routing", "#error-vs-defect"],
+          ["diagnostics", "#diagnostics"],
           ["complete", "article"],
         ] as const)
           await shot(name, selector)

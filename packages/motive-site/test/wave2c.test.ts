@@ -219,7 +219,9 @@ it("keeps the original Child.Error browser programs independent of the new labs"
     "beat-2",
     undefined,
     undefined,
+    undefined,
   ])
+  expect(lesson.proseSections.at(-1)?.id).toBe("diagnostics")
   expect(examples.map((e) => e.id)).toEqual(["child-error-01", "child-error-02"])
   for (const [i, example] of examples.entries()) {
     expect(example).toMatchObject({
