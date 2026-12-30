@@ -127,7 +127,7 @@ function guard(s: Guard): Draw {
   const assigned = view.facets.Assigned
   const details = assigned ? Schema.decodeSync(Schema.toCodecJson(saved))(assigned) : undefined
   const note = details?.note
-  const digest = (value?: string | null) => value?.slice(0, 12) ?? "unavailable"
+  const digest = (value?: string | null) => value?.slice(0, 8) ?? "unavailable"
   const matches = shown.matchesChart
   const mixed = selected.seq !== live.seq
   const held = "Held (#" + shown.identity.seq + ") · "

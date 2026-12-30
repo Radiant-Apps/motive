@@ -133,10 +133,12 @@ export const styles = `
   .ci-visible strong { font-size: clamp(21px, 3.1cqi, 30px); margin-bottom: 4px; }
   @container ci (width < 780px) {
     .ci-controls .ci-options,.ci-evidence { grid-template-columns: minmax(0,1fr); }
-    .ci-queries .ci-options > span { display: none; }
+    .ci-queries { padding-block: 5px; gap: 7px; }
+    .ci-queries .ci-options { row-gap: 2px; }
+    .ci-queries .ci-options > span { line-height: 14px; }
     .ci-queries .ci-options[aria-label="Step range"] { grid-template-columns: auto 1fr; }
-    .ci-queries .ci-options[aria-label="Step range"] > span { display: block; }
-    .ci-published { border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
+    .ci-published { grid-row: 1; border-radius: 0; border-block-end: 1px solid var(--ms-hairline); }
+    .ci-evidence dl div { flex-direction: column; padding-block: 5px; }
     .ci-row code { flex-basis: 100%; }
   }
   @container ci (width < 580px) {
@@ -153,7 +155,6 @@ export const styles = `
     .ci-writer strong { flex-basis: 100%; }
     .ci-status { font-size: 12px; gap: 4px 8px; padding-block: 8px; justify-content: space-between; }
     .ci-writer button { flex: 1 1 auto; font-size: 13px; }
-    .ci-evidence dl div { padding-block: 7px; }
     .ci-lab :is(code,pre) { font-size: 12px; }
   }
 }

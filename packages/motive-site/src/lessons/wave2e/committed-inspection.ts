@@ -110,6 +110,7 @@ import { Effect } from "effect"
 export const inspectLayer = StatechartInspect.layerWith({ prefix: "orders" })
 
 export interface OrderAuditReport {
+  readonly _tag: "Report"
   readonly head: Head | undefined
   readonly members: readonly MemberRow[]
   readonly steps: readonly Step[]
@@ -142,9 +143,11 @@ const drainOutbox = (
     return collected
   })
 
+type Hold = { readonly _tag: "Hold"; readonly reason: "HeadChanged" }
+
 export const auditFulfillmentOrder = (
   instanceId: string,
-): Effect.Effect<OrderAuditReport, Engine.StorageError, StatechartInspect> =>
+): Effect.Effect<OrderAuditReport | Hold, Engine.StorageError, StatechartInspect> =>
   Effect.gen(function* () {
     const inspect = yield* StatechartInspect
     const target = { chartName: "Fulfillment", instanceId }
@@ -160,6 +163,11 @@ export const auditFulfillmentOrder = (
             limit: 100,
           })
         : []
+
+    // A keyed member can settle in a later commit and keep its original revision.
+    // If the head moved, keep the last render and retry all three reads together.
+    const afterHead = yield* inspect.headCheckpoint(target)
+    if (afterHead?.seq !== head?.seq) return { _tag: "Hold", reason: "HeadChanged" } as const
 
     // Includes pending, delivering, and exhausted rows in (seq, actionIndex) order.
     const pendingDuties = yield* drainOutbox(inspect, target)
@@ -185,6 +193,7 @@ export const auditFulfillmentOrder = (
     const incidents = yield* inspect.parkJournal({ ...target, limit: 25 })
 
     return {
+      _tag: "Report" as const,
       head,
       members,
       steps,
@@ -461,7 +470,8 @@ export const projectCoherentView = (input: {
   }
   const model = decodedModel.success
 
-  // Guard against a concurrent commit between headCheckpoint and steps.
+  // The SQL reader already rechecked the head after reading members and steps.
+  // Here we only check that the step suffix ends at this head.
   const tail = steps[steps.length - 1]
   if (tail === undefined || tail.seq !== head.seq) {
     return {
