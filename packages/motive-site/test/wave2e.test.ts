@@ -53,13 +53,16 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 0, 3, 3, 0, 0, 0, 0, 0])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 0, 3, 0, 3, 3, 0, 0, 0, 0, 0])
   const exercises = Object.keys(paths)
   const virtualTime = exercises.indexOf("virtual-time-01")
   expect(examples.map((e) => e.id)).toEqual([
     "engines-01",
     "engines-02",
     "engines-03",
+    "client-reads-and-timeline-01",
+    "client-reads-and-timeline-02",
+    "client-reads-and-timeline-03",
     ...exercises.slice(0, virtualTime),
     "simulation-and-trace-01",
     "simulation-and-trace-02",

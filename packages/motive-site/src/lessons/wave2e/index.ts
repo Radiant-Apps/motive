@@ -1,3 +1,4 @@
+import { clientReads } from "./clientReads.js"
 import { migrationExampleId } from "../../playground/PlaygroundExamples.js"
 import type { PlaygroundExample } from "../../contracts.js"
 import { explorables } from "../../demos/RunAndObserveHubExplorables.js"
@@ -313,106 +314,7 @@ export const lifecycle = Effect.gen(function* () {
     ],
   }),
   engines,
-  page({
-    slug: "client-reads-and-timeline",
-    title: "Client Reads & Timeline",
-    chart: TicketChart,
-    deck: "Read snapshots, subscribe to client.changes, page retained history with client.timeline, and verify private writes with positioned View reads.",
-    summary:
-      "Compare reads before and after start(), inspect why a View suppresses unchanged projections, and confirm a private note using receipt.position.",
-    keywords: ["snapshot", "cursor", "receipt", "causal floor", "timeline", "history"],
-    symbols: ["Statechart.id", "client.changes", "client.timeline", "resourceLedger", "observeLedger"],
-    diagnostics: ["InstanceNotStarted", "ChangesHistoryGap", "PositionMismatch"],
-    steps: [
-      {
-        ...ticket,
-        createRuntime: tickets("birth"),
-        title: "Reads and commands before start()",
-        body: "Read `snapshot` before calling `start()`: because `Ticket` requires startup input, reading fails with `InstanceNotStarted` and `Assign` returns `NotStarted`. After `start()`, `Resolve` is refused in `Unassigned` while `Assign` commits.",
-        focus: ['Statechart.id("42")', "client.start()"],
-        prompt: "Read before starting, start the ticket, and send `Resolve` while unassigned.",
-        expected: "`Snapshot read` is `InstanceNotStarted`, `Command` is `Refused`, and sequence is `#1`.",
-        check: (s) =>
-          s.seq === 1 && shows({ "Snapshot read": "InstanceNotStarted", Command: "Refused" })(s),
-      },
-      {
-        ...ticket,
-        createRuntime: tickets("changes"),
-        title: "Private updates and deduplicated View streams",
-        body: "Starting from `Assigned`, add a private note. A fresh `client.changes` subscription observes `#3`, while an open customer `View` subscription suppresses a duplicate emission because the projected assignee did not change.",
-        focus: ["client.changes", "view.observe", "client.send.AddNote"],
-        prompt: "Add a private note without changing the assigned agent.",
-        expected: "`New subscription` advances to `#3` while `Ongoing View` is `Suppressed`.",
-        check: shows({ "New subscription": "#3", "Ongoing View": "Suppressed" }),
-      },
-      {
-        ...ticket,
-        createRuntime: tickets("timeline"),
-        title: "Timeline paging and positioned View reads",
-        body: "Page `client.timeline` from `#1` then `#2`, add a private note, and pass its `receipt.position` into `view.read(..., { after, positioned: true })` to confirm the write committed at `#3` even though the visible assignee stayed `Mina`.",
-        focus: ["client.timeline", "after: receipt.position"],
-        prompt: "Page starting at `#2` and perform a positioned read after the private note at `#3`.",
-        expected: "`Page · limit 1` shows `#2` and `Positioned read` shows `#3 · Mina`.",
-        check: shows({ "Page · limit 1": "#2", "Positioned read": "#3 · Mina" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "birth",
-        heading: "Starting an instance vs. creating a client handle",
-        blocks: [
-          paragraph(
-            '`(yield* TicketChart.client)(Statechart.id("42"))` creates a handle without starting the instance. Reading `client.snapshot` before startup fails with `InstanceNotStarted`. Charts with required input return `NotStarted` on early sends, whereas inputless charts can auto-start on the first command. Once running, `Handled` returns the committed position and `Refused` leaves sequence unchanged.',
-          ),
-        ],
-      },
-      {
-        id: "coordinates",
-        heading: "Exclusive cursors, inclusive pages, and causal floors",
-        blocks: [
-          paragraph(
-            "Subscribe directly to `client.changes` to receive the current frame followed by subsequent commits without a gap; the stream completes after a terminal frame.",
-          ),
-          {
-            _tag: "Table",
-            headers: ["API", "Behavior at sequence 2", "Error / pagination handling"],
-            rows: [
-              [
-                "`Engine.Driver.changes` with `after: { seq: 2 }`",
-                "Exclusive: resumes at `#3`.",
-                "On `ChangesHistoryGap`, fetch a fresh snapshot and resume after its `seq`.",
-              ],
-              [
-                "`client.timeline` with `fromSeq: 2`",
-                "Inclusive: returns retained steps from `#2`.",
-                "Pass `next` back as `fromSeq` (default limit 100, max 1,000).",
-              ],
-              [
-                "`view.read` with `after: receipt.position`",
-                "Inclusive causal floor: waits for `#2` or later.",
-                "Pass `positioned: true` to return the resolved coordinate; mismatches or early termination yield `PositionMismatch`.",
-              ],
-            ],
-          },
-          snippet(
-            "resume",
-            `import type { Engine } from "@radiantops/motive/driver"
-import { Effect } from "effect"
-
-export const resubscribe = (driver: Engine.Driver, chart: string, id: string) =>
-  Effect.gen(function* () {
-    const current = yield* driver.snapshot(chart, id)
-    const later = driver.changes(chart, id, { after: { seq: current.seq } })
-    return { current, later }
-  })`,
-          ),
-          paragraph(
-            "Do not wait for a `View` stream emission to confirm a write that only changes hidden fields. Use a positioned `view.read` instead. For resource grants that change between chart commits, use `resourceLedger` and `observeLedger`.",
-          ),
-        ],
-      },
-    ],
-  }),
+  clientReads,
   page({
     slug: "selections-and-perspectives",
     title: "Selections & Perspectives",

@@ -241,6 +241,9 @@ describe("catalog search", () => {
     expect(excerpt).toContain("requires proof")
     expect(hits.filter((item) => item.group === "Playground").map((item) => item.href)).toEqual([
       "/playground?example=strict-read",
+      // The standalone Ticket also uses Query.option(Assigned). Its three
+      // bookmarked programs share one search result.
+      "/playground?example=client-reads-and-timeline-01",
     ])
     expect(searchSite(catalog, "playground Query.option")[0]?.href).toBe("/playground?example=strict-read")
     expect(searchSite(catalog, "call").some((item) => item.href === "/playground?example=call")).toBe(true)
