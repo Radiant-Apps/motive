@@ -404,7 +404,7 @@ export function playgroundSummary(item: PlaygroundExample): string {
   if (/^approval-\d+$/u.test(item.id))
     return "Send Approve to inspect the proposed state. Open the lesson to compare recovery before and after commit."
   if (item.id === "draft-03")
-    return "Resolve Publish with a document key, or reject it with a reason. Publication confirms automatically."
+    return "Resolve Publish with a document key or reject it with a rejection key. Publication confirms automatically."
   if (item.id.startsWith("draft-"))
     return "Resolve or reject ReadDraft, or send Cancel while the read is running."
   if (!item.beatId || !item.chart) return item.summary

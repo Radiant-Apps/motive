@@ -47,7 +47,7 @@ import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
 const sources = { overview01, input01, input02, ...otherSources }
-const wave2dLessons = [resourceOverview, ...rest]
+const wave2dLessons = [resourceOverview, ...rest.slice(0, 2), resources, ...rest.slice(2)]
 const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
@@ -180,6 +180,9 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "confidential-and-external-data-03",
     "durable-keys-and-resource-input-01",
     "durable-keys-and-resource-input-02",
+    "draft-01",
+    "draft-02",
+    "draft-03",
     "durable-publication-with-resource-output-01",
     "durable-publication-with-resource-output-02",
     "durable-publication-with-resource-output-03",
@@ -462,19 +465,18 @@ it("lets a late Expire remove a republished code only from the store that skips 
 })
 it("links each lesson that teaches settle to the section on late calls", () => {
   const target = "capacity-and-settlement/expiration-and-acknowledgement"
-  const pages = [resources, ...wave2dLessons]
+  const pages = wave2dLessons
+  const url = "/docs/" + target + "#settlement-order"
   const linked = pages.filter(
     ({ lesson }) =>
-      lesson.applications?.some(({ href }) => href === "/docs/" + target + "#settlement-order") ||
+      lesson.applications?.some(({ href }) => href === url) ||
       lesson.proseSections.some(({ blocks }) =>
-        blocks.some(
-          (b) => b._tag === "Paragraph" && b.text.includes("/docs/" + target + "#settlement-order"),
-        ),
+        blocks.some((b) => b._tag === "Paragraph" && b.text.includes("](" + url + ")")),
       ),
   )
   expect(linked.map(({ lesson }) => lesson.id)).toEqual([
-    "resource-boundaries/scoped-acquisition-and-release",
     "resource-boundaries/overview",
+    "resource-boundaries/scoped-acquisition-and-release",
     "resource-boundaries/durable-publication-with-resource-output",
     "capacity-and-settlement/resource-settlement-and-retention",
   ])

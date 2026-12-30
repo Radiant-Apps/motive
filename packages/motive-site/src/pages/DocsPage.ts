@@ -35,6 +35,8 @@ function blockView<Msg>(
   const overview = lessonId === "run-and-observe/overview"
   const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
   const inline = (text: string, members = false) => {
+    if (lessonId === "resource-boundaries/scoped-acquisition-and-release" && block._tag !== "Table")
+      return renderInline(h, text, "members")
     if (lessonId === "data-and-queries/queries")
       return renderInline(h, text, undefined, (view, code) =>
         view.code
