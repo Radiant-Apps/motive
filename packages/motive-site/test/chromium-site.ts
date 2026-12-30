@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled,.nt-lab :is(button,input)"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -9401,6 +9402,172 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { samples, anchors, programs }
+  },
+  async namedTimerOccurrences({ ui, chrome }) {
+    const path = "/docs/time/named-timer-occurrences"
+    const race = "[data-explorable=timer-race]"
+    const aliases = "[data-explorable=timer-aliases]"
+    const click = (id: string) => press(ui, '.nt-lab [data-command="' + id + '"]')
+    const statuses = () => ui.evaluate(all(".nt-clock") + ".map(el=>el.dataset.status)")
+    const refs = () => ui.evaluate(all(".nt-clock [data-ref]") + ".map(el=>el.dataset.ref)")
+    const deadlines = () =>
+      ui.evaluate(all(".nt-clock dl > div:first-child dd") + ".map(el=>el.textContent)")
+    const session = () => ui.evaluate(all(".nt-data dd") + ".map(el=>el.dataset.calls ?? el.textContent)")
+    const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
+    const links = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        const name = "named-timers-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        const visit = async (anchor: string) => {
+          await chrome.navigate(path + anchor)
+          await ui.wait(get(race) + " != null")
+          await ui.evaluate("document.fonts.ready.then(()=>true)")
+          await ui.frames()
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          assert.equal(await ui.evaluate(all("article " + anchor) + ".length"), 1)
+          const box = await ui.rect(anchor + " h2")
+          assert(box.top >= 0 && box.bottom <= height, JSON.stringify({ name, anchor, box }))
+          links.push({ name, anchor, top: box.top })
+        }
+        await chrome.navigate("/docs")
+        await visit("#beat-1")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        const capture = async (state: string, region: string) => {
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const stats = await activeAudit(ui, region)
+          samples.push({ name, state, ...stats })
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".nt-lab,.nt-lab *,article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(el=>!el.closest('.ms-sr-only,.nt-ruler') && el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
+            ),
+            [],
+          )
+          const box = await ui.rect(region)
+          const full = region === "article"
+          const y = full ? 0 : Math.floor(box.top) - 10
+          const h = full
+            ? await ui.evaluate("document.documentElement.scrollHeight")
+            : Math.ceil(box.height) + 20
+          await ui.capture(name + "-" + state, width, h, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: h,
+            scale: 1,
+          })
+        }
+        await capture("page", "article")
+        assert.equal(
+          await ui.evaluate(
+            get(".nt-clock") + ".offsetTop === " + get(".nt-clock:last-child") + ".offsetTop",
+          ),
+          true,
+        )
+        assert.deepEqual(await statuses(), ["Armed", "Armed"])
+        assert.deepEqual(await session(), ["Waiting", "false", "2"])
+        const initial = await refs()
+        assert.notEqual(initial[0], initial[1])
+        await capture("armed", race)
+        await click("next")
+        assert.deepEqual(await statuses(), ["Fired", "Armed"])
+        assert.deepEqual(await session(), ["Waiting", "true", "2"])
+        assert.deepEqual(await refs(), initial)
+        await capture("reminded", race)
+        await click("next")
+        assert.deepEqual(await session(), ["Expired", "true", "2"])
+        assert.deepEqual(await statuses(), ["Fired", "Fired"])
+        await capture("expired", race)
+        await click("swap")
+        assert.deepEqual(await deadlines(), ["1900 ms", "800 ms"])
+        await capture("swap", race)
+        await click("next")
+        assert.deepEqual(await statuses(), ["Canceled", "Fired"])
+        assert.deepEqual(await session(), ["Expired", "false", "2"])
+        await capture("canceled", race)
+        await click("tie")
+        await capture("tie", race)
+        await click("next")
+        assert.match(await read(ui, ".nt-message"), /Reminder.Done at 800 ms → Expiration.Done at 800 ms/u)
+        assert.deepEqual(await session(), ["Expired", "true", "2"])
+        await capture("tie-fired", race)
+        await click("reset")
+        await click("step")
+        await capture("mid-wait", race)
+        const before = await refs()
+        await click("restart")
+        const after = await refs()
+        assert.notEqual(before[0], after[0])
+        assert.equal(before[1], after[1])
+        assert.deepEqual(await deadlines(), ["1200 ms", "1900 ms"])
+        assert.deepEqual(await session(), ["Waiting", "false", "3"])
+        await capture("restarted", race)
+        await click("next")
+        assert.match(await read(ui, ".nt-message"), /Reminder.Done at 1200 ms/u)
+        await capture("restarted-fired", race)
+        for (const [field, text] of [
+          ["reminderMs", "0"],
+          ["reminderMs", "500"],
+          ["expirationMs", "625"],
+        ] as const) {
+          const selector = ".nt-clock input[name=" + field + "]"
+          await press(ui, selector)
+          await ui.evaluate(get(selector) + ".select()")
+          await ui.send("Input.insertText", { text })
+          await ui.frames()
+          if (text === "0") {
+            assert.deepEqual(await statuses(), ["Idle", "Idle"])
+            await capture("invalid", race)
+          }
+        }
+        assert.deepEqual(await deadlines(), ["500 ms", "625 ms"])
+        await capture("edited", race)
+        for (const [id, diagnostic] of [
+          ["reserved", "OccurrenceNameReserved"],
+          ["dotted", "InvalidOccurrenceName"],
+          ["duplicate", "DuplicateOccurrence"],
+          ["valid", "Accepted"],
+        ] as const) {
+          await click(id)
+          assert.equal((await read(ui, ".nt-verdict code")).split(" ")[0], diagnostic)
+          assert.equal(await ui.evaluate(get(aliases + " [aria-pressed=true]") + ".dataset.command"), id)
+          await capture(id, aliases)
+        }
+        for (const summary of ["#beat-1", "#beat-2", "#names"]) await press(ui, summary + " summary")
+        assert.equal(await ui.evaluate(all("article details[open]") + ".length"), 3)
+        await capture("sources", "article")
+        for (const [n, anchor] of [
+          [1, "#beat-2"],
+          [2, "#names"],
+        ] as const) {
+          const example = "named-timer-occurrences-0" + n
+          const href = "/playground?example=" + example
+          assert.equal(await ui.evaluate(all('article a[href="' + href + '"]') + ".length"), 1)
+          await chrome.navigate(href)
+          await editorReady(ui, example, false)
+          await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
+          links.push({ name, example, status: "Running" })
+          await ui.capture(name + "-" + example, width, height)
+          await visit(anchor)
+        }
+      }
+    }
+    return { samples, links }
   },
   async actionsUpdate({ ui, chrome }) {
     const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []

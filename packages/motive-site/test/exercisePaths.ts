@@ -42,7 +42,6 @@ export const proofs: Record<string, readonly string[]> = {
   reenter: ["SaveDraft", "SelectProfile"],
   raise: ["Submit"],
   "timer-inputs": ["short", "ChangeDelay"],
-  "named-timer-occurrences": ["swap", "800"],
   "restart-and-cancel": ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
 }
 

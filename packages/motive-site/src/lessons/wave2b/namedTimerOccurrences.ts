@@ -1,140 +1,199 @@
-import { DateTime, Option, Result, Schema } from "effect"
-import { defineLesson } from "../authoring.js"
-import { action, evidence, experiment, readout, valueOf } from "../runtime.js"
-import * as single from "./charts/namedTimerOccurrences01.js"
-import * as pair from "./charts/namedTimerOccurrences02.js"
-import { advance, advances, clock, deadline, ms } from "./clock.js"
+import { aliasLab, raceLab } from "../../demos/namedTimers/Explorables.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { SessionChart as single } from "./charts/namedTimerOccurrences01.js"
+import { SessionChart as pair } from "./charts/namedTimerOccurrences02.js"
 import { sources } from "./sources.js"
-import { refEnd, send, start, type Run } from "./trials.js"
 
-function duration({ input }: { input: unknown }) {
-  return Schema.decodeUnknownSync(pair.Deadline.spec.input)(input).milliseconds
-}
-
-const one = experiment(
-  () => start(single.SessionChart, { Deadline: duration }),
-  (run) =>
-    evidence(
-      run,
-      [
-        action("BeginWaiting", "Begin waiting", "send", run.snapshot.configuration.includes("Idle")),
-        ...advances(run, 1400),
-      ],
-      [
-        ...clock(run),
-        deadline(run),
-        readout("Deadline ref", run.snapshot.timers[0] ? refEnd(run.snapshot.timers[0].ref) : "None"),
-      ],
-    ),
-  (run, id) => (id === "BeginWaiting" ? send(run, single.BeginWaiting.make({})) : advance(run, id)),
-)
-
-const begin = () => start(pair.SessionChart, { Deadline: duration })
-
-function occurrence(run: Run, name: string, fired: boolean) {
-  const original = run.trace.find((row) => row.step?.snapshot.timers.length)?.step?.snapshot
-  const member = original?.timers.find((timer) => original.program.mounts[timer.mount]!.name === name)
-  const live = run.snapshot.timers.some((timer) => timer.ref === member?.ref)
-  return [
-    readout(name, !member ? "Idle" : live ? "Armed" : fired ? "Fired" : "Canceled"),
-    readout(name + " deadline", ms(member?.deadline)),
-    readout(name + " ref", member ? refEnd(member.ref) : "None"),
-  ]
-}
-
-const two = experiment(
-  begin,
-  (run) => {
-    // After exit, read the last committed Waiting snapshot. A canceled
-    // Reminder never got to set its flag, even if both timers are gone.
-    const last = run.trace.findLast((row) => row.step?.snapshot.configuration.includes("Waiting"))
-    const waiting = last?.step && Option.getOrUndefined(last.step.snapshot.at(pair.Waiting))
-    const expired = run.snapshot.configuration.includes("Expired")
-    return evidence(
-      run,
-      [
-        action("BeginWaiting", "Start 800 / 1900 ms", "preset"),
-        action("swap", "Swap deadlines", "preset"),
-        action("800", "Advance to 800 ms", "advance", !!waiting && DateTime.toEpochMillis(run.now) < 800),
-        action(
-          "1900",
-          "Advance to 1900 ms",
-          "advance",
-          !!waiting && DateTime.toEpochMillis(run.now) < 1900,
-        ),
-      ],
-      [
-        ...clock(run),
-        readout("Last Waiting.reminded", waiting ? String(waiting.reminded) : "Absent"),
-        ...occurrence(run, "Reminder", waiting?.reminded === true),
-        ...occurrence(run, "Expiration", expired),
-      ],
-    )
+const binding = `export const SessionLive = SessionChart.toLayer({
+  timers: {
+    Deadline: ({ address, input }) => {
+      console.log(address.occurrence)
+      return input.milliseconds
+    },
   },
-  (run, id) => {
-    if (id === "BeginWaiting" || id === "swap")
-      return send(
-        begin(),
-        pair.BeginWaiting.make({
-          reminderMs: id === "swap" ? 1900 : 800,
-          expirationMs: id === "swap" ? 800 : 1900,
-        }),
-      )
-    return Result.getOrThrow(run.advanceTo(DateTime.makeUnsafe(Number(id))))
-  },
-)
+})`
 
-export const namedTimerOccurrences = defineLesson({
+const { lesson } = defineLesson({
   id: "time/named-timer-occurrences",
   title: "Named Timer occurrences",
+  pageLayout: "reference",
   examplePrefix: "named-timer-occurrences",
-  deck: "Reuse one Timer definition across multiple concurrent deadlines using .as(name).",
-  summary:
-    "Arm Reminder and Expiration from one Deadline definition, then swap their delays to see the earlier expiration cancel the reminder.",
-  keywords: ["Reminder", "Expiration", "Deadline", "reminded", "occurrence", "binding"],
-  symbols: ["Timer.relative", ".as", "arm", "run.advanceTo"],
-  diagnostics: [],
-  beats: [
-    {
-      chart: single.SessionChart,
-      createRuntime: one,
-      source: sources.namedTimerOccurrences01,
-      focus: ["arm(Deadline"],
-      title: "Single unaliased timer",
-      body: "Click `Begin waiting`, then advance `1400 ms`. Arming `Deadline` directly gives the state one timer occurrence with a single `Deadline.Done` handler.",
-    },
-    {
-      chart: pair.SessionChart,
-      createRuntime: two,
-      source: sources.namedTimerOccurrences02,
-      focus: ["arm(Reminder", "arm(Expiration", "on(Reminder.Done)"],
-      title: "Two named deadlines on one state",
-      body: "Click `Start 800 / 1900 ms` and advance to `800 ms` (`Reminder` fires and sets `reminded: true`), then `1900 ms` (`Expiration` fires). Now click `Swap deadlines` and advance to `800 ms`: `Expiration` fires first and leaving `Waiting` cancels `Reminder`.",
-      note: "Each preset starts a fresh session. `Last Waiting.reminded` records whether `Reminder` fired before `Waiting` exited.",
-    },
+  deck: "A session needs a reminder at 800 ms and a hard expiration at 1,900 ms. Use `Timer.as(name)` to run both clocks from one `Deadline` definition.",
+  summary: "Arm Reminder and Expiration on Waiting, swap their delays and restart just the reminder.",
+  keywords: [
+    "Reminder",
+    "Expiration",
+    "Deadline",
+    "reminded",
+    "occurrence",
+    "binding",
+    "mount order",
+    "address.occurrence",
   ],
+  symbols: ["Timer.relative", ".as", "arm", "run.advanceTo", ".restart", ".cancel", ".each"],
+  diagnostics: [
+    "OccurrenceNameReserved",
+    "InvalidOccurrenceName",
+    "DuplicateOccurrence",
+    "WorkOutcomeNeedsHandler",
+  ],
+  beats: [],
+  exercises: [],
   proseSections: [
+    {
+      id: "beat-1",
+      heading: "One clock on Waiting",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "If the session just needs to expire, arm `Deadline` directly on `Waiting`. You get one timer occurrence and one `on(Deadline.Done, Expired)` handler. [Try the single clock in Playground](/playground?example=named-timer-occurrences-01).",
+        },
+        {
+          _tag: "Code",
+          filename: "single-deadline.ts",
+          language: "ts",
+          expand: false,
+          code: sources.namedTimerOccurrences01,
+          foldLabel: "Single timer rule",
+        },
+        {
+          _tag: "Paragraph",
+          text: "To warn someone before the session expires, give each clock a name. Both share the input schema and the same runtime binding.",
+        },
+        {
+          _tag: "Code",
+          filename: "deadline-aliases.ts",
+          language: "ts",
+          expand: true,
+          code: `import { Timer } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const Milliseconds = Schema.Finite.check(
+  Schema.isGreaterThan(0),
+)
+export const Deadline = Timer.relative("Deadline", {
+  input: Schema.Struct({ milliseconds: Milliseconds }),
+})
+export const Reminder = Deadline.as("Reminder")
+export const Expiration = Deadline.as("Expiration")`,
+        },
+      ],
+    },
+    {
+      id: "beat-2",
+      heading: "Two named clocks on Waiting",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "`arm(Reminder, ...)` reads `state.reminderMs` and `arm(Expiration, ...)` reads `state.expirationMs`. Each clock gets its own ref and its own `.Done` handler. [Open both clocks in Playground](/playground?example=named-timer-occurrences-02).",
+        },
+        {
+          _tag: "Code",
+          filename: "session.ts",
+          language: "ts",
+          expand: false,
+          code: sources.namedTimerOccurrences02,
+          foldLabel: "Both timer rules",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Advance to the next deadline, then try Swap and Tie. To see a ref change, reset, advance 400 ms and restart `Reminder`. Its deadline moves to 1,200 ms. `Expiration` keeps its original ref and deadline.",
+        },
+        raceLab,
+        {
+          _tag: "Table",
+          headers: ["Delays", "What happens at 800 ms", "What happens next"],
+          rows: [
+            [
+              "Reminder first",
+              "`Reminder.Done` sets `Waiting.reminded` to `true` without leaving `Waiting`.",
+              "At 1,900 ms, `Expiration.Done` moves the session to `Expired`.",
+            ],
+            [
+              "Expiration first",
+              "`Expiration.Done` leaves `Waiting` and cancels `Reminder`. The last value of `reminded` is `false`.",
+              "A late wake for the canceled ref can’t affect another session.",
+            ],
+            [
+              "Both at 800 ms",
+              "The Simulator breaks the tie in mount order. `arm(Reminder, ...)` comes first, so `Reminder.Done` sets `reminded` to `true`.",
+              "`Expiration.Done` runs at the same instant and the session expires.",
+            ],
+          ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "You can also [cancel just the reminder](/docs/time/restart-and-cancel) with `.cancel(Reminder)`. Like `.restart(Reminder)`, it leaves `Expiration` alone.",
+        },
+      ],
+    },
     {
       id: "names",
       heading: "How .as() aliases share a binding",
       blocks: [
         {
           _tag: "Paragraph",
-          text: '`Deadline.as("Reminder")` and `Deadline.as("Expiration")` share one input schema and one `Deadline` timer binding. Each `arm(...)` call supplies its own delay and gets its own runtime ref and `.Done` handler. Aliases must be non-empty, distinct from the base tag, and contain no dots.',
+          text: 'Motive looks up the binding by the definition tag, `Deadline`. Implement it once in `SessionChart.toLayer(...)`. If you need to know which clock asked for a duration, `address.occurrence` gives you `"Reminder"` or `"Expiration"`.',
+        },
+        {
+          _tag: "Code",
+          filename: "deadline-binding.ts",
+          language: "ts",
+          expand: false,
+          code: sources.namedTimerOccurrences02 + "\n\n" + binding,
+          foldLabel: "Shared binding",
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "Names.",
+              detail:
+                "Choose a nonempty name without dots. The default occurrence already uses the definition’s own tag.",
+            },
+            {
+              lead: "Mounts.",
+              detail:
+                "You can mount `Reminder` only once on `Waiting`. Another state can have its own `Reminder`. Timer names are separate from Activity and child names.",
+            },
+            {
+              lead: "Handlers.",
+              detail:
+                "Every singular timer needs a [total .Done handler](/docs/time/timer-done) on the arming state, an ancestor or a parallel peer guaranteed to be active.",
+            },
+          ],
+        },
+        aliasLab,
+        { _tag: "Subheading", text: "When to use .each()" },
+        {
+          _tag: "Paragraph",
+          text: 'Use `.as("Reminder")` when you know the clocks as you write the state machine. If each reserved seat needs its own hold timer, the number of clocks depends on runtime data. Use [a dynamic family](/docs/multiplicity/dynamic-families) like `Deadline.each("Holds")`.',
         },
       ],
     },
   ],
-  exercises: [
+})
+
+const session = { lessonId: lesson.id, filename: "named-timer-occurrences.ts", mode: "browser" } as const
+export const namedTimerOccurrences: PublishedLesson = {
+  lesson,
+  examples: [
     {
-      beatId: "beat-2",
-      prompt: "Swap the deadlines so Expiration fires before Reminder.",
-      expected:
-        "`Expiration` is `Fired`, `Reminder` is `Canceled`, and `Last Waiting.reminded` is `false`.",
-      check: (s) =>
-        valueOf(s, "Expiration") === "Fired" &&
-        valueOf(s, "Reminder") === "Canceled" &&
-        valueOf(s, "Last Waiting.reminded") === "false",
+      ...session,
+      id: "named-timer-occurrences-01",
+      title: "Named Timer occurrences · Single unaliased timer",
+      chart: single,
+      sourceCode: sources.namedTimerOccurrences01,
+      summary: "Send BeginWaiting and advance 1400 ms to fire Deadline.",
+    },
+    {
+      ...session,
+      id: "named-timer-occurrences-02",
+      title: "Named Timer occurrences · Two named deadlines on one state",
+      chart: pair,
+      sourceCode: sources.namedTimerOccurrences02,
+      summary:
+        "Send BeginWaiting with reminderMs set to 800 and expirationMs to 1900. Advance 800 ms, check which timer remains and advance to the next deadline.",
     },
   ],
-})
+}

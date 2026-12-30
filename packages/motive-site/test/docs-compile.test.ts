@@ -512,6 +512,10 @@ if (p.isPresent(snapshot)) {
       "parallel-init.ts",
       "promote-canary.ts",
       "rollout-producers.ts",
+      "single-deadline.ts",
+      "deadline-aliases.ts",
+      "session.ts",
+      "deadline-binding.ts",
     ]) {
       const source = files.get(name)!
       expect(readFileSync(join(dir, name), "utf8")).toBe(source)
