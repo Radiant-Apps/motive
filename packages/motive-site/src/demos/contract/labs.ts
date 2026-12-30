@@ -154,7 +154,7 @@ function copyId(h: UI, id: string) {
 export const treeLab = instrument(
   "contract-tree",
   "Recursive descent and MemberDone returns",
-  "Step through four instances. Deliver each MemberDone to return the leaf report to the root, or remove the guard and inspect RecursiveDepthExceeded before depth 4 is born.",
+  "Step through four instances. Deliver each MemberDone to return the leaf report to the root. The unguarded run removes both the depth < 3 check and the early always(Complete) edge, then handles MemberDefect so you can inspect the refused member row and its RecursiveDepthExceeded defect.",
   () => new AuditTree(),
   (tree, id) => {
     if (id === "reset") return new AuditTree(tree.guard)

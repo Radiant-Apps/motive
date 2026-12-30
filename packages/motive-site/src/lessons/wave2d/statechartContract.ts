@@ -39,7 +39,7 @@ export const statechartContract = defineLesson({
   beats: [],
   exercises: [],
   opening: [
-    "With `Statechart.make(Root, ...)`, Motive infers a state machine's output, error, public events, emissions, and open resource requirements directly from `Root` and its state tree. That works cleanly until you hit a circular authoring problem.",
+    "With `Statechart.make(Root, ...)`, Motive derives a state machine's output, error, emissions, and open resource requirements directly from `Root` and its state tree (while `accepts` declares its public events). That works cleanly until you hit a circular authoring problem.",
     'Suppose you are building a `DependencyAudit` state machine that walks a package\'s transitive dependency tree, spawning another `DependencyAudit` for each nested dependency. Inside `Auditing`, your transition rules need to mount `Self.each("SubAudits")` (or `Self.as(...)` / `Self.batch(...)`), read `Self.depth`, and listen for `SubAudits.MemberDone`. Those rules belong to a state class under `DependencyAudit`, which does not exist yet when you write the rules. If TypeScript tries to infer `DependencyAudit` from its rules while the rules try to infer the child boundary from `DependencyAudit`, both type inference and runtime evaluation lock up in a cycle.',
     "The same problem shows up even without self-recursion: a `ReleaseGate` parent in one module may want to assemble against `DependencyAudit` (spawning it, sending `events`, subscribing to `emits`, binding `slots`) before the `DependencyAudit` implementation exists or without importing its state classes. `Statechart.contract` breaks both cycles by letting you fix the public boundary up front, write rules against the returned handle, and verify the real root class against that boundary later with `Self.make(Root)`.",
   ],
@@ -64,7 +64,7 @@ export const statechartContract = defineLesson({
             [
               "`output`",
               "Yes",
-              "Result schema delivered on `Done` / `MemberDone`. Use `Schema.Never` if the state machine can never reach a `State.Done`.",
+              "Result schema delivered on `Done` / `MemberDone`. Use `Schema.Never` only when the root has no `Done` outcome: no declared direct `State.Done` child, and not a completable `Parallel` (an unreachable `State.Done` still contributes its schema, and a `Parallel` whose regions all settle with errors still completes with regional `Exit`s).",
             ],
             [
               "`error`",
@@ -215,7 +215,7 @@ export const statechartContract = defineLesson({
             {
               lead: "Succeeded close seals the handle permanently.",
               detail:
-                'The moment one `Self.make(...)` succeeds, the handle binds to that compiled state machine. Any later `Self.make(...)` call hits `ContractMayCloseOnce` immediately. That guarantees every parent rule that captured `Self`, `Self.each("SubAudits")`, or `Self.events.StartAudit` points to one unambiguous implementation and can never be silently rebound afterward.',
+                "The moment one `Self.make(...)` succeeds, the handle seals permanently. Any later `Self.make(...)` call on that handle hits `ContractMayCloseOnce` immediately, preventing the same contract handle from being closed against a second state machine definition at assembly time (at runtime, the engine still resolves spawned children by their registered chart name).",
             },
           ],
         },
@@ -265,7 +265,7 @@ export const statechartContract = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Treat `recursive: { maximumDepth: 3 }` as a hard safety fence, not normal control flow. If you omit the `depth < 3` base-case check (or a bug requests another child at depth `3`), `"asn1-parse"` asks Motive to spawn `"bytes-core"` at depth `4 > 3`.',
+          text: 'Treat `recursive: { maximumDepth: 3 }` as a hard safety fence, not normal control flow. If you remove both the `depth < 3` base-case check in `nextDependencies` and the early `always(Complete)` leaf edge (so depth `3` stays in `Auditing` instead of completing before queued defect delivery), `"asn1-parse"` asks Motive to spawn `"bytes-core"` at depth `4 > 3`.',
         },
         {
           _tag: "Paragraph",
@@ -289,7 +289,7 @@ export const statechartContract = defineLesson({
             },
             {
               detail:
-                "If the parent does not handle `Defect` / `MemberDefect`, the defect escalates (in the Simulator the parent ends `Escalated`; on the Memory engine an unhandled child defect propagates upward and parks an unhandled root).",
+                "If the parent handles `MemberDefect` (as the unguarded lab below does so you can inspect the refused member row), it stays alive and can read `event.defect`. If the parent omits that listener, the defect escalates (in the Simulator the parent ends `Escalated`; on the Memory engine an unhandled child defect propagates upward and parks an unhandled root).",
             },
           ],
         },
