@@ -37,9 +37,11 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
         return h.span
           .class("ed-ref")
           .attr("title", ref)
-          .children(h.code("ref #" + revision), h.strong.attr("data-life", lifetime).children(lifetime))
+          .children(h.code("step #" + revision), h.strong.attr("data-life", lifetime).children(lifetime))
       }
+      const none = () => h.span.class("ed-none").children("none")
       function path(states: string[]) {
+        if (!states.length) return none()
         return h.span(
           states.flatMap((state, index) =>
             index === states.length - 1 ? state : [h.span.class("ed-arrow").children(state + " →"), " "],
@@ -103,6 +105,9 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
               h.div
                 .class("ed-candidates")
                 .children(
+                  h.div
+                    .class("ed-label")
+                    .children(selected ? "Last SelectProfile rule" : "Next SelectProfile rule"),
                   candidate("Overview", ".when(({ state }) => !state.locked)", leaf),
                   candidate("Workspace", ".reenter()", ancestor),
                 ),
@@ -110,7 +115,7 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
               .class("ed-path")
               .children(
                 h.code(path(first.active)),
-                h.span.class("ed-event").children("Event: ", h.code(first.event)),
+                h.span.class("ed-event").children(compare ? "Event: " : "Last step: ", h.code(first.event)),
               ),
             h.table.attr("aria-label", title).children(
               compare &&
@@ -138,12 +143,12 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
                 ),
               h.tbody(
                 row("Outcome", (f) => h.span.attr("data-outcome", f.outcome).children(f.outcome)),
-                row("Winning rule owner", (f) => f.owner ?? "none"),
+                row("Winning rule owner", (f) => f.owner ?? none()),
                 row("Retained domain", (f) =>
-                  h.span.attr("data-domain", f.domain ?? "none").children(f.domain ?? "none"),
+                  f.domain ? h.span.attr("data-domain", f.domain).children(f.domain) : none(),
                 ),
-                row("Exited", (f) => (f.exits.length ? path(f.exits) : "none")),
-                row("Entered", (f) => (f.entries.length ? path(f.entries) : "none")),
+                row("Exited", (f) => path(f.exits)),
+                row("Entered", (f) => path(f.entries)),
                 row("Workspace.draft", (f) =>
                   h.span.attr("data-changed", String(f.draftChanged)).children(JSON.stringify(f.draft)),
                 ),

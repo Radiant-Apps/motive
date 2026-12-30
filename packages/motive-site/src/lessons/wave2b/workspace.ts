@@ -75,6 +75,10 @@ export const reenter = defineLesson({
         },
         {
           _tag: "Paragraph",
+          text: "For a self-target, pass the producer directly to `on`. For a descendant target, pair the source with its producer. For example, if `Workspace` requires a fresh draft, use `on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()`.",
+        },
+        {
+          _tag: "Paragraph",
           text: "Use `.reenter()` when you want to cancel and restart timers, activities, children, and resource bindings on that state. If you only want to clear a text field, use `.update()` instead.",
         },
       ],

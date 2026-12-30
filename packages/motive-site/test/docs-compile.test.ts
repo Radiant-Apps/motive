@@ -522,8 +522,8 @@ export const modal = Sandbox.modal({
     expect(editor).toContain("on(ResetWorkspace, Profile).reenter()")
     const pairRule = "on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()"
     const reentry = catalog
-      .getLesson("events-and-transitions/internal-descendant-transitions")!
-      .proseSections.find((section) => section.id === "when-reenter-runs")!
+      .getLesson("events-and-transitions/reenter")!
+      .proseSections.find((section) => section.id === "restart-scope")!
     expect(
       reentry.blocks.some((block) => block._tag === "Paragraph" && block.text.includes(pairRule)),
     ).toBe(true)

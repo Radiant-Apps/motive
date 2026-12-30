@@ -9,6 +9,11 @@ export const styles = `@layer site-components {
   .ms-prose .ms-inline-code { box-decoration-break: slice; }
   .ms-prose :is(p,li) { line-height: 1.62; }
   .ms-source-fold summary { min-block-size: 40px; }
+  .ms-source-fold .ms-code-scroll { overflow-x: auto; }
+  .ms-source-fold figure .ms-code-scroll pre { inline-size: max-content; }
+  .ms-source-fold figure .ms-code-scroll .ms-source {
+    white-space: pre; overflow-wrap: normal; padding-inline-start: 0; text-indent: 0;
+  }
   .ed-lab {
     container: editor / inline-size;
     scroll-margin-block-start: var(--ms-header);
@@ -36,7 +41,10 @@ export const styles = `@layer site-components {
   .ed-actions button:hover:enabled { border-color: currentColor; }
   .ed-actions button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
   .ed-actions button:active:enabled { box-shadow: none; }
-  .ed-actions button:disabled { box-shadow: none; }
+  .ed-actions button:disabled {
+    background: var(--ms-well); color: var(--ms-ink-muted);
+    border: 1px dashed currentColor; box-shadow: none;
+  }
   .ed-path {
     padding: 10px var(--pad); background: var(--ms-well);
     justify-content: space-between; border-block: 1px solid var(--ms-hairline);
@@ -58,7 +66,7 @@ export const styles = `@layer site-components {
   .ed-lab table td, .ed-lab [data-field*="."] th {
     font: 500 13px/1.5 var(--ms-mono); font-variant-numeric: tabular-nums lining-nums;
   }
-  .ed-lab [data-domain=none] { color: var(--ms-ink-muted); }
+  .ed-lab .ed-none { color: var(--ms-ink-muted); }
   .ed-lab [data-domain=Workspace] { color: var(--ms-accent); font-weight: 660; }
   .ed-lab [data-domain=Editor] { color: var(--ms-warn); font-weight: 660; }
   .ed-lab [data-field="Workspace.draft"] th { overflow-wrap: normal; }
@@ -79,6 +87,7 @@ export const styles = `@layer site-components {
   [data-explorable=editor-priority] table { font-size: 14px; }
   [data-explorable=editor-priority] table tr > :first-child { width: 40%; }
   .ed-candidates { border-block-start: 1px solid var(--ms-hairline); }
+  .ed-label { padding: 6px var(--pad); font-size: 13px; font-weight: 600; }
   .ed-candidate {
     display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px;
     padding: 8px var(--pad); color: var(--ms-ink-muted); font: 500 12px/1.5 var(--ms-mono);
@@ -119,11 +128,14 @@ export const styles = `@layer site-components {
     .ed-actions button { font-size: 12px; }
   }
   @container editor (width < 338px) {
-    [data-explorable=editor-priority] table tr > :first-child { width: 47%; }
+    [data-explorable=editor-priority] table { --pad: 7px; }
+    [data-explorable=editor-priority] table tr > :first-child { width: 45%; }
     .ed-actions { gap: 6px; }
     [data-explorable=editor-priority] table :is(th,td) { padding-block: 4px; }
+    .ed-label { padding-block: 3px; }
     .ed-candidate { padding-block: 4px; font-size: 11px; line-height: 1.4; }
     .ed-owner { display: block; }
+    .ms-prose [data-explorable=editor-comparison] table tr > th:first-child { padding-block-end: 4px; }
     .ed-rule { font-size: 10.5px; }
     .ms-prose [data-explorable=editor-comparison] table thead tr > th { padding-inline: 4px; }
     [data-explorable=editor-comparison] .ed-actions button { flex-basis: 100%; }

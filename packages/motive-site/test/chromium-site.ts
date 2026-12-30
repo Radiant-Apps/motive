@@ -8441,7 +8441,20 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             [1, 1, 1, 1],
           )
         }
+        if (width <= 390) {
+          const code = get(".ms-source-fold .ms-code-scroll")
+          assert.equal(await ui.evaluate(code + ".scrollWidth > " + code + ".clientWidth"), true)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-source-fold .ms-source") +
+                ".filter(el => el.offsetHeight > parseFloat(getComputedStyle(el).lineHeight)).map(el => el.textContent)",
+            ),
+            [],
+          )
+        }
         assert(expanded > full)
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
         await ui.capture(name + "-source", width, expanded, screenshots, {
           x: 0,
           y: 0,
@@ -8460,8 +8473,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(await row(compare, "Entered"), ["Profile", "Profile", "Workspace → Profile"])
         assert.deepEqual(await row(compare, "Workspace.draft"), ['"Q3 budget"', '"Q3 budget"', '""'])
         assert.deepEqual(await row(compare, "Workspace entries"), ["1", "1", "2"])
-        const revisions = (last: string) => ["ref #1", "ref #1", last, "ref #1", "ref #1", last]
-        assert.deepEqual(await read(compare, ".ed-ref code"), revisions("ref #3"))
+        const revisions = (last: string) => ["step #1", "step #1", last, "step #1", "step #1", last]
+        assert.deepEqual(await read(compare, ".ed-ref code"), revisions("step #3"))
         const first = await refs(compare)
         assert.equal(first.length, 6)
         await shot(compare, "default")
@@ -8471,7 +8484,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate("getComputedStyle(" + get(send) + ").textDecorationLine"), "none")
         assert.deepEqual(await row(compare, "Exited"), ["none", "Profile", "Profile → Workspace"])
         assert.deepEqual(await row(compare, "Workspace entries"), ["1", "1", "3"])
-        assert.deepEqual(await read(compare, ".ed-ref code"), revisions("ref #4"))
+        assert.deepEqual(await read(compare, ".ed-ref code"), revisions("step #4"))
         const second = await refs(compare)
         await shot(compare, "second")
         await reset(compare)
@@ -8483,7 +8496,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(await read(compare, ".ed-event"), ["Event: SaveDraft"])
         assert.deepEqual(await row(compare, "Workspace entries"), ["1", "1", "1"])
         assert.equal(await ui.evaluate(get(button(compare, "Reset")) + ".disabled"), true)
-        assert.deepEqual(await read(compare, ".ed-ref code"), revisions("ref #1"))
+        assert.deepEqual(await read(compare, ".ed-ref code"), revisions("step #1"))
         await ui.evaluate(get(".ms-source-fold summary") + ".focus()")
         await ui.key("Tab")
         assert.equal(
@@ -8504,7 +8517,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           "Overview: on(SelectProfile, Profile).when(({ state }) => !state.locked)",
           "Workspace: on(SelectProfile, Profile).reenter()",
         ])
-        assert.deepEqual(await read(priority, ".ed-event"), ["Event: SaveDraft"])
+        assert.deepEqual(await read(priority, ".ed-label"), ["Next SelectProfile rule"])
+        assert.deepEqual(await read(priority, ".ed-event"), ["Last step: SaveDraft"])
+        assert.deepEqual(await read(priority, ".ed-ref code"), ["step #1", "step #1"])
         assert.deepEqual(await statuses(), ["Eligible", "Fallback"])
         const original = await refs(priority)
         await shot(priority, "priority")
@@ -8513,12 +8528,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(await row(priority, "Retained domain"), ["Workspace"])
         assert.deepEqual(await refs(priority), original)
         assert.equal(await ui.evaluate(get(lock) + ".disabled"), true)
+        assert.deepEqual(await read(priority, ".ed-label"), ["Last SelectProfile rule"])
+        assert.equal(await ui.evaluate("getComputedStyle(" + get(lock) + ").borderTopStyle"), "dashed")
         assert.deepEqual(await statuses(), ["Won", "Skipped"])
         await shot(priority, "unlocked")
         await reset(priority)
         await ui.click(lock)
         assert.equal(await ui.evaluate(get(lock) + ".textContent"), "Overview lock: On")
         assert.equal(await ui.evaluate("getComputedStyle(" + get(lock) + ").borderTopStyle"), "solid")
+        assert.deepEqual(await read(priority, ".ed-label"), ["Next SelectProfile rule"])
+        assert.deepEqual(await read(priority, ".ed-event"), ["Last step: ToggleLock"])
         assert.deepEqual(await statuses(), ["Blocked", "Eligible"])
         await shot(priority, "toggle")
         assert.equal(await ui.evaluate(get(lock) + '.getAttribute("aria-pressed")'), "true")
@@ -8529,6 +8548,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(await row(priority, "Workspace entries"), ["2"])
         const replaced = await refs(priority)
         for (const i of [0, 1]) assert.notEqual(replaced[i], original[i])
+        assert.equal(await ui.evaluate("getComputedStyle(" + get(lock) + ").borderTopStyle"), "dashed")
+        assert.deepEqual(await read(priority, ".ed-ref code"), ["step #4", "step #4"])
         assert.deepEqual(await statuses(), ["Blocked", "Won"])
         await shot(priority, "locked")
         await select(priority)

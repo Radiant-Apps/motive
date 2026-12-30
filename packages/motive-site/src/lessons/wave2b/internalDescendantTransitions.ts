@@ -42,7 +42,7 @@ export const internalDescendantTransitions = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: '"Internal" in Motive is about which states exit, not whether an event is public or private. Every transition computes a **domain**: the retained boundary (the lowest surviving ancestor) below which states exit. Everything strictly below that domain exits inside out, and everything strictly below it along the target path enters outside in. The domain itself never exits, never runs `exit()` or `entry()`, and never tears down its mounted work.',
+          text: '"Internal" describes which states a rule exits. A transition with a target has a **domain**. Its exit set includes every active state strictly below that boundary, but excludes the boundary itself. Motive exits those states from the inside out, then enters the target path below the boundary from the outside in. A targetless rule has no exit domain.',
         },
         {
           _tag: "Paragraph",
@@ -62,10 +62,6 @@ export const internalDescendantTransitions = defineLesson({
               detail: "Any child state machines or resource providers mounted on `Workspace` stay mounted.",
             },
           ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "If `Workspace` exited every time a parent-level navigation rule switched tabs, putting shared navigation on a compound parent would wipe the very state, timers, and activities that the parent exists to hold across those tabs.",
         },
         {
           _tag: "Code",
@@ -176,8 +172,15 @@ export const EditorChart = Statechart.make(Editor, {
           text: 'With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, Motive skips the internal-domain shortcut. The nearest strict `State.Compound` ancestor is `Editor`, the parent of `Workspace`. If `Workspace` were the root, the domain would sit above it and the root would exit and re-enter. Because `Workspace` is strictly below `Editor`, Motive exits `Overview` or `Profile`, then exits `Workspace`, then re-enters `Workspace` and `Profile` outside in. You see Workspace entries (`Editor.workspaceEntries`) climb from `1` to `2`, `Workspace.draft` reset to `""`, and both `DraftTimer` and `AutosaveSync` get brand-new occurrence refs.',
         },
         {
-          _tag: "Paragraph",
-          text: "Keep three constraints in mind: `.reenter()` requires a target that is the source or a descendant (including a History child), cannot be combined with `.update()` on the exiting source, and requires fresh producer input when the re-entered source has required fields without defaults (a direct producer on a self-target, or a const pair list like `on(Reset, Profile, [[Workspace, makeWorkspace]] as const).reenter()` on a descendant target). For the full `.reenter()` walkthrough, see [.reenter](/docs/events-and-transitions/reenter).",
+          _tag: "List",
+          items: [
+            { detail: "Target the source itself or one of its descendants, including a History child." },
+            { detail: "Don’t use `.update()` on the source you’re exiting." },
+            {
+              detail:
+                "If the source has required fields without defaults, supply a producer. See [.reenter](/docs/events-and-transitions/reenter) for the syntax.",
+            },
+          ],
         },
       ],
     },
@@ -191,7 +194,7 @@ export const EditorChart = Statechart.make(Editor, {
         },
         {
           _tag: "Paragraph",
-          text: "Compare two placements of `SelectProfile` when `Editor -> Workspace -> Overview` is active:",
+          text: "Compare two placements of `SelectProfile` when `Editor → Workspace → Overview` is active:",
         },
         {
           _tag: "List",
@@ -216,7 +219,7 @@ export const EditorChart = Statechart.make(Editor, {
         priority,
         {
           _tag: "Paragraph",
-          text: "When parallel regions are active, Motive runs that same bottom-up lookup from every active leaf. Two rules from different regions can both run in one microstep unless their exit domains overlap (neither being targetless or a retained leaf); when they do overlap, a descendant rule beats an ancestor rule regardless of region order, and otherwise the earlier region in document order wins.",
+          text: "In [Parallel States](/docs/state-modeling/parallel-states), a descendant’s rule takes priority over its ancestor’s when their exit sets overlap.",
         },
       ],
     },
