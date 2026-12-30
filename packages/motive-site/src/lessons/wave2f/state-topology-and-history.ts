@@ -152,22 +152,22 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "TypeScript reports invalid topology at `Statechart.make` with `InvalidStateTopology`. For assembly errors, check these rules or look up the name in [Diagnostics](/docs/understand/laws).",
+          text: "TypeScript reports invalid topology at `Statechart.make` with `InvalidStateTopology`. For a worked example of `ShallowHistoryRequiresDefault`, see [Diagnostics](/docs/understand/laws).",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "ParallelNeedsRegions",
+              lead: "`ParallelNeedsRegions`:",
               detail:
                 "Declare at least two regions. History nodes don’t count. A terminal state can’t be a region.",
             },
             {
-              lead: "HistoryFallbackNeedsProducer",
+              lead: "`HistoryFallbackNeedsProducer`:",
               detail: "Check for missing data on the whole fallback path, including other regions.",
             },
             {
-              lead: "ShallowHistoryRequiresDefault",
+              lead: "`ShallowHistoryRequiresDefault`:",
               detail:
                 "Check that every state on each saved child’s initial path can be constructed without arguments.",
             },

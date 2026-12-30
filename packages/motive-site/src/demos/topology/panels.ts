@@ -81,11 +81,12 @@ function draftTree(h: UI, run: ReturnType<typeof startDraft>, now: Evidence) {
   const paused = now.saved && now.active.includes("Standby")
   const snapshot = paused ? run.trace.at(-2)!.step!.snapshot : run.snapshot
   const data = fields(snapshot)
-  const active = paused ? now.exits : now.active
+  const path = paused ? now.exits : now.active
+  const status = paused ? "saved" : "active"
   function node(tag: string, field?: string, value?: string) {
     return h.div
       .class("th-node")
-      .attrs({ "data-state": tag, "data-lit": String(active.includes(tag)) })
+      .attrs({ "data-state": tag, "data-status": path.includes(tag) ? status : "inactive" })
       .children(h.b(tag), field && datum(h, field, value))
   }
   return h.div
@@ -106,18 +107,18 @@ function draftTree(h: UI, run: ReturnType<typeof startDraft>, now: Evidence) {
 class DraftCursor extends Schema.Class<DraftCursor, { readonly brand: unique symbol }>("DraftCursor")({}) {
   base = editAndPause()
   run = this.base
+  preset: "EditPause" | "FirstVisit" | undefined = "EditPause"
   selected?: Route
   act(command: string) {
     switch (command) {
       case "FirstVisit":
-        this.base = this.run = startDraft()
-        delete this.selected
-        break
       case "EditPause":
-        this.base = this.run = editAndPause()
+        this.preset = command
+        this.base = this.run = command === "EditPause" ? editAndPause() : startDraft()
         delete this.selected
         break
       case "Pause":
+        this.preset = undefined
         this.base = this.run = edit(this.run, command)
         delete this.selected
         break
@@ -150,7 +151,7 @@ const Draft = Html.component({
     return { cursor, revision: revision + 1 }
   },
   head: () => [HtmlHead.style(styles)],
-  view(h, { cursor: { base, run, selected } }) {
+  view(h, { cursor: { base, run, preset, selected } }) {
     const before = evidence(base.trace)
     const now = base === run ? before : evidence(run.trace)
     const data = fields(run.snapshot)
@@ -167,8 +168,8 @@ const Draft = Html.component({
             h.div
               .class("th-scenarios")
               .children(
-                button(h, "EditPause", "Edit & pause"),
-                button(h, "FirstVisit", "No bookmark yet", { pressed: !before.saved }),
+                button(h, "EditPause", "Edit & pause", { pressed: preset === "EditPause" }),
+                button(h, "FirstVisit", "No bookmark yet", { pressed: preset === "FirstVisit" }),
               ),
             h.div
               .class("th-options")
@@ -307,28 +308,27 @@ const Desk = Html.component({
               ),
             ),
           ),
-          h.div
-            .attr("role", "status")
-            .children(
-              path(h, "Active", now.active.slice(0, 2)),
-              h.div
-                .class("th-parallel")
-                .children(
-                  h.strong(reviewing ? "Reviewing" : "Reviewing before pause"),
-                  h.div
-                    .class("th-tracks")
-                    .children(
-                      tracks.map((track) =>
-                        h.div.children(
-                          h.strong(track.name),
-                          h.b(breakIdentifier(h, track.leaf ?? "Absent", true)),
-                          datum(h, track.field, track.value),
-                          datum(h, track.name === "Legal" ? "note" : "ticket", track.detail),
-                        ),
+          h.div.attr("role", "status").children(
+            path(h, "Active", now.active.slice(0, 2)),
+            h.div
+              .class("th-parallel")
+              .attr("data-status", reviewing ? "active" : "saved")
+              .children(
+                h.strong(reviewing ? "Reviewing" : "Reviewing before pause"),
+                h.div
+                  .class("th-tracks")
+                  .children(
+                    tracks.map((track) =>
+                      h.div.children(
+                        h.strong(track.name),
+                        h.b(breakIdentifier(h, track.leaf ?? "Absent", true)),
+                        datum(h, track.field, track.value),
+                        datum(h, track.name === "Legal" ? "note" : "ticket", track.detail),
                       ),
                     ),
-                ),
-            ),
+                  ),
+              ),
+          ),
           h.div.class("th-actions th-advance").children(
             tracks.map((track) =>
               button(h, "Advance" + track.name, "Advance " + track.name, {

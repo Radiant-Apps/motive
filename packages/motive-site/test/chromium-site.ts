@@ -8145,7 +8145,7 @@ async function checkTopology({ ui, chrome }: Site) {
         const selector = panel ?? "article"
         const overflow = await ui.evaluate(
           all(selector + " *") +
-            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only") && !el.matches(".th-refs b")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
+            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
         )
         assert.deepEqual(overflow, [], name + " " + JSON.stringify(overflow))
         audits.push({ state, ...(await activeAudit(ui, selector)) })
@@ -8185,7 +8185,7 @@ async function checkTopology({ ui, chrome }: Site) {
       assert(
         await ui.evaluate(
           strips +
-            '.every(el=>getComputedStyle(el).whiteSpace==="nowrap" && getComputedStyle(el).overflowX==="auto")',
+            '.every(el=>getComputedStyle(el).whiteSpace==="pre-wrap" && getComputedStyle(el).overflowWrap==="anywhere" && el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight)',
         ),
       )
       await capture("references", draft)
