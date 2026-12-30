@@ -419,7 +419,7 @@ export function playgroundSummary(item: PlaygroundExample): string {
     )
   if (/^(?:match|keypad)-/u.test(item.id))
     return "Send EnterCode with 0000. Restart and try 1234. Compare the two paths."
-  if (/^(?:internal-descendant-transitions|reenter)-/u.test(item.id))
+  if (item.id.startsWith("reenter-"))
     return "Send SaveDraft and then SelectProfile. Check the draft on Workspace and inspect the exits in Diff."
   if (first)
     return "Send " + eventName(first) + " and use Diff to see what changed in " + item.chart.name + "."

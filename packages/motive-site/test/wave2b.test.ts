@@ -38,7 +38,15 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
-const references = ["on", "match", "entry", "activity-done", "activity-error", "timer-done"]
+const references = [
+  "on",
+  "match",
+  "internal-descendant-transitions",
+  "entry",
+  "activity-done",
+  "activity-error",
+  "timer-done",
+]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
@@ -66,9 +74,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(30)
+  expect(examples).toHaveLength(28)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(30)
+  expect(Object.keys(sources)).toHaveLength(28)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -271,20 +279,11 @@ it("traces transient entries, commits stable heads and isolates a failed cycle",
 })
 
 it("retains a parent across child navigation and replaces it only on explicit reentry", () => {
-  for (const id of [
-    "internal-descendant-transitions-01",
-    "internal-descendant-transitions-02",
-    "reenter-01",
-  ]) {
-    const profile = play(id, "SaveDraft", "SelectProfile")
-    expect(valueOf(profile, "Exited")).toBe("Workspace.Overview")
-    expect(valueOf(profile, "Workspace.draft")).toBe('"Q3 plan"')
-    expect(valueOf(profile, "Workspace entries")).toBe("1")
-    expect(valueOf(profile, "DraftTimer ref now")).toBe(valueOf(profile, "DraftTimer ref at start"))
-  }
-  expect(
-    play("internal-descendant-transitions-01", "SelectProfile", "SelectProfile").trace.at(-1)?.outcome,
-  ).toBe("Refused")
+  const profile = play("reenter-01", "SaveDraft", "SelectProfile")
+  expect(valueOf(profile, "Exited")).toBe("Workspace.Overview")
+  expect(valueOf(profile, "Workspace.draft")).toBe('"Q3 plan"')
+  expect(valueOf(profile, "Workspace entries")).toBe("1")
+  expect(valueOf(profile, "DraftTimer ref now")).toBe(valueOf(profile, "DraftTimer ref at start"))
   const restarted = play("reenter-02", "SaveDraft", "SelectProfile")
   expect(valueOf(restarted, "Exited")).toBe("Workspace.Overview → Workspace")
   expect(valueOf(restarted, "Entered")).toBe("Workspace → Workspace.Profile")

@@ -16,7 +16,8 @@ import { timerDone } from "./timerDone.js"
 import { timerInputs } from "./timerInputs.js"
 import { timersAndArm } from "./timersAndArm.js"
 import { update } from "./update.js"
-import { internalDescendantTransitions, reenter } from "./workspace.js"
+import { internalDescendantTransitions } from "./internalDescendantTransitions.js"
+import { reenter } from "./workspace.js"
 
 export const wave2bLessons: readonly PublishedLesson[] = [
   eventSchemas,
