@@ -32,7 +32,7 @@ const Comparison = Html.component({
   message: Schema.String,
   restore: false,
 }).make({
-  init: () => ({ id: "atomic", reason: defaultReason, phase: "ready" }),
+  init: () => ({ id: "atomic", reason: defaultReason, phase: "failed" }),
   update: ({ model }, msg) => {
     if (Schema.is(disposition)(msg))
       return { ...model, id: msg, phase: model.phase === "ready" ? "ready" : "failed" }
@@ -101,10 +101,8 @@ const Comparison = Html.component({
             h.div
               .class("je-follow")
               .children(
-                button(h, "retry", "Send follow-up command", undefined, phase !== "failed"),
-                h.code
-                  .attr("role", "status")
-                  .children(followUp ? "Retry → " + (followUp === "Step" ? status : followUp) : "Retry"),
+                button(h, "retry", "Send Retry", undefined, phase !== "failed"),
+                h.code.attr("role", "status").children(followUp === "Step" ? status : followUp),
               ),
           ),
         ),
@@ -126,13 +124,13 @@ const Checks = Html.component({
   message: Schema.String,
   restore: false,
 }).make({
-  init: () => ({ handled: false, defect: false }),
+  init: () => ({ handled: true, defect: false }),
   update: ({ model }, msg) =>
     msg === "handler" ? { ...model, handled: !model.handled } : { ...model, defect: msg === "defect" },
   head: () => [HtmlHead.style(styles)],
   view(h, { handled, defect }) {
     const issue = assemble(handled)
-    const run = supervise(defect)
+    const run = issue ? undefined : supervise(defect)
     return h.div
       .class("je")
       .attrs({ role: "group", "aria-label": checksTitle, "data-explorable": "job-checks" })
@@ -157,19 +155,21 @@ const Checks = Html.component({
           h.div
             .class("je-switch")
             .children(
-              h.h4("Run with the handler"),
-              button(h, "modeled", "Send FailJob", !defect),
-              button(h, "defect", "Reject Verify with Cause.die", defect),
+              h.h4("Run Job"),
+              button(h, "modeled", "Send FailJob", !!run && !defect, !run),
+              button(h, "defect", "Reject Verify with Cause.die", !!run && defect, !run),
             ),
-          h.div
-            .class("je-snapshot")
-            .attrs({ role: "status", "aria-atomic": "true" })
-            .children(
-              field(h, "States entered", run.entries.join(" → ")),
-              field(h, "Entered State.Error", run.entered ? "Yes" : "No"),
-              field(h, "State.error(Attempt)", run.handled ? "Handled" : "Did not fire"),
-              field(h, "Active path", run.path),
-            ),
+          run
+            ? h.div
+                .class("je-snapshot")
+                .attrs({ role: "status", "aria-atomic": "true" })
+                .children(
+                  field(h, "States entered", run.entries.join(" → ")),
+                  field(h, "Entered State.Error", run.entered ? "Yes" : "No"),
+                  field(h, "State.error(Attempt)", run.handled ? "Handled" : "Did not fire"),
+                  field(h, "Active path", run.path),
+                )
+            : h.span("Restore the handler to run Job."),
         ),
       )
   },

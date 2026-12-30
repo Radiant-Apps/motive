@@ -1253,12 +1253,14 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // Monaco uses a virtual list, hidden textareas and synthetic controls.
   // Exclude its implementation details from the page's target-size audit.
   const pageElement = (node: Element) => !node.closest(".monaco-editor")
-  // In forced colors the system supplies GrayText for disabled lifecycle commands.
-  // Keep measuring their borders and targets. The completion probe checks the system color.
+  // In forced colors the system supplies GrayText for disabled lifecycle commands
+  // and the Error lab's inactive controls. Keep measuring their borders and targets.
+  // The completion and Error probes check the system color directly.
   const forced = matchMedia("(forced-colors: active)").matches
   const texts = visible("*")
     .filter(pageElement)
     .filter((el) => !forced || !el.closest(".cl-lab button:disabled"))
+    .filter((el) => !(forced && el.matches(".je button:disabled")))
     .filter(
       (el) =>
         !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
@@ -9722,6 +9724,27 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             [],
             name,
           )
+          assert.equal(
+            await ui.evaluate(
+              all(".ms-lesson-article .ms-code-scroll") +
+                ".every(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollTop===0)",
+            ),
+            true,
+            name + " " + state + " clipped source",
+          )
+          if (theme === "forced") {
+            const systemColors = await ui.evaluate(`(() => {
+              const probe = document.body.appendChild(document.createElement("span"))
+              probe.style.cssText = "forced-color-adjust:none;color:GrayText"
+              const gray = getComputedStyle(probe).color
+              probe.remove()
+              const disabled = [...document.querySelectorAll(".je button:disabled")]
+              const diagnostic = getComputedStyle(document.querySelector(".je-diagnostic"))
+              return disabled.every(el => getComputedStyle(el).color === gray)
+                && diagnostic.borderStyle === "solid" && diagnostic.borderWidth === "1px"
+            })()`)
+            assert(systemColors, name + " " + state)
+          }
           samples.push({ name, state, stats })
           const box = selector ? await ui.rect(selector) : null
           const y = box ? Math.floor(box.top + (await ui.evaluate("scrollY"))) - 6 : 0
@@ -9737,7 +9760,21 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           })
         }
         await capture("full")
+        assert.equal(await value(compare, "Active path"), "Job → Failed")
+        assert.equal(await read(ui, ".je-follow button"), "Send Retry")
+        assert.equal(await read(ui, ".je-follow code"), "")
+        assert.equal(await read(ui, ".je-diagnostic strong"), "Accepted")
+        assert.equal(await read(ui, ".je [data-command=handler]"), "Remove handler")
+        assert.equal(await value(checks, "State.error(Attempt)"), "Handled")
+        await capture("initial", compare)
+        await capture("accepted", checks)
+        await command("root")
+        assert.equal(await value(compare, "Failed.error"), '"Health check failed"')
+        assert.equal(await read(ui, ".je [data-status]"), "Error")
+        await capture("first-switch", compare)
+        await command("ready")
         assert.equal(await value(compare, "Active path"), "Job → Working")
+        await command("atomic")
         await ui.evaluate(
           `(()=>{const input=${get(".je input")};input.value=${JSON.stringify(reason)};input.dispatchEvent(new Event("input",{bubbles:true}))})()`,
         )
@@ -9750,6 +9787,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ["escalate", "Escalated", "Attempt → Failed", "on(State.error(this)).escalate()"],
         ] as const) {
           if (id !== "atomic") await command(id)
+          assert.equal(await read(ui, ".je-follow code"), "")
           assert.equal(await read(ui, ".je [data-status]"), status)
           assert.equal(await value(compare, "Active path"), "Job → " + path)
           assert.equal(
@@ -9765,17 +9803,27 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await command("retry")
           assert.equal(
             await read(ui, ".je-follow code"),
-            "Retry → " + (status === "Running" ? "Running" : "AlreadyTerminal"),
+            status === "Running" ? "Running" : "AlreadyTerminal",
           )
           assert.equal(
             await value(compare, "Active path"),
             "Job → " + (status === "Running" ? (id === "atomic" ? "Working" : "Attempt → Working") : path),
           )
           await capture(id + "-retry", compare)
+          await command("ready")
+          assert.equal(await read(ui, ".je-follow code"), "")
+          assert.equal(
+            await value(compare, "Active path"),
+            id === "atomic" || id === "root" ? "Job → Working" : "Job → Attempt → Working",
+          )
+          await capture(id + "-ready", compare)
+          await command("failed")
         }
-        await command("ready")
-        assert.equal(await value(compare, "Active path"), "Job → Attempt → Working")
+        await command("handler")
         assert.equal(await read(ui, ".je-diagnostic strong"), "StateCompletionNeedsHandler")
+        assert.equal(await read(ui, ".je [data-command=handler]"), "Restore handler")
+        assert.equal(await ui.evaluate(all(checks + " button:disabled") + ".length"), 2)
+        assert.equal(await ui.evaluate(all(checks + " .je-snapshot") + ".length"), 0)
         await capture("missing", checks)
         await command("handler")
         assert.equal(await read(ui, ".je-diagnostic strong"), "Accepted")
@@ -9788,14 +9836,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await command("handler")
         assert.equal(await read(ui, ".je-diagnostic strong"), "StateCompletionNeedsHandler")
+        await command("handler")
         await press(ui, ".ms-source-fold summary")
+        assert.equal(await ui.evaluate(get(".ms-source-fold .ms-file") + ".checkVisibility()"), false)
+        assert.equal(await ui.evaluate(get(".ms-source-fold .ms-copy") + ".checkVisibility()"), true)
         await capture("supervised", ".ms-source-fold")
         const id = "error-0" + ((results.length % 3) + 1)
         await chrome.navigate("/playground?example=" + id)
         await editorReady(ui, id, width === 1440)
         if (width < 1440) await press(ui, '[data-pg-action="simulator"]')
         await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
-        await ui.capture(name + "-" + id, width, height)
         results.push({ name, anchor, id, status: "Running" })
       }
     }

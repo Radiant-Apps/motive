@@ -56,17 +56,21 @@ export const styles = `
   .je [data-status=Running], .je-diagnostic[data-build=accepted] strong { color:var(--ms-ok); }
   .je [data-status=Escalated] { color:var(--ms-warn); }
   :is(.je-follow,.je-snapshot,.je-diagnostic) code { font:500 13px/1.5 var(--ms-mono); }
-  .je-follow code { flex:1 1 10rem; }
+  .je-follow code { flex:1 1 8rem; }
   .je-diagnostic { gap:6px 20px; justify-content:space-between; border-inline-start:3px solid var(--ms-ok); }
   .je-diagnostic[data-build=rejected] { border-inline-start-color:var(--ms-error); }
   .je-diagnostic[data-build=rejected] strong { color:var(--ms-error); }
   .je .ms-code-frame { margin:0; border:0; border-block-start:1px solid var(--ms-border); border-radius:0 0 var(--ms-radius) var(--ms-radius); }
-  .ms-prose .je .ms-code-scroll { max-block-size:min(300px,50dvh); overflow:auto; }
   .ms-prose .je .ms-code-scroll pre { inline-size:100%; }
   .ms-prose .ms-code-line { grid-template-columns:auto minmax(0,1fr); block-size:auto; min-block-size:20px; }
   .ms-prose .ms-source { white-space:pre-wrap; overflow-wrap:anywhere; }
   .ms-code-head .ms-copy { min-inline-size:36px; min-block-size:36px; }
-  .ms-source-fold summary { min-block-size:36px; }
+  .ms-source-fold { position:relative; }
+  .ms-source-fold summary { min-block-size:46px; padding-inline-end:54px; }
+  .ms-source-fold .ms-code-frame { container-type:normal; }
+  .ms-source-fold .ms-code-head { display:contents; }
+  .ms-source-fold :is(.ms-file,.ms-copy span) { display:none; }
+  .ms-source-fold .ms-code-actions { position:absolute; inset:5px 8px auto auto; }
   @container job (width < 710px) {
     .je-grid { grid-template-columns:minmax(0,1fr); }
     .je-choices { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -89,10 +93,13 @@ export const styles = `
     .je button:is([aria-pressed=true],[data-command=failed]:enabled) {
       forced-color-adjust:none; background:ButtonText; color:ButtonFace; border-color:ButtonText; box-shadow:none;
     }
-    .je button:disabled { forced-color-adjust:none; background:ButtonFace; color:ButtonText; border:1px dashed ButtonText; }
+    .je button:disabled { forced-color-adjust:none; background:ButtonFace; color:GrayText; border:1px dashed GrayText; }
     .je :is(.je-diagnostic,.je-snapshot,[data-status]) { border:1px solid CanvasText; color:CanvasText; background:Canvas; }
-    .je .je-diagnostic[data-build=rejected] { border:3px double CanvasText; }
     .ms-lesson-article :focus-visible { outline:2px solid Highlight; }
-    .ms-code-line[data-highlight] { border-inline-start:3px solid Highlight; }
+    .ms-code-line { border-inline-start:4px solid Canvas; }
+    .ms-code-line[data-highlight] { border-inline-start-color:Highlight; }
+    .ms-code-line[data-highlight] .ms-line-number {
+      forced-color-adjust:none; background:Highlight; color:HighlightText; font-weight:700;
+    }
   }
 }`

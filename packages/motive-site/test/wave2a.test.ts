@@ -80,7 +80,10 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from(
-        { length: id === "data-and-queries/data-and-facets" || id === "completion-and-history/error" ? 3 : count },
+        {
+          length:
+            id === "data-and-queries/data-and-facets" || id === "completion-and-history/error" ? 3 : count,
+        },
         (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
       ),
     ),
@@ -580,7 +583,7 @@ it.each([
     if (order?._tag !== "Code") throw new Error("Missing order chart")
     checkSource("order.ts", order.code)
     write("order.ts", order.code)
-    expect(files.size).toBe(29)
+    expect(files.size).toBe(30)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())

@@ -12,7 +12,7 @@ const { lesson } = defineLesson({
   examplePrefix: "error",
   deck: "When a deployment job fails, should the state machine wait for someone to retry, or has this phase finished unsuccessfully?",
   opening: [
-    "A state named `Failed` can mean either. If you declare it with `State.Atomic`, the state machine stays `Running`. If you use `State.Error`, entering `Failed` settles the enclosing compound state with a typed failure. Put it directly under the root and the whole state machine ends.",
+    "An atomic `Failed` keeps the job running. A `State.Error` settles its enclosing compound state with a typed failure. Directly under the root, it ends the whole state machine.",
   ],
   summary:
     "Send the same FailJob reason through an atomic state, a terminal State.Error, and a nested Attempt.",
@@ -26,12 +26,7 @@ const { lesson } = defineLesson({
     "Cause.die",
     "Cause.fail",
   ],
-  diagnostics: [
-    "StateCompletionNeedsHandler",
-    "AlreadyTerminal",
-    "SendTargetMustBeRunning",
-    "InstanceEnded",
-  ],
+  diagnostics: ["StateCompletionNeedsHandler", "AlreadyTerminal", "InstanceEnded"],
   beats: [],
   exercises: [],
   proseSections: [
@@ -42,20 +37,30 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           id: "beat-1",
-          text: 'Start `Job` in `Working` and send `FailJob` with the reason `"Health check failed"`. With an atomic `Failed`, the job can handle `Retry` and return to `Working`. No completion event fires. There’s no `snapshot.cause`, and if you want to keep the reason you have to store it yourself.',
+          text: "An atomic `Failed` can handle `Retry` and return to `Working`. It raises no completion event and sets no `snapshot.cause`. To keep the reason, give the state a field.",
+        },
+        {
+          _tag: "Code",
+          filename: "failed.ts",
+          language: "ts",
+          code: `import { State } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
+export const failed = new Failed({ error: "Health check failed" })`,
         },
         {
           _tag: "Paragraph",
           id: "beat-2",
-          text: "Now make `Failed` a direct `State.Error` child of `Job`. Give it a payload schema like `Schema.String` and return the payload directly from the transition producer with `({ event }) => event.reason`. TypeScript checks that return value against the schema. For a structured failure, use `Schema.TaggedStruct` or `Schema.TaggedError`.",
+          text: "With `State.Error`, the schema defines the type of `failed.error`. A transition to `Failed` returns the payload directly with `({ event }) => event.reason`. TypeScript checks it against the schema.",
         },
         {
           _tag: "Paragraph",
-          text: "The job ends with status `Error`. You can read the decoded payload on `Failed.error` and the Effect cause, `Cause.fail(error)`, on `snapshot.cause`. A later command gets `AlreadyTerminal` in the Simulator. On a live engine you’ll see `InstanceEnded` or `SendTargetMustBeRunning`, depending on how you send it.",
+          text: "When `Failed` sits directly under `Job`, the job ends with status `Error` and `snapshot.cause` holds `Cause.fail(failed.error)`. A fresh command to that job returns `AlreadyTerminal` in the Simulator. Both the live client and the raw engine report `InstanceEnded`.",
         },
         {
           _tag: "Paragraph",
-          text: "If the failure needs no payload, omit the schema or pass `undefined`. The error defaults to `undefined` when you construct the state. On the wire, JSON still includes `error: null`.",
+          text: "Omit the schema for a failure without a payload. The error defaults to `undefined` and encodes as `error: null` in JSON.",
         },
       ],
     },
@@ -89,7 +94,7 @@ const { lesson } = defineLesson({
             [
               "Re-enter",
               "`on(State.error(this), Attempt).reenter()`",
-              "Starts a fresh pass through `Working`. To limit retries, keep a counter on `Job` and guard the retry with a fallback.",
+              "A recovery variant that restarts `Attempt` immediately. It returns to `Working` without waiting for a `Retry` command.",
             ],
             [
               "Escalate",
@@ -102,10 +107,6 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: "If you want `Job` to end with status `Error` instead of `Escalated`, target a direct `State.Error` child of `Job` and return `event.error`.",
         },
-        {
-          _tag: "Paragraph",
-          text: "Send `FailJob`, then switch dispositions to replay the same reason. Try `Retry` after each failure. In the nested examples, check where the reason lives when `snapshot.cause` is empty.",
-        },
         comparison,
       ],
     },
@@ -115,7 +116,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive requires a total handler for every possible nested `State.Error` in this compound state. Remove the handler on `Attempt` and `Statechart.make` rejects the state machine with `StateCompletionNeedsHandler` before a single job runs.",
+          text: "Motive requires a total handler for every possible nested `State.Error` in a compound state. Remove the handler on `Attempt` and `Statechart.make` rejects the state machine with `StateCompletionNeedsHandler` before a single job runs.",
         },
         {
           _tag: "Paragraph",

@@ -12,7 +12,11 @@ it("publishes two live checks and preserves the original Job programs without le
   expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
-  expect(blocks.filter((b) => b._tag === "Code").map((b) => b.code)).toEqual([sources.jobSupervised])
+  expect(blocks.filter((b) => b._tag === "Code").map((b) => b.code)).toEqual([
+    expect.stringContaining('State.Error<Failed>()("Failed", Schema.String)'),
+    sources.jobSupervised,
+  ])
+  expect(lesson.diagnostics).toEqual(["StateCompletionNeedsHandler", "AlreadyTerminal", "InstanceEnded"])
   expect(examples.map((e) => e.id)).toEqual(["error-01", "error-02", "error-03"])
   for (const [i, module] of ["jobAtomic", "jobTerminal", "jobNested"].entries()) {
     const example = examples[i]!
