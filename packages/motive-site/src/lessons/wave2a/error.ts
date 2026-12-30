@@ -116,7 +116,7 @@ export const failed = new Failed({ error: "Health check failed" })`,
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive requires a total handler for every possible nested `State.Error` in a compound state. Remove the handler on `Attempt` and `Statechart.make` rejects the state machine with `StateCompletionNeedsHandler` before a single job runs.",
+          text: "Motive requires a total handler for every possible nested `State.Error` inside `Attempt`. Remove the handler on `Attempt` and `Statechart.make` rejects the state machine with `StateCompletionNeedsHandler` before a single job runs.",
         },
         {
           _tag: "Paragraph",
