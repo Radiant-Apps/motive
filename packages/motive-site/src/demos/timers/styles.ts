@@ -6,18 +6,25 @@ export const styles = `@layer site-components {
   .ms-lesson-prose h2 {max-inline-size:40ch;letter-spacing:-.015em;font-size:clamp(22px,2.2vw,28px)}
   .ms-lesson-prose h3 {margin-block:30px 10px;font-size:20px;line-height:1.35;letter-spacing:-.01em}
   .ms-lesson-prose figure,.ms-lesson-prose .ms-source-fold {max-inline-size:none}
-  .ms-lesson-prose .ms-prose .ms-code-line {grid-template-columns:auto minmax(0,1fr)}
+  .ms-lesson-prose figure .ms-code-scroll pre {inline-size:max-content}
+  .ms-lesson-prose figure .ms-source {white-space:pre;overflow-wrap:normal;word-break:normal}
   .ms-lesson-article .ms-inline-code {white-space:normal;overflow-wrap:anywhere}
   .ms-lesson-prose .ms-table-scroll :is(th,td) {min-width:0;overflow-wrap:anywhere}
   .ms-table-scroll td .ms-inline-code {padding:0;background:none}
   .ms-lesson-prose .ms-table-scroll td:first-child {font-weight:600}
+  .ms-lesson-body {container:lesson / inline-size}
+  @container lesson (width >= 720px) {
+    #relative-vs-absolute .ms-table-scroll {inline-size:min(64rem,100cqi)}
+    #relative-vs-absolute td .ms-inline-code {font-size:min(.905em,1.55cqi);overflow-wrap:normal}
+    #relative-vs-absolute td:not(:last-child) .ms-inline-code {white-space:nowrap}
+    #relative-vs-absolute td wbr {display:none}
+  }
   @media (width >= 560px) {
     #clock .ms-table-scroll {max-inline-size:none}
     #clock :is(th,td):first-child {padding-inline-end:20px}
     #clock td:first-child .ms-inline-code {display:inline-block;inline-size:max-content;white-space:nowrap;overflow-wrap:normal}
     #clock td:first-child wbr {display:none}
     #clock td:nth-child(2) {width:19%}
-    #relative-vs-absolute .ms-table-scroll td:first-child {width:28%}
   }
   .ht-lab {
     --pad:clamp(14px,2vw,24px);container:hold / inline-size;
@@ -80,7 +87,7 @@ export const styles = `@layer site-components {
   }
   .ht-outcome[data-outcome=Noop] {color:var(--ms-ink-muted);background:var(--ms-surface)}
   .ht-outcome[data-outcome=Stale] {color:var(--ms-warn);background:color-mix(in srgb,currentColor 9%,var(--ms-well))}
-  .ht-outcome + div {margin-block-start:6px}
+  .ht-outcome + div {margin-block-start:6px;min-block-size:1lh}
   .ht-fields {display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:baseline}
   .ht-fields dt {font-size:13px;color:var(--ms-ink-muted)}
   .ht-fields dd {font-size:14px;font-weight:600;margin-block-start:2px}
@@ -180,6 +187,9 @@ export const styles = `@layer site-components {
   @container hold (width < 350px) {
     .ht-bindings span span {display:block;padding-inline-start:2ch}
     .ht-status {display:grid;grid-template-columns:auto auto}
+  }
+  @container hold (width < 310px) {
+    .ht-pin[data-kind=absolute] > span {transform:translateX(calc(20cqi - 8px))}
   }
   @media (width < 560px) {
     .ms-lesson-prose .ms-inline-code {padding-inline:.15em;box-decoration-break:slice}

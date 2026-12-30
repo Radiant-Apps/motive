@@ -289,7 +289,7 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: "In `Simulator`, calling `run.fireTimer(HoldExpiry, { ref: retiredRef })` tells you which of the two stale cases happened.",
         },
-        { _tag: "Code", language: "ts", filename: "staleRefs.ts", code: sources.staleRefs, expand: true },
+        { _tag: "Code", language: "ts", filename: "staleRefs.ts", code: sources.staleRefs, expand: false },
         {
           _tag: "List",
           ordered: false,

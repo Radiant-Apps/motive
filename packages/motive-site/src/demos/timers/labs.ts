@@ -135,7 +135,7 @@ function holdHint({ last, active, order, live }: ReturnType<typeof describeHold>
       : "The clock moved forward with no timer armed."
   switch (active) {
     case "Available":
-      return "Click Reserve seat to enter Held and arm HoldExpiry."
+      return "Reserve a seat to enter Held and arm HoldExpiry."
     case "Held":
       return "Confirm or release the seat before the deadline, or advance until it expires."
     case "Expired":
@@ -148,7 +148,7 @@ function holdHint({ last, active, order, live }: ReturnType<typeof describeHold>
 function holdOutcome({ last, active }: ReturnType<typeof describeHold>) {
   if (last.outcome === "Stale") return "The ref check stopped this wake before any rule ran."
   if (last.outcome === "Noop") return "No deadline was due. No rule ran."
-  if (last.op === "make") return "The chart started in Available."
+  if (last.op === "make") return ""
   if (active === "Held") return "Entering Held armed HoldExpiry."
   if (active === "Expired") return "HoldExpiry fired."
   return "Leaving Held cancelled HoldExpiry."
