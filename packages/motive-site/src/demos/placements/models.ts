@@ -1,5 +1,6 @@
 import { Namespace, type Frame, type Simulator } from "@radiantops/motive"
-import { DateTime, Effect, Option, Result } from "effect"
+import { eventName } from "@radiantops/motive/driver"
+import { Effect, Option, Result } from "effect"
 import * as board from "./switchboard-chart.js"
 import * as review from "./reset-domain-chart.js"
 
@@ -36,8 +37,10 @@ export class Switchboard {
   detail = ""
   changed: Side[] = []
 
-  get seconds() {
-    return (DateTime.toEpochMillis(this.sim.now) / 1000).toFixed(1)
+  tone: "commit" | "warn" | "neutral" = "commit"
+
+  get addresses() {
+    return this.sim.snapshot.program.chart.accepts.map(eventName)
   }
 
   read(side: Side) {
@@ -94,8 +97,13 @@ export class Switchboard {
     this.changed = []
     this.detail = ""
     if (Result.isFailure(result)) {
+      this.tone = "warn"
       this.outcome = result.failure._tag
       this.detail = "detail" in result.failure ? result.failure.detail : result.failure.message
+      if (this.outcome === "AmbiguousEventAddress") {
+        const tag = this.detail
+        this.detail = this.addresses.filter((address) => address.split("/").at(-1) === tag).join(", ")
+      }
       return
     }
     const before = this.sim
@@ -106,6 +114,8 @@ export class Switchboard {
       if (a.count !== b.count || a.timer?.ref !== b.timer?.ref || a.path !== b.path) this.changed.push(side)
     }
     const entries = this.sim.trace.slice(before.trace.length)
+    const last = entries.at(-1)!
+    this.tone = last.step?.committed ? "commit" : last.outcome === "Noop" ? "neutral" : "warn"
     this.outcome = entries
       .map(({ outcome, reason, step }) =>
         reason ? outcome + " · " + reason : step?.committed ? "Step #" + step.meta.seq : outcome,

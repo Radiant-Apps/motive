@@ -7406,6 +7406,7 @@ async function checkPorts(ui: UI, chrome: Chrome) {
 async function checkRepeatedPlacements(ui: UI, chrome: Chrome) {
   const path = "/docs/components/repeated-placements-and-occurrence-identity"
   const board = '[data-explorable="placement-switchboard"]'
+  const timers = '[data-explorable="placement-timers"]'
   const desk = '[data-explorable="placement-domain"]'
   const results = []
   for (const [width, height] of [
@@ -7473,7 +7474,7 @@ async function checkRepeatedPlacements(ui: UI, chrome: Chrome) {
         "placement-diagnostics",
       ])
         await capture("#" + section, section)
-      const act = async (panel: string, command: string, expected: string) => {
+      const act = async (panel: string, command: string, expected: string, state = command) => {
         const control = panel + ' [data-command="' + command + '"]'
         await ui.evaluate(get(control) + '.scrollIntoView({block:"center",behavior:"instant"})')
         await ui.click(control)
@@ -7481,7 +7482,7 @@ async function checkRepeatedPlacements(ui: UI, chrome: Chrome) {
           get(panel + " [role=status]") + ".textContent.includes(" + JSON.stringify(expected) + ")",
         )
         await check(panel)
-        await capture(panel, command)
+        await capture(panel, state)
       }
       await capture(board, "waiting")
       await act(board, "left", "Left only")
@@ -7492,35 +7493,37 @@ async function checkRepeatedPlacements(ui: UI, chrome: Chrome) {
       ])
       await act(board, "right", "Right only")
       await act(board, "bare-ping", "AmbiguousEventAddress")
-      await act(board, "bare-timer", "AmbiguousInjection")
-      await act(board, "reset", "Both timers armed")
-      await act(board, "fire-left", "Left only")
-      await ui.click(board + ' [data-command="fire-left"]')
-      await ui.wait(get(board) + '.textContent.includes("Stale · NotArmed")')
-      await capture(board, "not-armed")
-      await ui.click(board + ' [data-command="left"]')
-      await act(board, "replay", "Stale · Superseded")
-      await ui.click(board + " summary")
-      await check(board)
-      await capture(board, "full-refs")
-      await ui.click(board + " summary")
-      await act(board, "fire-right", "Right only")
-      await act(board, "advance", "Left only")
-      await ui.click(board + ' [data-command="advance"]')
-      await ui.wait(get(board) + '.textContent.includes("Noop")')
-      await capture(board, "noop")
-      await ui.click(board + ' [data-command="reset"]')
-      await ui.click(board + ' [data-command="advance"]')
-      await ui.wait(get(board) + '.textContent.includes("Step #2 · Step #3")')
-      await capture(board, "both-due")
+      assert.match(await read(ui, board + " [role=status]"), /Left\/Ping, Right\/Ping, Global\/Ping/u)
+      await ui.rect(board + ' [data-tone="warn"]')
+      await act(board, "reset", "Both counters at zero", "board-reset")
+      await capture(timers, "timers")
+      await act(timers, "bare-timer", "AmbiguousInjection")
+      await ui.rect(timers + ' [data-tone="warn"]')
+      await act(timers, "replay", "Stale · Superseded")
+      await ui.rect(timers + ' [data-tone="warn"]')
+      await ui.click(timers + " summary")
+      await check(timers)
+      await capture(timers, "full-refs")
+      await ui.click(timers + " summary")
+      await act(timers, "fire-left", "Step #3")
+      await ui.rect(timers + ' [data-tone="commit"]')
+      await act(timers, "fire-left", "Stale · NotArmed", "not-armed")
+      await ui.rect(timers + ' [data-tone="warn"]')
+      await act(timers, "fire-right", "Right only")
+      await act(timers, "reset", "Step #2", "timer-reset")
       await capture(desk, "approved")
       await act(desk, "reset-leaf", "on(local.Reset, Waiting).reenter()")
       await act(desk, "reopen", "Transition domain · Desk")
       assert.match(await read(ui, desk + " .rp-trace"), /Reviewing.Right.Approved/u)
+      await ui.rect(desk + ' [data-side="Right"][data-sibling]')
       await act(desk, "approve", "Right/Approve")
       await act(desk, "reset-root", "on(local.ResetFromRoot, Review)")
       assert.match(await read(ui, desk + ' [data-side="Right"]'), /Preserved/u)
-      await act(desk, "restore", "Right/Approve")
+      await act(desk, "reset", "Right/Approve", "desk-reset")
+      if (width < 500) {
+        const location = get("#placement-diagnostics tbody tr:nth-child(4) td:nth-child(2)")
+        assert.match(await ui.evaluate("getComputedStyle(" + location + ', "::before").content'), /Where/u)
+      }
       for (const id of ["indicator-boundary", "parallel-reset-domain"]) {
         const fold = "#" + id + " .ms-source-fold"
         await ui.click(fold + " summary")

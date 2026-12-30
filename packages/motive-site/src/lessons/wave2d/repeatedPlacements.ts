@@ -1,4 +1,4 @@
-import { resetDomainLab, switchboardLab } from "../../demos/placements/labs.js"
+import { resetDomainLab, switchboardLab, timerLab } from "../../demos/placements/labs.js"
 import { playgroundSummary } from "../../playground/PlaygroundExamples.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { chart as single } from "./charts/indicator01.js"
@@ -58,7 +58,7 @@ const { lesson } = defineLesson({
     {
       id: "placement-subtrees",
       headingAlias: "beat-1",
-      heading: "One component definition, two live subtrees",
+      heading: "Placing one component twice",
       blocks: [
         {
           _tag: "Paragraph",
@@ -76,7 +76,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Look at `chart.paths`. The placement tag replaces the definition’s root name, so you get `Left.Waiting` and `Right.Waiting` with no extra `ReviewLane` in the middle. Each side owns its own counter. Read them separately with `snapshot.at(Left)` and `snapshot.at(Right)`.",
+          text: "Look at `chart.paths`. The placement tag replaces the definition’s root name, so you get `Left.Waiting` and `Right.Waiting` with no extra `ReviewLane` in the middle. Each lane counts the pings it receives. Read the two counters separately with `snapshot.at(Left)` and `snapshot.at(Right)`.",
         },
         {
           _tag: "Paragraph",
@@ -115,7 +115,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "The host chooses which addresses to expose in `accepts`. Listing individual events lets you keep a raised event like `Recorded` private. On a live client, call `client.send.Left.Ping()`, `client.send.Right.Ping()` or `client.send.Global.Ping()`. The qualified address goes on the wire as the event’s `_tag`. Even identical primary keys on different addresses stay separate.",
+          text: "The host chooses which addresses to expose in `accepts`. Listing individual events lets you keep a raised event like `Recorded` private. On a live client, call `client.send.Left.Ping()`, `client.send.Right.Ping()` or `client.send.Global.Ping()`. The qualified address goes on the wire as the event’s `_tag`.",
         },
         {
           _tag: "Paragraph",
@@ -142,7 +142,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Reset the [dashboard](#indicator-boundary) and try the same timer three times. The short ref shows the revision, microstep and ordinal. Open **Full timer refs** to compare the entire values.",
+          text: "This lab starts just after `Left/Ping` has restarted Left’s reminder. Compare its new ref with the original. The short form shows the revision, microstep and ordinal. Open **Full timer refs** to see the complete values.",
         },
         {
           _tag: "List",
@@ -150,18 +150,19 @@ const { lesson } = defineLesson({
           items: [
             {
               detail:
-                "**Fire Left.** The simulator fires `Left.Waiting.timers.Reminder`. Left escalates. Right’s timer stays armed.",
+                "**Replay original Left ref.** The path still matches, but the ref belongs to the previous visit to `Waiting`. You get `Stale` with reason `Superseded`. Both timers stay armed.",
+            },
+            {
+              detail:
+                "**Fire Left.** The simulator fires the current `Left.Waiting.timers.Reminder`. Left escalates. Right’s timer stays armed.",
             },
             {
               detail:
                 "**Fire Left again.** There’s no timer at that mount now. You get `Stale` with reason `NotArmed` and the sequence stays put.",
             },
-            {
-              detail:
-                "**Send Left/Ping, then replay the original Left ref.** Left is waiting again at the very same path, with a fresh ref. The old delivery comes back `Stale` with reason `Superseded`. Both timers keep running.",
-            },
           ],
         },
+        timerLab,
         {
           _tag: "Paragraph",
           text: "The same distinction between a definition and its occurrences applies to other work you can mount on `Waiting`.",
@@ -252,7 +253,7 @@ const { lesson } = defineLesson({
             [
               "`SiblingTagsMustBeDistinct`",
               "TypeScript or assembly",
-              "Give siblings different tags. A brand can’t separate two siblings named Waiting.",
+              "Give siblings different tags. A brand can’t separate two siblings named `Waiting`.",
             ],
             [
               "`ReservedPlacementMember`",

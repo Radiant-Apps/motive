@@ -2919,7 +2919,7 @@ it("compares preserved and restarted deadlines, stale delivery and the post-cras
   expect(element(right(), "li:last-child").textContent).toContain("1400 → 1600\u00A0ms")
 })
 
-it("hydrates both placement labs under the original deep links", async () => {
+it("hydrates three independent placement labs under the original deep links", async () => {
   const item = lesson("components/repeated-placements-and-occurrence-identity")
   expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
   const { host, get, click } = await mount(item)
@@ -2929,10 +2929,23 @@ it("hydrates both placement labs under the original deep links", async () => {
     expect(get("#" + id + " #beat-" + (i + 1)).textContent).toBe(item.proseSections[i]!.heading)
   }
   const panel = "#indicator-boundary [role=status]"
+  const timers = "#occurrence-identity [role=status]"
+  expect(get(timers).textContent).toContain("Step #2")
+  expect(host.querySelector("#indicator-boundary .rp-mount")).toBeNull()
+  expect(host.querySelectorAll("#occurrence-identity .rp-mount")).toHaveLength(2)
   click('[data-command="bare-ping"]')
   await expect.poll(() => get(panel).textContent).toContain("AmbiguousEventAddress")
+  expect(get(panel).textContent).toContain("Left/Ping, Right/Ping, Global/Ping")
   click('[data-command="left"]')
   await expect.poll(() => get(panel).textContent).toContain("Left only")
+  click('[data-command="replay"]')
+  await expect.poll(() => get(timers).textContent).toContain("Stale · Superseded")
+  click('[data-command="fire-left"]')
+  await expect.poll(() => get(timers).textContent).toContain("Step #3")
+  click('[data-command="fire-left"]')
+  await expect.poll(() => get(timers).textContent).toContain("Stale · NotArmed")
+  click('#occurrence-identity [data-command="reset"]')
+  await expect.poll(() => get(timers).textContent).toContain("Step #2")
   click('[data-command="reopen"]')
   await expect
     .poll(() => get("#parallel-reset-domain [role=status]").textContent)
