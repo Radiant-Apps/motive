@@ -37,12 +37,13 @@ const lessonIds = [
   "time/named-timer-occurrences",
   "time/restart-and-cancel",
 ]
-const triples = ["always", "update", "raise", "timers-and-arm"]
+const triples = ["always", "raise", "timers-and-arm"]
 const references = [
   "on",
   "match",
   "internal-descendant-transitions",
   "entry",
+  "update",
   "activity-done",
   "activity-error",
   "timer-done",
@@ -74,9 +75,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(28)
+  expect(examples).toHaveLength(25)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(28)
+  expect(Object.keys(sources)).toHaveLength(25)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -196,7 +197,6 @@ it("proves each exercise through its controls and forgets the result on reset", 
   // Single-action exercises need a different, valid attempt to prove failure.
   const alternatives: Record<string, string> = {
     always: "cycle",
-    update: "platform",
     raise: "reverse",
   }
   for (const { lesson } of wave2bLessons) {
@@ -305,19 +305,6 @@ it("saves the local note on either departure", () => {
     expect(valueOf(outside, "Museum.lastNote")).toBe('"Blue vase"')
     expect(valueOf(outside, "Gallery exits")).toBe("1")
   }
-})
-
-it("patches only selected fields and folds against the preceding update", () => {
-  const bare = play("update-01", "platform")
-  expect(bare.trace.at(-1)?.outcome).toBe("Handled")
-  expect(valueOf(bare, "Sign.message")).toBe("Welcome")
-  const patch = play("update-02", "platform")
-  expect(valueOf(patch, "Sign.message")).toBe("Platform 4")
-  expect(valueOf(patch, "Sign.revision")).toBe("0")
-  expect(valueOf(patch, "Sign.foldedMessage")).toBe('""')
-  const fold = play("update-03", "platform", "boarding")
-  expect(valueOf(fold, "Sign.foldedMessage")).toBe('"Now boarding"')
-  expect(valueOf(fold, "Sign.revision")).toBe("2")
 })
 
 it("drains raised events in order against the new configuration", () => {

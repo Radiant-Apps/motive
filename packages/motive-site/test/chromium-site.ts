@@ -8114,6 +8114,169 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, links }
   },
+  async actionsUpdate({ ui, chrome }) {
+    const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
+    const rings: ReturnType<typeof focusProof>[] = []
+    const order = "[data-explorable=update-order]"
+    const boundary = "[data-explorable=update-boundaries]"
+    const handler = "[data-explorable=update-handler]"
+    const click = (command: string) => press(ui, '.up-lab [data-command="' + command + '"]')
+    const values = (selector: string) => ui.evaluate(all(selector + " dd") + ".map(e=>e.textContent)")
+    const edit = async (field: string, text: string) => {
+      const selector = '.up-lab input[name="' + field + '"]'
+      await press(ui, selector)
+      await ui.evaluate(get(selector) + ".select()")
+      await ui.send("Input.insertText", { text })
+      await ui.frames()
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        const name = "update-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs")
+        await chrome.navigate("/docs/actions/update#patch-owner")
+        await ui.wait(get(boundary + " [data-command=ancestor]") + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await read(ui, "#patch-owner h2"), "Which states can .update() patch")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        assert.equal(await ui.evaluate(all("article tbody tr") + ".length"), 7)
+        assert.equal(await ui.evaluate(get("article") + ".textContent.includes('\\u2014')"), false)
+        const capture = async (state: string, region: string, focus = false) => {
+          await ui.evaluate(get(region) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+          const stats = await activeAudit(ui, region)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".up-lab,.up-lab *,article .ms-code-scroll,article .ms-table-scroll") +
+                ".filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
+            ),
+            [],
+          )
+          if (focus) {
+            const ring = await ui.evaluate(
+              "(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")",
+            )
+            assert(ring.visible && ring.contrast >= 3, JSON.stringify(ring))
+            rings.push(ring)
+            await ui.evaluate(get('[data-command="schema"]') + ".focus({preventScroll:true})")
+          }
+          samples.push({ name, state, ...stats })
+          await ui.capture(name + "-" + state, width, height)
+        }
+        await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+        await ui.frames()
+        await ui.capture(name + "-intro", width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        await capture("handler", handler)
+        assert.deepEqual(await values(handler), ['"maya"', "Handled", '"alex"'])
+        await click("patch")
+        assert.deepEqual(await values(handler), ['"maya"', "Handled", '"maya"'])
+        await click("send")
+        assert.deepEqual(await values(".up-card[data-order=A]"), ['"maya"', '"alex"', "1", "2"])
+        assert.deepEqual(await values(".up-card[data-order=B]"), ['"maya"', '"maya"', "1", "2"])
+        await click("owner:priya")
+        await click("send")
+        assert.deepEqual(await values(".up-card[data-order=A]"), ['"priya"', '"maya"', "2", "3"])
+        assert.deepEqual(await values(".up-card[data-order=B]"), ['"priya"', '"priya"', "2", "3"])
+        assert.equal((await values(".up-timer"))[0], '"priya"')
+        await capture("handoff", order)
+        for (const [id, deadline, count] of [
+          ["patch", "15:00 · 11m left", "1"],
+          ["restart", "09:00 · 5m left", "1"],
+          ["reenter", "19:00 · 15m left", "2"],
+        ] as const) {
+          await click("timer-" + id)
+          assert.deepEqual((await values(".up-timer")).slice(-2), [deadline, count])
+        }
+        await capture("timer", ".up-timer")
+        await click("reset")
+        await edit("owner", "jo")
+        await click("send")
+        assert.deepEqual(await values(".up-card[data-order=A]"), ['"jo"', '"alex"', "1", "2"])
+        await edit("lead", "casey")
+        await edit("reason", "disk full")
+        await click("escalate")
+        assert.deepEqual(await values(".up-verdict"), [
+          "DB-07",
+          "alex",
+          "0",
+          "casey",
+          "alex",
+          "1",
+          "DB-07: disk full",
+        ])
+        await capture("ancestor", boundary)
+        await click("exit")
+        assert.match(await read(ui, ".up-verdict"), /UpdateTargetMustRemainActive.*Mitigating/u)
+        await capture("exit", boundary)
+        await click("guard")
+        await edit("note", "ready")
+        await click("log")
+        assert.match(await read(ui, ".up-verdict"), /\[DB-07\] ready/u)
+        await click("write")
+        assert.match(await read(ui, ".up-verdict"), /UpdateTargetMustBeActive/u)
+        await capture("guard", boundary)
+        await click("read")
+        await click("parallel")
+        await click("abort")
+        assert.match(await read(ui, ".up-verdict"), /UpdateTargetMustRemainActive \(Active.Comms\)/u)
+        const [before, after] = await values(".up-verdict")
+        assert.equal(JSON.parse(before).seq, 1)
+        assert.equal(before, after)
+        await capture("parallel", boundary)
+        await click("probes")
+        await ui.key("ArrowRight")
+        assert.equal(await ui.evaluate("document.activeElement.dataset.command"), "schema")
+        await capture("focus", boundary, true)
+        await click("bump")
+        assert.match(await read(ui, ".up-pipeline"), /Schema validation failed/u)
+        const snapshots = () => values(boundary + " .up-card")
+        const initial = ["1", '"alex"', "2", "0", "15:00", '{"severity":2}']
+        assert.deepEqual(await snapshots(), [...initial, ...initial])
+        await capture("rollback", boundary)
+        await click("delta:-1")
+        await click("bump")
+        assert.deepEqual(await snapshots(), [
+          ...initial,
+          "2",
+          '"alex"',
+          "1",
+          "1",
+          "05:00",
+          '{"severity":1}',
+        ])
+        await capture("commit", boundary)
+        await click("clear")
+        await click("delta:3")
+        await click("bump")
+        assert.deepEqual(await snapshots(), [...initial, ...initial])
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        await ui.frames()
+        await capture("examples", "article")
+      }
+    }
+    return { samples, rings }
+  },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'
     const timing = '[data-explorable="entry-timing"]'

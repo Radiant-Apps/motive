@@ -42,7 +42,6 @@ export const proofs: Record<string, readonly string[]> = {
   always: ["Begin"],
   reenter: ["SaveDraft", "SelectProfile"],
   exit: ["EnterGallery", "WriteNote", "StepOutside"],
-  update: ["reverse"],
   raise: ["Submit"],
   emit: ["bound", "redeliver"],
   "timers-and-arm": ["BeginWaiting", "800", "Complete", "1000", "retired"],
