@@ -455,6 +455,10 @@ if (p.isPresent(snapshot)) {
       "update-exit.ts",
       "update-guard.ts",
       "update-severity.ts",
+      "render-emissions.ts",
+      "separate-channels.ts",
+      "family-emissions.ts",
+      "ordered-retry-export.ts",
     ]) {
       const source = files.get(name)!
       expect(readFileSync(join(dir, name), "utf8")).toBe(source)
@@ -1111,6 +1115,7 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
   function valid(name: string, source: string) {
     if (name.startsWith("@")) return reference.has(name)
     if (conventions.has(name)) return true
+    if (name === "event.payload.key" || name === "event.payload.event") return source.includes(name)
     if (name.startsWith("motive/")) return Object.hasOwn(application.rules, name)
     const [root, ...parts] = name.split(".")
     if (!root || !parts.length) {

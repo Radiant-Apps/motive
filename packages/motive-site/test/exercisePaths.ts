@@ -55,7 +55,7 @@ export const syllabus = [
   ["child-charts/child-done", "done", 2],
   ["child-charts/child-error", "error", 2],
   ["child-charts/child-mail-and-send", "mail", 3],
-  ["child-charts/child-emissions", "emissions", 2],
+  ["child-charts/child-emissions", "emissions", 0],
   ["child-charts/ports", "ports", 0],
   ["supervision/activity-defect", "activity", 2],
   ["supervision/causes-and-defect-channels", "causes", 2],
@@ -64,7 +64,9 @@ export const syllabus = [
   ["multiplicity/member-outcomes-and-aggregate-barriers", "regions", 3],
   ["multiplicity/dynamic-family-views", "views", 2],
 ] as const
-export const paths: Record<Exclude<keyof typeof sources, "ports03">, string> = {
+export const standalonePrograms = ["emissions01", "emissions02", "ports03"] as const
+type ExerciseKey = Exclude<keyof typeof sources, (typeof standalonePrograms)[number]>
+export const paths: Record<ExerciseKey, string> = {
   inputs01: "begin edit",
   inputs02: "begin cancel begin late",
   done01: "render deliver",
@@ -74,8 +76,6 @@ export const paths: Record<Exclude<keyof typeof sources, "ports03">, string> = {
   mail01: "export",
   mail02: "export release",
   mail03: "export release finish",
-  emissions01: "emit",
-  emissions02: "emit emit second first first second",
   activity01: "die refresh restart",
   activity02: "throw die",
   causes01: "fail",

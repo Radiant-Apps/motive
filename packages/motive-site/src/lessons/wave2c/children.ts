@@ -13,8 +13,6 @@ import * as error02 from "./charts/error02.js"
 import * as mail01 from "./charts/mail01.js"
 import * as mail02 from "./charts/mail02.js"
 import * as mail03 from "./charts/mail03.js"
-import * as emissions01 from "./charts/emissions01.js"
-import * as emissions02 from "./charts/emissions02.js"
 
 function pair(chart: Chart, worker: Chart, setup: Parameters<typeof lab>[1]) {
   return { ...demonstration(chart, lab(chart, setup)), relatedCharts: [worker] }
@@ -254,77 +252,6 @@ function mail(m: typeof mail01 | typeof mail02 | typeof mail03) {
   })
 }
 
-function emissions(m: typeof emissions01 | typeof emissions02) {
-  return pair(m.ExportJobChart, m.RenderJobChart, (parent) => {
-    let child = new Run(m.RenderJobChart, parent)
-    const facts: Extract<Intent, { _tag: "Emit" }>[] = []
-    let result = "—"
-    const send = (n: number) => {
-      const fact = facts[n - 1]!
-      result = parent.step(
-        { ...parent.frame.children[0]!, _tag: "ChildEmit", n, address: fact.address, event: fact.event },
-        "RenderProgress #" + n,
-      )
-    }
-    return () => {
-      const member = parent.frame.children[0]!
-      const last = facts.at(-1)
-      return {
-        relatedActivePaths: { 0: parent.childPaths(child) },
-        rows: [
-          readout(
-            "External observer",
-            last ? Schema.decodeUnknownSync(m.RenderProgress)(last.event).percent + "%" : "—",
-          ),
-          readout("Parent progress", Option.getOrThrow(parent.frame.at(m.ExportJob)).progress + "%"),
-          readout("childThrough", member.childThrough!),
-          readout("Attempt", member.attempt),
-          readout("Delivery", result),
-          ...childRows(parent, child),
-        ],
-        controls: [
-          control("emit", facts.length ? "Emit 80%" : "Emit 40%", facts.length < 2, () => {
-            child.accept(
-              child.sim.send(m.Render.make({ documentId: "guide-42", percent: facts.length ? 80 : 40 })),
-            )
-            facts.push(child.plan.find((item) => item._tag === "Emit")!)
-          }),
-          ...("Restart" in m
-            ? [
-                control("first", "Deliver #1", facts.length >= 1, () => send(1)),
-                control("second", "Deliver #2", facts.length >= 2, () => send(2)),
-                control(
-                  "retry",
-                  "Disconnect and retry",
-                  member.attempt === 1 && facts.length > 0 && member.childThrough === facts.length,
-                  () => {
-                    child.accept(child.sim.send(m.Disconnect.make({})))
-                    parent.execute(
-                      member,
-                      m.ExportJobChart.registration({ retries: { RetryRender: m.retryRender } }),
-                      child.frame.cause!,
-                    )
-                    result = parent.step({ ...member, _tag: "Retry" })
-                    child = new Run(m.RenderJobChart, parent)
-                    facts.length = 0
-                  },
-                  "advance",
-                ),
-                control("restart", "Replace renderer", facts.length > 0, () => {
-                  parent.accept(parent.sim.send(m.Restart.make({})))
-                  child.step({ _tag: "Cancel" })
-                  child = new Run(m.RenderJobChart, parent)
-                  facts.length = 0
-                  result = "Replaced"
-                }),
-              ]
-            : []),
-        ],
-      }
-    }
-  })
-}
-
 export const children = {
   inputs01: document(inputs01),
   inputs02: document(inputs02),
@@ -335,6 +262,4 @@ export const children = {
   mail01: mail(mail01),
   mail02: mail(mail02),
   mail03: mail(mail03),
-  emissions01: emissions(emissions01),
-  emissions02: emissions(emissions02),
 }

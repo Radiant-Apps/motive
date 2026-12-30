@@ -2,6 +2,7 @@ import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
+import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
 import { multiplicity } from "./multiplicity.js"
@@ -271,61 +272,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "child-charts/child-emissions",
-    title: "Child emissions",
-    deck: "Subscribe to a child's .emit() events from the parent in strict sequence order using child.emits.<Event>.",
-    summary:
-      "Distinguish external emit observers from parent subscriptions and see how Motive enforces ordered, duplicate-free delivery with childThrough.",
-    keywords: ["RenderProgress", "external observer", "duplicate", "gap", "retry"],
-    symbols: [".emit", "Renderer.emits.RenderProgress", "childThrough"],
-    diagnostics: [],
-    steps: [
-      {
-        program: "emissions01",
-        title: "External observers vs. parent subscriptions",
-        body: "Emit `40%` progress from the renderer. The external `emits` observer receives it, while `Parent progress` stays `0%` because the parent has not subscribed to `Renderer.emits.RenderProgress`.",
-        focus: [".emit(RenderProgress", "spawn(Renderer)"],
-        prompt: "Emit `40%` progress from the child without changing the parent.",
-        expected: "`External observer` is `40%` and `Parent progress` stays `0%`.",
-        check: shows({ "External observer": "40%", "Parent progress": "0%" }),
-      },
-      {
-        program: "emissions02",
-        title: "Ordered delivery and gap/duplicate handling",
-        body: "Emit twice, then try delivering `#2` first (rejected as a gap) and `#1` twice (second ignored as a duplicate). Deliver `#2` in order to advance `childThrough` to `2`. Retrying resets the cursor to `0` for attempt 2.",
-        focus: ["on(Renderer.emits.RenderProgress)", "on(Restart"],
-        prompt: "Deliver both progress emissions to the parent in sequence.",
-        expected: "`Parent progress` is `80%` and `childThrough` is `2`.",
-        check: shows({ "Parent progress": "80%", childThrough: "2" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "cursor",
-        heading: "How parent emission cursors work",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "A parent subscribes to a specific child occurrence (`Renderer.emits.RenderProgress`) and reads payload fields directly (`event.percent`). For a family created with `.each` or `.batch`, read the sender from `event.payload.key` and its progress from `event.payload.event.percent`. External `emits` handlers can observe the same child emissions independently.",
-          },
-          {
-            _tag: "Table",
-            headers: ["Incoming sequence number", "Parent handling"],
-            rows: [
-              ["Already consumed", "Ignored as duplicate; no commit."],
-              ["Ahead of next expected", "Rejected as gap until earlier emissions arrive."],
-              ["Next in sequence", "Updates parent state and advances `childThrough` in one commit."],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "Child completion delivery must match the consumed emission prefix. Both retries and child replacements start a fresh cursor at `0`.",
-          },
-        ],
-      },
-    ],
-  }),
+  childEmissions,
   ports,
   page({
     id: "supervision/activity-defect",

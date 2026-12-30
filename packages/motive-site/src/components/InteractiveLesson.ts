@@ -1142,7 +1142,10 @@ function restoreProseAnchor(lesson: LessonDefinition, anchor: string) {
   if (!anchor || typeof window === "undefined") return
   if (
     lesson.proseSections.some(
-      ({ id, blocks }) => id === anchor || blocks.some((block) => "id" in block && block.id === anchor),
+      ({ id, headingAlias, blocks }) =>
+        id === anchor ||
+        headingAlias === anchor ||
+        blocks.some((block) => "id" in block && block.id === anchor),
     )
   )
     window.requestAnimationFrame(() => {
