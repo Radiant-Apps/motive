@@ -1,11 +1,7 @@
-import { type Snapshot } from "@radiantops/motive"
-import { Identity } from "@radiantops/motive/driver"
-import { Cause, Exit, Option, Result, Schema } from "effect"
+import { Cause, Option, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, Run, childRows, control, type Chart } from "./lab.js"
-import * as inputs01 from "./charts/inputs01.js"
-import * as inputs02 from "./charts/inputs02.js"
 import * as done01 from "./charts/done01.js"
 import * as done02 from "./charts/done02.js"
 import * as error01 from "./charts/error01.js"
@@ -14,86 +10,6 @@ import * as error02 from "./charts/error02.js"
 function pair(chart: Chart, worker: Chart, setup: Parameters<typeof lab>[1]) {
   return { ...demonstration(chart, lab(chart, setup)), relatedCharts: [worker] }
 }
-function document(m: typeof inputs01 | typeof inputs02) {
-  return pair(m.DocumentChart, m.ExportJobChart, (parent) => {
-    let child: Run | undefined
-    let retired: Snapshot.Member | undefined
-    let result = "No delivery"
-    const begin = (revision: number, documentId = "guide") => {
-      const command = { _tag: "BeginExport", revision, documentId }
-      const decoded = Schema.decodeUnknownResult(m.BeginExport)(command)
-      if (Result.isFailure(decoded)) {
-        result = decoded.failure._tag
-        return
-      }
-      const response = parent.sim.send(decoded.success)
-      if (Result.isFailure(response)) {
-        result = Schema.isSchemaError(response.failure) ? "SchemaError" : response.failure._tag
-        return
-      }
-      parent.accept(response)
-      child = new Run(m.ExportJobChart, parent)
-      result = "Started"
-    }
-    return () => {
-      const member = parent.frame.children[0]
-      const exporting = Option.getOrUndefined(parent.frame.at(m.Exporting))
-      const revision = (input: unknown) =>
-        input ? Schema.decodeUnknownSync(m.ExportInput)(input).revision : "—"
-      return {
-        relatedActivePaths: { 0: parent.childPaths(child) },
-        rows: [
-          readout("Parent revision", exporting?.revision ?? "—"),
-          readout("Birth revision", revision(member?.input)),
-          readout(
-            "Uploading revision",
-            child ? Option.getOrThrow(child.frame.at(m.Uploading)).revision : "—",
-          ),
-          readout("Activity revision", revision(child?.frame.activities[0]?.input)),
-          readout("Result", result),
-          readout("Worker", child?.frame.instanceId ?? "Absent"),
-          readout("Previous worker", retired ? Identity.child(retired) : "—"),
-        ],
-        controls: [
-          control("begin", retired ? "Start revision 2" : "Start revision 1", !child, () =>
-            begin(retired ? 2 : 1),
-          ),
-          control("edit", "Edit parent revision", !!child, () =>
-            parent.accept(parent.sim.send(m.Edit.make({ revision: exporting!.revision + 1 }))),
-          ),
-          ...("CancelExport" in m
-            ? [
-                control("cancel", "Cancel export", !!child, () => {
-                  retired = member
-                  parent.accept(parent.sim.send(m.CancelExport.make({})))
-                  child!.step({ _tag: "Cancel" })
-                  result = child!.frame._tag
-                  child = undefined
-                }),
-                control(
-                  "late",
-                  "Deliver old result",
-                  !!retired && !!child,
-                  () => {
-                    result = parent.step({
-                      ...retired!,
-                      _tag: "ChildOutcome",
-                      through: 0,
-                      exit: Exit.succeed("old.pdf"),
-                    })
-                  },
-                  "resolve",
-                ),
-                control("invalid", "Try an empty document ID", !child, () => begin(1, ""), "reject"),
-                control("zero", "Try revision zero", !child, () => begin(0), "reject"),
-              ]
-            : []),
-        ],
-      }
-    }
-  })
-}
-
 function publication(m: typeof done01 | typeof done02) {
   return pair(m.PublicationChart, m.RenderJobChart, (parent) => {
     const child = new Run(m.RenderJobChart, parent)
@@ -188,8 +104,6 @@ function missing(m: typeof error01 | typeof error02) {
 }
 
 export const children = {
-  inputs01: document(inputs01),
-  inputs02: document(inputs02),
   done01: publication(done01),
   done02: publication(done02),
   error01: missing(error01),

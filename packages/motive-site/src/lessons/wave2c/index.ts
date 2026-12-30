@@ -3,6 +3,7 @@ import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
 import { childMailAndSend } from "./childMailAndSend.js"
+import { childInputsAndLifecycle } from "./childInputsAndLifecycle.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
@@ -48,73 +49,7 @@ function shows(fields: Readonly<Record<string, string>>) {
 }
 
 export const wave2cLessons: readonly PublishedLesson[] = [
-  page({
-    id: "child-charts/child-inputs-and-lifecycle",
-    title: "Child inputs and lifecycle",
-    deck: "Child charts capture their startup input once at spawn time and isolate later parent edits until replaced.",
-    summary:
-      "Inspect the input captured by ExportWorker, edit the parent mid-upload, then cancel and replace the worker to see stale delivery rejection.",
-    keywords: ["ExportJob", "birth", "input", "cancel", "revision", "stale"],
-    symbols: ["spawn", "init", "ExportWorker", "childOption"],
-    diagnostics: ["ChildArmingDefect"],
-    steps: [
-      {
-        program: "inputs01",
-        title: "Startup input is a snapshot",
-        body: "Start the export. The parent builds `ExportInput` once, and the child seeds `Uploading` in `init` with that revision. Edit the parent afterward: only `Parent revision` advances to `2`, while the child keeps uploading revision `1`.",
-        focus: ["spawn(ExportWorker", "init:", "invoke(UploadDocument"],
-        prompt: "Start revision 1 and edit the parent once.",
-        expected: "`Parent revision` is `2` while the child and Activity remain on revision `1`.",
-        check: shows({
-          "Parent revision": "2",
-          "Birth revision": "1",
-          "Uploading revision": "1",
-          "Activity revision": "1",
-        }),
-      },
-      {
-        program: "inputs02",
-        title: "Cancel, replace, and fence stale results",
-        body: "Cancel the export to leave `Exporting` and stop the first worker, then start revision `2`. Delivering the late result from worker 1 returns `Stale` while revision `2` keeps uploading.",
-        focus: ["on(CancelExport, Draft)", "Schema.isGreaterThan(0)"],
-        prompt: "Deliver revision 1's result after revision 2 starts.",
-        expected: "`Result` is `Stale` and revision `2` stays active in `Exporting`.",
-        check: shows({ Result: "Stale", "Activity revision": "2", State: "Exporting" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "input-boundaries",
-        heading: "Command validation vs. child input validation",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Input tried in Draft", "Validation step", "Outcome"],
-            rows: [
-              [
-                "Empty document ID",
-                "`BeginExport` requires a non-empty ID.",
-                "`SchemaError` here, because this demo decodes the command itself. A chart client fails with `MalformedEvent`.",
-              ],
-              [
-                "Revision zero",
-                "`BeginExport` accepts integers, but `ExportInput` requires a positive integer.",
-                "`ChildArmingDefect` when mounting the child.",
-              ],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "Neither invalid attempt commits: a schema error on an incoming command fails at admission, while invalid child input fails during mount. Inside the child, `init` receives the decoded `input` and `instanceId` and seeds a fixed tuple of initial states without duplicates.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Once mounted, call `parent.child(ExportWorker)` (or `childOption` if the mounting state may have exited) to read, observe, or send events to the child without root-only `start` or `interrupt` methods.",
-          },
-        ],
-      },
-    ],
-  }),
+  childInputsAndLifecycle,
   page({
     id: "child-charts/child-done",
     title: "Child.Done",

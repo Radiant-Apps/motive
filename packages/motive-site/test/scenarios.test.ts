@@ -93,6 +93,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         /^beat-[123]$/u.test(section.id)
       const unheaded =
         voucherAnchor ||
+        (doc.id === "child-charts/child-inputs-and-lifecycle" && section.id === "export-lifecycle") ||
         (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||

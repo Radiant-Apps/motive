@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches('.ap-lab button:enabled, .xl-lab button:enabled:not([data-command="reset"])'))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -9690,6 +9691,125 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { samples, exceptions: chrome.exceptions }
+  },
+  async childInputsAndLifecycle({ ui, chrome }) {
+    const lab = '[data-explorable="export-lifecycle-lab"]'
+    const readings: Array<ReturnType<typeof measure> & { name: string; theme: string }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"] as const) {
+        const forced = theme === "forced"
+        await ui.viewport(width, height, forced ? "light" : theme)
+        if (forced)
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/child-charts/child-inputs-and-lifecycle")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const ready = async (outcome: string, text: string) => {
+          await ui.wait(
+            get(lab + ' [aria-busy="false"] .xl-verdict') +
+              "?.dataset.outcome === " +
+              JSON.stringify(outcome) +
+              " && " +
+              get(lab) +
+              "?.innerText.includes(" +
+              JSON.stringify(text) +
+              ")",
+          )
+          assert.equal(await ui.evaluate(get(lab + ' [role="alert"]')), null)
+          assert.deepEqual(chrome.exceptions, [])
+        }
+        const click = async (command: string, outcome: string, text: string) => {
+          await press(ui, lab + ' [data-command="' + command + '"]')
+          await ready(outcome, text)
+        }
+        const capture = async (name: string, selector = lab, align = "start") => {
+          if (selector)
+            await ui.evaluate(get(selector) + '.scrollIntoView({block:"' + align + '",behavior:"instant"})')
+          else await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+          await ui.frames()
+          const stats: ReturnType<typeof measure> = await ui.evaluate(
+            "(" + measure.toString() + ")(" + contrastRatio.toString() + ', ".ms-lesson-article")',
+          )
+          const detail = JSON.stringify({ name, theme, stats })
+          assert.equal(stats.overflow, 0, detail)
+          assert.deepEqual(stats.small, [], detail)
+          assert(stats.textContrast >= 4.5 && stats.controlContrast >= 3, detail)
+          assert.deepEqual(
+            await ui.evaluate(
+              `[...document.querySelectorAll(".xl-lab div, .ms-lesson-article .ms-code-scroll, .ms-table-scroll")].filter(el=>el.checkVisibility() && el.scrollWidth>el.clientWidth).map(el=>el.className)`,
+            ),
+            [],
+            detail,
+          )
+          readings.push({ name, theme, ...stats })
+          await ui.capture("child-inputs-" + width + "-" + theme + "-" + name, width, height)
+        }
+        await ready("Handled", "Captured at parent #2")
+        assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), forced)
+        assert.equal(await ui.evaluate(get("#beat-1") + ".parentElement.id"), "birth-input-capture")
+        assert.equal(await ui.evaluate(get("#beat-2") + ".parentElement.id"), "cancellation-and-fencing")
+        await capture("opening", "")
+        assert((await ui.rect(lab + ' [data-command="edit"]')).bottom <= height)
+        await click("edit", "Handled", "seq #2 → #3")
+        assert.equal(await ui.evaluate(get(".xl-parent .xl-revision strong") + ".textContent"), "2")
+        assert.equal(await ui.evaluate(get(".xl-child .xl-revision strong") + ".textContent"), "1")
+        await capture("edited")
+        await press(ui, ".xl-parent summary")
+        await press(ui, ".xl-child summary")
+        await capture("reference")
+        await click("cancel", "Handled", "#1 · Cancelled")
+        await capture("draft")
+        await click("empty", "MalformedEvent", "seq #4 → #4")
+        await capture("malformed", lab, "end")
+        await click("zero", "ChildArmingDefect", "seq #4 → #4")
+        await capture("arming", lab, "end")
+        await click("late:0", "Stale", "No ExportWorker is mounted")
+        await click("begin", "Handled", "Captured at parent #5")
+        await capture("replacement")
+        await click("late:0", "Stale", "seq #5 → #5")
+        await capture("late", lab, "end")
+        await click("handle:0", 'InstanceEnded { status: "cancelled" }', "seq #5 → #5")
+        await capture("handle", lab, "end")
+        await click("finish", "Done", "guide-r2.pdf")
+        await capture("finished", lab, "end")
+        await click("reset", "Handled", "Captured at parent #2")
+        await click("interrupt", "Interrupted", "#1 · Cancelled")
+        await capture("interrupt", lab, "end")
+        await click("late:0", "AlreadyTerminal", "seq #3 → #3")
+        await capture("terminal", lab, "end")
+        await capture("birth", "#birth-input-capture")
+        await press(ui, ".ms-source-fold summary")
+        await capture("source", ".ms-source-fold")
+        await press(ui, ".ms-source-fold summary")
+        await capture("cancellation", "#cancellation-and-fencing")
+        await capture("identity", "#cancellation-and-fencing h3:nth-of-type(2)")
+        await capture("fence", "#cancellation-and-fencing h3:nth-of-type(3)")
+        await capture("client", "#cancellation-and-fencing figure")
+        await capture("validation", "#input-boundaries")
+        await capture("closing", ".ms-pagination", "end")
+        await click("reset", "Handled", "Captured at parent #2")
+        await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+        await ui.frames()
+        assert.equal(await ui.evaluate('matchMedia("(forced-colors: active)").matches'), forced)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture("child-inputs-" + width + "-" + theme + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+      }
+    }
+    return { readings }
   },
   async childChartsAndSpawn({ ui, chrome }) {
     const live = '[data-explorable="spawn-lifecycle"]'

@@ -79,7 +79,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(18)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -198,19 +198,6 @@ it("holds completion outside the parent commit and distinguishes child retention
     expect(valueOf(complete, "Child instance")).toBe(id)
     expect(valueOf(complete, "Parent slot")).toBe(key === "done01" ? "Settled" : "Retired")
   }
-})
-it("separates public validation, child construction and fenced old outcomes", () => {
-  const run = start("inputs02")
-  expect(valueOf(run.dispatch("invalid"), "Result")).toBe("SchemaError")
-  expect(valueOf(run.dispatch("zero"), "Result")).toBe("ChildArmingDefect")
-  expect(run.snapshot().seq).toBe(1)
-  const worker = valueOf(run.dispatch("begin"), "Worker")
-  expect(valueOf(run.dispatch("cancel"), "Result")).toBe("Cancelled")
-  const next = run.dispatch("begin")
-  expect(valueOf(next, "Worker")).not.toBe(worker)
-  expect(valueOf(next, "Previous worker")).toBe(worker)
-  expect(run.dispatch("late").seq).toBe(next.seq)
-  expect(run.snapshot().trace.at(-1)?.outcome).toBe("Stale")
 })
 it("saves only reasons that crossed the terminal boundary", () => {
   const run = start("error02")

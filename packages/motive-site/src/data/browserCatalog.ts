@@ -78,7 +78,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
     (await import("../lessons/wave2b/restartAndCancel.js")).restartAndCancel,
   "child-charts/child-charts-and-spawn": async () =>
     (await import("../lessons/wave2c/childChartsAndSpawn.js")).childChartsAndSpawn,
-  "child-charts/child-inputs-and-lifecycle": composition,
+  "child-charts/child-inputs-and-lifecycle": async () =>
+    (await import("../lessons/wave2c/childInputsAndLifecycle.js")).childInputsAndLifecycle,
   "child-charts/child-done": composition,
   "child-charts/child-error": composition,
   "child-charts/child-mail-and-send": async () =>

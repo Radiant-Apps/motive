@@ -2275,14 +2275,6 @@ it.each([
   }
 })
 
-it("clears the retired export worker before the next birth", () => {
-  const run = runtime(lesson("child-charts/child-inputs-and-lifecycle"), 2)
-  expect(run.snapshot().relatedActivePaths?.[0]).toEqual([])
-  expect(run.dispatch("begin").relatedActivePaths?.[0]).toContain("Uploading")
-  expect(run.dispatch("cancel").relatedActivePaths?.[0]).toEqual([])
-  expect(run.dispatch("begin").relatedActivePaths?.[0]).toContain("Uploading")
-})
-
 it("indexes each retry lab and its outcome at the section that hosts it", () => {
   const item = lesson("supervision/retry-policies-and-exhaustion")
   const { records } = buildSearchIndex(catalog)
