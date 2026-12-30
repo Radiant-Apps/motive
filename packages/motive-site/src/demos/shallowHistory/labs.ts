@@ -26,17 +26,22 @@ function fields(h: UI, row: Row) {
 }
 
 function cell(h: UI, reading: Reading, side: "ordinary" | "shallow", depth: number, resumed: boolean) {
-  const { paused, restored, saved, omitted } = reading
+  const { paused, restored, exited } = reading
   const shallow = side === "shallow"
-  const row = paused ? shallow && saved?.[depth] : reading[side].active[depth]
+  const row = paused ? exited?.[side][depth] : reading[side].active[depth]
   function source() {
-    if (paused) return "Saved in Recent"
+    if (paused) return "Exited"
     if (!resumed) return "Active"
     if (!shallow) return depth === 0 ? "Reset to default" : "Initial child"
     if (!restored) return "Fallback"
     return depth < restored.length ? "Restored" : "Fresh entry"
   }
   const origin = source()
+  const previous = exited?.shallow[depth]
+  const lost =
+    shallow && resumed && row?.name === "Title" && previous?.name === "Body"
+      ? previous.fields.find(([key]) => key === "bodyText")?.[1]
+      : undefined
   return h.td
     .attr("data-origin", row ? origin : undefined)
     .children(
@@ -44,28 +49,28 @@ function cell(h: UI, reading: Reading, side: "ordinary" | "shallow", depth: numb
         ? [
             h.div.class("sh-state").children(h.strong(row.name), h.span(origin)),
             ...fields(h, row),
-            row.name === "Title" && h.span.class("sh-field").children("Body inactive"),
+            !!lost && h.span.class("sh-field", "sh-loss").children("Lost ", h.s(JSON.stringify(lost))),
           ]
-        : h.span
-            .class("sh-empty")
-            .children(paused && shallow && depth === 2 && omitted ? omitted + " omitted" : "Inactive"),
+        : h.span.class("sh-empty").children("Inactive"),
     )
 }
 
 function comparison(h: UI, reading: Reading, resumed: boolean) {
-  const { paused, saved, restored, omitted } = reading
+  const { paused, saved, restored, exited } = reading
   const names = ["Owner", "Direct child", "Inside Editing"]
-  const verdict = paused
-    ? !saved
-      ? "No previous exit. Resume will follow the fallback to Browsing."
-      : omitted
-        ? omitted + " was active at exit, one level too deep to save."
-        : "Browsing was the active child at exit."
-    : !restored
-      ? "Last Resume used the fallback to Browsing. Recent was empty."
-      : "Last Resume restored " +
-        restored.map((row) => row.name).join(" and ") +
-        " and skipped the fallback."
+  const leaf = exited?.shallow[2]
+  function verdict() {
+    if (paused) {
+      if (!saved) return "No previous exit. Resume will follow the fallback to Browsing."
+      return leaf
+        ? "Both editors left Workspace. What will reopen when you resume?"
+        : "Browsing was active at exit."
+    }
+    if (!restored) return "Last Resume used the fallback to Browsing. Recent was empty."
+    if (resumed && leaf?.name === "Body")
+      return "Editing reopened in Title. Open Body again and the text is empty."
+    return "Last Resume restored " + restored.map((row) => row.name).join(" and ") + "."
+  }
   return h.div.attr("role", "status").children(
     h.table
       .class("sh-comparison")
@@ -81,7 +86,14 @@ function comparison(h: UI, reading: Reading, resumed: boolean) {
         h.tbody(
           names.map((name, i) =>
             h.tr.children(
-              h.th.attr("scope", "row").children(h.b("Depth " + (i + 1)), " ", h.span(name)),
+              h.th
+                .attr("scope", "row")
+                .children(
+                  i === 2 && h.b.class("sh-cutoff").children("Shallow cutoff"),
+                  h.b("Depth " + (i + 1)),
+                  " ",
+                  h.span(name),
+                ),
               cell(h, reading, "ordinary", i, resumed),
               cell(h, reading, "shallow", i, resumed),
             ),
@@ -93,13 +105,9 @@ function comparison(h: UI, reading: Reading, resumed: boolean) {
       .children(
         h.div.children(
           h.strong("Recent bookmark"),
-          saved
-            ? saved.map((row) =>
-                h.div.children(h.b(row.name), " ", row.fields.length ? fields(h, row) : "{}"),
-              )
-            : h.span("Empty"),
+          saved ? h.b(saved.map((row) => row.name).join(" → ")) : h.span("Empty"),
         ),
-        h.div(verdict),
+        h.div(verdict()),
       ),
   )
 }
@@ -140,7 +148,7 @@ const Comparator = Html.component({
     const reading = replay(tape, cursor)
     const { paused, ordinary, shallow } = reading
     const toggle = paused ? "Resume" : "Pause"
-    const edits = reading.enabled.filter((tag) => tag !== toggle)
+    const edits = eventNames.filter((tag) => tag !== "Resume" && tag !== "Pause")
     const current = tape[cursor - 1] ?? "Birth"
     return h.div
       .class("sh-lab")
@@ -196,28 +204,26 @@ const Comparator = Html.component({
                   .children(h.span(String(index + 1)), event),
               ),
             ),
-          edits.length > 0 && [
-            h.strong("Send to both"),
-            h.div.class("sh-events").children(
-              edits.map((tag) => {
-                const target = !ordinary.enabled.includes(tag)
-                  ? "Shallow only"
-                  : !shallow.enabled.includes(tag)
-                    ? "Ordinary only"
-                    : ""
-                return h.button
-                  .key(tag)
-                  .attr("type", "button")
-                  .on("click", { _tag: "Send", tag })
-                  .children(tag, target && h.span(" · " + target))
-              }),
+          h.strong("Send to both"),
+          h.div.class("sh-events").children(
+            edits.map((tag) => {
+              const left = ordinary.enabled.includes(tag)
+              const right = shallow.enabled.includes(tag)
+              const target = left ? (right ? "Both" : "Ordinary only") : right ? "Shallow only" : "Inactive"
+              return h.button
+                .key(tag)
+                .attr("data-event", tag)
+                .disabled(!left && !right)
+                .attr("type", "button")
+                .on("click", { _tag: "Send", tag })
+                .children(tag, h.span(target))
+            }),
+          ),
+          h.div
+            .class("sh-hint")
+            .children(
+              "Each editor runs the rules active in its current state. A different edit replaces the rest of the tape.",
             ),
-            h.div
-              .class("sh-hint")
-              .children(
-                "Each editor handles the events it accepts. A different edit replaces the rest of the tape.",
-              ),
-          ],
         ),
       )
   },
@@ -254,18 +260,17 @@ const Probe = Html.component({
           ? "Supply a fallback producer"
           : undefined
     const kind = position === "Editing" ? "Compound" : "Atomic"
+    const children = position === "Editing" ? "\n  static states = States.make(() => [Title, Body])\n" : ""
+    const history = position === "Title" && fix ? "DeepHistory" : "ShallowHistory"
+    const producer = position === "Browsing" && fix ? ', () => ({ id: "home" })' : ""
     const statement = h.div
       .class("sh-declaration")
       .children(
         "class " + position + " extends State." + kind + "<" + position + '>()("' + position + '", { ',
         h.b("id: Schema.String"),
-        " })",
-        fix &&
-          h.div(
-            position === "Title"
-              ? 'State.DeepHistory()("Recent")'
-              : 'HistoryDefault.make(this, () => Browsing, () => ({ id: "home" }))',
-          ),
+        " }) {" + children + "}\n\n",
+        "class Recent extends State." + history + '()("Recent") {\n',
+        "  static default = HistoryDefault.make(this, () => Browsing" + producer + ")\n}",
       )
     const result = h.div
       .class("sh-result")

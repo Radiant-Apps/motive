@@ -821,22 +821,54 @@ async function mount(item: LessonDefinition, browserCatalog = catalog) {
 it("hydrates the shared editor tape and checks the fallback link and assembly repairs", async () => {
   const { host, get, click } = await mount(lesson("completion-and-history/shallow-history"))
   expect(host.querySelector(".ms-lesson-stage")).toBeNull()
-  expect(get(".sh-pocket").textContent).toContain("Night ferry")
+  expect(get(".sh-comparison").textContent).toContain("Night ferry")
+  expect(host.querySelectorAll('.sh-comparison [data-origin="Exited"]')).toHaveLength(6)
+  expect(host.querySelectorAll(".sh-events button:disabled")).toHaveLength(5)
+  expect(host.querySelector(".sh-loss")).toBeNull()
+  expect(get(".sh-pocket").textContent).toContain("Workspace → Editing")
   click(".sh-primary")
   await expect.poll(() => get(".sh-comparison").textContent).toContain("Fresh entry")
-  click(".sh-events button:last-child")
+  expect(get(".sh-loss").textContent).toBe('Lost "Last crossing at nine."')
+  expect(host.querySelectorAll('.sh-comparison [data-origin="Restored"]')).toHaveLength(2)
+  click('.sh-events [data-event="EditBody"]')
   await expect.poll(() => get(".sh-comparison").textContent).toContain('bodyText ""')
   click('a[href="#cold-start"]')
   await expect.poll(() => get(".sh-now").textContent).toContain("Birth")
   click(".sh-primary")
   await expect.poll(() => get(".sh-pocket").textContent).toContain("used the fallback")
-  expect(get(".sh-law").textContent).toBe("ShallowHistoryRequiresDefault")
-  click(".sh-probe > button")
-  await expect.poll(() => get(".sh-result").dataset.pass).toBe("true")
-  click(".sh-probe .sh-choices button:last-child")
-  await expect.poll(() => get(".sh-law").textContent).toBe("HistoryFallbackNeedsProducer")
-  click(".sh-probe > button")
-  await expect.poll(() => get(".sh-result").dataset.pass).toBe("true")
+  const { default: ts } = await import("typescript-ts6")
+  function checkSnippet(position: string, fixed: boolean) {
+    const source = get(".sh-declaration").textContent!
+    const { diagnostics } = ts.transpileModule(source, {
+      reportDiagnostics: true,
+      compilerOptions: { target: ts.ScriptTarget.ESNext },
+    })
+    expect(diagnostics).toEqual([])
+    expect(source).toContain("class " + position + " extends State.")
+    const kind = fixed && position === "Title" ? "DeepHistory" : "ShallowHistory"
+    expect(source).toContain(
+      "class Recent extends State." +
+        kind +
+        '()("Recent") {\n  static default = HistoryDefault.make(this, () => Browsing',
+    )
+    expect(source.includes('() => ({ id: "home" })')).toBe(fixed && position === "Browsing")
+  }
+  const choose = ".sh-probe .sh-choices button"
+  const fix = ".sh-probe > button"
+  for (const [selector, position, law] of [
+    [choose + ":first-child", "Title", "ShallowHistoryRequiresDefault"],
+    [fix, "Title", undefined],
+    [choose + ":nth-child(2)", "Body", undefined],
+    [choose + ":nth-child(3)", "Editing", undefined],
+    [choose + ":last-child", "Browsing", "HistoryFallbackNeedsProducer"],
+    [fix, "Browsing", undefined],
+  ] as const) {
+    click(selector)
+    await expect.poll(() => get(".sh-declaration").textContent).toContain("class " + position)
+    await expect.poll(() => get(".sh-result").dataset.pass).toBe(String(!law))
+    expect(host.querySelector(".sh-law")?.textContent).toBe(law)
+    checkSnippet(position, selector === fix)
+  }
 })
 
 it("hydrates the Introduction, reports real receipts and closes the active engine on unmount", async () => {

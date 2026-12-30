@@ -18,7 +18,7 @@ const { lesson } = defineLesson({
   title: "Shallow History",
   pageLayout: "reference",
   examplePrefix: "shallow-history",
-  deck: 'You pause halfway through writing `"Night ferry"`. Resume both editors. Ordinary entry resets the workspace. Shallow history restores the workspace and its last active child. What happens to the body text?',
+  deck: "You pause halfway through writing “Night ferry”. Resume both editors. Ordinary entry resets the workspace. Shallow history restores the workspace and its last active child. What happens to the body text?",
   summary:
     "Compare ordinary entry into Workspace with a shallow history bookmark that restores the last active direct child and its fields.",
   keywords: ["Editor", "Workspace", "Editing", "Title", "Body", "Recent", "fallback", "Resume"],
@@ -50,7 +50,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Import `HistoryDefault` from `@radiantops/motive`, add `Recent` inside `Workspace`, and change the target of the `Resume` rule. The same `Rules.of<typeof Editor>()` builder works for both versions.",
+          text: "Import `HistoryDefault` from `@radiantops/motive`, add `Recent` inside `Workspace`, and change the target of the `Resume` rule.",
         },
         {
           _tag: "Explorable",
@@ -61,9 +61,17 @@ const { lesson } = defineLesson({
               .class("sh-diff")
               .attr("aria-label", "Changes from ordinary to shallow history")
               .children(
-                changes.map(([sign, line]) =>
+                changes.flatMap(([sign, line]) => [
+                  sign === "−" &&
+                    line.includes("static rules") &&
+                    h.div.class("sh-hunk").children("@@ class Paused @@"),
+                  sign === "−" &&
+                    line.includes("static states") &&
+                    h.div.class("sh-hunk").children("@@ class Workspace @@"),
+                  line.startsWith("export class Recent") &&
+                    h.div.class("sh-hunk").children("@@ class Recent @@"),
                   h.div.attr("data-change", sign).children(h.span(sign), h.code(line)),
-                ),
+                ]),
               ),
         },
         {
@@ -89,28 +97,6 @@ const { lesson } = defineLesson({
           language: "ts",
           code: sources.editorShallow,
           expand: false,
-        },
-      ],
-    },
-    {
-      id: "no-previous-visit",
-      heading: "Fallback behavior before the first exit",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: 'Try [Cold start](#cold-start), then resume both editors. `Editor` starts in `Paused`, so `Workspace` hasn’t even been entered yet. With nothing in `snapshot.history` for `Recent`, Motive follows the fallback to `Browsing`. Both editors open with the label `"Personal"`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Every bookmark needs its own `static default`. Omitting it or spreading a copy of another declaration fails assembly with `HistoryNeedsDefault`. The fallback must point to a real descendant of the owner.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'If the fallback target needs a field without a constructor default, pass a producer as the third argument, as in `HistoryDefault.make(this, () => Browsing, () => ({ id: "home" }))`. Leave it out and TypeScript flags `HistoryTargetNeedsProducer`. The producer supplies just that target. A missing default elsewhere below the owner on the fallback path can still trigger `HistoryFallbackNeedsProducer` at assembly.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "You can chain `.update(ancestor, producer)`, `.emit(event)`, `.cancel(timer)` and `.restart(timer)` onto the declaration. Those actions run in the `history` phase at the owner before the fallback target enters. An update can touch only the owner or an active ancestor (`HistoryUpdateRequiresAncestor`). Once there’s a saved record, Motive skips the whole fallback, actions included.",
         },
       ],
     },
@@ -141,6 +127,28 @@ const { lesson } = defineLesson({
       ],
     },
     {
+      id: "no-previous-visit",
+      heading: "Fallback behavior before the first exit",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: 'Try [Cold start](#cold-start), then resume both editors. `Editor` starts in `Paused`, so `Workspace` hasn’t even been entered yet. With nothing in `snapshot.history` for `Recent`, Motive follows the fallback to `Browsing`. Both editors open with the label `"Personal"`.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Every bookmark needs its own `static default`. Omitting it or spreading a copy of another declaration fails assembly with `HistoryNeedsDefault`. The fallback must point to a real descendant of the owner.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "If the target requires a field with no constructor default, pass a producer as the third argument to `HistoryDefault.make`. TypeScript flags a missing producer with `HistoryTargetNeedsProducer`. Other states along the fallback path still need constructor defaults.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Before the target enters, the owner runs any actions chained to the fallback. They can emit events, control timers or update the owner or an active ancestor. A saved record skips the fallback and all its actions.",
+        },
+      ],
+    },
+    {
       id: "assembly",
       heading: "Which states need defaults?",
       blocks: [
@@ -159,7 +167,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "`Browsing` is a separate check. The probe leaves the fallback target’s type open so you can see the assembly error that TypeScript would normally catch earlier. Supply the producer on `HistoryDefault.make` and the first visit has everything it needs.",
+          text: "On the first visit, `Browsing` has no saved id. Without a producer, assembly reports `HistoryFallbackNeedsProducer`.",
         },
       ],
     },

@@ -11,8 +11,8 @@ it("keeps both editor programs and the published section targets", () => {
   expect(lesson.proseSections.map((s) => s.id)).toEqual([
     "beat-1",
     "beat-2",
-    "no-previous-visit",
     "one-child-deep",
+    "no-previous-visit",
     "assembly",
   ])
   expect(lesson.beats).toEqual([])
@@ -57,7 +57,7 @@ it("replays birth, the three edited levels, exit and both resume paths", () => {
   const paused = replay(presets.Body, 7)
   expect(paused.paused).toBe(true)
   expect(paused.saved).toEqual([newsroom, editing])
-  expect(paused.omitted).toBe("Body")
+  expect(paused.exited).toEqual({ ordinary: before.ordinary.active, shallow: before.shallow.active })
   const after = replay(presets.Body, 8)
   expect(after.restored).toEqual(paused.saved)
   expect(after.ordinary.active).toEqual([personal, browsing])

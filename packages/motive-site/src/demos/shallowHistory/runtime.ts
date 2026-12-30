@@ -27,11 +27,14 @@ function bookmark(snapshot: Snapshot.Frame) {
   return Object.entries(saved).map(([id, value]) => row(snapshot, Number(id), value))
 }
 
+function states(snapshot: Snapshot.Frame) {
+  return snapshot.active.slice(1).map((id) => row(snapshot, id, snapshot.data[id]!))
+}
+
 function column(snapshot: Snapshot.Frame, chart: typeof shallow.EditorChart | typeof ordinary.EditorChart) {
-  const active = snapshot.active.slice(1).map((id) => row(snapshot, id, snapshot.data[id]!))
   return {
     seq: snapshot.seq,
-    active,
+    active: states(snapshot),
     enabled: projectAcceptedEventTags(chart, snapshot.configuration),
   }
 }
@@ -42,10 +45,10 @@ export function replay(tape: readonly EventName[], cursor: number) {
   let left = Effect.runSync(Simulator.make(ordinary.EditorChart))
   let right = Effect.runSync(Simulator.make(shallow.EditorChart))
   let restored: ReturnType<typeof bookmark>
-  let omitted: string | undefined
+  let exited: { ordinary: ReturnType<typeof states>; shallow: ReturnType<typeof states> } | undefined
   for (const tag of tape.slice(0, cursor)) {
     if (tag === "Resume") restored = bookmark(right.snapshot)
-    if (tag === "Pause") omitted = right.snapshot.configuration[3]?.split(".").at(-1)
+    if (tag === "Pause") exited = { ordinary: states(left.snapshot), shallow: states(right.snapshot) }
     left = Result.getOrThrow(left.send(events[tag]))
     right = Result.getOrThrow(right.send(events[tag]))
   }
@@ -57,7 +60,6 @@ export function replay(tape: readonly EventName[], cursor: number) {
     paused: a.enabled.includes("Resume"),
     saved: bookmark(right.snapshot),
     restored,
-    omitted,
-    enabled: eventNames.filter((tag) => a.enabled.includes(tag) || b.enabled.includes(tag)),
+    exited,
   }
 }
