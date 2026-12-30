@@ -57,6 +57,7 @@ function blockView<Msg>(
       )
     if (
       lessonId === "child-charts/child-emissions" ||
+      lessonId === "resource-boundaries/durable-keys-and-resource-input" ||
       lessonId === "recursive-systems/statechart-contract" ||
       lessonId === "operations/overview" ||
       lessonId === "versioning-and-migrations/overview" ||

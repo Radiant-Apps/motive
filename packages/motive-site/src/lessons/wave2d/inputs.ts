@@ -1,15 +1,13 @@
 import { ResourceProtocol } from "@radiantops/motive/driver"
 import { Selection } from "@radiantops/motive"
-import { Effect, Exit, Option, Schema } from "effect"
+import { Effect, Exit, Option } from "effect"
 import { readout } from "../runtime.js"
-import { control, lab, law, request, Run } from "./lab.js"
+import { control, lab, request, Run } from "./lab.js"
 import { serialize } from "./serialize.js"
 export { serialize } from "./serialize.js"
 import * as unsafe from "./charts/private01.js"
 import * as mount from "./charts/private02.js"
 import * as words from "./charts/private03.js"
-import * as single from "./charts/input01.js"
-import * as nested from "./charts/input02.js"
 
 function matches(text: string) {
   return text.split(words.sentinel).length - 1
@@ -95,70 +93,4 @@ const private03 = lab(words.chart, () => {
     }
   }
 })
-const input01 = lab(single.chart, () => {
-  const run = new Run(single.chart)
-  let value: single.Acquired | undefined
-  const producer: single.Claim = single.Producer.make(single.claim)
-  const durable: single.Saved = Schema.decodeUnknownSync(single.Durable)(run.member.input)
-  return () => ({
-    run,
-    controls: [
-      control("acquire", "Acquire doc-42", !value, () => {
-        value = single.Handler.make({ document: Effect.runSync(single.hooks.acquire()) })
-        Effect.runSync(single.hooks.release())
-      }),
-    ],
-    rows: [
-      readout("Producer", JSON.stringify(producer)),
-      readout("Durable", JSON.stringify(durable)),
-      readout("Handler", value ? JSON.stringify(value) : "Waiting"),
-    ],
-  })
-})
-const input02 = lab(nested.chart, () => {
-  const run = new Run(nested.chart, 1)
-  const claim = run.member.claims![0]!
-  const paths = [claim.path, ...(claim.aliases ?? [])]
-  const value = Effect.runSync(nested.hooks.acquire())
-  const plan = run.snapshot.program.mounts[run.member.mount]!.inputPlan!
-  const handler = plan.map(run.member.input, "durable", "handler", (_, path) => {
-    if (!paths.some((p) => JSON.stringify(p) === JSON.stringify(path)))
-      throw new Error("Missing input path")
-    return value
-  })
-  Effect.runSync(nested.hooks.release())
-  const projected = Schema.decodeUnknownSync(
-    Schema.Struct({ documents: Schema.Array(Schema.Struct({ source: Schema.Unknown })) }),
-  )
-  let index = 0
-  let result = "Compatible"
-  return () => {
-    const at = (input: unknown) => JSON.stringify(projected(input).documents[index]!.source)
-    return {
-      run,
-      controls: [
-        control("alias", "Switch field", true, () => {
-          index = 1 - index
-        }),
-        control(
-          "conflict",
-          "Ask for 2 on the alias",
-          true,
-          () => {
-            result = law(() => new Run(nested.chart, 2))
-          },
-          "reject",
-        ),
-      ],
-      rows: [
-        readout("Field", paths[index]!.join(".")),
-        readout("Producer", at(nested.produce(1))),
-        readout("Durable", at(run.member.input)),
-        readout("Handler", at(handler)),
-        readout("Grants", run.member.claims!.length),
-        readout("Admission", result),
-      ],
-    }
-  }
-})
-export const inputs = { private01, private02, private03, input01, input02 }
+export const inputs = { private01, private02, private03 }

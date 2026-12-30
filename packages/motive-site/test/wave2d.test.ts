@@ -19,7 +19,6 @@ import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
-import * as docs from "../src/lessons/wave2d/charts/input02.js"
 import * as evidence from "../src/lessons/wave2d/charts/output03.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
@@ -157,8 +156,6 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "confidential-and-external-data-01",
     "confidential-and-external-data-02",
     "confidential-and-external-data-03",
-    "durable-keys-and-resource-input-01",
-    "durable-keys-and-resource-input-02",
     "durable-publication-with-resource-output-01",
     "durable-publication-with-resource-output-02",
     "durable-publication-with-resource-output-03",
@@ -335,22 +332,6 @@ it("keeps the private draft out of all four serialized surfaces", () => {
     Outcome: "0",
     Projection: "0",
   })
-})
-it("preserves both alias paths while projecting each claim into three distinct shapes", () => {
-  for (const [i, path] of ["", "alias"].entries()) {
-    const r = inspect("input02", path)
-    expect(r.Field).toBe("documents." + i + ".source")
-    expect(JSON.parse(r.Producer!)).toEqual({
-      _tag: "ResourceClaim",
-      resource: "SourceDocument",
-      key: "doc-42",
-      permits: 1,
-    })
-    expect(JSON.parse(r.Durable!)).toEqual({ key: "doc-42", permits: 1, contention: "FailFast" })
-    expect(JSON.parse(r.Handler!)).toEqual(docs.sample)
-    expect(r.Grants).toBe("1")
-  }
-  expect(inspect("input02", "conflict").Admission).toBe("ResourceClaimConflict")
 })
 it("abandons uncommitted stages and confirms distinct paths before delivering either outcome", () => {
   expect(inspect("output02", "success crash")).toMatchObject({
@@ -535,43 +516,6 @@ it("reads the sentinel through a live provider without disclosing it in a frame 
       expect(publicValue.words).toBe(5)
       const history = yield* engine.timeline(draft.chart.name, "live")
       expect(serialize(done) + JSON.stringify([publicValue, history])).not.toContain(draft.sentinel)
-    }),
-  )
-})
-
-it("acquires one live document for two nested aliases", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      let acquired = 0
-      const seen: unknown[] = []
-      yield* docs.chart
-        .register({
-          activities: {
-            IndexDocuments: ({ input }) =>
-              Effect.sync(() => {
-                seen.push(...input.documents.map((d) => d.source))
-                return input.documents.length
-              }),
-          },
-        })
-        .pipe(
-          Effect.provide(
-            docs.SourceDocument.toLayer({
-              ...docs.hooks,
-              acquire: () =>
-                Effect.sync(() => {
-                  acquired++
-                  return docs.sample
-                }),
-            }),
-          ),
-        )
-      const client = (yield* docs.chart.client)(Statechart.id("live"))
-      yield* client.start(1)
-      yield* waitFor(engine, docs.chart.name, (f) => !f.activities.length)
-      expect(acquired).toBe(1)
-      expect(seen).toEqual([docs.sample, docs.sample])
     }),
   )
 })

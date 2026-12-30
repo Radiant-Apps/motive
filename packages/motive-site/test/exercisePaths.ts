@@ -94,7 +94,7 @@ export const paths: Record<ExerciseKey, string> = {
 export const resourceSyllabus = [
   ["resource-boundaries/overview", "overview", 0],
   ["resource-boundaries/confidential-and-external-data", "private", 3],
-  ["resource-boundaries/durable-keys-and-resource-input", "input", 2],
+  ["resource-boundaries/durable-keys-and-resource-input", "input", 0],
   ["resource-boundaries/durable-publication-with-resource-output", "output", 3],
   ["resource-boundaries/providers-and-requirement-closure", "provider", 0],
   ["resource-boundaries/delegating-resource-authority-with-attenuation", "scope", 3],
@@ -112,8 +112,6 @@ export const wave2dPaths = {
   private01: "field",
   private02: "mount",
   private03: "count",
-  input01: "acquire",
-  input02: "alias conflict",
   output01: "error confirm0",
   output02: "success commit confirm0",
   output03: "success commit lose confirm0 confirm1",

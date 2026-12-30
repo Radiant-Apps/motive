@@ -113,7 +113,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "resource-boundaries/overview": async () =>
     (await import("../lessons/wave2d/resourceOverview.js")).resourceOverview,
   "resource-boundaries/confidential-and-external-data": resources,
-  "resource-boundaries/durable-keys-and-resource-input": resources,
+  "resource-boundaries/durable-keys-and-resource-input": async () =>
+    (await import("../lessons/wave2d/durableKeys.js")).durableKeys,
   "resource-boundaries/durable-publication-with-resource-output": resources,
   "resource-boundaries/providers-and-requirement-closure": resources,
   "resource-boundaries/delegating-resource-authority-with-attenuation": resources,
