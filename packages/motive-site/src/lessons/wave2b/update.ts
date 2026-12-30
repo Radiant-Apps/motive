@@ -1,9 +1,13 @@
 import { comparison, orderLab, probeLab, rollbackLab, timerLab } from "../../demos/update/Explorables.js"
 import * as examples from "../../demos/update/programs.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { SignChart as bare } from "./charts/update01.js"
+import { SignChart as patch } from "./charts/update02.js"
+import { SignChart as sequential } from "./charts/update03.js"
+import { sources } from "./sources.js"
 
 const deck = "Change fields on an active state without leaving it or losing its other data."
-export const update = defineLesson({
+const { lesson } = defineLesson({
   id: "actions/update",
   title: ".update",
   pageLayout: "reference",
@@ -54,7 +58,7 @@ export const update = defineLesson({
         examples.explicit,
         {
           _tag: "Paragraph",
-          text: "Motive merges the patch into the current data and constructs a new frozen state instance. Patching `owner` alone preserves every other field, including the revision number.",
+          text: "Motive merges the patch into the current data and constructs a new frozen state instance. Patching `owner` alone preserves every other field on `Incident`.",
         },
         {
           _tag: "Paragraph",
@@ -252,30 +256,13 @@ export const update = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Motive commits the entire macrostep at once. Try changing severity by −2, then by −1. A failed patch discards the revision change and leaves the timer alone.",
+          text: "Motive commits the entire macrostep at once. The first attempt takes severity below its allowed range of 1 to 4. Try −1 instead and compare the revision and timer.",
         },
         examples.bump,
         rollbackLab,
         {
           _tag: "Paragraph",
-          text: "Suppose `Incident` is at `{ severity: 2, revision: 0 }` (`seq: 1`) and you send `BumpSeverity({ delta: -2 })`. The event itself is valid, so it enters the step. The first `.update(...)` succeeds inside the fold and computes `revision: 1`. The second `.update(...)` computes `severity: 0`, which violates `Incident`'s `1..4` Schema check.",
-        },
-        { _tag: "Paragraph", text: "When that second constructor throws:" },
-        {
-          _tag: "List",
-          items: [
-            { detail: "No new snapshot is created and `seq` stays at `1`." },
-            {
-              detail:
-                "The first `.update(...)` (`revision: 1`) is discarded along with the rest of the fold workspace.",
-            },
-            {
-              detail:
-                "No `.emit(...)`, `.raise(...)`, `.send(...)`, or timer `.restart(...)` from that macrostep publishes.",
-            },
-            { detail: "The prior snapshot (`{ severity: 2, revision: 0 }`) remains completely untouched." },
-          ],
-          ordered: true,
+          text: "If a patch fails validation, the prior snapshot and sequence number stand. Motive discards every earlier patch in the macrostep. No `.emit(...)`, `.raise(...)`, `.send(...)`, or timer `.restart(...)` from that macrostep takes effect.",
         },
         {
           _tag: "Paragraph",
@@ -321,3 +308,40 @@ export const update = defineLesson({
     },
   ],
 })
+
+// Keep the published Sign programs available independently of the reference labs.
+export const update: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      id: "update-01",
+      lessonId: lesson.id,
+      title: ".update · Handling an event does not auto-copy fields",
+      filename: "update.ts",
+      mode: "browser",
+      chart: bare,
+      sourceCode: sources.update01,
+      summary: "Send ChangeMessage and check that Sign.message stays at Welcome.",
+    },
+    {
+      id: "update-02",
+      lessonId: lesson.id,
+      title: ".update · Patch a single field with .update()",
+      filename: "update.ts",
+      mode: "browser",
+      chart: patch,
+      sourceCode: sources.update02,
+      summary: "Send ChangeMessage and compare message and revision in Diff.",
+    },
+    {
+      id: "update-03",
+      lessonId: lesson.id,
+      title: ".update · Sequential .update() calls see earlier patches",
+      filename: "update.ts",
+      mode: "browser",
+      chart: sequential,
+      sourceCode: sources.update03,
+      summary: "Send ChangeMessage and compare message, foldedMessage and revision in Diff.",
+    },
+  ],
+}

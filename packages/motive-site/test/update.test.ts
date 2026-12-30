@@ -21,8 +21,8 @@ it("publishes standalone labs in reading order and keeps the patch-owner deep li
     [],
     ["Handling Reassign", "Check-in at four minutes"],
     ["Sequential Visibility"],
-    ["Patch Legality Probes"],
-    ["Schema Validation & Rollback"],
+    ["Patch legality probes"],
+    ["Schema validation and rollback"],
   ])
   const excerpts = lesson.proseSections.flatMap((section) =>
     section.blocks.flatMap((block) => (block._tag === "Code" && block.excerpt ? [block.excerpt] : [])),

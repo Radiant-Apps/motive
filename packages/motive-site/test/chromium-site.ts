@@ -8117,6 +8117,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async actionsUpdate({ ui, chrome }) {
     const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
     const rings: ReturnType<typeof focusProof>[] = []
+    const links = []
     const borders: { name: string; contrast: number }[] = []
     function labBorders(ratio: typeof contrastRatio) {
       const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
@@ -8217,17 +8218,29 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
         assert(contrast >= 3, name + " control border " + contrast)
         borders.push({ name, contrast })
-        await capture("severity", rollback, false, "#schema-validation figure")
-        assert.deepEqual(await values(handler), ['"maya"', "Handled", '"alex"'])
+        assert.match(await read(ui, ".up-pipeline"), /Event validationPassed/u)
+        assert.equal(await read(ui, ".up-invalid"), '"severity": 0')
+        assert.match(await read(ui, ".up-pipeline"), /Action 1 rolled back · revision stays 0/u)
+        await capture("severity", rollback)
+        assert.deepEqual(await values(handler), ['"maya"', "Handled", '"alex" → "alex"'])
         await click("patch")
-        assert.deepEqual(await values(handler), ['"maya"', "Handled", '"maya"'])
+        assert.deepEqual(await values(handler), ['"maya"', "Handled", '"alex" → "maya"'])
         for (const [id, severity, deadline, count, runbook] of [
           ["patch-only", 2, "15:00 · 11m left", "1", "DB-12"],
           ["restart", 1, "09:00 · 5m left", "1", "DB-12"],
-          ["reenter", 1, "09:00 · 5m left", "2", "DB-07"],
+          ["reenter", 1, "09:00 · 5m left", "2", "DB-12 → DB-07"],
         ] as const) {
           await click(id)
           assert.deepEqual(await values(timer), [JSON.stringify({ severity }), deadline, count, runbook])
+          assert.deepEqual(
+            await ui.evaluate(all(timer + " .up-changed dt") + ".map(el=>el.textContent)"),
+            id === "patch-only"
+              ? []
+              : id === "restart"
+                ? ["Timer input", "Check-in due"]
+                : ["Timer input", "Check-in due", "Mitigating entries"],
+          )
+          if (id === "reenter") assert.match(await read(ui, timer + " .up-reset"), /Reset/u)
           assert.match(await read(ui, timer + " .up-code"), /severity: 1/u)
           assert.equal(
             await ui.evaluate(
@@ -8275,6 +8288,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           "1",
           "DB-07: disk full",
         ])
+        assert.deepEqual(await ui.evaluate(all(".up-verdict .up-group") + ".map(el=>el.textContent)"), [
+          "Read by producer",
+          "Committed on Incident",
+        ])
         await capture("ancestor", boundary)
         if (width === 390) {
           await capture("probe-controls", boundary, false, boundary + " .up-bar")
@@ -8289,15 +8306,25 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.match(await read(ui, ".up-verdict"), /\[DB-07\] ready/u)
         await click("write")
         assert.match(await read(ui, ".up-verdict"), /UpdateTargetMustBeActive/u)
+        if (width === 390) {
+          const readMode = await ui.rect(boundary + " [data-command=read]")
+          const writeMode = await ui.rect(boundary + " [data-command=write]")
+          assert.equal(readMode.width, writeMode.width)
+          assert(readMode.width > 300)
+        }
         await capture("guard", boundary)
         await click("read")
         await click("parallel")
         await click("abort")
         assert.match(await read(ui, ".up-verdict"), /UpdateTargetMustRemainActive \(Active.Comms\)/u)
-        const [before, after] = await values(".up-verdict")
-        assert.equal(JSON.parse(before).seq, 1)
-        assert.equal(before, after)
+        const label = await ui.rect(".up-abort strong")
+        const abort = await ui.rect(".up-abort button")
+        assert(Math.abs(label.top + label.height / 2 - abort.top - abort.height / 2) < 1)
+        assert.match(await read(ui, ".up-verdict"), /Rolled back · seq stays 1, Comms.count stays 0/u)
+        const parallel = ["1", "Incident, Active, Engineering, Comms", "0"]
+        assert.deepEqual(await values(".up-snapshot"), [...parallel, ...parallel])
         await capture("parallel", boundary)
+        if (width === 390) await capture("parallel-result", boundary, false, ".up-verdict")
         await ui.evaluate(get(rollback + " input") + ".focus()")
         await ui.key("Tab")
         assert.equal(await ui.evaluate("document.activeElement.dataset.command"), "delta:-2")
@@ -8326,19 +8353,56 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate(all(rollback + " .up-changed dt") + ".map(el=>el.textContent)"),
           ["seq", "severity", "revision", "CheckInTimer", "Timer input"],
         )
+        assert.equal(await ui.evaluate(get(".up-invalid") + " === null"), true)
         await capture("commit", rollback)
         await click("bump")
         assert.match(await read(ui, ".up-pipeline"), /Action 1 rolled back · revision stays 1/u)
         await press(ui, rollback + " [data-command=reset]")
+        assert.equal(await read(ui, ".up-invalid"), '"severity": 0')
         await click("delta:3")
         await click("bump")
         assert.deepEqual(await snapshots(), [...initial, ...initial])
         await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
         await ui.frames()
         await capture("examples", "article")
+
+        // Alternate documents so each published URL starts with a fresh page load.
+        for (const n of [1, 2, 3]) {
+          const example = "update-0" + n
+          await chrome.navigate("/playground?example=" + example)
+          await editorReady(ui, example, false)
+          assert.equal(await ui.evaluate(get("main") + ".textContent.includes('Unknown example')"), false)
+          if (width === 390) await ui.click('[data-pg-action="simulator"]')
+          const form = "[data-pg-event=ChangeMessage]"
+          await ui.wait(get(form + " input[name=message]") + "?.checkVisibility()")
+          await ui.evaluate(get(form + " input[name=message]") + '.value = "Platform 4"')
+          await press(ui, form + " button")
+          await ui.wait(get(".pg-time strong") + '?.textContent==="Live at #2"')
+          assert.equal(await ui.evaluate(get(".pg-error") + " === null"), true)
+          await ui.capture(name + "-" + example, width, height)
+
+          const anchor = "#beat-" + n
+          await chrome.navigate("/docs/actions/update" + anchor)
+          await ui.evaluate("document.fonts.ready.then(()=>true)")
+          await ui.frames()
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          assert.equal(await ui.evaluate(all((n === 3 ? order : handler) + " " + anchor) + ".length"), 1)
+          if (n !== 3) {
+            assert.equal(await ui.evaluate(get(anchor) + ".ariaPressed"), "true")
+            assert.deepEqual(await values(handler), [
+              '"maya"',
+              "Handled",
+              n === 1 ? '"alex" → "alex"' : '"alex" → "maya"',
+            ])
+          }
+          const rect = await ui.rect(anchor)
+          assert(rect.top >= 0 && rect.bottom <= height, JSON.stringify({ anchor, rect }))
+          await ui.capture(name + "-beat-" + n, width, height)
+          links.push({ name, example, anchor, top: rect.top })
+        }
       }
     }
-    return { samples, rings, borders }
+    return { samples, rings, borders, links }
   },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'

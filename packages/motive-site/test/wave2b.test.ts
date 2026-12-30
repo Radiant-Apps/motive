@@ -37,7 +37,7 @@ const lessonIds = [
   "time/named-timer-occurrences",
   "time/restart-and-cancel",
 ]
-const triples = ["always", "raise", "timers-and-arm"]
+const triples = ["always", "update", "raise", "timers-and-arm"]
 const references = [
   "on",
   "match",
@@ -51,7 +51,7 @@ const references = [
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
-  if (references.includes(slug)) return []
+  if (references.includes(slug) && slug !== "update") return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -75,9 +75,9 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   expect(
     wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
   ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(25)
+  expect(examples).toHaveLength(28)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(25)
+  expect(Object.keys(sources)).toHaveLength(28)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
@@ -86,30 +86,32 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
   for (const { lesson, examples: programs } of wave2bLessons) {
     const count = references.includes(lesson.slug) ? 0 : triples.includes(lesson.slug) ? 3 : 2
     expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
-    expect(programs).toHaveLength(count)
+    expect(programs).toHaveLength(lesson.slug === "update" ? 3 : count)
     expect(lesson.beats).toHaveLength(count)
-    for (const [index, beat] of lesson.beats.entries()) {
-      const id = lesson.slug + "-0" + (index + 1)
-      const key = id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
+    for (const program of programs) {
+      const key = program.id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
       const source = readFileSync(join(root, "charts", key + ".ts"), "utf8").trimEnd()
       expect(sources).toHaveProperty(key, source)
-      expect(beat.playgroundExampleId).toBe(id)
-      expect(beat.sourceCode).toBe(source)
-      const program = programs[index]!
-      expect(program.id).toBe(id)
-      expect(program.mode).toBe("browser")
       expect(program.sourceCode).toBe(source)
+      expect(program.mode).toBe("browser")
+      expect(program.lessonId).toBe(lesson.id)
+      expect(Statechart.isStatechart(program.chart)).toBe(true)
+      expect(issues(program.chart!)).toEqual([])
+      expect(source).toMatch(/^import /u)
+    }
+    for (const [index, beat] of lesson.beats.entries()) {
+      const id = lesson.slug + "-0" + (index + 1)
+      const program = programs[index]!
+      expect(beat.playgroundExampleId).toBe(id)
+      expect(program.id).toBe(id)
+      expect(beat.sourceCode).toBe(program.sourceCode)
       expect(program.chart).toBe(beat.chart)
       expect(program.beatId).toBe(beat.id)
-      expect(program.lessonId).toBe(lesson.id)
-      expect(source).toMatch(/^import /u)
-      expect(Statechart.isStatechart(beat.chart)).toBe(true)
-      expect(issues(beat.chart!)).toEqual([])
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)
       expect(end).toBeGreaterThanOrEqual(focus)
-      const excerpt = source.split("\n").slice(start, end).join("\n")
+      const excerpt = beat.sourceCode.split("\n").slice(start, end).join("\n")
       expect(ts.transpileModule(excerpt, { reportDiagnostics: true }).diagnostics).toEqual([])
     }
   }

@@ -54,7 +54,11 @@ function lab<T>(
 function button(h: UI, command: string, label: string, selected?: boolean, disabled = false) {
   return h.button
     .key(command)
-    .attrs({ type: "button", "data-command": command })
+    .attrs({
+      type: "button",
+      "data-command": command,
+      id: command === "bare" ? "beat-1" : command === "patch" ? "beat-2" : undefined,
+    })
     .attr("aria-pressed", selected === undefined ? undefined : selected ? "true" : "false")
     .disabled(disabled)
     .on("click", command)
@@ -71,14 +75,19 @@ function input(h: UI, name: string, label: string, text: string) {
   )
 }
 
-type Fact = [string, string | number, ("lost" | "changed" | undefined)?]
+type Fact = [string, string | number, ("lost" | "changed" | "reset" | undefined)?]
 function facts(h: UI, rows: Fact[]) {
   return h.dl.children(
     rows.map(([name, value, status]) =>
       h.div
         .key(name)
         .class(status ? "up-" + status : "")
-        .children(h.dt(name), h.dd(String(value)), status === "lost" && h.small("Lost prior")),
+        .children(
+          h.dt(name),
+          h.dd(String(value)),
+          status === "lost" && h.small("Lost prior"),
+          status === "reset" && h.small("Reset"),
+        ),
     ),
   )
 }
@@ -90,7 +99,10 @@ export const comparison = lab(
   "update-handler",
   "Handling Reassign",
   "A bare handler commits Handled and leaves Incident.owner unchanged.",
-  () => ({ start: startIncident(), patch: false }),
+  () => ({
+    start: startIncident(),
+    patch: typeof window !== "undefined" && window.location.hash === "#beat-2",
+  }),
   (s, command) => {
     s.patch = command === "patch"
   },
@@ -108,7 +120,11 @@ export const comparison = lab(
         facts(h, [
           ["Reassign.owner", '"maya"'],
           ["Outcome", step.outcome!],
-          ["Incident.owner", quote(step.branch.current.data.owner)],
+          [
+            "Incident.owner",
+            quote(step.before.data.owner) + " → " + quote(step.branch.current.data.owner),
+            s.patch ? "changed" : undefined,
+          ],
         ]),
       ),
     ]
@@ -129,7 +145,9 @@ export const timerLab = lab(
   (h, { mode, step }) => {
     const after = step.branch.current
     const timer = after.timer!
-    const retained = timer.ref === step.before.timer!.ref
+    const before = step.before
+    const retained = timer.ref === before.timer!.ref
+    const reset = before.runbook !== after.runbook
     return [
       h.div
         .class("up-bar")
@@ -143,10 +161,18 @@ export const timerLab = lab(
         h.div.class("up-timer").children(
           h.strong(retained ? "Original timer" : "New timer"),
           facts(h, [
-            ["Timer input", JSON.stringify(timer.input)],
-            ["Check-in due", time(timer.due) + " · " + timer.remaining + "m left"],
-            ["Mitigating entries", after.entries],
-            ["Runbook", after.runbook!],
+            ["Timer input", JSON.stringify(timer.input), retained ? undefined : "changed"],
+            [
+              "Check-in due",
+              time(timer.due) + " · " + timer.remaining + "m left",
+              timer.due !== before.timer!.due ? "changed" : undefined,
+            ],
+            ["Mitigating entries", after.entries, after.entries !== before.entries ? "changed" : undefined],
+            [
+              "Runbook",
+              reset ? before.runbook + " → " + after.runbook : after.runbook!,
+              reset ? "reset" : undefined,
+            ],
           ]),
           h.small(
             retained
@@ -235,6 +261,7 @@ export const orderLab = lab(
     return [
       h.div
         .class("up-bar")
+        .attr("id", "beat-3")
         .children(
           input(h, "owner", "Reassign.owner", s.owner),
           h.div
@@ -299,15 +326,26 @@ function change(s: Boundaries, command: string) {
 }
 
 function validation() {
-  return { start: startIncident(), delta: "-2", step: undefined as Step | undefined }
+  const delta = -2
+  return { delta: String(delta), step: startIncident().send({ _tag: "BumpSeverity", delta }) }
 }
 type Validation = ReturnType<typeof validation>
 function changeSeverity(s: Validation, command: string) {
   if (command.startsWith("delta:")) s.delta = command.slice(6)
   if (command === "bump" && validDelta(s.delta)) {
-    const branch = s.step?.branch ?? s.start
-    s.step = branch.send({ _tag: "BumpSeverity", delta: Number(s.delta) })
+    s.step = s.step.branch.send({ _tag: "BumpSeverity", delta: Number(s.delta) })
   }
+}
+
+function parallelSnapshot(h: UI, label: string, snapshot: ReturnType<typeof abort>["before"]) {
+  return h.div.class("up-snapshot").children(
+    h.strong(label),
+    facts(h, [
+      ["seq", snapshot.seq],
+      ["active", snapshot.active.join(", ")],
+      ["Comms.count", snapshot.count ?? "Absent"],
+    ]),
+  )
 }
 
 function probes(h: UI, s: Boundaries) {
@@ -317,12 +355,14 @@ function probes(h: UI, s: Boundaries) {
   const source = s.start.current
   const result = (guard ? s.logged : s.escalation).branch.current
   const rule = parallel
-    ? `// Engineering
-on(Abort, Resolved)
-// Comms
-on(Abort).update(Comms, ({ target }) => ({
+    ? [
+        h.span.class("up-comment").children("// Engineering"),
+        "\non(Abort, Resolved)\n",
+        h.span.class("up-comment").children("// Comms"),
+        `\non(Abort).update(Comms, ({ target }) => ({
   count: target.count + 1,
-}))`
+}))`,
+      ]
     : guard
       ? s.direct
         ? write
@@ -333,7 +373,7 @@ on(Abort).update(Comms, ({ target }) => ({
   const node = (name: string, status: string) =>
     h.div.attr("data-state", status).children(h.code(name), h.small(status))
   return [
-    h.h3("Patch Legality Probes"),
+    h.h3("Patch legality probes"),
     h.div.class("up-bar").children(scenarios.map(([id, title]) => button(h, id, title, s.scenario === id))),
     guard &&
       h.div
@@ -367,7 +407,7 @@ on(Abort).update(Comms, ({ target }) => ({
       ),
     !rejected &&
       h.div
-        .class("up-bar")
+        .class(parallel ? "up-bar up-abort" : "up-bar")
         .children(
           parallel
             ? [h.strong("Assembly passed"), button(h, "abort", "Send Abort")]
@@ -392,13 +432,18 @@ on(Abort).update(Comms, ({ target }) => ({
           : parallel
             ? s.parallel && [
                 h.strong.class("up-error").children(s.parallel.error),
-                facts(h, [
-                  ["Before", JSON.stringify(s.parallel.before)],
-                  ["After", JSON.stringify(s.parallel.after)],
-                ]),
+                h.strong(
+                  "Rolled back · seq stays " +
+                    s.parallel.after.seq +
+                    ", Comms.count stays " +
+                    s.parallel.after.count,
+                ),
+                parallelSnapshot(h, "Before", s.parallel.before),
+                parallelSnapshot(h, "After", s.parallel.after),
               ]
             : [
                 h.strong(result.active.join(" → ")),
+                !guard && h.strong.class("up-group").children("Read by producer"),
                 facts(
                   h,
                   guard
@@ -412,6 +457,7 @@ on(Abort).update(Comms, ({ target }) => ({
                         ["target.revision", source.data.revision],
                       ],
                 ),
+                !guard && h.strong.class("up-group").children("Committed on Incident"),
                 !guard &&
                   facts(h, [
                     ["Incident.owner", result.data.owner],
@@ -424,9 +470,9 @@ on(Abort).update(Comms, ({ target }) => ({
   ]
 }
 
-function rollback(h: UI, { start, step, delta }: Validation) {
-  const before = step?.before ?? start.current
-  const after = step?.branch.current ?? before
+function rollback(h: UI, { step, delta }: Validation) {
+  const before = step.before
+  const after = step.branch.current
   function fields(value: Snapshot): Fact[] {
     return [
       ["seq", value.seq],
@@ -444,7 +490,6 @@ function rollback(h: UI, { start, step, delta }: Validation) {
     value !== prior[i]![1] ? "changed" : undefined,
   ])
   return [
-    h.h3("Schema Validation & Rollback"),
     h.div
       .class("up-bar")
       .children(
@@ -458,45 +503,53 @@ function rollback(h: UI, { start, step, delta }: Validation) {
         button(h, "reset", "Reset"),
       ),
     h.div.attrs({ role: "status", "aria-atomic": "true" }).children(
-      step &&
-        h.div.class("up-pipeline").children(
-          facts(h, [
-            ["Event decode", step.intermediate ? "Passed" : "Failed"],
-            ["Action 1 · .update revision", "revision: " + step.intermediate?.revision],
-          ]),
-          h.div.children(
-            h.strong("Action 2 · .update severity"),
-            h.code(JSON.stringify(step.candidate, null, 1).replace(/\n */gu, " ")),
+      h.div.class("up-pipeline").children(
+        facts(h, [
+          ["Event validation", step.intermediate ? "Passed" : "Failed"],
+          ["Action 1 · .update revision", "revision: " + step.intermediate?.revision],
+        ]),
+        h.div.children(
+          h.strong("Action 2 · .update severity"),
+          h.code(
+            "{ ",
+            Object.entries(step.candidate!).flatMap(([key, value], i) => {
+              const field = quote(key) + ": " + JSON.stringify(value)
+              return [
+                i ? ", " : "",
+                step.error && key === "severity" ? h.strong.class("up-invalid").children(field) : field,
+              ]
+            }),
+            " }",
           ),
-          step.error
-            ? h.div
-                .class("up-error")
-                .children(
-                  h.strong("Schema check failed → Macrostep aborted"),
-                  h.code(step.error),
-                  h.span("Action 1 rolled back · revision stays " + after.data.revision),
-                )
-            : h.strong.class("up-ok").children("Committed"),
         ),
+        step.error
+          ? h.div
+              .class("up-error")
+              .children(
+                h.strong("Schema check failed → Macrostep aborted"),
+                h.code(step.error),
+                h.span("Action 1 rolled back · revision stays " + after.data.revision),
+              )
+          : h.strong.class("up-ok").children("Committed"),
+      ),
       h.div
         .class("up-pair up-diff")
         .children(
           h.div.class("up-card").children(h.h4("Committed before"), facts(h, prior)),
           h.div.class("up-card").children(h.h4("Committed after"), facts(h, committed)),
         ),
-      step &&
-        h.div
-          .class("up-start")
-          .children(
-            after.timer!.ref === before.timer!.ref ? "CheckInTimer untouched" : "CheckInTimer restarted",
-          ),
+      h.div
+        .class("up-start")
+        .children(
+          after.timer!.ref === before.timer!.ref ? "CheckInTimer untouched" : "CheckInTimer restarted",
+        ),
     ),
   ]
 }
 
 export const probeLab = lab(
   "update-probes",
-  "Patch Legality Probes",
+  "Patch legality probes",
   "Compare an ancestor patch, an exiting state, a guarded read and a parallel exit.",
   boundaries,
   change,
@@ -505,7 +558,7 @@ export const probeLab = lab(
 
 export const rollbackLab = lab(
   "update-rollback",
-  "Schema Validation & Rollback",
+  "Schema validation and rollback",
   "From severity 2, send BumpSeverity with delta −2. Validation fails and the committed revision stays 0.",
   validation,
   changeSeverity,
