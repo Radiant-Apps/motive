@@ -18,7 +18,7 @@ import { waitForPark } from "../operations/waitForPark.js"
 export const text = "Withhold draft.md from publication " + sentinel
 export const scenarios = {
   clean: "Clean count",
-  copy: "Copy excerpt to state",
+  copy: "Copy excerpt",
   key: "Put text in the key",
   parse: "Fail with ParseError",
   acquire: "Fail in acquire",
@@ -31,7 +31,7 @@ function scan(label: string, data: string) {
   return { label, data, matches: data.split(sentinel).length - 1 }
 }
 type Scan = ReturnType<typeof scan>
-const json = (label: string, value: unknown) => scan(label, JSON.stringify(value))
+const json = (label: string, value: unknown) => scan(label, JSON.stringify(value, null, 2))
 const id = Statechart.id("draft")
 export const unmounted = Effect.gen(function* () {
   const client = (yield* open.client)(id)
@@ -96,7 +96,7 @@ function counter(mode: Scenario, native: Scan[]) {
             on(CountWords.Defect).update(Counting, ({ event }) => {
               // In-process probe only. Keep native errors out of the returned patch.
               native.push(
-                scan("event.defect", String(event.defect)),
+                json("event.defect", String(event.defect)),
                 json(
                   "event.incident.cause",
                   event.incident.cause.reasons.map((r) =>
@@ -173,7 +173,10 @@ export function runCounter(mode: Scenario) {
             const excerpt = document.text.split(" ").at(-1)!
             if (mode === "parse") return yield* Effect.fail(new ParseError({ excerpt }))
             if (mode === "caught" || mode === "park") return yield* Effect.die(new Error(excerpt))
-            if (mode === "log") yield* Effect.log(excerpt)
+            if (mode === "log") {
+              trace.push(["Effect.log", excerpt])
+              yield* Effect.log(excerpt)
+            }
             const words = count(document)
             return mode === "copy" ? { words, preview: excerpt } : words
           }),
@@ -190,9 +193,11 @@ export function runCounter(mode: Scenario) {
       const client = (yield* chart.client)(id)
       const start = yield* client.start(mode === "field")
       const before = yield* client.snapshot
+      const { unsafeText } = Option.getOrThrow(Selection.option(projection, before))
+      if (unsafeText !== undefined) trace.push(["init", "unsafeText: " + unsafeText])
       const member = before.activities[0]!
       const scans = [
-        scan("Snapshot at admission", serialize(before)),
+        json("Snapshot at admission", JSON.parse(serialize(before))),
         json("Activity input", member.input),
         json("Admitted claims", member.claims),
         json(
@@ -228,7 +233,7 @@ export function runCounter(mode: Scenario) {
           trace.splice(cleanup, 0, ["Commit #" + after.seq, "words: " + result.words])
         }
         scans.push(
-          scan("Outcome snapshot", serialize(after)),
+          json("Outcome snapshot", JSON.parse(serialize(after))),
           json("Committed state", after.states),
           json("Public Selection", selected),
         )

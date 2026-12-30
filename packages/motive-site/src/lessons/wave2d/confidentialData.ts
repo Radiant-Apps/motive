@@ -117,21 +117,21 @@ const { lesson } = defineLesson({
   proseSections: [
     {
       id: "private-boundary",
+      headingAlias: "beat-1",
       heading: "Keeping draft text out of durable state",
       blocks: [
         {
           _tag: "Paragraph",
           text: "The last word of this synthetic draft is `TOP-SECRET-SENTINEL-42`. That gives us a string to search for in the data the state machine saves.",
         },
-        { _tag: "Subheading", id: "beat-1", text: "Ordinary state fields persist verbatim" },
         {
           _tag: "Paragraph",
-          text: "Both runs use `DraftFile.Input`. The first also saves a copy in `unsafeText` at startup. Switch to **Claim key via DraftFile.Input** and run the count again. Open any row to inspect the data behind the match count.",
+          text: "Both runs use `DraftFile.Input`. The first also saves a copy in `unsafeText` at startup. Open **Committed state** to find the copy, then switch the state field to compare the two runs.",
         },
         sentinelLab,
         {
           _tag: "Paragraph",
-          text: "The word count stays the same. The extra copy disappears from the snapshots, timeline and public selection because you stopped saving it. Adding a Resource elsewhere in the state machine can’t redact an ordinary field.",
+          text: "Once you switch to **Claim key via DraftFile.Input**, the count stays at five. The draft disappears from the snapshots, timeline and public selection because `init` no longer saves a copy. Adding a Resource elsewhere in the state machine can’t redact an ordinary field.",
         },
         {
           _tag: "Paragraph",
@@ -167,13 +167,13 @@ const { lesson } = defineLesson({
     },
     {
       id: "requirement-closure",
+      headingAlias: "beat-2",
       heading: "Closing the requirement before startup",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Try **No provider** in the counter. `Statechart.make` and `chart.toLayer(handlers)` both succeed. A child state machine can borrow a provider from its parent, so `chart.resourceRequirements` lists the open `DraftFile.Input` requirement.",
+          text: "Try **No provider (OpenCounter)** in the counter. `Statechart.make` and `chart.toLayer(handlers)` both succeed. A child state machine can borrow a provider from its parent, so `chart.resourceRequirements` lists the open `DraftFile.Input` requirement.",
         },
-        { _tag: "Subheading", id: "beat-2", text: "Mount a provider to satisfy the requirement" },
         {
           _tag: "Paragraph",
           text: "Start that same state machine as a root and you get `ResourceRequirementsNotClosed` before `init` runs. There’s no instance and no timeline row. `Simulator.make` checks this too.",
@@ -186,13 +186,13 @@ const { lesson } = defineLesson({
     },
     {
       id: "acquisition-and-cleanup",
+      headingAlias: "beat-3",
       heading: "How DraftFile.toLayer handles acquisition and cleanup",
       blocks: [
         {
           _tag: "Paragraph",
           text: "The rule says when the file is available. You supply the I/O with `chart.toLayer(handlers).pipe(Layer.provide(DraftFile.toLayer(hooks)))`.",
         },
-        { _tag: "Subheading", id: "beat-3", text: "Acquire, count, and scan durable surfaces" },
         {
           _tag: "Paragraph",
           text: "Once the grant commits, Motive calls `acquire` and passes the document to `CountWords`. When the handler finishes, fails or gets interrupted, the scoped `release` hook receives the live `value` and the handler’s `exit`. Close a file descriptor or clear a local buffer here. A process crash can skip this step.",
@@ -200,26 +200,6 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           text: "On success the state machine commits `words: 5` and frees the grant. Then `releaseGrant` receives the key, grant, `disposition` and `commit` stamp. It never receives `value`. A surviving runner can repeat that cleanup without the original handle.",
-        },
-        {
-          _tag: "Table",
-          headers: ["Surface", "What you’ll find in the key-only run"],
-          rows: [
-            ["Admission snapshot", "The Activity input names `draft.md`."],
-            [
-              "Claims and ledger",
-              "The claim names the key and permits. Its grant appears in the provider ledger.",
-            ],
-            [
-              "Committed state",
-              "The snapshot after the count contains `words: 5`. The Activity has finished.",
-            ],
-            ["Timeline row", "The memory engine records an `Outcome` event and the updated state."],
-            [
-              "Public selection",
-              "`Selection.option` reads the fields on `Counting`. Here that’s just the count.",
-            ],
-          ],
         },
       ],
     },
@@ -229,7 +209,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`Resource.Input` protects the live value of the marked field. Try putting the text in the key itself, returning an excerpt alongside the count, or logging it from the handler. Each choice starts a fresh instance.",
+          text: "`Resource.Input` protects the live value of the marked field. In **Copy excerpt**, the handler returns the last word alongside the count and the rule saves it in `preview`. Try putting the text in the key or logging it from the handler. Each choice starts a fresh instance.",
         },
         failureLab,
         {
@@ -238,7 +218,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Open **Timeline event** and **Timeline row** separately. The memory engine labels the event `Outcome`. The excerpt in the row comes from the state the rule saved.",
+          text: "In these runs, **Timeline event** shows zero matches because the memory engine records only the `Outcome` tag for the event. **Timeline row** shows one match because it also includes the state with the saved excerpt.",
         },
         {
           _tag: "Paragraph",
@@ -258,7 +238,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "A child that ends as `Escalated` can retain the native cause in its terminal snapshot. Exporting the timeline can serialize the error message and stack. Motive replaces handler defects with `ActivityHandlerDefect` when the error schema carries a `Resource.Output`. This input-only example has no such output.",
+          text: "A child that ends as `Escalated` can retain the native cause in its terminal snapshot. Exporting the timeline can serialize the error message.",
         },
         {
           _tag: "Table",
@@ -270,8 +250,8 @@ const { lesson } = defineLesson({
               "Pass opaque references or safe results. Check what you copy from `Done` too.",
             ],
             [
-              "Resource `key` and `profile`",
-              "Use durable identifiers and configuration. Keep bearer tokens out of both.",
+              "Resource `key`",
+              "Use an opaque identifier. Keep private text and bearer tokens out of the key.",
             ],
             ["Modeled errors", "Return a code and a field offset instead of an excerpt."],
             ["Defects and incidents", "Use a safe message and redact the incident before sharing it."],
@@ -283,7 +263,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "If the handler also writes private material, use [Resource.Output](/docs/resource-boundaries/durable-publication-with-resource-output) to prepare it outside the checkpoint. For a staged copy that should disappear after acknowledgement or on a deadline, see [Resource.eraseOnAcknowledged and Resource.expires](/docs/capacity-and-settlement/expiration-and-acknowledgement).",
+          text: "This example only reads a draft. If the handler also writes private material, use [Resource.Output](/docs/resource-boundaries/durable-publication-with-resource-output) to prepare it outside the checkpoint. When the error schema carries a `Resource.Output`, Motive replaces handler defects with `ActivityHandlerDefect`. For a staged copy that should disappear after acknowledgement or on a deadline, see [Resource.eraseOnAcknowledged and Resource.expires](/docs/capacity-and-settlement/expiration-and-acknowledgement).",
         },
       ],
     },
@@ -294,15 +274,33 @@ export const confidentialData: PublishedLesson = {
   lesson,
   examples: (
     [
-      ["01", "Ordinary state fields persist verbatim", unsafe, sources.private01],
-      ["02", "Mount a provider to satisfy the requirement", mounted, sources.private02],
-      ["03", "Acquire, count, and scan durable surfaces", counting, sources.private03],
+      [
+        "01",
+        "A copy in ordinary state",
+        unsafe,
+        sources.private01,
+        "Inspect `unsafeText` on `Counting` and compare it with the `draft.md` claim under `CountWords`. Resolve the Activity and check which field remains.",
+      ],
+      [
+        "02",
+        "Closing the provider requirement",
+        mounted,
+        sources.private02,
+        "Compare `OpenCounter` with `Counting` in the source. The Simulator starts `Counting` with its provider mounted. Resolve `CountWords` with 5 and inspect `words`.",
+      ],
+      [
+        "03",
+        "A simulated word count",
+        counting,
+        sources.private03,
+        "Inspect the claim under `CountWords`, then resolve it with an integer of your choice. The Simulator saves that number in `words` without opening the file or running the handler.",
+      ],
     ] as const
-  ).map(([number, title, chart, sourceCode]) => ({
+  ).map(([number, title, chart, sourceCode, summary]) => ({
     id: "confidential-and-external-data-" + number,
     lessonId: lesson.id,
     title: lesson.title + " · " + title,
-    summary: lesson.summary,
+    summary,
     filename: "confidential-and-external-data.ts",
     mode: "browser",
     chart,

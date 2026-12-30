@@ -7,6 +7,7 @@ import { Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, it, onTestFinished } from "vitest"
 import { requirements, runCounter, text, unmounted, type Report } from "../src/demos/confidential/engine.js"
 import { failureLab, sentinelLab } from "../src/demos/confidential/labs.js"
+import { sentinel } from "../src/lessons/wave2d/charts/private03.js"
 import { confidentialData } from "../src/lessons/wave2d/confidentialData.js"
 
 const matches = (report: Report) => Object.fromEntries(report.scans.map((row) => [row.label, row.matches]))
@@ -21,13 +22,12 @@ it("keeps the original fragments and browser files independently of the labs", (
     "where-protection-stops",
   ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
-  expect(blocks.filter((b) => b._tag === "Subheading").map((b) => b.id)).toEqual([
-    "beat-1",
-    "beat-2",
-    "beat-3",
-  ])
+  expect(blocks.filter((b) => b._tag === "Subheading")).toHaveLength(0)
+  expect(blocks.filter((b) => b._tag === "Table")).toHaveLength(1)
+  expect(lesson.proseSections.flatMap((s) => s.headingAlias ?? [])).toEqual(["beat-1", "beat-2", "beat-3"])
   expect(blocks.filter((b) => b._tag === "Explorable")).toEqual([sentinelLab, failureLab])
   expect(examples).toHaveLength(3)
+  expect(new Set(examples.map((example) => example.summary)).size).toBe(3)
   for (const [i, example] of examples.entries()) {
     const n = "0" + (i + 1)
     expect(example).toMatchObject({
@@ -36,6 +36,8 @@ it("keeps the original fragments and browser files independently of the labs", (
       lessonId: lesson.id,
       filename: "confidential-and-external-data.ts",
     })
+    expect(example.summary).toMatch(/resolve/i)
+    expect(example.summary).not.toBe(lesson.summary)
     expect(example.beatId).toBeUndefined()
     expect(example.sourceCode).toBe(
       readFileSync(join(import.meta.dirname, "../src/lessons/wave2d/charts/private" + n + ".ts"), "utf8"),
@@ -75,7 +77,7 @@ it("counts the live input through both hooks and distinguishes the saved copy", 
     document: { key: "draft.md", permits: 1, contention: "FailFast" },
   })
   const unsafe = await Effect.runPromise(runCounter("field"))
-  expect(unsafe.trace).toEqual(clean.trace)
+  expect(unsafe.trace).toEqual([["init", "unsafeText: " + text], ...clean.trace])
   expect(matches(unsafe)).toEqual({
     "Snapshot at admission": 1,
     "Activity input": 0,
@@ -118,7 +120,9 @@ it.each(["parse", "acquire"] as const)(
       "Timeline row #4": 1,
       "Timeline event": 0,
     })
-    expect(report.scans.find((row) => row.label === "Timeline event")?.data).toBe('{"_tag":"Outcome"}')
+    expect(JSON.parse(report.scans.find((row) => row.label === "Timeline event")!.data)).toEqual({
+      _tag: "Outcome",
+    })
   },
 )
 
@@ -133,6 +137,7 @@ it("compares the native defect with redacted evidence and captures both host rep
   expect(matches(parked)).not.toHaveProperty("Outcome snapshot")
   expect(parked.logs.matches).toBe(1)
   const logged = await Effect.runPromise(runCounter("log"))
+  expect(logged.trace).toContainEqual(["Effect.log", sentinel])
   expect(logged.logs.matches).toBe(1)
   expect(logged.scans.every((s) => s.matches === 0)).toBe(true)
 })
@@ -162,12 +167,25 @@ it("hydrates independent scans and resets the selected configuration", async () 
     lab.querySelector<HTMLButtonElement>('[data-command="' + id + '"]')!.click()
   const status = (lab: Element) => lab.querySelector('[role="status"]')?.textContent
   await expect.poll(() => status(scan)).toContain("Public Selection")
+  await expect.poll(() => status(probe)).toContain("Committed state")
+  expect(probe.querySelector('[data-command="copy"]')?.getAttribute("aria-pressed")).toBe("true")
+  expect(probe.textContent).not.toContain("The logger here")
+  for (const row of host.querySelectorAll<HTMLElement>("[data-surface]")) {
+    const data = row.querySelector("code")!.textContent
+    expect(data).toBe(JSON.stringify(JSON.parse(data), null, 2))
+    const marks = [...row.querySelectorAll("mark")].map((m) => m.textContent)
+    expect(marks).toEqual(Array(Number(row.dataset.matches)).fill(sentinel))
+  }
+  click(scan, "clean")
+  await expect.poll(() => status(scan)).toContain("No matches")
+  expect(scan.querySelector("mark")).toBeNull()
   click(scan, "open")
-  await expect.poll(() => status(scan)).toContain("fresh instance")
-  click(scan, "run")
   await expect.poll(() => status(scan)).toContain("ResourceRequirementsNotClosed")
   click(probe, "log")
   await expect.poll(() => status(probe)).toContain("Host Effect logger")
+  expect(probe.textContent).toContain("The logger here")
+  click(scan, "mount")
+  await expect.poll(() => status(scan)).toContain("No matches")
   click(scan, "reset")
   await expect.poll(() => status(scan)).toContain("Public Selection")
   expect(status(probe)).toContain("Host Effect logger")

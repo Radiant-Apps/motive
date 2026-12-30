@@ -1,4 +1,6 @@
 import { Effect } from "effect"
+import { breakIdentifier } from "../../components/Html.js"
+import { sentinel } from "../../lessons/wave2d/charts/private03.js"
 import { button, commandPanel, type Draw, type UI } from "../CommandPanel.js"
 import { requirements, runCounter, scenarios, unmounted, type Report, type Scenario } from "./engine.js"
 import { styles } from "./styles.js"
@@ -27,6 +29,7 @@ function results(h: UI, report: Report, probe: boolean) {
           report.outcome === "Root parked" &&
             h.p("The root parked before committing an outcome. Only the start row is available."),
           probe &&
+            report.logs.matches > 0 &&
             h.p(
               "The logger here captures messages and error text. It skips stacks, which can repeat the message.",
             ),
@@ -38,8 +41,11 @@ function results(h: UI, report: Report, probe: boolean) {
             .key(label)
             .attrs({ "data-surface": label, "data-matches": String(matches) })
             .children(
-              h.summary(h.span(label), h.b(matches + (matches === 1 ? " match" : " matches"))),
-              h.code(data),
+              h.summary(
+                h.span(breakIdentifier(h, label)),
+                h.b(matches + (matches === 1 ? " match" : " matches")),
+              ),
+              h.code(data.split(sentinel).flatMap((part, i) => (i ? [h.mark(sentinel), part] : [part]))),
             ),
         ),
       ),
@@ -47,11 +53,20 @@ function results(h: UI, report: Report, probe: boolean) {
   )
 }
 
-function choices(h: UI, name: string, buttons: readonly [string, string][], value: string) {
+function choices(
+  h: UI,
+  name: string,
+  buttons: readonly [string, string][],
+  value: string,
+  showLabel = false,
+) {
   return h.div
     .class("cf-choices")
     .attrs({ role: "group", "aria-label": name })
-    .children(buttons.map(([id, label]) => button(h, id, label, { pressed: value === id })))
+    .children(
+      showLabel && h.strong(name),
+      buttons.map(([id, label]) => button(h, id, label, { pressed: value === id })),
+    )
 }
 
 export const sentinelLab = commandPanel(
@@ -65,20 +80,19 @@ export const sentinelLab = commandPanel(
       Effect.gen(function* () {
         if (action === "field" || action === "clean") storage = action
         if (action === "open" || action === "mount") provider = action === "mount"
-        const run = action === "run" || action === "Start"
-        const failure = run && !provider ? yield* unmounted : undefined
-        const report = run && provider ? yield* runCounter(storage) : undefined
+        const result = provider ? yield* runCounter(storage) : yield* unmounted
         const draw: Draw = (h) =>
           h.div.class("cf-body").children(
             h.div.class("cf-options").children(
               choices(
                 h,
-                "Draft storage",
+                "State field",
                 [
                   ["field", "Save text in unsafeText"],
                   ["clean", "Claim key via DraftFile.Input"],
                 ],
                 storage,
+                true,
               ),
               choices(
                 h,
@@ -88,37 +102,27 @@ export const sentinelLab = commandPanel(
                   ["mount", "Mount provide(DraftFiles)"],
                 ],
                 provider ? "mount" : "open",
+                true,
               ),
             ),
-            h.div
+            h.code
               .class("cf-start")
-              .children(
-                button(h, "run", "Start & run CountWords"),
-                h.code(
-                  (report ? report.start + " · " : "") +
-                    "chart.resourceRequirements · " +
-                    requirements(provider) +
-                    " open",
-                ),
-              ),
-            report
-              ? results(h, report, false)
-              : h.div
+              .children("chart.resourceRequirements · " + requirements(provider) + " open"),
+            "error" in result
+              ? h.div
                   .class("cf-summary")
                   .attr("role", "status")
                   .children(
-                    failure
-                      ? h.strong(failure.error)
-                      : "Start a fresh instance to scan this configuration.",
-                    failure &&
-                      h.span(
-                        "seq: " +
-                          failure.seq +
-                          " · " +
-                          failure.entries.length +
-                          " timeline rows. No file was opened.",
-                      ),
-                  ),
+                    h.strong(breakIdentifier(h, result.error, true)),
+                    h.span(
+                      "seq: " +
+                        result.seq +
+                        " · " +
+                        result.entries.length +
+                        " timeline rows. No file was opened.",
+                    ),
+                  )
+              : results(h, result, false),
           )
         return draw
       })
@@ -133,7 +137,7 @@ export const failureLab = commandPanel(
   Effect.succeed((action: string) =>
     Effect.gen(function* () {
       const selected =
-        Object.keys(scenarios).find((key): key is Exclude<Scenario, "field"> => key === action) ?? "clean"
+        Object.keys(scenarios).find((key): key is Exclude<Scenario, "field"> => key === action) ?? "copy"
       const report = yield* runCounter(selected)
       const draw: Draw = (h) =>
         h.div
@@ -145,5 +149,5 @@ export const failureLab = commandPanel(
       return draw
     }),
   ),
-  { prefix: "cf", loading: "Reading the clean count…" },
+  { prefix: "cf", loading: "Counting the draft…" },
 )

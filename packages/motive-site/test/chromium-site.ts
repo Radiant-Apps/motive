@@ -12706,14 +12706,34 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ready(lab)
         }
         const audits: ReturnType<typeof measure>[] = []
+        const markContrast: number[] = []
+        const geometry = () => ui.evaluate(all(probe + " .cf-choices button") + ".map(el=>el.offsetHeight)")
         const capture = async (state: string, lab?: string) => {
           await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
           const stats = await activeAudit(ui, lab ?? ".ms-lesson-article")
           if (theme !== "forced") assert.equal(stats.polarity, theme)
           audits.push(stats)
+          if (lab) {
+            const rows = all(lab + " [data-surface]")
+            assert.equal(
+              await ui.evaluate(
+                rows + ".every(row=>row.querySelectorAll('mark').length===Number(row.dataset.matches))",
+              ),
+              true,
+            )
+            const marked = lab + " details[open]:has(mark) code"
+            if (await ui.evaluate(get(marked) + " != null")) {
+              markContrast.push((await activeAudit(ui, marked, false)).textContrast)
+              if (theme === "forced")
+                assert.equal(
+                  await ui.evaluate("getComputedStyle(" + get(marked + " mark") + ").outlineStyle"),
+                  "solid",
+                )
+            }
+          }
           assert.deepEqual(
             await ui.evaluate(
-              all(".cf-lab *, .ms-code-scroll, .ms-table-scroll, .ms-source-fold") +
+              all(".cf-lab *:not(.cf-scan code), .ms-code-scroll, .ms-table-scroll, .ms-source-fold") +
                 ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
             ),
             [],
@@ -12738,16 +12758,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.evaluate("document.fonts.ready.then(()=>true)")
         assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
         assert.equal(await ui.evaluate(all("#private-boundary") + ".length"), 1)
+        assert.equal(await ui.evaluate(all(".cf-options [aria-pressed=true]") + ".length"), 2)
+        assert.equal(await ui.evaluate(get(probe + " [aria-pressed=true]") + ".dataset.command"), "copy")
+        const buttonHeights = await geometry()
         await capture("page")
         assert.equal(await matches(scan, "Public Selection"), "1")
+        assert.match(await read(ui, scan + " .cf-memory"), /initunsafeText:/u)
         await capture("field", scan)
+        await press(ui, scan + ' [data-surface="Committed state"] summary')
+        await capture("field-expanded", scan)
         await choose(scan, "clean")
+        assert.equal(await matches(scan, "Public Selection"), "0")
+        await capture("clean-field", scan)
         await choose(scan, "open")
-        await choose(scan, "run")
         assert.match(await read(ui, scan), /ResourceRequirementsNotClosed.*0 timeline rows/su)
         await capture("open", scan)
         await choose(scan, "mount")
-        await choose(scan, "run")
         assert.equal(await matches(scan, "Public Selection"), "0")
         await press(ui, scan + ' [data-surface="Activity input"] summary')
         assert.match(await read(ui, scan), /FailFast/u)
@@ -12765,6 +12791,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           ["log", "Host Effect logger"],
         ] as const) {
           await choose(probe, key)
+          assert.deepEqual(await geometry(), buttonHeights)
+          if (key === "log") assert.match(await read(ui, probe + " .cf-memory"), /Effect.log/u)
           assert.equal(Number(await matches(probe, surface)) > 0, key !== "clean")
           if (key === "park") assert.equal(await matches(probe, "Stored incident"), "0")
           await press(ui, probe + ' [data-surface="' + surface + '"] summary')
@@ -12774,6 +12802,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await capture(key, probe)
           await press(ui, probe + ' [data-surface="' + surface + '"] summary')
         }
+        assert.equal(markContrast.length, 8)
         await choose(probe, "reset")
         await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=true)")
         assert.equal(await ui.evaluate(all(".ms-source-fold[open]") + ".length"), 2)
@@ -12785,7 +12814,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
         const status = await ui.evaluate(get(".pg-running") + ".dataset.status")
         assert.equal(await ui.evaluate(get(".pg-title a") + '.getAttribute("href")'), path)
+        const guide = await read(ui, ".pg-events .pg-summary")
+        assert.match(guide, /resolve/iu)
+        assert.match(await read(ui, ".pg-work code"), /draft\.md/u)
         await ui.capture(prefix + id, width, height)
+        await ui.evaluate(get('[data-pg-outcome="resolve"] textarea') + '.value = "5"')
+        await press(ui, '[data-pg-outcome="resolve"] button')
+        await ui.wait(get(".pg-work") + " == null")
+        const resolved = await read(ui, ".pg-inspect code")
+        assert.equal(resolved, i === 0 ? 'unsafeText = "TOP-SECRET-SENTINEL-42"' : "words = 5")
         const anchor = "#beat-" + (i + 1)
         await chrome.navigate(path + anchor)
         await ready(scan)
@@ -12794,7 +12831,20 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert(top >= (await ui.rect(".ms-header")).bottom && top < height)
         })
         await ui.capture(prefix + "return", width, height)
-        samples.push({ width, height, theme, audits, id, status, anchor, heading: await read(ui, anchor) })
+        samples.push({
+          width,
+          height,
+          theme,
+          audits,
+          markContrast,
+          buttonHeights,
+          id,
+          guide,
+          status,
+          resolved,
+          anchor,
+          heading: await read(ui, anchor),
+        })
       }
     }
     return { path, samples }
