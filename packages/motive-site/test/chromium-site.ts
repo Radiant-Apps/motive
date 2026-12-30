@@ -1361,6 +1361,16 @@ async function checkFlightRecorder(ui: UI) {
   assert.equal(await ui.evaluate(get('[data-explorable="flight"] a') + ".search"), "?example=review-01")
 }
 
+async function checkGuardLabs(ui: UI) {
+  await ui.rect("[data-explorable=guard-fallback]")
+  await ui.rect("[data-explorable=guard-proof]")
+  await ui.soon(async () => {
+    assert.equal(await read(ui, ".gd-path"), "DoorAccess → Operational → Locked")
+    assert.equal(await ui.evaluate(all(".gd-cascade .gd-rule") + ".length"), 4)
+    assert.equal(await read(ui, ".gd-code strong"), "yield* Unlocked")
+  })
+}
+
 async function checkAtomicLabs(ui: UI) {
   await ui.soon(async () => {
     assert.equal(await read(ui, '[data-explorable="signal"] .as-path strong'), '["", "Stop"]')
@@ -1408,6 +1418,7 @@ async function visual(
   if (capturePrefix === "docs-activities") await checkFlightRecorder(ui)
   else if (capturePrefix === "docs-atomic-states") await checkAtomicLabs(ui)
   else if (capturePrefix === "docs-deployment") await ui.rect(".ms-iae")
+  else if (capturePrefix === "docs-guards") await checkGuardLabs(ui)
   else if (capturePrefix === "docs-queries") await ui.rect('[data-explorable="absence-lab"]')
   else if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
@@ -2836,7 +2847,7 @@ const flagships = new Map<string, [string, number]>([
   ["/docs/start/getting-started", ["getting-started", 12]],
   ["/docs/start/crash-course", ["crash-course", 5]],
   ["/docs/state-modeling/atomic-states", ["atomic-states", 0]],
-  ["/docs/events-and-transitions/guards", ["guards", 3]],
+  ["/docs/events-and-transitions/guards", ["guards", 0]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 0]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
   ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
@@ -4868,6 +4879,11 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         bottom: current.bottom,
         scroll: await ui.evaluate(get(".ms-lesson-sidebar") + ".scrollTop"),
       }
+    }
+    if (name === "guards") {
+      await checkGuardLabs(ui)
+      await cover(ui, name)
+      continue
     }
     if (name === "deployment") {
       await cover(ui, name)
@@ -7820,6 +7836,147 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid")
     assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).transitionDuration"), "0s")
     return { exceptions: chrome.exceptions }
+  },
+  async guardsLab({ ui, chrome }) {
+    const fallback = "[data-explorable=guard-fallback]"
+    const proof = "[data-explorable=guard-proof]"
+    const samples: Array<ReturnType<typeof measure> & { name: string }> = []
+    const click = (panel: string, id: string) => ui.click(panel + ' [data-command="' + id + '"]')
+    const has = (selector: string, text: string) =>
+      ui.soon(async () => {
+        assert(
+          String(await read(ui, selector)).includes(text),
+          selector + " expected " + text + " got " + (await read(ui, selector)),
+        )
+      })
+    const edit = async (selector: string, value: string) => {
+      await ui.evaluate(
+        `(()=>{const el=${get(selector)};el.value=${JSON.stringify(value)};el.dispatchEvent(new Event("input",{bubbles:true}))})()`,
+      )
+      await ui.frames()
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/events-and-transitions/guards")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.rect(proof)
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        assert.equal(await ui.evaluate(all("#when-a-guard-fails,#put-the-guard-first") + ".length"), 2)
+        const show = async (panel: string, target: string, state: string) => {
+          await ui.evaluate(get(target) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          const name = ["guards", width + "x" + height, theme, state].join("-")
+          const metrics = await activeAudit(ui, panel)
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".gd,.gd *:not(input),.ms-table-scroll") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            name,
+          )
+          samples.push({ name, ...metrics })
+          await ui.capture(name, width, height)
+        }
+        for (const panel of [fallback, proof]) {
+          const control = panel + " button:enabled"
+          await ui.evaluate(get(control) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.key("Tab")
+          const contrast = await ui.evaluate(
+            "(" +
+              focusRing.toString() +
+              ")(" +
+              contrastRatio.toString() +
+              "," +
+              get(control) +
+              "," +
+              get(panel) +
+              ")",
+          )
+          assert(contrast >= 3, theme + " focus " + contrast)
+          assert(await ui.evaluate("parseFloat(getComputedStyle(" + get(control) + ").outlineWidth)>=2"))
+        }
+        await click(fallback, "level:1")
+        await click(fallback, "EnterPin")
+        await click(fallback, "EnterPin")
+        await has(".gd-current", "seq 1 unchanged")
+        assert.deepEqual(
+          await ui.evaluate(all(".gd-log tbody tr td:first-child") + ".map(n=>n.textContent)"),
+          ["1", "1"],
+        )
+        await show(fallback, ".gd-live", "refused")
+        await click(fallback, "pin:9911")
+        await click(fallback, "level:4")
+        await edit(".gd-fields label:nth-child(2) input", "OPS-9")
+        await click(fallback, "EnterPin")
+        await has(".gd-current", "OPS-9")
+        await has(".gd-cascade [data-result=pass]", "pass")
+        await show(fallback, width === 390 ? ".gd-controls" : fallback, "override")
+        await click(fallback, "Lock")
+        await edit(".gd-fields input", "0000")
+        for (let i = 1; i <= 3; i++) await click(fallback, "EnterPin")
+        await has(".gd-path", "Lockout")
+        await click(fallback, "EnterPin")
+        await has(".gd-cascade", "no EnterPin rules")
+        await click(fallback, "ResetLockout")
+        await has(".gd-path", "Locked")
+        await click(fallback, "Reset")
+        await has(".gd-current", "seq 1")
+        await click(fallback, "try:wrong")
+        await has(".gd-path", "Lockout")
+        await click(fallback, "try:low")
+        await has(".gd-current", "seq 1 unchanged")
+        await click(fallback, "try:override")
+        await has(".gd-path", "Unlocked")
+        await click(proof, "Send")
+        await has(".gd-readout", "not evaluated (short-circuited)")
+        await show(proof, ".gd-readout", "short-circuit")
+        await click(proof, "state:Unlocked")
+        await edit(proof + " input", "OPS-9")
+        await click(proof, "Send")
+        await has(".gd-readout", "Refused")
+        await edit(proof + " input", "ENG-42")
+        await click(proof, "Send")
+        await has(".gd-readout", "SessionAudited")
+        await show(proof, width === 390 ? ".gd-readout" : proof, "audit")
+        await click(proof, "case:reversed")
+        await has(".gd-error", 'StrictReadMustBeProvablyActive<"Unlocked", "guard">')
+        await show(proof, proof, "reversed")
+        await click(proof, "case:early")
+        await has(".gd-error", "rule, before any later .when")
+        await click(proof, "case:or")
+        await click(proof, "Send")
+        await has(".gd-readout", "ShiftChecked")
+        await click(proof, "state:Lockout")
+        await click(proof, "Send")
+        await has(".gd-readout", "Refused")
+        await click(proof, "choice:Unlocked")
+        await has(".gd-error", "StrictReadMustBeProvablyActive")
+        await click(proof, "case:presence")
+        await has(".gd-error", "ActiveGuardIsVacuous")
+        await click(proof, "choice:inactive")
+        await has(".gd-error", "InactiveGuardIsImpossible")
+        await click(proof, "choice:not")
+        await has(".gd-error", "UseActiveOrInactive")
+        await click(proof, "choice:fix")
+        await click(proof, "state:Locked")
+        await click(proof, "Send")
+        await has(".gd-readout", "Handled")
+      }
+    }
+    return { samples }
   },
   async entry({ ui, chrome }) {
     const ticket = '[data-explorable="entry-ticket"]'

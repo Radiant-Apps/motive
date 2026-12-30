@@ -551,21 +551,15 @@ it("shows the difference between an atomic leaf and a terminal outcome", () => {
   )
 })
 
-it("distinguishes a well-formed EnterCode from permission, with both guard styles", () => {
-  expect(guards.beats).toHaveLength(3)
-  expect(runtime(guards, 1).dispatch("0000").activePaths).toContain("Unlocked")
-  expect(beat(guards, 2).sourceCode).toContain('.when(({ event }) => event.code === "1234")')
-  expect(beat(guards, 3).sourceCode).toContain("yield* Query.event(EnterCode)")
-  for (const n of [2, 3]) {
-    const run = runtime(guards, n)
-    const bad = run.dispatch("0000")
-    expect(bad.trace.at(-1)?.outcome).toBe("Refused")
-    expect(bad.activePaths).toContain("Locked")
-    const good = run.dispatch("1234")
-    expect(good.trace.at(-1)?.outcome).toBe("Handled")
-    expect(good.activePaths).toContain("Unlocked")
-    expect(good.seq).toBe(bad.seq + 1)
-  }
+it("pairs the Guards reference with its two labs and the independent Keypad Playground program", async () => {
+  expect(guards).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { host } = await render(guards)
+  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(2)
+  expect(host.querySelector("#when-a-guard-fails [data-explorable=guard-fallback]")).toBeTruthy()
+  expect(host.querySelector("#put-the-guard-first")).toBeTruthy()
+  expect(host.querySelector("#structural-guards-and-proofs [data-explorable=guard-proof]")).toBeTruthy()
+  expect(host.querySelector("article")?.textContent).not.toContain("—")
+  expect(catalog.getPlaygroundExample("keypad-guard")?.lessonId).toBe(guards.id)
 })
 
 it("keeps the payment experiments and their Playground source together without a second workbench", async () => {
@@ -747,7 +741,6 @@ it("requires evidence for every exercise and clears it on reset", () => {
       ],
     ],
     [checkout, [["reenter"], ["501"]]],
-    [guards, [["0000", "1234"]]],
     [resources, [["start", "cancel"], ["error"]]],
     [persistence, [["before"], ["after"]]],
     [

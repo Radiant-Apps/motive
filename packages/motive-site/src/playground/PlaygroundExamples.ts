@@ -417,8 +417,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
       eventName(first) +
       " and compare the facets in the Workbench inspector."
     )
-  if (/^(?:match|keypad)-/u.test(item.id))
-    return "Send EnterCode with 0000. Restart and try 1234. Compare the two paths."
   if (item.id.startsWith("reenter-"))
     return "Send SaveDraft and then SelectProfile. Check the draft on Workspace and inspect the exits in Diff."
   if (first)
