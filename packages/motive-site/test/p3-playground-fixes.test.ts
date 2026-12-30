@@ -588,3 +588,10 @@ describe("browser chart style parity", () => {
     )
   })
 })
+
+it.each(["call", "call-09", "call-10", "call-11"])("keeps %s runnable without a Node host", (id) => {
+  const { send } = session(source(id))
+  send("Connect")
+  expect(send("Mute").activePaths).toEqual(["", "Connected", "Connected.Muted"])
+  expect(send("HangUp").activePaths).toEqual(["", "Idle"])
+})

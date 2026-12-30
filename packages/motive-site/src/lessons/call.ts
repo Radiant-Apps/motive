@@ -1,6 +1,6 @@
-import { Simulator, type Statechart } from "@radiantops/motive"
-import { Effect, Logger, Result } from "effect"
-import type { LessonBeatSnapshot, LessonBeatTraceEntry, LessonLogEntry } from "../contracts.js"
+import type { Statechart } from "@radiantops/motive"
+import type { LessonBeatSnapshot } from "../contracts.js"
+import { switchboard } from "./callEngine.js"
 import { defineLesson, excerpt } from "./authoring.js"
 import { CallChart as smallest } from "./charts/call01.js"
 import { CallChart as compound } from "./charts/call02.js"
@@ -10,8 +10,7 @@ import { CallChart as withMute } from "./charts/call05.js"
 import { CallChart as repeated } from "./charts/call06.js"
 import { CallChart as nested } from "./charts/call07.js"
 import { CallChart } from "./charts/call08.js"
-import { main } from "./charts/callProgram.js"
-import { action, evidence, experiment, observed, readout, switches } from "./runtime.js"
+import { observed, switches } from "./runtime.js"
 import { sources } from "./sources/call.js"
 
 function note(snapshot: LessonBeatSnapshot) {
@@ -32,106 +31,36 @@ function model(chart: Statechart.AnyStatechart, source: string, ...focus: string
   return { chart, createRuntime: switches(chart, "standup-call", "Connect"), source, focus }
 }
 
-interface ProgramRun {
-  readonly run: Simulator.Simulator
-  readonly trace: readonly LessonBeatTraceEntry[]
-  readonly logs: readonly LessonLogEntry[]
-}
-
-// Each click runs the displayed Effect in a fresh scope. Only the snapshots
-// outlive the engine. Manual events continue from the final frame in Simulator.
-function runProgram(): ProgramRun {
-  const logs: LessonLogEntry[] = []
-  const logger = Logger.make<unknown, void>(({ date, fiber, logLevel, message }) => {
-    logs.push({
-      timestamp: date.toISOString(),
-      level: logLevel.toUpperCase(),
-      fiberId: fiber.id,
-      message: Array.isArray(message) ? message : [message],
-    })
-  })
-  const { before, sent, after } = Effect.runSync(main.pipe(Effect.provide(Logger.layer([logger]))))
-  return {
-    run: Effect.runSync(Simulator.fromSnapshot(CallChart, after)),
-    logs,
-    trace: [
-      {
-        trigger: "Start",
-        outcome: "Step",
-        seq: before.seq,
-        activePaths: before.configuration,
-        summary: before.instanceId,
-      },
-      {
-        trigger: "Connect",
-        outcome: sent.outcome === "NotStarted" ? "Unhandled" : sent.outcome,
-        seq: after.seq,
-        activePaths: after.configuration,
-        summary: after.instanceId,
-      },
-    ],
-  }
-}
-
-const finale = experiment<ProgramRun>(
-  () => ({
-    run: Effect.runSync(Simulator.make(CallChart, { name: "standup-call" })),
-    trace: [],
-    logs: [],
-  }),
-  ({ run, trace, logs }) => {
-    const { snapshot } = run
-    const view = evidence(
-      run,
-      [
-        action("run", "Run program", "preset"),
-        ...snapshot.program.manifest.accepts.map((tag) => action(tag)),
-      ],
-      [
-        readout("Instance", snapshot.instanceId),
-        readout("Status", snapshot._tag),
-        readout("snapshot.configuration", JSON.stringify(snapshot.configuration)),
-      ],
-    )
-    return { ...view, logs, trace: [...trace, ...view.trace] }
-  },
-  (state, id) =>
-    id === "run"
-      ? runProgram()
-      : {
-          ...state,
-          run: Result.getOrThrow(state.run.send({ _tag: id })),
-        },
-)
-
-// Steps 9–12 use one compiled chart and successive excerpts of its actual
-// program. The host import exists only in the final editable display source.
+// Only the complete host source imports Node. The desk runs the same program
+// under its own scope so that both clients stay usable after the last log.
 function registration(step: number, ...focus: string[]) {
   const host = step === 12
   const code = sources.callProgram
   const source =
     step === 9
-      ? excerpt(code, "export const CallLive", "const callId")
+      ? excerpt(code, "export const CallLive", "export const program")
       : step === 10
-        ? excerpt(code, "export const CallLive", "  yield* call.start()") + "\n  return call\n})"
+        ? excerpt(code, "export const CallLive", "  yield* standup.start()") +
+          "\n  return { standup, support }\n})"
         : step === 11
           ? excerpt(code, "export const CallLive", "const live =")
-          : 'import { NodeRuntime } from "@effect/platform-node"\n\n' +
-            excerpt(code, "export const CallLive") +
-            "\nNodeRuntime.runMain(main)"
-  const imports = sources.call08
+          : excerpt(code, "export const CallLive") + "\n\nNodeRuntime.runMain(main)"
+  const chart = sources.call08
     .replace("Statechart, States", host ? "Statechart, StatechartEngine, States" : "Statechart, States")
     .replace(
       "{ Schema }",
       host ? "{ Effect, Layer, Schema }" : step >= 10 ? "{ Effect, Schema }" : "{ Schema }",
     )
-  const install = host
-    ? "// pnpm add @radiantops/motive@0.1.3 effect@4.2.1 @effect/platform-node@4.2.1\n"
+  const prelude = host
+    ? '// pnpm add @radiantops/motive@0.1.3 effect@4.2.1 @effect/platform-node@4.2.1\nimport { NodeRuntime } from "@effect/platform-node"\n'
     : ""
-  const program = install + imports + "\n\n" + source
+  const program = prelude + chart + "\n" + source
   return {
-    ...model(CallChart, step === 9 || step === 10 ? program : source, ...focus),
-    ...(host && { createRuntime: finale }),
+    chart: CallChart,
+    runtimeKey: "call-engine",
+    createRuntime: switchboard,
+    source: step < 11 ? program : source,
+    focus,
     program,
     mode: host ? ("host" as const) : ("browser" as const),
   }
@@ -141,9 +70,12 @@ export const call = defineLesson({
   id: "start/getting-started",
   title: "Getting Started",
   examplePrefix: "call",
-  deck: "Model a voice call in TypeScript, from one state to a running Effect program.",
+  deck: "Build a voice call state machine in TypeScript, fix a bug that traps muted callers, and run two independent calls on Motive's Effect engine.",
   summary:
-    "Build a voice call in twelve steps. Fix a bug that stops muted callers from hanging up, then run the state machine in Node.",
+    "Build a voice call state machine in TypeScript, fix a bug that traps muted callers, and run two independent calls on Motive's Effect engine.",
+  opening: [
+    "When someone asks what Motive actually feels like to write, the quickest walkthrough is a voice call. It starts with a single class, runs straight into a real bug once you add a mute button, and makes it obvious why nested states and typed Effect engines earn their keep.",
+  ],
   keywords: [
     "voice call",
     "tutorial",
@@ -165,122 +97,135 @@ export const call = defineLesson({
     "StatechartEngine.layerMemory",
     "Effect.scoped",
   ],
-  diagnostics: ["ListenerMustHaveSource"],
+  diagnostics: ["MissingSelf", "SiblingTagsMustBeDistinct", "ChartNotRegistered", "InstanceNotStarted"],
   terminology: [
     {
       term: "State machine",
-      definition: "A model of the situations a system can be in and how it responds to events.",
+      definition:
+        "A typed model of the situations a system can be in and the rules for moving between them.",
     },
     {
       term: "Instance",
-      definition: "One running copy of a state machine with its own ID, such as `standup-call`.",
+      definition:
+        "One running copy of a state machine with its own ID, active states, and commit sequence, such as `standup-call` or `support-call`.",
     },
-    { term: "State", definition: "A named situation that can own data and work while active." },
+    {
+      term: "State",
+      definition: "A named situation that can hold typed fields and own scoped work while active.",
+    },
     {
       term: "Configuration",
-      definition: "All the states active at once, including the parents of each active leaf.",
+      definition: 'Every state active at once, from the root (`""`) down to each active leaf.',
     },
-    { term: "Event", definition: "A typed occurrence, such as someone pressing Mute." },
+    { term: "Event", definition: "A typed occurrence sent to an instance, such as `Connect` or `Mute`." },
     {
       term: "Transition",
-      definition: "A rule that responds to an event. It can change states or act in place.",
+      definition: "A rule on a state that responds to an event by changing states or acting in place.",
     },
   ],
   applications: [
     {
       title: "User interfaces",
-      body: "Keep the draft while a form is open. Cancel its validation when the user closes it.",
+      href: "/docs/effect-ui/overview",
+      body: "Keep a draft while a form is open, cancel its validation on close, and bind selections to Effect UI without duplicating state.",
     },
-    { title: "Workflows", body: "Wait for a payment, a shipment, or a human decision across restarts." },
+    {
+      title: "Workflows",
+      href: "/docs/run-and-observe/engines",
+      body: "Run the same state machine in memory, in a browser SharedWorker, or on Effect Cluster with SQL so payments and approvals survive restarts.",
+    },
     {
       title: "Agents",
-      body: "Scope each tool call to a state that cancels it on exit and handles its errors.",
+      href: "/docs/side-effects/activities-and-invoke",
+      body: "Scope each tool call or API request to a state that cancels it on exit and routes its typed errors.",
     },
     {
       title: "Distributed systems",
-      body: "Recover a committed request when a worker crashes before sending the reply.",
+      href: "/docs/run-and-observe/persistence-and-recovery",
+      body: "See what survives when a worker crashes right before or right after a decision commits, and how outbox duties recover.",
     },
     {
       title: "Automation & control",
-      body: "Tie safety timers to the heating cycle so shutdown stops both together.",
+      href: "/docs/time/timers-and-arm",
+      body: "Tie durable timers to the active phase so leaving the state cancels pending deadlines automatically.",
     },
     {
       title: "Recursive systems",
-      body: "Split a plan into child state machines and track each one until it finishes.",
+      href: "/docs/recursive-systems/overview",
+      body: "Split a plan into bounded child state machines with forward contracts and track each branch until it settles.",
     },
     {
       title: "Live migrations",
-      body: "Upgrade a running state machine without losing its state or resetting its deadline.",
       href: "/docs/versioning-and-migrations/migrations",
+      body: "Upgrade a running state machine across releases without losing active state, timers, or child links.",
     },
     {
       title: "Incident debugging",
-      body: "Inspect the step that parked an instance and test a fix in a simulation fork.",
+      href: "/docs/operations/incidents-and-parking",
+      body: "Inspect the exact step that parked a root instance, separate modeled errors from defects, and redrive or interrupt safely.",
     },
   ],
   beats: [
     {
       ...model(smallest, sources.call01, "State.Atomic", "Statechart.make"),
       title: "Start with one state",
-      body: "Model a voice call starting from a single `Call` state (`State.Atomic`) passed to `Statechart.make`. With no children, `Call` is both the root and the only leaf.",
+      body: 'Start as small as Motive allows: a single `Call` class built with `State.Atomic`, passed directly to `Statechart.make`.\n\nYou pass the class itself as the first type parameter (`State.Atomic<Call>()("Call")`) so TypeScript knows the exact class and tag. Leave `<Call>` off and the compiler catches it immediately with `MissingSelf`. With no children, `Call` is both the root of the state machine and its only active leaf, so `snapshot.configuration` is `[""]` (the empty string always represents the root).\n\nThere are no events yet. Right now you have a running instance sitting at step `#1`.',
     },
     {
       ...model(compound, sources.call02, "State.Compound", "States.make"),
       title: "Choose the initial state",
-      body: "Change `Call` to `State.Compound` with two children. `States.make` picks the first child (`Idle`) as the initial state, so both `Call` and `Idle` are active.",
+      body: 'A call can sit waiting or be active, so change `Call` from `State.Atomic` to `State.Compound` and give it `static states = States.make(() => [Idle, Live])`.\n\nTuple order does the work here. `States.make` picks the first child (`Idle`) as the initial state, so there is no separate `"Idle"` string to keep in sync. Look at `snapshot.configuration` now: `["", "Idle"]`. Both `Call` and `Idle` are active together, because a child state is never active without its parent.',
     },
     {
       ...model(oneWay, sources.call03, "Schema.TaggedStruct", "on(Connect", "accepts:"),
       title: "Connect an event to a transition",
-      body: "Declare `Connect` with `Schema.TaggedStruct` and list it in `accepts`. Bind `Rules.of` to `Call`, then give `Idle` a rule that takes the call to `Live`.",
+      body: 'Now let\'s move from `Idle` to `Live`. Define `Connect` with `Schema.TaggedStruct("Connect", {})`, list it in `Statechart.make(Call, { accepts: Connect })`, and bind `const rules = Rules.of<typeof Call>()` so every rule on `Call` and its descendants typechecks targets and reads against this exact tree.\n\nPut `static rules = rules(this, ({ on }) => [on(Connect, Live)])` on `Idle`.\n\nClick `Connect` once in the live stage. The event is `Handled`, `Idle` exits, `Live` enters, the mic meter lights up, and `seq` advances to `#2`. Now click `Connect` a second time. Nothing throws and nothing changes. Because only `Idle` handles `Connect` and the call is currently in `Live`, Motive returns `Refused` and leaves the sequence number parked at `#2`.',
       note,
     },
     {
       ...model(cycle, sources.call04, "Schema.TaggedUnion", "on(HangUp"),
       title: "Close the cycle",
-      body: "Group `Connect` and `HangUp` in a `Schema.TaggedUnion`. Give `Live` a way back to `Idle`. Send both events and compare the two transitions in Evidence.",
+      body: "A call that can never hang up is not much use. Switch from a single event struct to `CallEvent = Schema.TaggedUnion({ Connect: {}, HangUp: {} })`, destructure `const { Connect, HangUp } = CallEvent.cases`, pass `accepts: CallEvent`, and add `on(HangUp, Idle)` to `Live`.\n\nNow the call cycles cleanly between `Idle` and `Live`. Send `Connect`, then `HangUp`, and look at Evidence: each handled event records the exiting state, the entering state, and the next commit sequence.",
     },
     {
       ...model(withMute, sources.call05, "on(Mute", "class Muted"),
       title: "Mute the microphone",
-      body: "Send `Connect`, then `Mute`, then `HangUp`. The call gets stuck. Only `Live` handles `HangUp`, and the active state is now `Muted`.",
+      body: "Here is where flat state lists start to bite. Add `Mute` to `CallEvent`, add `Muted` as a sibling of `Live` in `Call.states`, and let `Live` move to `Muted` on `Mute`.\n\nTry it right now: click `Connect`, click `Mute`, and now try clicking `HangUp`.\n\nThe call is stuck. `HangUp` comes back `Refused`. Only `Live` handles `HangUp`, and the active state is now `Muted`, so a muted caller has no way to end the call.",
     },
     {
       ...model(repeated, sources.call06, "on(HangUp, Idle), on(Mute", "on(HangUp, Idle), on(Unmute,"),
       title: "Notice the duplicated rule",
-      body: "Add `Unmute` to return to `Live` and copy `on(HangUp, Idle)` onto `Muted`. You can hang up either way, but a change to that rule now means editing two places.",
+      body: "The quick fix is to add `Unmute` back to `Live` and copy `on(HangUp, Idle)` onto `Muted` as well.\n\nTry it: hanging up works from both `Live` and `Muted`. That patches the bug today, but look at the source pane. The exact same `on(HangUp, Idle)` rule is sitting in two classes. As soon as hanging up needs to save a call summary, clear state, or trigger cleanup, you have to keep both copies in lockstep, and copy it again the day you add `OnHold` or `Reconnecting`.",
     },
     {
       ...model(nested, sources.call07, "on(Connect, Connected)", "class Connected", "[Live, Muted]"),
       title: "Group Live and Muted inside Connected",
-      body: "Wrap `Live` and `Muted` in a compound state called `Connected`. Target it from `Idle`. Send `Connect` and watch Motive enter `Connected` and its first child, `Live`, in one step.",
+      body: 'Both `Live` and `Muted` are ways of being on a call. Put that relationship straight into the state tree: wrap `Live` and `Muted` inside a new compound state `Connected` (`static states = States.make(() => [Live, Muted])`), update `Call.states` to `[Idle, Connected]`, and point `Idle`\'s `Connect` rule at `Connected`.\n\nSend `Connect` and watch `snapshot.configuration` become `["", "Connected", "Connected.Live"]`. Targeting `Connected` enters `Connected` and its first child `Live` in a single atomic step. Both `HangUp` rules are still on the leaves for a moment so you can see the structural refactor cleanly on its own.',
     },
     {
       ...model(CallChart, sources.call08, "class Connected", "on(HangUp, Idle)"),
       title: "Move HangUp to Connected",
-      body: "Move `on(HangUp, Idle)` to `Connected`. Both children inherit it. Try hanging up while muted. The parent ends the call, while the children still handle `Mute` and `Unmute`.",
+      body: "Now move `on(HangUp, Idle)` onto `Connected` and delete it from `Live` and `Muted`.\n\nLook how clean each class is now. `Live` owns `Mute`. `Muted` owns `Unmute`. `Connected` owns `HangUp` for every active child inside it.\n\nRun the exact sequence that broke before: click `Connect`, click `Mute`, and click `HangUp` without unmuting first. Motive checks `Muted` first, finds no `HangUp` rule there, walks up to `Connected`, and runs `Connected`'s transition. Both `Muted` and `Connected` exit in one step, and the call returns to `Idle`.",
     },
     {
       ...registration(9, "CallChart.toLayer()"),
       title: "Register the state machine",
-      body: "Save the Layer from `CallChart.toLayer()` as `CallLive`. It registers the state machine with the `StatechartEngine` your app provides. This call needs no timer or Activity handlers.",
+      body: "Up to now we have been poking the state machine inside a pure simulator to verify its rules. Now let's register `CallChart` on a real Effect engine, address two separate live calls at once, and run the actual program.\n\n`CallChart` is an immutable compiled definition: it holds schemas and rules, never live call state. To run it on an engine, turn it into an Effect `Layer` with `export const CallLive = CallChart.toLayer()`.\n\nBecause `CallChart` mounts no timers, activities, or retries, `toLayer()` takes no handler object at all. Providing `CallLive` with `StatechartEngine.layerMemory` registers the `Call` rules once and starts zero instances. Nothing exists in memory until you explicitly start an instance ID.\n\nTry reading `standup-call`'s snapshot on the live switchboard before starting it: the real memory engine replies with typed `InstanceNotStarted` rather than silently creating a call on a read.",
     },
     {
-      ...registration(10, "Statechart.id", "yield* CallChart.client", "makeCall(callId)"),
+      ...registration(10, "Statechart.id", "yield* CallChart.client", 'Statechart.id("support-call")'),
       title: "Address a specific instance",
-      body: 'Call `CallChart.client` with `Statechart.id("standup-call")` to get a handle for one live call. A second ID, `"support-call"`, runs as an independent instance of the same machine.',
+      body: 'Inside `Effect.gen`, yield `const makeCall = yield* CallChart.client`, then call `makeCall(Statechart.id("standup-call"))` and `makeCall(Statechart.id("support-call"))`.\n\nCalling `makeCall(...)` is synchronous and allocates only an addressed client handle bound to one validated root ID. Every ID runs as a completely independent instance of the same registered state machine, with its own active states and commit sequence.\n\nTry it right now on the live switchboard. Both `standup-call` and `support-call` are wired to the same live `StatechartEngine.layerMemory`. Start, connect, and mute `standup-call`. Start and connect `support-call`. Now press `HangUp` on `standup-call`: `standup-call` returns to `Idle`, while `support-call` stays in `Connected.Live` with its mic active and its sequence number untouched.',
     },
     {
-      ...registration(11, "call.start()", "call.send.Connect", "Effect.log"),
+      ...registration(11, "standup.start()", "standup.send.Connect", "Effect.log"),
       title: "Start, send, and read snapshots",
-      body: "Start the instance with `call.start()`. Read `call.snapshot` before and after `call.send.Connect()`, then log both configurations and the event outcome.",
-      note: "Look for `Idle` before `Connect` and `Connected.Live` afterward.",
+      body: 'Each client handle gives you typed Effect operations:\n\n- `yield* standup.start()` commits birth at `#1` (`["", "Idle"]`) and returns `{ outcome: "Started", position }`. Calling `start()` again on the same ID returns `{ outcome: "AlreadyStarted", position }` at the current sequence without resetting the call.\n- `yield* standup.send.Connect()` sends the event through the engine and returns `{ outcome: "Handled", position }` or `{ outcome: "Refused" }`.\n- `yield* standup.snapshot` reads the latest committed snapshot (`configuration`, `seq`, `_tag`, and `snapshot.at(...)`).\n\nEvery event listed in `accepts` shows up as a typed method under `call.send`: `Connect()`, `Mute()`, `Unmute()`, and `HangUp()`.\n\nClick through the controls on either call and watch the live `Effect.log` stream below capture real timestamps, outcomes, and configurations directly from the running memory engine.',
     },
     {
       ...registration(12, "Layer.provideMerge", "Effect.provide", "NodeRuntime.runMain"),
       title: "Run the program in Node",
-      body: "Provide `StatechartEngine.layerMemory`, wrap the run in `Effect.scoped`, and execute it with `NodeRuntime.runMain`. Closing the scope shuts down the engine cleanly.",
-      note: "Press `Run program` to run the same Effect here with a fresh memory engine. After the scope closes, try `Mute` in a simulation of the last snapshot.",
+      body: "Wire the full Effect program together:\n\n1. Combine `CallLive` and `StatechartEngine.layerMemory` with `Layer.provideMerge`.\n2. Provide that layer to `program` and wrap the run in `Effect.scoped` so closing the scope shuts down the memory engine cleanly.\n3. Pass `main` to `NodeRuntime.runMain(main)` to execute it in Node.\n\nHere is the complete runnable `call.ts` (`call-12` in Playground):\n\nClick `Run program` in the live switchboard to execute that exact `program` Effect on a fresh scoped `StatechartEngine.layerMemory` with a real `Logger.make` layer capturing `Effect.log`. After it finishes, the live scoped switchboard stays open at that committed state so you can keep sending real commands to `standup-call` or `support-call`, or click `Close scope & reset` to tear down the engine and run again.",
     },
   ],
   proseSections: [
@@ -290,12 +235,16 @@ export const call = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Copy the full program from step 12 in Playground into `call.ts` in an ESM project. Install the packages listed in the top comment, then run it with Node 24.12 or later.",
+          text: "Copy `call.ts` from step 12 (or open [call-12](/playground?example=call-12) in Playground) into an ESM project, install the pinned packages, and run it with Node 24.12 or later:",
         },
-        { _tag: "Code", language: "bash", code: "node call.ts" },
+        {
+          _tag: "Code",
+          language: "bash",
+          code: "pnpm add @radiantops/motive@0.1.3 effect@4.2.1 @effect/platform-node@4.2.1\nnode call.ts",
+        },
         {
           _tag: "Paragraph",
-          text: "The log shows `Idle`, then the outcome `Handled`, then the active paths `Connected` and `Connected.Live`.",
+          text: 'The log prints `standup-call` starting in `["", "Idle"]` and handling `Connect`, then `standup-call` handling `HangUp` from `Connected.Muted` back to `["", "Idle"]`, while `support-call` remains active in `["", "Connected", "Connected.Live"]`.',
         },
       ],
     },
@@ -305,13 +254,12 @@ export const call = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`Statechart.make` validates the machine when you create it. `@radiantops/motive-lint` checks six style conventions by default. Declare events, timers and activities, state classes, then `Statechart.make`. Put parents before children. Inside `Component.make`, return a locally declared root class with the component’s name. Match class names to state tags, avoid `Root` and `Region` suffixes, and omit redundant `readonly` on static declarations.",
+          text: "`Statechart.make` catches structural errors such as missing `Self` type parameters or duplicate sibling tags when you compile and assemble the state machine. `@radiantops/motive-lint` catches style drift across files: declaring events before states and `Statechart.make`, ordering parent states before children, returning a namesake root class inside `Component.make`, matching class names to state tags, avoiding `Root` and `Region` suffixes, and omitting redundant `readonly` modifiers on static declarations.",
         },
         {
           _tag: "Code",
           language: "bash",
-          code: `pnpm add -D @radiantops/motive-lint@0.1.3
-pnpm exec motive-lint call.ts`,
+          code: "pnpm add -D @radiantops/motive-lint@0.1.3\npnpm exec motive-lint call.ts",
         },
       ],
     },

@@ -1209,3 +1209,13 @@ it("resolves the published API metadata against Motive 0.1.3 and the example rec
   ])
     expect(valid(name, "")).toBe(false)
 }, 30000)
+
+it("shares the complete Effect program between the browser exhibit and Node", () => {
+  const browser = catalog.getPlaygroundExample("call-11")!.sourceCode
+  const host = catalog.getPlaygroundExample("call-12")!.sourceCode
+  const body = browser.slice(browser.indexOf("export const program"))
+  expect(body).toContain('makeCall(Statechart.id("support-call"))')
+  expect(host).toContain(body)
+  expect(host).toContain("NodeRuntime.runMain(main)")
+  expect(browser).not.toContain("@effect/platform-node")
+})

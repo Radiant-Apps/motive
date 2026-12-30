@@ -1,3 +1,4 @@
+import { callDesk } from "./callDesk.js"
 import { homeStyles } from "./homeStyles.js"
 import { machineStyles } from "./machineStyles.js"
 import { themeCss } from "@radiantops/motive-workbench/Theme"
@@ -1124,6 +1125,7 @@ ${machineStyles}
       .ms-lesson-badge, .ms-lesson-paths code { border: 1px solid CanvasText; }
       .ms-code-line[data-changed] .ms-line-number span { color: CanvasText; }
     }
+    ${callDesk}
     .ms-prose table {
       border-collapse: collapse; width: 100%; text-align: start; table-layout: fixed; font-size: 14px; line-height: 1.5;
     }

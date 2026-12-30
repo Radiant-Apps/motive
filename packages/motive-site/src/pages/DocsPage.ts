@@ -220,6 +220,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
   const current = lessons.findIndex((item) => item.id === lesson.id)
   const previous = lessons[current - 1]
   const next = current >= 0 && lessons[current + 1]
+  const gettingStarted = lesson.id === "start/getting-started"
   const isAtlas = lesson.id === "understand/laws"
   const companion = lesson.companionScenario
   const workbench = companion === "migration" ? "incident" : companion
@@ -233,11 +234,11 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
     const cards = [
       ...BoundaryDiagramCards(view, lesson.boundaryCards ?? []),
       lesson.applications?.length
-        ? ApplicationsGrid(view, lesson.applications, lesson.applicationsHeading)
+        ? ApplicationsGrid(view, lesson.applications, lesson.applicationsHeading, !gettingStarted)
         : undefined,
     ]
     const sections = view.div.class("ms-prose").children(
-      lesson.opening?.map((text) => view.p(renderInline(view, text))),
+      !gettingStarted && lesson.opening?.map((text) => view.p(renderInline(view, text))),
       lesson.proseSections.map((section) =>
         view.section
           .key(section.id)
@@ -262,7 +263,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
     )
     return view.div
       .class("ms-lesson-prose")
-      .children(layout === "reference" ? [sections, ...cards] : [...cards, sections])
+      .children(layout === "reference" || gettingStarted ? [sections, ...cards] : [...cards, sections])
   }
   return h.main
     .key(lesson.id)
@@ -283,6 +284,8 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
               h.header.children(
                 h.h1(lesson.title),
                 h.p.class("ms-deck").children(renderInline(h, lesson.deck)),
+                gettingStarted &&
+                  lesson.opening?.map((text) => h.p.class("ms-call-intro").children(renderInline(h, text))),
               ),
               h.div
                 .class("ms-lesson-context")

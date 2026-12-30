@@ -33,11 +33,11 @@ const readings = { Call: "Ready", Idle: "Standby", Live: "-12 dB", Muted: "Mic o
 
 export function TactileCall<Msg>(
   h: SiteView<Msg>,
-  level: Level,
+  level: Level | "Unborn",
   action: string | undefined,
   dispatch: (id: string) => Msg,
 ) {
-  const readout = level + " · " + readings[level]
+  const readout = level === "Unborn" ? level : level + " · " + readings[level]
   return h.div
     .class("ms-call")
     .attr("data-level", level)

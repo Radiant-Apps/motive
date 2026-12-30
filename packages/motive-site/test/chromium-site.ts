@@ -4217,33 +4217,39 @@ async function checkCallMonitor(ui: UI) {
   return levels
 }
 
+const standupLine = '[data-line-id="standup-call"]'
+const supportLine = '[data-line-id="support-call"]'
+const logPanel = '[role="log"][aria-label="Effect log"]'
+
 async function checkCallProgram(ui: UI) {
-  const log = '[role="log"][aria-label="Effect log"]'
-  const status = '.ms-lesson-status [role="status"]'
   async function run() {
     await ui.click('[data-action="run"]')
     return ui.soon(async () => {
-      assert.equal(await read(ui, status), "Step #2 · Handled")
-      assert.equal(await ui.evaluate(all(log + " time") + ".length"), 1)
-      assert.match(await read(ui, log + " time"), /^\d{2}:\d{2}:\d{2}\.\d{3} UTC$/)
-      assert.equal(await read(ui, log + " code"), '["","Idle"] Handled ["","Connected","Connected.Live"]')
-      const fiber = await read(ui, log + " span")
+      assert.match(await read(ui, standupLine), /seq #4.*Idle/su)
+      assert.match(await read(ui, supportLine), /seq #2.*Connected.Live/su)
+      assert.equal(await ui.evaluate(all(logPanel + " time") + ".length"), 3)
+      assert.match(await read(ui, logPanel + " time"), /^\d{2}:\d{2}:\d{2}\.\d{3} UTC$/)
+      assert.match(
+        await read(ui, logPanel),
+        /standup before:.*standup after muted HangUp:.*support still live:/su,
+      )
+      const fiber = await read(ui, logPanel + " span")
       assert.match(fiber, /^INFO · Fiber #\d+$/)
       return fiber
     })
   }
   const first = await run()
-  await ui.click('[data-action="Mute"]')
+  await ui.click(supportLine + ' [data-action="Mute"]')
   await ui.soon(async () => {
-    assert.equal(await read(ui, status), "Step #3 · Handled")
-    assert.equal(await ui.evaluate(get(".ms-call") + ".dataset.level"), "Muted")
-    assert.equal(await read(ui, log + " span"), first)
+    assert.match(await read(ui, supportLine), /seq #3.*Connected.Muted/su)
+    assert.equal(await read(ui, logPanel + " span"), first)
+    assert.equal(await ui.evaluate(all(logPanel + " time") + ".length"), 4)
   })
   assert.notEqual(await run(), first)
-  await ui.click(".ms-lesson-status .ms-reset")
+  await ui.click(".ms-engine-bar .ms-reset")
   await ui.soon(async () => {
-    assert.equal(await read(ui, ".ms-lesson-seq"), "#1")
-    assert.equal(await read(ui, log), "Run the program to see the Effect log.")
+    assert.match(await read(ui, standupLine), /seq none.*Unborn/su)
+    assert.equal(await read(ui, logPanel), "")
   })
 }
 
@@ -4256,7 +4262,7 @@ async function checkCall(ui: UI) {
   await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
   await ui.frames()
   for (let n = 1; n <= 12; n++) {
-    if (n > 1) await ui.click(".ms-lesson [data-next]")
+    if (n > 1) await ui.click(n <= 3 ? ".ms-call-action" : ".ms-lesson [data-next]")
     const id = "beat-" + n
     await ui.wait(get(".ms-lesson") + '?.dataset.beat === "' + id + '"')
     const program = "call-" + String(n).padStart(2, "0")
@@ -4268,7 +4274,8 @@ async function checkCall(ui: UI) {
     if (n <= 2) {
       await ui.soon(async () => {
         assert.equal(await read(ui, ".ms-call strong"), n === 1 ? "Call · Ready" : "Idle · Standby")
-        assert(await ui.evaluate(get(".ms-call-action") + ".disabled"))
+        assert.equal(await read(ui, ".ms-call-action"), n === 1 ? "Add Idle & Live →" : "Wire Connect →")
+        assert.equal(await read(ui, ".ms-call-snapshot code"), n === 1 ? '[""]' : '["","Idle"]')
       })
     }
     if (n === 3) {
@@ -8072,6 +8079,134 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     const pages = await crawl(ui, chrome, manifest, [path])
     return { pages, examples }
+  },
+  async gettingStarted({ ui, chrome }) {
+    const measurements: { name: string; stats: ReturnType<typeof measure> | undefined }[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/start/getting-started")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.wait(get(".ms-lesson-drawing [data-camera]") + " != null")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        if (theme !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), theme)
+        const capture = async (state: string, selector = ".ms-lesson-stage") => {
+          const name = "call-" + width + "x" + height + "-" + theme + "-" + state
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.settleLesson()
+          if (theme === "forced" && (state === "opening" || state === "program")) {
+            const button = state === "opening" ? ".ms-call-action" : '[data-action="run"]'
+            // Keep Chromium's automatic text backplate off HighlightText.
+            assert.equal(
+              await ui.evaluate("getComputedStyle(" + get(button) + ").forcedColorAdjust"),
+              "none",
+            )
+          }
+          await ui.capture(name, width, height)
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+          )
+          const stats = theme !== "forced" ? await activeAudit(ui, selector) : undefined
+          measurements.push({ name, stats })
+        }
+        const visit = async (n: number) => {
+          const selector = "#beat-" + n
+          if (width > 1024) await scrollToBeat(ui, selector)
+          else await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.wait(get(selector) + '?.dataset.selected === "true"')
+          await ui.settleLesson()
+        }
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        await capture("opening")
+        assert(await ui.evaluate(get(".ms-call-action") + ".getBoundingClientRect().bottom <= innerHeight"))
+        await visit(7)
+        await ui.click('[data-action="Connect"]')
+        assert.equal(await read(ui, ".ms-call-config code"), '["", "Connected", "Connected.Live"]')
+        await capture("wrapped")
+        await visit(8)
+        for (const id of ["Connect", "Mute", "HangUp"]) await ui.click('[data-action="' + id + '"]')
+        await ui.wait(get('[data-exercise-beat="beat-8"]') + '.dataset.passed==="true"')
+        await capture("consolidated")
+        await visit(9)
+        await ui.click(standupLine + ' [data-action="snapshot"]')
+        assert.match(await read(ui, logPanel), /InstanceNotStarted/u)
+        await capture("unborn")
+        await visit(10)
+        for (const line of [standupLine, supportLine]) {
+          await ui.click(line + " .ms-call-action")
+          await ui.click(line + ' [data-action="Connect"]')
+        }
+        await ui.click(standupLine + ' [data-action="Mute"]')
+        await capture("independent")
+        await visit(11)
+        await ui.click(standupLine + " .ms-call-action")
+        assert.match(await read(ui, standupLine), /seq #3.*AlreadyStarted/su)
+        assert.match(await read(ui, supportLine), /seq #2.*Connected.Live/su)
+        await capture("two-lines")
+        await ui.click(supportLine + " .ms-line-head button")
+        await ui.wait(
+          get('.ms-lesson-drawing [data-state="state:Connected.Live"]') + '?.dataset.active === "true"',
+        )
+        await ui.click(supportLine + ' [data-action="Connect"]')
+        assert.match(await read(ui, supportLine), /seq #2.*Refused/su)
+        if (width < 1024) {
+          await ui.evaluate(
+            get(".ms-lesson-drawing") + '.scrollIntoView({block:"nearest",behavior:"instant"})',
+          )
+          await capture("support-focus")
+          await ui.evaluate(get(".ms-lesson-panel") + ".scrollTop=0")
+        }
+        await ui.click(standupLine + ' [data-action="HangUp"]')
+        assert.match(await read(ui, standupLine), /seq #4.*Idle/su)
+        assert.match(await read(ui, supportLine), /seq #2.*Connected.Live/su)
+        await visit(12)
+        await ui.click('[data-action="run"]')
+        await ui.wait(all(logPanel + " time") + ".length===3")
+        await capture("program")
+        if (width < 1024) {
+          await ui.evaluate(
+            get(".ms-program-output") + '.scrollIntoView({block:"nearest",behavior:"instant"})',
+          )
+          await capture("console")
+        }
+        await ui.click(".ms-lesson-tabs button:nth-child(2)")
+        await ui.wait(get(".ms-lesson-panel") + '.dataset.panel==="Source"')
+        assert.equal(
+          await ui.evaluate(
+            get(".ms-code-scroll") + ".scrollWidth - " + get(".ms-code-scroll") + ".clientWidth",
+          ),
+          0,
+        )
+        await capture("source")
+        await ui.click(".ms-lesson-tabs button:first-child")
+        await checkCallProgram(ui)
+        assert.equal(await ui.evaluate(all(".ms-applications h3 a") + ".length"), 8)
+        for (const n of width < 1024 ? [1, 5] : [1]) {
+          await ui.evaluate(
+            "window.scrollBy({top:" +
+              get(".ms-applications section:nth-child(" + n + ")") +
+              ".getBoundingClientRect().top-150,behavior:'instant'})",
+          )
+          await capture("applications-" + n, ".ms-applications")
+        }
+      }
+    }
+    return { measurements }
   },
   async provenance({ ui, chrome }) {
     const path = "/docs/observability/provenance-causation-and-tracing"

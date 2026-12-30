@@ -1,3 +1,4 @@
+import { main as callMain } from "../src/lessons/charts/callProgram.js"
 import { readFileSync, readdirSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
@@ -402,3 +403,15 @@ it("reproduces every source exhibit from the compiled charts", async () => {
     "}\n"
   await expect(exhibits).toMatchFileSnapshot("../src/scenarios/exhibits.ts")
 })
+
+it.effect("executes both live calls through the scoped Node entry effect", () =>
+  Effect.gen(function* () {
+    const { before, connected, hungUp, standupAfter, supportAfter } = yield* callMain
+    expect(before.seq).toBe(1)
+    expect(connected).toMatchObject({ outcome: "Handled", position: { seq: 2 } })
+    expect(hungUp).toMatchObject({ outcome: "Handled", position: { seq: 4 } })
+    expect(standupAfter.configuration).toEqual(["", "Idle"])
+    expect(supportAfter.configuration).toEqual(["", "Connected", "Connected.Live"])
+    expect(supportAfter.seq).toBe(2)
+  }),
+)

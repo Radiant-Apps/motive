@@ -283,15 +283,18 @@ it("connects every beat to exactly one checked chart, Playground program and sea
       ).toBe(example.title)
       const run = runtime(item, index + 1)
       const initial = run.snapshot()
-      expect(initial.trace.length).toBeGreaterThan(0)
+      expect(initial.trace.length > 0).toBe(frame.runtimeKey !== "call-engine")
       expect(run.dispatch("undeclared")).toBe(initial)
       for (const command of initial.actions.filter((item) => !item.enabled)) {
         expect(run.dispatch(command.id)).toBe(initial)
       }
       for (const command of initial.actions.filter((item) => item.enabled)) {
-        expect(run.dispatch(command.id).activePaths).toContain("")
+        const next = run.dispatch(command.id)
+        const unborn = frame.runtimeKey === "call-engine" && next.seq === 0
+        expect(next.activePaths.includes("")).toBe(!unborn)
         run.reset()
       }
+      run.dispose?.()
     }
   }
   expect(searchRecords.filter((record) => record.kind === "workbench")).toHaveLength(4)
@@ -333,7 +336,7 @@ it("grows the voice call from six lines to twelve focused excerpts with a runnab
   expect(muted.dispatch("HangUp").trace.at(-1)?.outcome).toBe("Refused")
   expect(beat(call, 6).sourceCode.match(/on\(HangUp, Idle\)/gu)).toHaveLength(2)
   expect(beat(call, 8).sourceCode.match(/on\(HangUp, Idle\)/gu)).toHaveLength(1)
-  for (const n of [7, 8, 9, 10, 11, 12]) {
+  for (const n of [7, 8]) {
     const run = runtime(call, n)
     expect(run.dispatch("Connect").activePaths).toEqual(["", "Connected", "Connected.Live"])
     expect(run.dispatch("Mute").activePaths).toEqual(["", "Connected", "Connected.Muted"])
@@ -345,33 +348,63 @@ it("grows the voice call from six lines to twelve focused excerpts with a runnab
   }
   expect(beat(call, 9).sourceCode).toContain("CallChart.toLayer()")
   expect(beat(call, 10).sourceCode).toContain('Statechart.id("standup-call")')
-  expect(beat(call, 11).sourceCode).toContain("yield* call.start()")
+  expect(beat(call, 11).sourceCode).toContain("yield* standup.start()")
   expect(beat(call, 12).sourceCode).toContain("Layer.provideMerge(StatechartEngine.layerMemory)")
   expect(beat(call, 12).sourceCode).toContain("NodeRuntime.runMain")
 })
 
-it("runs a fresh scoped call and keeps the Effect log while simulating subsequent events", () => {
+it("keeps both addresses on the same live engine across the closing steps", () => {
+  expect(call.beats.slice(8).map((step) => step.runtimeKey)).toEqual(Array(4).fill("call-engine"))
+  const run = runtime(call, 9)
+  onTestFinished(() => run.dispose?.())
+  expect(run.snapshot()).toMatchObject({ activePaths: [], trace: [] })
+  const standup = (op: string) => run.dispatch("standup-call." + op)
+  const support = (op: string) => run.dispatch("support-call." + op)
+  expect(standup("snapshot").logs?.[0]?.message).toEqual(["standup-call", "snapshot", "InstanceNotStarted"])
+  expect(standup("start").switchboard?.lines[0]).toMatchObject({ seq: 1, outcome: "Started" })
+  standup("Connect")
+  expect(standup("start").switchboard?.lines[0]).toMatchObject({ seq: 2, outcome: "AlreadyStarted" })
+  expect(standup("Connect").switchboard?.lines[0]).toMatchObject({ seq: 2, outcome: "Refused" })
+  standup("Mute")
+  support("start")
+  support("Connect")
+  const end = standup("HangUp")
+  expect(end.trace.at(-1)).toMatchObject({
+    trigger: "HangUp",
+    exitedPaths: ["Connected.Muted", "Connected"],
+    enteredPaths: ["Idle"],
+  })
+  expect(end.switchboard?.lines).toMatchObject([
+    { seq: 4, configuration: ["", "Idle"] },
+    { seq: 2, configuration: ["", "Connected", "Connected.Live"] },
+  ])
+  expect(run.dispatch("support-call").trace).toHaveLength(2)
+  expect(support("Mute").seq).toBe(3)
+  expect(support("Unmute").seq).toBe(4)
+})
+
+it("runs the displayed program on fresh addresses and continues on the same clients", () => {
   const run = runtime(call, 12)
+  onTestFinished(() => run.dispose?.())
   const preview = run.snapshot()
   expect(preview.logs).toEqual([])
   const live = run.dispatch("run")
-  expect(live.logs).toEqual([
-    {
-      level: "INFO",
-      timestamp: expect.stringMatching(/^\d{4}-.*Z$/u),
-      fiberId: expect.any(Number),
-      message: [["", "Idle"], "Handled", ["", "Connected", "Connected.Live"]],
-    },
+  expect(live.logs?.map((entry) => entry.message)).toEqual([
+    ["standup before:", ["", "Idle"], "connect:", "Handled"],
+    ["standup after muted HangUp:", "Handled", ["", "Idle"]],
+    ["support still live:", ["", "Connected", "Connected.Live"]],
   ])
-  expect(live.trace).toMatchObject([
-    { seq: 1, activePaths: ["", "Idle"] },
-    { seq: 2, trigger: "Connect", outcome: "Handled", activePaths: ["", "Connected", "Connected.Live"] },
-  ])
-  expect(run.dispatch("Mute")).toMatchObject({
+  expect(live.logs?.[0]).toMatchObject({
+    level: "INFO",
+    timestamp: expect.stringMatching(/^\d{4}-.*Z$/u),
+    fiberId: expect.any(Number),
+  })
+  expect(live.trace.map((step) => step.trigger)).toEqual(["Start", "Connect", "Mute", "HangUp"])
+  expect(run.dispatch("support-call.Mute")).toMatchObject({
     seq: 3,
-    logs: live.logs,
     activePaths: ["", "Connected", "Connected.Muted"],
   })
+  expect(run.dispatch("standup-call.Connect").seq).toBe(5)
   const next = run.dispatch("run")
   expect(next.trace).toEqual(live.trace)
   expect(next.logs?.[0]?.fiberId).not.toEqual(live.logs?.[0]?.fiberId)
@@ -1040,7 +1073,12 @@ it("separates lesson navigation from live dispatch, refusal, retained cursors an
   const { get, click, selected, outcome, seq, host } = await mount(call)
   expect(selected()).toBe("beat-1")
   expect(host.querySelector(".ms-lesson-controls")).toBeNull()
-  click('[data-select-beat="beat-3"]')
+  expect(host.querySelector("article .ms-eyebrow")).toBeNull()
+  expect(get(".ms-call-action").textContent).toBe("Add Idle & Live →")
+  click(".ms-call-action")
+  await expect.poll(selected).toBe("beat-2")
+  expect(get(".ms-call-action").textContent).toBe("Wire Connect →")
+  click(".ms-call-action")
   await expect.poll(selected).toBe("beat-3")
   expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=call-03")
   expect(get('[data-state-path="Idle"]').dataset.active).toBe("true")

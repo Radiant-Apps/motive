@@ -185,7 +185,20 @@ export interface LessonLogEntry {
   readonly message: readonly unknown[]
 }
 
+export interface CallLine {
+  readonly id: string
+  readonly seq: number | null
+  readonly configuration: readonly string[]
+  readonly outcome: string
+  readonly trace: readonly LessonBeatTraceEntry[]
+}
+
 export interface LessonBeatSnapshot {
+  readonly switchboard?: {
+    readonly chart: string
+    readonly lines: readonly CallLine[]
+    readonly focus: string
+  }
   readonly logs?: readonly LessonLogEntry[]
   /** A complete replacement for the authored source, with 1-based line ranges. */
   readonly sourceCode?: string

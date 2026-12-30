@@ -1,3 +1,4 @@
+import { CallSwitchboard, CallLog } from "./CallSwitchboard.js"
 import { anatomyFor, buildLayoutRequest, performLayout } from "@radiantops/motive-workbench/Diagram"
 import { TactileCall, callAction } from "./TactileCall.js"
 import { Layout, ReadModel } from "@radiantops/motive-ui"
@@ -61,6 +62,7 @@ export function ApplicationsGrid<Msg>(
   h: SiteView<Msg>,
   cards: ReadonlyArray<ApplicationCard>,
   heading = "Common use cases",
+  showCategories = true,
 ) {
   return h.section
     .class("ms-applications")
@@ -71,7 +73,8 @@ export function ApplicationsGrid<Msg>(
           h.section
             .key(title)
             .children(
-              h.span.class("ms-eyebrow").children(eyebrow ?? categories[index] ?? "Application"),
+              showCategories &&
+                h.span.class("ms-eyebrow").children(eyebrow ?? categories[index] ?? "Application"),
               h.h3(href ? h.a.attr("href", href).children(title, " →") : title),
               h.p(renderInline(h, body)),
             ),
@@ -492,6 +495,16 @@ function progress(h: SiteView<Message>, index: number, count: number) {
     )
 }
 
+function paragraphs(h: SiteView<Message>, body: string) {
+  return body.split("\n\n").map((paragraph) => {
+    if (!/^(?:- |1\. )/u.test(paragraph)) return h.p(renderInline(h, paragraph))
+    const items = paragraph
+      .split("\n")
+      .map((item) => h.li(renderInline(h, item.replace(/^(?:-|\d+\.) /u, ""))))
+    return paragraph.startsWith("- ") ? h.ul(items) : h.ol(items)
+  })
+}
+
 function editorial(h: SiteView<Message>, lesson: LessonDefinition, current: number, session: Session) {
   return h.div.class("ms-lesson-beats").children(
     lesson.beats.length > 1 && progress(h, current, lesson.beats.length),
@@ -514,9 +527,12 @@ function editorial(h: SiteView<Message>, lesson: LessonDefinition, current: numb
               })
               .on("click", select(index))
               .on("keydown", move(index, lesson.beats.length, true), { preventDefault: true })
-              .children(h.span.class("ms-eyebrow").children(beat.eyebrow), h.span(beat.title)),
+              .children(
+                lesson.id !== "start/getting-started" && h.span.class("ms-eyebrow").children(beat.eyebrow),
+                h.span(beat.title),
+              ),
           ),
-          h.p(renderInline(h, beat.body)),
+          paragraphs(h, beat.body),
           note &&
             h.p
               .class("ms-lesson-note")
@@ -609,6 +625,12 @@ function topology(
   const multi = Boolean(chart && beat.relatedCharts?.length)
   const layoutKind: ChartLayoutKind | undefined =
     chart && !multi && stableNested && chartLayoutKind(chart) === "compact" ? "nested" : undefined
+  const forward =
+    beat.playgroundExampleId === "call-01"
+      ? "Add Idle & Live →"
+      : beat.playgroundExampleId === "call-02"
+        ? "Wire Connect →"
+        : undefined
   const callLevel = beat.playgroundExampleId.startsWith("call-")
     ? (snapshot?.activePaths
         .map((path) => path.split(".").at(-1))
@@ -649,25 +671,40 @@ function topology(
         })
       }),
       snapshot &&
+        !snapshot.switchboard &&
         h.div.class("ms-lesson-configuration").children(
           callLevel &&
-            TactileCall(h, callLevel, callAction(beat, snapshot, callLevel), (id) => ({
-              _tag: "Dispatch",
-              id,
-            })),
-          h.h3("Active leaves"),
-          paths(
-            h,
-            snapshot.activePaths.filter(
-              (path) =>
-                !snapshot.activePaths.some(
-                  (other) => other !== path && (!path || other.startsWith(path + ".")),
-                ),
+            TactileCall(h, callLevel, forward ?? callAction(beat, snapshot, callLevel), (id) =>
+              forward
+                ? select(beat.id === "beat-1" ? 1 : 2)
+                : {
+                    _tag: "Dispatch",
+                    id,
+                  },
             ),
-            rootLabel(chart),
-          ),
-          readouts(h, visible, true),
-          remaining > 0 &&
+          !forward &&
+            callLevel &&
+            h.div
+              .class("ms-call-config")
+              .children(
+                h.span("snapshot.configuration"),
+                h.code(JSON.stringify(snapshot.activePaths).replaceAll(",", ", ")),
+              ),
+          !callLevel && h.h3("Active leaves"),
+          !callLevel &&
+            paths(
+              h,
+              snapshot.activePaths.filter(
+                (path) =>
+                  !snapshot.activePaths.some(
+                    (other) => other !== path && (!path || other.startsWith(path + ".")),
+                  ),
+              ),
+              rootLabel(chart),
+            ),
+          !forward && readouts(h, visible, true),
+          !forward &&
+            remaining > 0 &&
             h.button
               .class("ms-more-reads")
               .attr("type", "button")
@@ -714,6 +751,12 @@ function evidence(h: SiteView<Message>, snapshot: LessonBeatSnapshot, beat: Less
               .class("ms-lesson-trace-head")
               .children(h.span("#" + entry.seq), h.code(entry.trigger), badge(h, entry.outcome)),
             h.p(entry.summary),
+            beat.playgroundExampleId.startsWith("call-") && [
+              entry.exitedPaths?.length ? h.p("Exit · ", entry.exitedPaths.join(", ")) : undefined,
+              entry.enteredPaths?.length
+                ? h.p("Enter · ", entry.enteredPaths.map((path) => path || "Call").join(", "))
+                : undefined,
+            ],
             paths(h, entry.activePaths, rootLabel(destinationOf(entry) ?? beat.chart)),
           ),
       ),
@@ -1060,30 +1103,18 @@ function stage(
             .children(h.span("Open in "), "Playground →"),
         ),
       snapshot &&
+        !snapshot.switchboard &&
         (snapshot.actions.length > 0
           ? transport(h, snapshot, false)
-          : hasInteractiveBeats && transport(h, snapshot, true)),
-      snapshot?.logs &&
-        h.div
-          .class("ms-program-output")
-          .attrs({ role: "log", "aria-label": "Effect log" })
-          .children(
-            snapshot.logs.length === 0 && h.span("Run the program to see the Effect log."),
-            snapshot.logs.map(({ timestamp, level, fiberId, message }) =>
-              h.div
-                .key(String(fiberId))
+          : beat.playgroundExampleId.startsWith("call-")
+            ? h.div
+                .class("ms-call-snapshot")
                 .children(
-                  h.strong("Effect log"),
-                  h.time.attr("datetime", timestamp).children(timestamp.slice(11, 23) + " UTC"),
-                  h.span(level + " · Fiber #" + fiberId),
-                  h.code(
-                    message
-                      .map((part) => (typeof part === "string" ? part : JSON.stringify(part)))
-                      .join(" "),
-                  ),
-                ),
-            ),
-          ),
+                  h.span("Status: ", snapshot.readouts.find((row) => row.label === "Status")?.value),
+                  h.span("seq: ", h.strong.class("ms-lesson-seq").children("#" + snapshot.seq)),
+                  h.span("configuration: ", h.code(JSON.stringify(snapshot.activePaths))),
+                )
+            : hasInteractiveBeats && transport(h, snapshot, true)),
       h.div
         .key("lesson-panel-" + tab)
         .class("ms-lesson-panel")
@@ -1097,7 +1128,17 @@ function stage(
         .children(
           tab === "Topology"
             ? [
+                snapshot?.switchboard &&
+                  CallSwitchboard(
+                    h,
+                    snapshot.switchboard,
+                    snapshot.actions,
+                    beat.id === "beat-12",
+                    (id) => ({ _tag: "Dispatch", id }),
+                    { _tag: "Reset" },
+                  ),
                 topology(h, beat, snapshot, live, hovered, props.polarity ?? "light", stableNested),
+                snapshot?.logs && CallLog(h, snapshot.logs),
                 h.div
                   .key("preview")
                   .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")

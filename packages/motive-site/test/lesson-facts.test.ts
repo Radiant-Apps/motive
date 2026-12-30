@@ -103,3 +103,16 @@ it("keeps incident evidence, policy forwarding and revision names consistent wit
   const revisions = lesson("versioning-and-migrations/overview")
   expect(revisions.summary).toContain("six Order state machine revisions")
 })
+
+it("names the call diagnostics and the independently addressed clients", () => {
+  const call = lesson("start/getting-started")
+  expect(call.diagnostics).toEqual([
+    "MissingSelf",
+    "SiblingTagsMustBeDistinct",
+    "ChartNotRegistered",
+    "InstanceNotStarted",
+  ])
+  expect(call.beats[9]?.sourceCode).toContain('Statechart.id("support-call")')
+  expect(call.beats[10]?.body).toContain("AlreadyStarted")
+  expect(prose(call.id)).toContain("Connected.Muted")
+})

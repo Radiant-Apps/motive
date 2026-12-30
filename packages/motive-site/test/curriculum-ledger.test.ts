@@ -293,7 +293,10 @@ it.each(published.map(([id, count]) => [id, count] as const))(
       if (!Statechart.isStatechart(beat.chart) || !beat.createRuntime)
         throw new Error("No executable chart for " + beat.id)
       expect(issues(beat.chart)).toEqual([])
-      expect(beat.createRuntime().snapshot().trace.length).toBeGreaterThan(0)
+      const run = beat.createRuntime()
+      if (beat.runtimeKey === "call-engine") run.dispatch("standup-call.start")
+      expect(run.snapshot().trace.length).toBeGreaterThan(0)
+      run.dispose?.()
       const program = catalog.getPlaygroundExample(beat.playgroundExampleId)!
       expect(catalog.playgroundExamples).toContain(program)
       expect(program.chart).toBe(beat.chart)
@@ -393,4 +396,10 @@ it("detects dropped sections, shortened lessons and missing Playground programs"
   expect(() => coverage({ ...catalog, getPlaygroundExample: () => undefined })).toThrow(
     "Detached program call-01",
   )
+})
+
+it("links all voice call applications to distinct published lessons", () => {
+  const links = catalog.getLesson("start/getting-started")!.applications!.map((card) => card.href)
+  expect(new Set(links).size).toBe(8)
+  for (const link of links) expect(routes).toContain(link)
 })
