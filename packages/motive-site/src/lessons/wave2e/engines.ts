@@ -163,7 +163,7 @@ const { lesson } = defineLesson({
         listing("engines-02", cluster),
         { _tag: "Subheading", text: "What commits atomically inside `Apply`" },
         paragraph(
-          "Cluster marks its step RPC (`Apply`) and deadline RPC (`Due`) with both `ClusterSchema.Persisted` and `ClusterSchema.WithTransaction`. When `Publish` commits on `DocumentChart`, all of the following write in a single SQL transaction before any external handler executes:",
+          "Cluster marks its step RPC (`Apply`) and deadline RPC (`Due`) with both `ClusterSchema.Persisted` and `ClusterSchema.WithTransaction`. When a step commits, the applicable rows below write in a single SQL transaction before any external handler executes:",
         ),
         {
           _tag: "List",
@@ -351,7 +351,7 @@ const { lesson } = defineLesson({
               detail: "Some failures stop the tab client. Others only end the current connection attempt:",
               points: [
                 "**`StoreLost`:** The user cleared site data or the browser evicted IndexedDB, so the replacement worker generated a new `storeId`. The tab client refuses to replay old commands or cursors onto a blank store. Discard local cursors, reconcile, and build a fresh client.",
-                "**`WorkerStartFailed`:** A `GenerationProtocolFailure` subclass carrying `detail` when the worker failed during boot (for example `Blocked`, `UnsupportedVersion`, or an error thrown in `beforeReady`). The next call can try again.",
+                "**`WorkerStartFailed`:** A `GenerationProtocolFailure` subclass carrying an optional `detail` when the worker failed during boot (for example `Blocked`, `UnsupportedVersion`, or a typed tagged failure from `beforeReady`). The next call can try again.",
                 "**`ReloadRequired` / `AnotherWorkerActive` / `WorkerNotResponding`:** Check for a wire version mismatch, a competing worker holding the lock or a worker that went silent during connection.",
               ],
             },
