@@ -310,7 +310,7 @@ export function resubscribe(driver: Engine.Driver, chart: string, id: string) {
             ],
             [
               "`PositionMismatch`",
-              "Check the chart, instance and sequence passed to the View. A floor beyond termination fails, as does waiting past `readAfterTimeoutMillis` (30 seconds by default) for the requested position to arrive.",
+              "Check the chart, instance and sequence passed to the View. A floor beyond termination fails, as does a `view.read` that waits past `readAfterTimeoutMillis` (30 seconds by default) for the requested position to arrive.",
             ],
             [
               "`EndedBeforePresence`",
