@@ -8103,6 +8103,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
   async modeledError({ ui, chrome }) {
     const outcomes = '[data-explorable="review-outcomes"]'
     const listeners = '[data-explorable="review-listeners"]'
+    const samples = []
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -8128,7 +8129,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.equal(await ui.evaluate("document.documentElement.outerHTML.includes('\u2014')"), false)
           assert.deepEqual(
             await ui.evaluate(
-              `[...document.querySelectorAll("html, article, article .ms-table-scroll, article [data-explorable]")].filter(e=>e.scrollWidth>e.clientWidth).map(e=>[e.className,e.scrollWidth,e.clientWidth])`,
+              `[...document.querySelectorAll("html, article, article .ms-table-scroll, article .ms-code-scroll, article [data-explorable]")].filter(e=>e.scrollWidth>e.clientWidth).map(e=>[e.className,e.scrollWidth,e.clientWidth])`,
             ),
             [],
           )
@@ -8158,10 +8159,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
                 ".map(e=>{const range=document.createRange(); range.selectNodeContents(e);" +
                 "return [e.textContent,new Set([...range.getClientRects()].map(r=>r.top)).size]})",
             ),
-            [
-              ["ActivityInterruptedWithoutCancellation", 1],
-              ["ChildInterruptedWithoutCancellation", 1],
-            ],
+            [["ActivityInterruptedWithoutCancellation", 1]],
           )
         }
         assert.equal(
@@ -8177,7 +8175,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
         assert.match(
           await read(ui, outcomes),
-          /ReviewOrder.Error.*1 → 2 → 3.*WaitRetry.*WaitRetry.*UPSTREAM_503/su,
+          /ReviewOrder.Error.*1 → 2 → 3Timeline#1Start#2WaitRetry#3Retry#4WaitRetry#5Retry#6Outcome.*UPSTREAM_503/su,
         )
         await ui.capture(name + "opening", width, height)
         const fullHeight = await ui.evaluate("document.documentElement.scrollHeight")
@@ -8204,6 +8202,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             ),
             "none",
           )
+        const badge = await ui.evaluate(
+          "(" +
+            measure.toString() +
+            ")(" +
+            contrastRatio.toString() +
+            ', "#bound-handlers > figure .ms-file")',
+        )
+        assert.equal(badge.textCount, 1)
+        assert(badge.textContrast >= 4.5, JSON.stringify(badge))
+        samples.push({ width, theme, badgeContrast: badge.textContrast, overflow: badge.overflow })
         await capture("#bound-handlers > figure", "handlers")
         await capture(outcomes, "fail")
         for (const [action, reason] of [
@@ -8215,8 +8223,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await choose(outcomes, action)
           await ready(outcomes, "Halted")
           const text = await read(ui, outcomes)
-          assert.match(text, /Attempts1.*ReviewOrder.Defect.*incident-/su)
-          assert.doesNotMatch(text, /WaitRetry/u)
+          assert.match(text, /Attempts1.*ReviewOrder.Defect.*Timeline#1Start#2Outcome/su)
+          assert.doesNotMatch(text, /WaitRetry|event[.]incident[.](origin|incidentId)|incident-/u)
           assert(text.includes(reason), text)
           if (theme !== "forced")
             assert.equal(
@@ -8246,6 +8254,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ready(outcomes, "Cancelled")
         await capture("#payload .ms-table-scroll", "payload")
         await capture("#listeners .ms-table-scroll", "coverage")
+        assert.equal(await ui.evaluate(all(listeners + " button") + ".length"), 3)
+        const activeFill = (lab: string) =>
+          ui.evaluate(
+            "getComputedStyle(" + get(lab + ' .me-choices [aria-pressed="true"]') + ").backgroundColor",
+          )
         const listenerHeight = () => ui.evaluate(get(listeners) + ".offsetHeight")
         const handledHeight = await listenerHeight()
         for (const [action, state, matched, source] of [
@@ -8265,34 +8278,41 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           const text = await read(ui, listeners)
           assert(text.includes("Listener matched" + matched), text)
+          await ui.soon(async () => assert.equal(await activeFill(listeners), await activeFill(outcomes)))
           assert(
             text.includes("Checking (#1) → " + state + (action === "unhandled" ? " (#1)" : " (#2)")),
             text,
           )
           if (action === "unhandled") {
-            assert.match(text, /Last committed stateChecking.*InstanceParked.*None \(parked\)/su)
+            assert.match(
+              text,
+              /Last committed stateChecking.*Fails: InstanceParked.*Unavailable \(parked\)/su,
+            )
             const ids = text.match(/incident-[\da-f-]+/gu)
             assert.equal(ids?.length, 2)
             assert.equal(ids?.[0], ids?.[1])
             assert(text.includes(JSON.stringify([ids?.[0]])))
           } else {
             assert.equal(await listenerHeight(), handledHeight)
-            assert.match(text, /Running.*snapshot.activities.length0/su)
-            assert(text.includes("event.incident.originActivity"))
+            assert.match(
+              text,
+              /Running snapshot.*snapshot[.]activities[.]length0.*InstanceParked[.]incidentIdNone/su,
+            )
           }
           await capture(listeners, action)
-          await choose(listeners, "trigger")
-          await ready(listeners, state)
-          const replay = await read(ui, listeners)
-          assert(replay.includes("Listener matched" + matched))
-          if (action === "unhandled") assert.notEqual(replay, text)
         }
         await choose(listeners, "exact")
         await ready(listeners, "Halted")
         assert((await read(ui, listeners)).includes("Checking · ReviewOrder.Defect"))
+        await ui.evaluate(get(listeners + ' [data-command="exact"]') + ".focus()")
+        await ui.key("Tab")
+        const focused = get(listeners + ' [data-command="scope"]:focus-visible')
+        await ui.wait(focused + " !== null")
+        assert((await ui.evaluate("parseFloat(getComputedStyle(" + focused + ").outlineWidth)")) >= 2)
+        await capture(listeners, "focus")
       }
     }
-    return { exceptions: chrome.exceptions }
+    return { samples, exceptions: chrome.exceptions }
   },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'

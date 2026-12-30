@@ -7,6 +7,9 @@ export const styles = `
       max-inline-size: 760px; margin-inline: auto;
     }
     .ms-lesson-article .ms-lesson-prose { margin-block-start: 30px; }
+    .ms-lesson-prose .ms-prose > section {
+      border-block-start: 1px solid var(--ms-hairline); padding-block-start: 20px;
+    }
     .ms-lesson-prose .ms-prose h2 { line-height: 1.23; text-wrap: balance; }
     .ms-lesson-prose .ms-prose :is(p,li) { line-height: 1.62; text-wrap: pretty; }
     .ms-lesson-prose .ms-prose li + li { margin-block-start: .9em; }
@@ -33,6 +36,7 @@ export const styles = `
     #listeners th:nth-child(2) { width: 27%; }
     #listeners th:nth-child(3) { width: 20%; }
     @media (width < 560px) {
+      .ms-lesson-prose figure .ms-source { text-wrap: pretty; }
       .ms-lesson-prose .ms-table-scroll table { display: block; }
       .ms-lesson-prose .ms-table-scroll td:first-child { font-weight: 620; }
     }
@@ -43,7 +47,7 @@ export const styles = `
       font: 470 14px/1.5 var(--ms-font); font-variant-numeric: tabular-nums lining-nums;
     }
     .me-lab > * { --pad: clamp(12px, 3cqi, 20px); }
-    .me-head, .me-rule, .me-order, .me-strip, .me-choices {
+    .me-head, .me-order, .me-strip, .me-choices {
       display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
     }
     .me-head, .me-rule, .me-order, .me-choices, .me-wait, .me-lab [role="alert"] { padding: 0 var(--pad) var(--pad); }
@@ -67,21 +71,8 @@ export const styles = `
       color: var(--ms-on-accent); background: var(--ms-accent); border-color: var(--ms-accent);
     }
     .me-lab button:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .me-modes {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 4px;
-      margin: 0 var(--pad) var(--pad); background: var(--ms-well); border-radius: var(--ms-inner);
-    }
-    .me-modes button { background: transparent; box-shadow: none; border-color: transparent; }
-    .me-lab .me-modes button[aria-pressed="true"] {
-      background: var(--ms-surface-raised); color: var(--ms-ink); border-color: var(--ms-border);
-      font-weight: 650; box-shadow: var(--ms-key-shadow);
-    }
-    :where(:scope[data-polarity="dark"]) .me-lab .me-modes button[aria-pressed="true"] {
-      background: color-mix(in srgb, var(--ms-surface-raised), var(--ms-ink) 10%);
-      border-color: color-mix(in srgb, var(--ms-border), var(--ms-ink) 20%);
-    }
-    .me-rule { display: grid; grid-template-columns: 1fr auto; gap: 14px; }
-    .me-rule code { min-block-size: 2lh; text-wrap: pretty; }
+    .me-modes { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .me-rule code { display: block; text-wrap: balance; }
     .me-transition { font: 500 15px/1.55 var(--ms-mono); }
     .me-transition code { font-size: 15px; font-weight: 600; }
     .me-transition code:last-child { color: var(--ms-accent); }
@@ -100,7 +91,7 @@ export const styles = `
     [data-explorable="review-listeners"] .me-result { --tone: var(--ms-ink); }
     [data-state="Cancelled"] { --tone: var(--ms-ok); }
     [data-state="Parked"] :is(.me-transition code:last-child,.me-summary .me-field:nth-child(2) code) { color: var(--ms-error); }
-    .me-summary, .me-payload, .me-incident {
+    .me-summary, .me-payload {
       display: grid; align-items: baseline; grid-template-columns: 1fr 1fr;
       padding: var(--pad); gap: 12px 18px;
     }
@@ -109,6 +100,7 @@ export const styles = `
     .me-summary code { font-size: 15px; font-weight: 610; color: var(--tone); }
     .me-strip { padding: 12px var(--pad); justify-content: space-between; }
     .me-strip code { font-weight: 620; }
+    .me-timeline { margin: 0 var(--pad) 6px; font-size: 13px; font-weight: 600; }
     .me-entries { display: flex; flex-wrap: wrap; gap: 10px 0; margin-inline: var(--pad); padding-block-end: var(--pad); }
     .me-entries div { flex: 1 0 auto; display: grid; gap: 4px; }
     .me-entries span { display: flex; align-items: center; gap: 5px; }
@@ -117,17 +109,15 @@ export const styles = `
     .me-entries div:last-child span::before { border-color: var(--tone); }
     .me-entries [data-event="WaitRetry"] span::before { border-color: var(--ms-warn); border-radius: 1px; }
     .me-entries code { padding-inline-end: 6px; }
-    .me-payload, .me-incident { border-block-start: 1px solid var(--ms-hairline); }
+    .me-payload { border-block-start: 1px solid var(--ms-hairline); }
     .me-payload code { color: var(--tone); }
-    .me-payload .me-field span, .me-incident span { font: 12px/1.5 var(--ms-mono); }
+    .me-payload .me-field span { font: 12px/1.5 var(--ms-mono); }
     .me-message { font-weight: 400; margin-block-start: 4px; }
-    .me-incident { grid-template-columns: 1fr 2fr; }
     @container review (width < 620px) {
       .me-choices:not(.me-modes) { display: grid; grid-template-columns: 1fr 1fr; }
       .me-choices:not(.me-modes) button:last-child { grid-column: 1/-1; }
       .me-modes button { padding: 5px 2px; line-height: 1.25; text-wrap: balance; }
-      .me-rule { grid-template-columns: 1fr; justify-items: start; gap: 8px; }
-      .me-rule code { min-block-size: 3lh; }
+      .me-rule code { text-wrap: pretty; }
       .me-transition, .me-transition code { font-size: 13px; }
       [data-explorable="review-listeners"] .me-summary { grid-template-columns: 1fr; }
       [data-explorable="review-listeners"] .me-summary .me-field { display: flex; justify-content: space-between; align-items: baseline; }
@@ -135,7 +125,7 @@ export const styles = `
       .me-summary { grid-template-columns: 1fr 1fr; gap: 8px; }
       .me-summary .me-field:first-child { grid-column: 1/-1; display: flex; align-items: baseline; gap: 8px; }
       .me-summary code { font-size: 13px; }
-      .me-payload, .me-incident { grid-template-columns: 1fr; }
+      .me-payload { grid-template-columns: 1fr; }
       .me-entries { display: grid; grid-template-columns: repeat(3, 1fr); }
       .me-entries:has(> :nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
       .me-order button { flex: 1 0 auto; }
@@ -147,6 +137,7 @@ export const styles = `
       .me-summary code { text-align: end; }
     }
     @media (forced-colors: active) {
+      .ms-lesson-prose .ms-file-type { color: CanvasText; }
       .me-result { --ms-accent: CanvasText; }
       :scope a[href] { color: LinkText; }
       :scope :is(.ms-doc-section,.ms-outline,.ms-doc-nav) a[aria-current] {

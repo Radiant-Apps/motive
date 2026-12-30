@@ -39,7 +39,6 @@ export const modeledErrorAndDefect = defineLesson({
     "DefectScopeNeedsProducer",
     "DuplicateDefectListener",
     "ActivityInterruptedWithoutCancellation",
-    "ChildInterruptedWithoutCancellation",
     "UndeclaredActivityFailure",
     "ActivityHandlerDefect",
     "InstanceParked",
@@ -175,20 +174,33 @@ export const OrderReviewChart = Statechart.make(OrderReview, {
           language: "ts",
           expand: true,
           code: `import { Cause, Effect, Schedule } from "effect"
-import { OrderReviewChart, ReviewOrder, ReviewUnavailable } from "./orderReview.js"
+import {
+  OrderReviewChart,
+  ReviewOrder,
+  ReviewUnavailable,
+} from "./orderReview.js"
 
 const message = "Risk service unavailable"
 export const expectedFailure = ReviewOrder.of(() =>
-  Effect.fail(new ReviewUnavailable({ code: "UPSTREAM_503", message })),
+  Effect.fail(
+    new ReviewUnavailable({
+      code: "UPSTREAM_503",
+      message,
+    }),
+  ),
 )
-export const unexpectedDie = ReviewOrder.of(() => Effect.die(new Error(message)))
+export const unexpectedDie = ReviewOrder.of(() =>
+  Effect.die(new Error(message)),
+)
 
 export const mixedFailureAndDie = ReviewOrder.of(({ input }) => {
   const timeout = new ReviewUnavailable({
     code: "TIMEOUT",
     message: "Timed out screening " + input.orderId,
   })
-  const cleanup = new TypeError("Failed to close HTTP response body")
+  const cleanup = new TypeError(
+    "Failed to close HTTP response body",
+  )
   return Effect.failCause(
     Cause.fromReasons([
       Cause.makeFailReason(timeout),
@@ -201,7 +213,10 @@ export const selfInterrupt = ReviewOrder.of(() => Effect.interrupt)
 export const suspended = ReviewOrder.of(() => Effect.never)
 
 export const retries = {
-  ReviewBackoff: () => ({ times: 2, schedule: Schedule.spaced("20 millis") }),
+  ReviewBackoff: () => ({
+    times: 2,
+    schedule: Schedule.spaced("20 millis"),
+  }),
 }
 export const live = OrderReviewChart.toLayer({
   activities: { ReviewOrder: expectedFailure },
@@ -211,11 +226,11 @@ export const live = OrderReviewChart.toLayer({
         outcomesLab,
         {
           _tag: "Paragraph",
-          text: "Compare `Effect.interrupt` with `Effect.never` followed by `CancelReview()`. The first stops while `Checking` still expects an answer. Motive wraps the interruption in a `Die` tagged `ActivityInterruptedWithoutCancellation`. A child that unexpectedly ends as `Interrupted` gets `ChildInterruptedWithoutCancellation`. Cancelling the suspended review exits `Checking`, so the timeline ends with the command itself.",
+          text: "Reverse the reasons in the mixed case. Motive classifies the **entire Cause before squashing it**. In either order, `Cause.hasDies(cause)` is true, so the review goes straight to `Halted` even though `event.defect` shows `ReviewUnavailable`.",
         },
         {
           _tag: "Paragraph",
-          text: "Reverse the reasons in the mixed case. Motive classifies the **entire Cause before squashing it**. In either order, `Cause.hasDies(cause)` is true, so the review goes straight to `Halted` even though `event.defect` shows `ReviewUnavailable`.",
+          text: "Compare `Effect.interrupt` with `Effect.never` followed by `CancelReview()`. The first stops while `Checking` still expects an answer. Motive wraps the interruption in a `Die` tagged `ActivityInterruptedWithoutCancellation`. Cancelling the suspended review exits `Checking`, so the timeline ends with the command itself.",
         },
         {
           _tag: "Paragraph",

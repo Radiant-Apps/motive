@@ -123,12 +123,13 @@ function reviewResult(h: UI, { attempts, state, failure, halted, timeline, activ
           field(h, "Landed state", state),
         ),
       h.div.class("me-strip").children(h.span("Runtime.CurrentAttempt"), h.code(attempts.join(" → "))),
+      h.div.class("me-timeline").children("Timeline"),
       h.div
         .class("me-entries")
         .attrs({ role: "group", "aria-label": "client.timeline()" })
         .children(
           timeline.map(({ seq, event }) =>
-            h.div.attr("data-event", event).children(h.span(String(seq)), h.code(event)),
+            h.div.attr("data-event", event).children(h.span("#" + seq), h.code(event)),
           ),
         ),
       reasons &&
@@ -153,13 +154,6 @@ function reviewResult(h: UI, { attempts, state, failure, halted, timeline, activ
               "]",
           ),
         ),
-      halted &&
-        h.div
-          .class("me-incident")
-          .children(
-            field(h, "event.incident.origin", halted.incident.origin),
-            field(h, "event.incident.incidentId", halted.incident.incidentId),
-          ),
       !reasons &&
         h.div
           .class("me-strip")
@@ -200,15 +194,13 @@ function supervisionResult(h: UI, run: SupervisionReading) {
         .class("me-summary")
         .children(
           field(h, "Last committed state", run.state),
-          field(h, "client.snapshot", run.snapshot),
-          field(h, "snapshot.activities.length", parked ? "None (parked)" : run.activities),
+          field(h, "client.snapshot", parked ? "Fails: " + run.snapshot : run.snapshot + " snapshot"),
+          field(h, "snapshot.activities.length", parked ? "Unavailable (parked)" : run.activities),
         ),
       h.div
         .class("me-payload")
         .children(
-          parked
-            ? field(h, "InstanceParked.incidentId", run.incidentId)
-            : field(h, "event.incident.origin", run.halted.incident.origin),
+          field(h, "InstanceParked.incidentId", parked ? run.incidentId : "None"),
           field(
             h,
             'ops.listParked("OrderReview") · incident IDs',
@@ -235,7 +227,7 @@ function controls(h: UI, { choice }: Session) {
           button(h, "scope", "Scope listener", choice === "scope"),
           button(h, "unhandled", "No defect listener", choice === "unhandled"),
         ),
-      h.div.class("me-rule").children(h.code(listenerRules[choice]), button(h, "trigger", "Run again")),
+      h.div.class("me-rule").children(h.code(listenerRules[choice])),
     ]
   const mixed = choice === "mixed" || choice === "reverse"
   return [
