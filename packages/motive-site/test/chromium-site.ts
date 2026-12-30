@@ -1274,6 +1274,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
+    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -6975,6 +6976,219 @@ async function checkPorts(ui: UI, chrome: Chrome) {
   return { path, results }
 }
 
+async function checkApprovalFactories(ui: UI, chrome: Chrome) {
+  const path = "/docs/components/parameterized-component-factories"
+  const modes = '[data-explorable="approval-modes"]'
+  const reviewers = '[data-explorable="approval-reviewers"]'
+  const order = (name: string) => '[data-order="' + name + '"]'
+  const results = []
+  const palette = () =>
+    ui.evaluate(
+      all(".ap-lab button[data-command=urgent], #runtime-state-data p a") +
+        ".map(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor])",
+    )
+  let forcedPalette: unknown
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of ["dark", "light", "forced"]) {
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate(path)
+      await ui.wait(get(reviewers) + " !== null")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.frames()
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(
+        await ui.evaluate(all("article .ms-eyebrow, article details, .ms-exercises") + ".length"),
+        0,
+      )
+      assert.equal(await ui.evaluate(all("article figure .ms-code-frame") + ".length"), 2)
+      assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+      const digest = await ui.evaluate(get(".ap-digest code") + ".title")
+      assert.match(digest, /^[a-f0-9]{64}$/u)
+      const prefix = width + "x" + height + "-" + theme
+      const audits: ReturnType<typeof measure>[] = []
+      if (theme === "forced") {
+        forcedPalette ??= await palette()
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ap-tree > div:not([data-child],.ap-absent), .ms-lesson-sidebar .ms-doc-section a") +
+              '.filter(el => getComputedStyle(el).borderInlineStartWidth !== "0px").map(el => el.textContent)',
+          ),
+          [],
+        )
+      }
+      assert.equal(
+        await ui.evaluate(
+          all("article .ms-code-scroll") +
+            `.every(el => {
+            const lines = [...el.querySelectorAll(".ms-code-line")]
+            if (!lines.every(line => line.clientHeight === parseFloat(getComputedStyle(line).lineHeight))) return false
+            if (el.scrollWidth === el.clientWidth) return true
+            el.scrollLeft = el.scrollWidth
+            const reachable = el.scrollLeft + el.clientWidth === el.scrollWidth
+            el.scrollLeft = 0
+            return reachable && getComputedStyle(el).overflowX === "auto"
+          })`,
+        ),
+        true,
+      )
+      const capture = async (state: string, panel?: string) => {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const name = prefix + "-" + state
+        const overflow = await ui.evaluate(
+          all("article,article *") +
+            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only") && !el.matches(".ms-code-scroll")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
+        )
+        assert.deepEqual(overflow, [], name)
+        if (theme !== "forced" || panel === modes || panel === reviewers)
+          audits.push(await activeAudit(ui, panel ?? "article", state !== "table" && state !== "recovery"))
+        if (theme === "forced") {
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+          )
+          // Chromium can paint an opaque backplate over a HighlightText label in forced colors.
+          assert.deepEqual(
+            await ui.evaluate(
+              all('.ap-actions button:enabled:is([data-command$="-approve"],[data-command$="-confirm"])') +
+                '.filter(el=>getComputedStyle(el).forcedColorAdjust!=="none").map(el=>el.textContent)',
+            ),
+            [],
+          )
+        }
+        // captureBeyondViewport can reset Chromium's forced palette while matchMedia still reports active.
+        // Photograph tall panels in overlapping viewport slices without changing device metrics.
+        const box = panel && (await ui.rect(panel))
+        const tall = box && box.height + 120 > height
+        if (panel) {
+          await ui.evaluate(
+            get(panel) +
+              '.scrollIntoView({block:"' +
+              (tall ? "start" : "center") +
+              '",behavior:"instant"})',
+          )
+        }
+        const stride = height - 140
+        const slices = tall ? Math.ceil(box.height / stride) : 1
+        for (let i = 0; i < slices; i++) {
+          if (i) await ui.evaluate("window.scrollBy({top:" + stride + ",behavior:'instant'})")
+          await ui.frames()
+          if (theme === "forced") {
+            assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), true, name)
+            assert.deepEqual(await palette(), forcedPalette, name)
+          }
+          await ui.capture(i ? name + "-" + (i + 1) : name, width, height)
+        }
+      }
+      const click = async (command: string, selector: string, text: string) => {
+        await ui.click('.ap-lab [data-command="' + command + '"]')
+        await ui.wait(get(selector) + ".textContent.includes(" + JSON.stringify(text) + ")")
+        assert.equal(await ui.evaluate(get(".ap-digest code") + ".title"), digest)
+        assert.match(await read(ui, ".ap-digest strong"), /Unchanged/)
+      }
+      const first = order("PO-1042"),
+        second = order("PO-1043")
+      const standard = order("standard"),
+        escalated = order("escalated")
+      await capture("intro")
+      await capture("table", ".ms-table-scroll")
+      await capture("modes", modes)
+      assert.equal(await read(ui, standard + " .ap-absent"), "No Escalated state")
+      assert.doesNotMatch(await read(ui, standard + " .ap-tree"), /OrderApproval\.Escalated/u)
+      assert.equal(await ui.evaluate(all(".ap-gate button") + ".length"), 1)
+      const column = await ui.rect(".ms-table-scroll")
+      for (const selector of [".ms-callout", ".ms-callout[data-tone=warning]", modes, reviewers]) {
+        const box = await ui.rect(selector)
+        assert.equal(box.left, column.left, selector)
+        assert.equal(box.width, column.width, selector)
+      }
+      assert.equal(
+        await ui.evaluate(
+          all(".ms-callout code") +
+            `.some(el => {
+              if (el.textContent !== "CheckpointIncompatible") return false
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              return new Set([...range.getClientRects()].map(r => r.top)).size === 1
+            })`,
+        ),
+        true,
+      )
+      await ui.evaluate(get('[data-command="standard-reset"]') + ".focus()")
+      await ui.key("Tab", 8)
+      await ui.wait(get('[data-command="urgent"]') + ".matches(':focus-visible')")
+      await capture("focus", modes)
+      assert.equal(await read(ui, standard + " .ap-accepts code"), "Approve")
+      assert.equal(await read(ui, escalated + " .ap-accepts code"), "Approve, Confirm")
+      if (width === 1440)
+        assert.equal(
+          (await ui.rect(standard + " .ap-accepts")).top,
+          (await ui.rect(escalated + " .ap-accepts")).top,
+        )
+      await click("standard-approve", standard, "State.done(OrderApproval)")
+      await click("escalated-approve", escalated + " .ap-status", "OrderApproval.Escalated")
+      await click("urgent", ".ap-probe", "SchemaError")
+      assert.match(await read(ui, ".ap-probe"), /✕ SchemaError/u)
+      assert.equal(await ui.evaluate("getComputedStyle(" + get(".ap-probe") + ").borderStyle"), "solid")
+      assert.match(await read(ui, ".ap-probe"), /Expected "standard" \| "escalated"/u)
+      assert.match(await read(ui, standard + " .ap-status"), /DoneFulfilled#2/u)
+      assert.match(await read(ui, escalated + " .ap-status"), /RunningOrderApproval.Escalated#2/u)
+      await capture("invalid", modes)
+      await click("escalated-confirm", escalated, "State.done(OrderApproval)")
+      assert.match(await read(ui, escalated + " .ap-status"), /DoneFulfilled#3/u)
+      assert.doesNotMatch(await read(ui, ".ap-probe"), /SchemaError/u)
+      await capture("done", modes)
+      await click("urgent", ".ap-probe", "SchemaError")
+      await click("standard-reset", standard + " .ap-status", "Pending")
+      assert.doesNotMatch(await read(ui, ".ap-probe"), /SchemaError/u)
+      assert.equal(await read(ui, escalated + " .ap-status"), "DoneFulfilled#3")
+      await capture("factory-source", "#validated-factory-overloads figure")
+      await capture("links", "#runtime-state-data p:has(a)")
+      await capture("reviewers", reviewers)
+      assert.equal(await read(ui, first + " dd:last-child"), "Unsettled")
+      await click("PO-1042-Ada", first + " dd", "Ada")
+      await click("PO-1042-approve", first + " .ap-status", "Escalated")
+      assert.equal(await read(ui, first + " dd"), '"Ada"')
+      assert.equal(await read(ui, first + " button[aria-current]"), "Assign Ada")
+      assert.equal(await read(ui, first + " dd:last-child"), "Unsettled")
+      await click("PO-1043-Ada", second + " dd", "Ada")
+      await click("PO-1042-Grace", first + " dd", "Grace")
+      assert.equal(await read(ui, first + " button[aria-current]"), "Assign Grace")
+      assert.equal(await read(ui, second + " button[aria-current]"), "Assign Ada")
+      await capture("reassigned", reviewers)
+      await click("PO-1042-confirm", first + " dd:last-child", '{"reviewer":"Grace"}')
+      assert.equal(await ui.evaluate(all(first + " button[aria-current]") + ".length"), 0)
+      assert.equal(await read(ui, '[data-command="PO-1042-Ada"]'), "Probe Assign Ada")
+      await capture("receipt", reviewers)
+      await click("PO-1042-Ada", first, "AlreadyTerminal")
+      assert.match(await read(ui, first + " .ap-step"), /Assign rejected/u)
+      assert.match(await read(ui, first + " [data-rejected]"), /AlreadyTerminal/u)
+      assert.equal(await read(ui, first + " dd:last-child"), '{"reviewer":"Grace"}')
+      assert.equal(await read(ui, first + " .ap-status"), "DoneFulfilled#5")
+      assert.equal(await read(ui, second + " .ap-status"), "RunningOrderApproval.Pending#2")
+      assert.equal(await read(ui, second + " dd"), '"Ada"')
+      await capture("terminal", reviewers)
+      await capture("reviewer-source", "#runtime-state-data figure")
+      await click("PO-1042-reset", first, "Unassigned")
+      assert.equal(await read(ui, second + " dd"), '"Ada"')
+      await capture("recovery", '#pure-deterministic-factories [data-tone="warning"]')
+      results.push({ width, height, theme, digest, audits, palette: await palette() })
+    }
+  }
+  return { path, results }
+}
+
 async function checkVersioning(ui: UI, chrome: Chrome) {
   const path = "/docs/versioning-and-migrations/overview"
   const lab = '[data-explorable="release-activation"]'
@@ -9588,6 +9802,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     return { path }
   },
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
+  factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)

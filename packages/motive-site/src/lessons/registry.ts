@@ -29,6 +29,7 @@ import { resourceOverview } from "./wave2d/resourceOverview.js"
 import { recursiveOverview } from "./wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "./wave2d/mutuallyRecursiveGroups.js"
 import { recursiveResourcePropagation } from "./wave2d/recursiveResourcePropagation.js"
+import { parameterizedComponentFactories } from "./wave2d/parameterizedComponentFactories.js"
 import { wave2dLessons } from "./wave2d/index.js"
 import { wave2eLessons, wave2eExtraExamples } from "./wave2e/all.js"
 import { wave2fLessons } from "./wave2f/index.js"
@@ -61,6 +62,7 @@ const publications = [
   recursiveOverview,
   mutuallyRecursiveGroups,
   recursiveResourcePropagation,
+  parameterizedComponentFactories,
   ...wave2dLessons,
   ...wave2eLessons,
   operationsOverview,

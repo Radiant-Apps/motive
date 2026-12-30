@@ -108,7 +108,6 @@ export const resourceSyllabus = [
   ["recursive-systems/child-lifecycle-and-restart", "restart", 3],
   ["components/component-definitions-and-placements", "playback", 3],
   ["components/repeated-placements-and-occurrence-identity", "indicator", 3],
-  ["components/parameterized-component-factories", "factory", 3],
   ["components/parameterization-safety-and-identity", "identity", 4],
 ] as const
 export const wave2dPaths = {
@@ -142,9 +141,6 @@ export const wave2dPaths = {
   indicator01: "ping tick",
   indicator02: "left global",
   indicator03: "fireLeft left old",
-  factory01: "approve",
-  factory02: "urgent",
-  factory03: "approve Grace",
   identity01: "inspect",
   identity02: "rebuild",
   identity03: "switch",

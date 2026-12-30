@@ -132,7 +132,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
     (await import("../lessons/wave2d/recursiveResourcePropagation.js")).recursiveResourcePropagation,
   "components/component-definitions-and-placements": resources,
   "components/repeated-placements-and-occurrence-identity": resources,
-  "components/parameterized-component-factories": resources,
+  "components/parameterized-component-factories": async () =>
+    (await import("../lessons/wave2d/parameterizedComponentFactories.js")).parameterizedComponentFactories,
   "components/parameterization-safety-and-identity": resources,
   "run-and-observe/overview": runtime,
   "run-and-observe/engines": runtime,

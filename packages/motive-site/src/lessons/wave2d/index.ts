@@ -926,57 +926,6 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
     ],
   }),
   page({
-    id: "components/parameterized-component-factories",
-    title: "Parameterized Component Factories",
-    deck: "Use factory functions for finite structural variants and typed state fields for runtime data like the assigned reviewer.",
-    summary:
-      "Validate structural modes with Schema before chart assembly, compare standard vs. escalated overloads, and update reviewers at runtime.",
-    keywords: ["approval", "topology", "reviewer", "factory", "overload"],
-    symbols: ["Schema.Literals", "Schema.decodeUnknownSync", "Component.make", "Assign", ".update"],
-    diagnostics: ["SchemaError"],
-    proseSections: [
-      {
-        id: "factory-boundary",
-        heading: "Structural parameters vs. runtime state",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: 'Validate finite structural options with `Schema.decodeUnknownSync(ApprovalMode)` before calling `Statechart.make`. Literal function overloads preserve exact variant types so `Escalated` exists statically only in `"escalated"` mode. Per-instance values such as `reviewer` belong in state data updated by `Assign`.',
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "factory01",
-        title: "Fixed two-state Approval component",
-        body: "The base `Approval` component has `Pending` and `Approved`. Placed as `OrderApproval` inside `Order`, it accepts `Approve`.",
-        focus: ["const Approval = Component.make", "on(Approve, Approved)"],
-        prompt: "Send `Approve` to complete the order.",
-        expected: "`State` transitions to `Approved`.",
-        check: shows({ State: "Approved" }),
-      },
-      {
-        program: "factory02",
-        title: "Validate factory parameters before assembly",
-        body: "Select `escalated` to include `Escalated` and `Confirm`. Select `urgent` to see `Schema.decodeUnknownSync` reject the unsupported mode before building a chart.",
-        focus: ["Schema.decodeUnknownSync", "function approval(mode:"],
-        prompt: "Try building the invalid `urgent` mode.",
-        expected: "`Assembly` reports `SchemaError · no chart`.",
-        check: shows({ Assembly: "SchemaError · no chart" }),
-      },
-      {
-        program: "factory03",
-        title: "Store runtime data in state fields",
-        body: "Assign `Ada` or `Grace` via `Assign` and `.update(OrderApproval, ...)` while the order runs. Because `reviewer` lives on `OrderApproval`, transitioning between `Pending` and `Escalated` preserves it without changing topology.",
-        focus: [".update(OrderApproval", "reviewer: Schema.optionalKey"],
-        prompt: "Approve in `escalated` mode and assign `Grace`.",
-        expected: "`State` is `Escalated` and `Reviewer` is `Grace`.",
-        check: shows({ State: "Escalated", Reviewer: "Grace" }),
-      },
-    ],
-  }),
-  page({
     id: "components/parameterization-safety-and-identity",
     title: "Parameterization Safety and Identity",
     deck: "Check deterministic canonical manifests across factory rebuilds, record release lineage with Migration.versioned, and resolve the five placement conflicts.",
