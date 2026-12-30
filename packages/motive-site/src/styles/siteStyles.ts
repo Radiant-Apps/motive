@@ -259,7 +259,10 @@ ${machineStyles}
     motive-doc-sections { display: block; }
     .ms-lesson-sidebar {
       position: sticky; inset-block-start: var(--ms-header); overflow: auto; overscroll-behavior: contain;
-      padding: 14px 10px 36px; max-block-size: calc(100dvh - var(--ms-header)); scrollbar-width: thin;
+      padding: 32px 10px; max-block-size: calc(100dvh - var(--ms-header)); scrollbar-width: thin;
+      &:not(:has(:focus-visible)) {
+        mask-image: linear-gradient(transparent 6px, black 30px, black calc(100% - 30px), transparent calc(100% - 6px));
+      }
     }
     .ms-lesson-article {
       --ms-measure: 64ch; width: 100%; max-inline-size: 1440px; margin-inline: auto;
@@ -498,8 +501,21 @@ ${machineStyles}
       padding: 10px 14px; border: 1px solid var(--ms-hairline); border-radius: var(--ms-key);
       background: var(--ms-surface); font-size: 14px; overflow-wrap: anywhere;
     }
-    .ms-source-fold summary span { margin-inline-start: 12px; color: var(--ms-ink-muted); font-size: 13px; }
-    .ms-prose .ms-source-fold figure { margin-block-start: 8px; }
+    .ms-source-fold summary > span:last-child { margin-inline-start: 12px; color: var(--ms-ink-muted); font-size: 13px; }
+    /* The frame already names the file. Keep the native disclosure and Copy side by side. */
+    .ms-lesson-prose .ms-prose .ms-source-fold[open]:has(> summary > code) {
+      position: relative;
+      & > summary {
+        position: absolute; z-index: 1; inset: 0 8em auto 0; min-block-size: 44px;
+        background: transparent; border: 0; align-items: center;
+      }
+      & > summary :is(code,span) {
+        position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%);
+      }
+      & > figure { margin-block-start: 0; max-inline-size: 100%; }
+      & .ms-code-head { padding-inline-start: 36px; }
+      & .ms-file { flex: 1 1 0; overflow-wrap: anywhere; }
+    }
     @container ms-code (max-width: 520px) {
       .ms-lesson-prose figure .ms-code-line { column-gap: 7px; padding-inline: 4px 6px; }
       .ms-lesson-prose figure .ms-source { padding-inline-start: 2ch; text-indent: -2ch; }
@@ -519,7 +535,8 @@ ${machineStyles}
     :is(.ms-lesson-article, .pg-summary) .ms-inline-code {
       color: var(--ms-ink); font-size: .905em; font-weight: 500;
       background: color-mix(in srgb, var(--ms-ink) 8%, transparent);
-      border-radius: 4px; padding: .1em .28em; box-decoration-break: clone;
+      border-radius: 4px; padding: .1em .18em; box-decoration-break: slice;
+      word-break: normal; overflow-wrap: break-word;
     }
     .ms-terminology {
       padding: 5px 10px; background: var(--ms-surface); border: 1px solid var(--ms-hairline); border-radius: var(--ms-inner);
@@ -1202,7 +1219,7 @@ ${machineStyles}
       & .ms-lesson-prose:first-child { margin-block-start: 24px; }
       & .ms-lesson-prose :is(.ms-boundary-card,.ms-table-scroll) { max-inline-size: none; }
       & .ms-lesson-prose .ms-prose { max-inline-size: none; }
-      & .ms-lesson-prose :is(.ms-inline-code,a) { overflow-wrap: anywhere; }
+      & .ms-lesson-prose a { overflow-wrap: anywhere; }
     }
     /* Stack lookup cells at phone widths. Keep column headings in the
        accessibility tree, and never hide an interactive header. */
@@ -1290,6 +1307,7 @@ ${machineStyles}
     }
     @media (forced-colors: active) {
       .ms-code-line[data-highlight] { border-inline-start-color: Highlight; }
+      .ms-lesson-article .ms-inline-code { padding-inline: 0; }
       .ms-lesson-page a[href] { --ms-accent: LinkText; }
       .ms-lesson-page :is(.ms-pagination, .ms-prose) a[href] { color: LinkText; text-decoration: underline; }
       .ms-lesson-page .ms-doc-section a[aria-current] {

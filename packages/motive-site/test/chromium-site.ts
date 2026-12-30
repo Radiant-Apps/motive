@@ -6303,7 +6303,27 @@ async function playgroundProof(ui: UI, chrome: Chrome, width: number, height: nu
   await ui.viewport(width, height, theme)
   await chrome.navigate("/playground")
   await editorReady(ui, "call", !mobile)
+  await ui.wait(get('[data-pg-action="run"]') + "?.disabled === false")
+  await ui.send("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-color-scheme", value: theme },
+      { name: "forced-colors", value: "active" },
+    ],
+  })
+  await ui.frames()
+  const download = await ui.rect('[data-pg-action="download"]')
+  const lesson = await ui.rect(".pg-title a")
+  assert(
+    download.right <= lesson.left || download.bottom <= lesson.top,
+    JSON.stringify({ download, lesson }),
+  )
+  await ui.rect('[data-pg-action="run"] svg')
+  await ui.rect(".pg-ts")
+  if (mobile) await ui.capture("playground-code-forced-" + width, width, height)
   await simulator()
+  await checkDiagramFit(ui, ".pg-topology")
+  await ui.capture("playground-simulator-forced-" + width, width, height)
+  await ui.viewport(width, height, theme)
   await press(ui, runtime)
   const instance = await ui.soon(async () => {
     const instance = await ui.evaluate(identity)

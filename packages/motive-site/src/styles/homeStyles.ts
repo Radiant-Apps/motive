@@ -419,6 +419,12 @@ export const homeStyles = `
       .ms-footer { margin-block-start: 44px; padding-block: 24px 40px; }
       .ms-footer nav { display: grid; grid-template-columns: repeat(3, max-content); gap: 2px 28px; }
     }
+    @media (max-width: 400px) {
+      .ms-footer { display: grid; gap: 16px; }
+      .ms-signature { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+      .ms-signature .ms-brand { grid-column: 1 / -1; justify-self: start; }
+      .ms-footer nav { justify-content: space-between; column-gap: 10px; }
+    }
     @media (max-width: 560px) {
       .ms-metrics { grid-template-columns: minmax(0, 1fr); row-gap: 32px; }
       .ms-metrics > div { padding-inline-end: 0; }
