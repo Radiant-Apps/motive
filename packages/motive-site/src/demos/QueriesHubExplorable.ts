@@ -260,7 +260,7 @@ const StationPanel = Html.component({
                 h.div.children(h.dt("Selection"), h.dd(h.code(breakIdentifier(h, expression)))),
                 h.div.children(h.dt("Selection.option return type"), h.dd(h.code(type))),
                 h.div.children(
-                  h.dt(h.code("Selection.option")),
+                  h.dt("Selection.option"),
                   h.dd.class("qh-answer").children(h.code(show(reads[shape]))),
                 ),
               ),

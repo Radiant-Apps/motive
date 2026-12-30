@@ -40,7 +40,7 @@ function blockView<Msg>(
         view.code
           .class("ms-inline-code")
           .children(
-            code.length < 24
+            code.length < 40
               ? code
               : code.split(/(?=\.\w)/u).flatMap((part, i) => (i ? [view.wbr, part] : [part])),
           ),

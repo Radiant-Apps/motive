@@ -8,9 +8,12 @@ export const styles = `@layer site-components {
   .ms-lesson-prose .ms-prose h2 { font-size: clamp(22px,2vw,28px); line-height: 1.2; max-inline-size: 38ch; }
   .ms-lesson-prose .ms-prose > section > h3 { margin-block: 36px 12px; font-size: clamp(18px,1.5vw,21px); }
   .ms-lesson-article .ms-lesson-prose .ms-prose code.ms-inline-code {
-    padding-inline: .16em; box-decoration-break: slice; font-size: .87em; overflow-wrap: normal; word-break: normal;
+    padding-inline: .16em; box-decoration-break: slice; font-size: .87em; overflow-wrap: break-word; word-break: normal;
   }
   .ms-lesson-article .ms-prose strong code.ms-inline-code { font-weight: 650; }
+  @media (width < 360px) {
+    .ms-lesson-article .ms-lesson-prose .ms-prose li code.ms-inline-code { font-size: 12.5px; }
+  }
   #query-perspective-selection > p:first-child { max-inline-size: 850px; }
   #query-perspective-selection p a, #when-to-use-each-piece td a { display: inline-block; min-block-size: 24px; }
   #when-to-use-each-piece .ms-table-scroll { max-inline-size: 850px; }
@@ -127,6 +130,7 @@ export const styles = `@layer site-components {
     .qh-regions { grid-template-columns: minmax(0,1fr); gap: 8px; }
     .qh-station .ms-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .qh-station .ms-tabs button { padding-inline: 4px; }
+    .qh-station .ms-tabs button:nth-child(even) { border-inline-start: 1px solid var(--ms-hairline); }
     .qh-station .ms-tabs button:nth-child(n + 3) { border-block-start: 1px solid var(--ms-hairline); }
     .qh-station .ms-tabs button:last-child { grid-column: 1 / -1; }
   }

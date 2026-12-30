@@ -7766,7 +7766,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       [390, 844],
       [320, 700],
     ] as const) {
-      for (const mode of width === 320 ? ["forced"] : ["dark", "light"]) {
+      for (const mode of ["dark", "light", "forced"]) {
         await ui.viewport(width, height, mode === "forced" ? "light" : mode)
         if (mode === "forced")
           await ui.send("Emulation.setEmulatedMedia", {
@@ -7810,12 +7810,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
         }
         const capture = async (state: string, selector: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
           await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
           await ui.evaluate(
             'scrollBy({top:-document.querySelector(".ms-header").offsetHeight/2,behavior:"instant"})',
           )
           await ui.frames()
           await geometry()
+          assert.equal(await ui.evaluate(all(".qh-station [role=tab]:hover") + ".length"), 0, name)
           if (mode !== "forced") {
             const stats = await ui.evaluate(
               `(${measure.toString()})(${contrastRatio.toString()}, "article")`,
@@ -7831,7 +7833,10 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.equal(await ui.evaluate(all(".qh-expression") + ".length"), 4)
         assert.deepEqual(
           await ui.evaluate(`${all("article .ms-inline-code")}.filter(code =>
-            getComputedStyle(code).overflowWrap !== "normal" ||
+            (code.textContent.length < 40 && code.querySelector("wbr")) ||
+            (["Query.option(Collecting)", "Guard.active(Collecting)", "Query.compound(PackingList)",
+              "Selection.option(count, snapshot)", "PackingListChart.at(Ready).select()"]
+              .includes(code.textContent) && code.getClientRects().length !== 1) ||
             [...code.querySelectorAll("wbr")].some(br => !br.nextSibling.textContent.startsWith("."))
           ).map(code => code.textContent)`),
           [],
@@ -7927,6 +7932,20 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           width === 1440 ? 1 : 3,
         )
         assert.equal(await read(ui, ".qh-panel dl > div:nth-child(2) dt"), "Selection.option return type")
+        assert.ok(
+          await ui.evaluate(`(() => {
+            const labels = ${all(".qh-panel dt")}
+            return labels.length === 3 && labels.every(label => !label.children.length &&
+              getComputedStyle(label).fontFamily === getComputedStyle(labels[0]).fontFamily)
+          })()`),
+          name,
+        )
+        if (width < 640)
+          assert.ok(
+            await ui.evaluate(`${all(".qh-station [role=tab]:nth-child(even)")}.every(tab =>
+              getComputedStyle(tab).borderInlineStartWidth === "1px")`),
+            name,
+          )
         assert.doesNotMatch(await read(ui, ".qh-station .qh-bar"), /picker/u)
         await capture("station", station)
         const regions = await ui.rect(station + " [data-tab=regions]")
