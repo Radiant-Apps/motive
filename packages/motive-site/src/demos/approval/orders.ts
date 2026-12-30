@@ -4,7 +4,7 @@ import { Effect, Option, Result, Schema } from "effect"
 import * as factory from "./approval-factory.js"
 import * as runtime from "./approval-runtime-data.js"
 
-export const escalatedOrder = runtime.assembleOrder("escalated")
+const { escalatedOrder } = runtime
 const digest = (chart: Statechart.AnyStatechart) =>
   Identity.digest(Migration.canonical(compile(chart).manifest))
 export const manifestDigest = digest(escalatedOrder)
@@ -69,24 +69,22 @@ export class OrderRun {
 }
 
 export class Comparison {
-  standard = new OrderRun(factory.assembleOrder("standard"), "standard")
-  escalated = new OrderRun(factory.assembleOrder("escalated"), "escalated")
-  builds = 2
-  probes = 0
+  readonly standard = new OrderRun(factory.assembleOrder("standard"), "standard")
+  readonly escalated = new OrderRun(factory.assembleOrder("escalated"), "escalated")
   error: string | undefined
 
-  build(mode: string) {
-    let chart
-    try {
-      chart = factory.assembleOrder(mode)
-    } catch (error) {
-      if (!Schema.isSchemaError(error)) throw error
-      this.probes++
-      this.error = error.message + ", received " + JSON.stringify(mode)
+  dispatch(command: string) {
+    this.error = undefined
+    if (command === "urgent") {
+      try {
+        factory.assembleOrder(command)
+      } catch (error) {
+        if (!Schema.isSchemaError(error)) throw error
+        this.error = error.message + ", received " + JSON.stringify(command)
+      }
       return
     }
-    this.builds++
-    this.error = undefined
-    if (mode === "standard" || mode === "escalated") this[mode] = new OrderRun(chart, mode)
+    const [mode, action] = command.split("-")
+    if (action && (mode === "standard" || mode === "escalated")) this[mode].dispatch(action)
   }
 }

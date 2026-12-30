@@ -5,6 +5,11 @@ export const styles = `
   .ms-prose > p, .ms-prose > section > :is(p,ul,ol), .ms-lesson-intro .ms-deck {
     max-inline-size: 66ch; line-height: 1.58;
   }
+  .ms-lesson-prose .ms-callout, .ms-lesson-prose .ms-callout p { max-inline-size: none; }
+  .ms-callout[data-tone="warning"] .ms-inline-code { display: inline-block; max-inline-size: 100%; }
+  @media (width < 560px) {
+    .ms-lesson-intro h1 { margin-block-start: 16px; }
+  }
   .ms-prose figure .ms-source { white-space: pre; overflow-wrap: normal; }
   .ms-prose figure .ms-code-scroll pre { inline-size: max-content; }
   .ms-prose figure { max-inline-size: none; scroll-margin-block-start: calc(var(--ms-header) + 14px); }
@@ -35,13 +40,13 @@ export const styles = `
   }
   .ap-header { border-start-start-radius: inherit; border-start-end-radius: inherit; padding: var(--pad); border-block-end: 1px solid var(--ms-hairline); }
   .ap-header > strong code, .ap-title code { font-size: 15px; font-weight: 610; }
-  .ap-probes, .ap-actions { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .ap-probes { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .ap-actions { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .ap-gate { display: flex; align-items: center; gap: 8px 16px; padding-block: 12px; }
   .ap-lab button {
     min-block-size: 40px; line-height: 1.3; text-wrap: balance; background: var(--ms-surface-raised);
     border: 1px solid var(--ms-border); padding: 7px 10px; scroll-margin-block: calc(var(--ms-header) + 16px);
   }
-  .ap-lab button[data-command="urgent"] { color: var(--ms-error); }
+  .ap-lab button[data-command="urgent"] { flex: none; color: var(--ms-error); }
   .ap-lab button[data-command$="-reset"] { padding: 5px 9px; min-block-size: 32px; }
   .ap-lab button:disabled { color: var(--ms-ink-muted); background: var(--ms-well); border-style: dashed; }
   .ap-lab button:enabled:is([data-command$="-approve"],[data-command$="-confirm"]) {
@@ -54,13 +59,15 @@ export const styles = `
   .ap-lab button:enabled:hover { box-shadow: inset 0 0 0 1px currentColor; }
   .ap-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
   .ap-probe, .ap-digest, .ap-tree span, .ap-step span, .ap-lab dt { color: var(--ms-ink-muted); font-size: 13px; }
-  .ap-probe { margin-block-start: 12px; }
-  .ap-probe > div, .ap-title, .ap-status, .ap-digest, .ap-path {
+  .ap-probe[data-error] {
+    border: 1px solid var(--ms-error); border-radius: var(--ms-radius); padding: 6px 10px;
+    background: var(--ms-error-soft); color: var(--ms-ink);
+  }
+  .ap-probe, .ap-title, .ap-status, .ap-digest, .ap-path {
     display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
   }
   .ap-probe strong { color: var(--ms-error); }
-  .ap-probe > code { display: block; color: var(--ms-ink); margin-block-start: 5px; }
-  .ap-probe span, .ap-digest strong, .ap-status code:last-child { margin-inline-start: auto; }
+  .ap-digest strong, .ap-status code:last-child { margin-inline-start: auto; }
   .ap-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .ap-order { padding: var(--pad); }
   .ap-order + .ap-order { border-inline-start: 1px solid var(--ms-hairline); }
@@ -101,9 +108,8 @@ export const styles = `
   @container approval (width < 680px) {
     .ap-columns { grid-template-columns: minmax(0,1fr); }
     .ap-order + .ap-order { border: 0; border-block-start: 1px solid var(--ms-border); }
-    .ap-probes { grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .ap-probes button:last-child { grid-column: 1 / -1; }
-    .ap-probe span, .ap-digest strong { margin-inline-start: 0; }
+    .ap-gate { display: grid; }
+    .ap-digest strong { margin-inline-start: 0; }
     .ap-header { background: var(--ms-well); }
   }
   @media (forced-colors: active) {
@@ -114,6 +120,7 @@ export const styles = `
     .ap-lab button:enabled:is([data-command$="-approve"],[data-command$="-confirm"]) {
       forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: ButtonText;
     }
+    .ap-probe[data-error] { border-color: CanvasText; }
     .ap-lab button:disabled { border-color: GrayText; }
     .ap-lab button:focus-visible { outline-color: Highlight; }
     .ap-tree [aria-current] { outline: 2px solid CanvasText; }

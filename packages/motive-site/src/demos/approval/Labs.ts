@@ -3,7 +3,8 @@ import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { Comparison, escalatedOrder, manifestDigest, OrderRun } from "./orders.js"
+import { escalatedOrder } from "./approval-runtime-data.js"
+import { Comparison, manifestDigest, OrderRun } from "./orders.js"
 import { styles } from "./styles.js"
 
 type UI = SiteView<string>
@@ -45,7 +46,7 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
                 })
                 .children(h.code(n.path), n.kind === "Done" && h.span("Done")),
             ),
-          !accepted.includes("Confirm") && h.div.class("ap-absent").children("No Confirm command"),
+          !accepted.includes("Confirm") && h.div.class("ap-absent").children("No Escalated state"),
           h.div.class("ap-accepts").children(h.span("Accepts"), h.code(accepted.join(", "))),
         ),
       h.div
@@ -71,7 +72,9 @@ function lane(h: UI, run: OrderRun): View.Content<string> {
           runtime &&
             h.dl.children(
               h.dt("OrderApproval.reviewer"),
-              h.dd(h.code(done ? "Exited" : (reviewer ?? "Unassigned"))),
+              h.dd(
+                h.code(done ? "Exited" : reviewer === undefined ? "Unassigned" : JSON.stringify(reviewer)),
+              ),
               h.dt("snapshot.value"),
               h.dd(h.code(done ? JSON.stringify(snapshot.value) : "Unsettled")),
             ),
@@ -93,9 +96,7 @@ const Structural = Html.component({
 }).make({
   init: () => ({ cursor: new Modes(), revision: 0 }),
   update: ({ model: { cursor, revision } }, command) => {
-    const [mode, action] = command.split("-")
-    if (action && (mode === "standard" || mode === "escalated")) cursor.comparison[mode].dispatch(action)
-    else cursor.comparison.build(command)
+    cursor.comparison.dispatch(command)
     return { cursor, revision: revision + 1 }
   },
   head: () => [HtmlHead.style(styles)],
@@ -107,25 +108,21 @@ const Structural = Html.component({
         "aria-label": "Structural modes and pre-assembly validation",
       })
       .children(
-        h.div.class("ap-header").children(
-          h.div
-            .class("ap-probes")
-            .children(
-              button(h, "standard", 'Build "standard"'),
-              button(h, "escalated", 'Build "escalated"'),
-              button(h, "urgent", 'Probe invalid "urgent"'),
-            ),
+        h.div.class("ap-header ap-gate").children(
+          button(h, "urgent", 'Probe invalid "urgent"'),
           h.div
             .class("ap-probe")
-            .attr("role", "status")
+            .attrs({ role: "status", "aria-atomic": "true", "data-error": c.error ? "" : undefined })
             .children(
-              h.div.children(
-                c.error
-                  ? h.strong("SchemaError · Statechart.make not called")
-                  : "Decoded ApprovalMode · Statechart.make succeeded",
-                h.span(c.builds + " builds · " + c.probes + " rejected"),
-              ),
-              c.error && h.code("Schema.decodeUnknownSync · " + c.error),
+              c.error
+                ? [
+                    h.strong.children(
+                      h.span.attr("aria-hidden", "true").children("✕ "),
+                      "SchemaError · Statechart.make not called",
+                    ),
+                    h.code(c.error),
+                  ]
+                : h.code('ApprovalMode accepts "standard" or "escalated"'),
             ),
         ),
         h.div.class("ap-columns").children(lane(h, c.standard), lane(h, c.escalated)),
@@ -164,7 +161,7 @@ const Reviewers = Html.component({
         h.div
           .class("ap-header")
           .children(
-            h.strong(h.code('escalatedOrder = assembleOrder("escalated")')),
+            h.strong(h.code("escalatedOrder")),
             h.div
               .class("ap-path")
               .children(

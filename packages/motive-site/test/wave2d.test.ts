@@ -35,7 +35,7 @@ import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
 import * as player from "../src/lessons/wave2d/charts/playback02.js"
 import * as dashboard from "../src/lessons/wave2d/charts/indicator03.js"
-import { Comparison, OrderRun, escalatedOrder, manifestDigest } from "../src/demos/approval/orders.js"
+import { Comparison, OrderRun, manifestDigest } from "../src/demos/approval/orders.js"
 import * as factory from "../src/demos/approval/approval-factory.js"
 import * as reviewers from "../src/demos/approval/approval-runtime-data.js"
 import * as versions from "../src/lessons/wave2d/charts/identity03.js"
@@ -122,14 +122,16 @@ it("displays both live approval modules verbatim, expanded and free of chart-sty
   expect(snippets.map((b) => b.filename)).toEqual(examples.map(([, file]) => file))
   let generated = "// Generated from demos/approval by wave2d.test.ts --update.\n"
   for (const [variable, filename] of examples) {
-    const code = readFileSync(join(root, "../../demos/approval", filename), "utf8")
+    const code = readFileSync(join(root, "../../demos/approval", filename), "utf8").trimEnd()
     generated += "export const " + variable + " = " + literal(code) + "\n"
     expect(analyzeChartStyleSource(filename, code)).toEqual([])
   }
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/approvalSources.ts")
   for (const snippet of snippets) {
     expect(snippet.expand).toBe(true)
-    expect(snippet.code).toBe(readFileSync(join(root, "../../demos/approval", snippet.filename!), "utf8"))
+    expect(snippet.code).toBe(
+      readFileSync(join(root, "../../demos/approval", snippet.filename!), "utf8").trimEnd(),
+    )
   }
 })
 
@@ -973,8 +975,8 @@ it("rejects urgent before assembly and preserves both running branches", () => {
   expect(make).toHaveBeenCalledTimes(2)
   expect(pair.standard.sim.snapshot.program.manifest.accepts).toEqual(["Approve"])
   expect(pair.escalated.sim.snapshot.program.manifest.accepts).toEqual(["Approve", "Confirm"])
-  pair.standard.dispatch("approve")
-  pair.escalated.dispatch("approve")
+  pair.dispatch("standard-approve")
+  pair.dispatch("escalated-approve")
   const a = pair.standard.sim.snapshot
   const b = pair.escalated.sim.snapshot
   expect(a).toMatchObject({ _tag: "Done", seq: 2, configuration: ["", "Fulfilled"] })
@@ -983,19 +985,24 @@ it("rejects urgent before assembly and preserves both running branches", () => {
     seq: 2,
     configuration: ["", "OrderApproval", "OrderApproval.Escalated"],
   })
-  pair.build("urgent")
+  pair.dispatch("urgent")
   expect(pair.error).toContain('Expected "standard" | "escalated"')
   expect(make).toHaveBeenCalledTimes(2)
   expect(pair.standard.sim.snapshot).toBe(a)
   expect(pair.escalated.sim.snapshot).toBe(b)
-  pair.escalated.dispatch("confirm")
+  pair.dispatch("escalated-confirm")
+  expect(pair.error).toBeUndefined()
   expect(pair.escalated.sim.snapshot).toMatchObject({ _tag: "Done", seq: 3 })
   for (const run of [pair.standard, pair.escalated])
     expect(run.lastStep).toContain("OrderApproval.Approved → State.done(OrderApproval) → Fulfilled")
   const original = pair.standard.chart
-  pair.build("standard")
-  expect(pair.standard.chart.root).not.toBe(original.root)
-  expect(Migration.canonical(compile(pair.standard.chart).manifest)).toBe(
+  pair.dispatch("urgent")
+  pair.dispatch("standard-reset")
+  expect(pair.error).toBeUndefined()
+  expect(pair.standard.chart).toBe(original)
+  const rebuilt = factory.assembleOrder("standard")
+  expect(rebuilt.root).not.toBe(original.root)
+  expect(Migration.canonical(compile(rebuilt).manifest)).toBe(
     Migration.canonical(compile(original).manifest),
   )
   expect(make).toHaveBeenCalledTimes(3)
@@ -1004,6 +1011,7 @@ it("rejects urgent before assembly and preserves both running branches", () => {
 })
 
 it("runs independent reviewers on one manifest and preserves the receipt after a terminal send", () => {
+  const { escalatedOrder } = reviewers
   const first = new OrderRun(escalatedOrder, "PO-1042")
   const second = new OrderRun(escalatedOrder, "PO-1043")
   const manifest = Migration.canonical(compile(escalatedOrder).manifest)
@@ -1041,15 +1049,12 @@ it("runs independent reviewers on one manifest and preserves the receipt after a
   first.dispatch("approve")
   first.dispatch("confirm")
   expect(first.sim.snapshot.value).toStrictEqual({})
-  const standard = new OrderRun(reviewers.assembleOrder("standard"), "standard")
-  standard.dispatch("approve")
-  expect(standard.sim.snapshot).toMatchObject({ _tag: "Done", seq: 2, value: {} })
 })
 it("assigns runtime reviewers without changing the live release representation", async () => {
   await inMemory(
     Effect.gen(function* () {
       const engine = yield* StatechartEngine.StatechartEngine
-      const chart = reviewers.assembleOrder("escalated")
+      const chart = reviewers.escalatedOrder
       yield* chart.register()
       yield* engine.start(chart.name, "live")
       const snapshot = () => engine.snapshot(chart.name, "live")

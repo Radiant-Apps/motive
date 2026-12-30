@@ -6984,7 +6984,7 @@ async function checkApprovalFactories(ui: UI, chrome: Chrome) {
   const results = []
   const palette = () =>
     ui.evaluate(
-      all(".ap-lab button[data-command=standard], #runtime-state-data p a") +
+      all(".ap-lab button[data-command=urgent], #runtime-state-data p a") +
         ".map(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor])",
     )
   let forcedPalette: unknown
@@ -7104,7 +7104,31 @@ async function checkApprovalFactories(ui: UI, chrome: Chrome) {
       await capture("intro")
       await capture("table", ".ms-table-scroll")
       await capture("modes", modes)
-      assert.doesNotMatch(await read(ui, standard + " .ap-tree"), /Escalated/u)
+      assert.equal(await read(ui, standard + " .ap-absent"), "No Escalated state")
+      assert.doesNotMatch(await read(ui, standard + " .ap-tree"), /OrderApproval\.Escalated/u)
+      assert.equal(await ui.evaluate(all(".ap-gate button") + ".length"), 1)
+      const column = await ui.rect(".ms-table-scroll")
+      for (const selector of [".ms-callout", ".ms-callout[data-tone=warning]", modes, reviewers]) {
+        const box = await ui.rect(selector)
+        assert.equal(box.left, column.left, selector)
+        assert.equal(box.width, column.width, selector)
+      }
+      assert.equal(
+        await ui.evaluate(
+          all(".ms-callout code") +
+            `.some(el => {
+              if (el.textContent !== "CheckpointIncompatible") return false
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              return new Set([...range.getClientRects()].map(r => r.top)).size === 1
+            })`,
+        ),
+        true,
+      )
+      await ui.evaluate(get('[data-command="standard-reset"]') + ".focus()")
+      await ui.key("Tab", 8)
+      await ui.wait(get('[data-command="urgent"]') + ".matches(':focus-visible')")
+      await capture("focus", modes)
       assert.equal(await read(ui, standard + " .ap-accepts code"), "Approve")
       assert.equal(await read(ui, escalated + " .ap-accepts code"), "Approve, Confirm")
       if (width === 1440)
@@ -7115,23 +7139,27 @@ async function checkApprovalFactories(ui: UI, chrome: Chrome) {
       await click("standard-approve", standard, "State.done(OrderApproval)")
       await click("escalated-approve", escalated + " .ap-status", "OrderApproval.Escalated")
       await click("urgent", ".ap-probe", "SchemaError")
-      assert.match(await read(ui, ".ap-probe"), /2 builds · 1 rejected/u)
+      assert.match(await read(ui, ".ap-probe"), /✕ SchemaError/u)
+      assert.equal(await ui.evaluate("getComputedStyle(" + get(".ap-probe") + ").borderStyle"), "solid")
       assert.match(await read(ui, ".ap-probe"), /Expected "standard" \| "escalated"/u)
       assert.match(await read(ui, standard + " .ap-status"), /DoneFulfilled#2/u)
       assert.match(await read(ui, escalated + " .ap-status"), /RunningOrderApproval.Escalated#2/u)
       await capture("invalid", modes)
       await click("escalated-confirm", escalated, "State.done(OrderApproval)")
       assert.match(await read(ui, escalated + " .ap-status"), /DoneFulfilled#3/u)
+      assert.doesNotMatch(await read(ui, ".ap-probe"), /SchemaError/u)
       await capture("done", modes)
-      await click("standard", ".ap-probe", "3 builds")
-      await click("escalated", ".ap-probe", "4 builds")
+      await click("urgent", ".ap-probe", "SchemaError")
+      await click("standard-reset", standard + " .ap-status", "Pending")
+      assert.doesNotMatch(await read(ui, ".ap-probe"), /SchemaError/u)
+      assert.equal(await read(ui, escalated + " .ap-status"), "DoneFulfilled#3")
       await capture("factory-source", "#validated-factory-overloads figure")
       await capture("links", "#runtime-state-data p:has(a)")
       await capture("reviewers", reviewers)
       assert.equal(await read(ui, first + " dd:last-child"), "Unsettled")
       await click("PO-1042-Ada", first + " dd", "Ada")
       await click("PO-1042-approve", first + " .ap-status", "Escalated")
-      assert.equal(await read(ui, first + " dd"), "Ada")
+      assert.equal(await read(ui, first + " dd"), '"Ada"')
       assert.equal(await read(ui, first + " button[aria-current]"), "Assign Ada")
       assert.equal(await read(ui, first + " dd:last-child"), "Unsettled")
       await click("PO-1043-Ada", second + " dd", "Ada")
@@ -7147,11 +7175,11 @@ async function checkApprovalFactories(ui: UI, chrome: Chrome) {
       assert.equal(await read(ui, first + " dd:last-child"), '{"reviewer":"Grace"}')
       assert.equal(await read(ui, first + " .ap-status"), "DoneFulfilled#5")
       assert.equal(await read(ui, second + " .ap-status"), "RunningOrderApproval.Pending#2")
-      assert.equal(await read(ui, second + " dd"), "Ada")
+      assert.equal(await read(ui, second + " dd"), '"Ada"')
       await capture("terminal", reviewers)
       await capture("reviewer-source", "#runtime-state-data figure")
       await click("PO-1042-reset", first, "Unassigned")
-      assert.equal(await read(ui, second + " dd"), "Ada")
+      assert.equal(await read(ui, second + " dd"), '"Ada"')
       await capture("recovery", '#pure-deterministic-factories [data-tone="warning"]')
       results.push({ width, height, theme, digest, audits, palette: await palette() })
     }
