@@ -103,11 +103,11 @@ export function switchboard(): LessonBeatRuntime {
       logs: desk.logs.slice(),
       actions: [
         action("run", "Run program", "preset"),
-        ...lines.flatMap(({ id, seq }) => [
+        ...lines.flatMap(({ id }) => [
           action(id, id, "preset"),
           action(id + ".start", "start()", "preset"),
           action(id + ".snapshot", "snapshot", "preset"),
-          ...commands.map((tag) => action(id + "." + tag, tag, "send", seq !== null)),
+          ...commands.map((tag) => action(id + "." + tag, tag)),
         ]),
       ],
       readouts: [

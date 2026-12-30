@@ -826,7 +826,7 @@ ${machineStyles}
       color: var(--ms-ink-muted); background: var(--ms-well); border: 1px solid var(--ms-hairline);
       border-radius: var(--ms-inner); font: 500 12px/1.4 var(--ms-mono); font-variant-numeric: tabular-nums;
     }
-    .ms-call svg { display: block; inline-size: min(100%, 168px); }
+    .ms-call svg { display: block; inline-size: 21px; }
     .ms-call strong { font-weight: 560; }
     .ms-call[data-level="Live"] { color: var(--ms-accent); }
     .ms-call[data-level="Muted"] :is(.ms-call-slash,strong) { color: var(--ms-error); }
@@ -841,7 +841,6 @@ ${machineStyles}
       color: var(--ms-ink-muted); background: transparent; border-color: var(--ms-hairline); box-shadow: none;
     }
     @media (prefers-reduced-motion: no-preference) {
-      .ms-call-bar { transition: height 140ms ease-out, y 140ms ease-out; }
       .ms-call-action:enabled:active { transform: translateY(1px); }
     }
     @container ms-stage (min-width: 740px) {
@@ -1088,7 +1087,7 @@ ${machineStyles}
           & > :not(.ms-call) { display: none; }
         }
         .ms-call {
-          display: grid; grid-template-columns: minmax(0, 168px) auto auto;
+          display: grid; grid-template-columns: auto 1fr auto;
           gap: 8px; padding: 4px 6px; margin: 0;
         }
         .ms-call-action { min-inline-size: 76px; min-block-size: 40px; padding-inline: 6px; }

@@ -738,6 +738,7 @@ function topology(
 
 function evidence(h: SiteView<Message>, snapshot: LessonBeatSnapshot, beat: LessonBeat) {
   return h.div.class("ms-lesson-evidence").children(
+    snapshot.switchboard && snapshot.logs && CallLog(h, snapshot.logs),
     h.h3("Current reads"),
     readouts(h, snapshot.readouts),
     h.h3("Execution trace"),
@@ -1139,28 +1140,29 @@ function stage(
                   ),
                 topology(h, beat, snapshot, live, hovered, props.polarity ?? "light", stableNested),
                 snapshot?.logs && CallLog(h, snapshot.logs),
-                h.div
-                  .key("preview")
-                  .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")
-                  .attr("data-language", "ts")
-                  .children(
-                    h.div
-                      .class("ms-code-head")
-                      .children(
-                        h.span
-                          .class("ms-file")
-                          .children(
-                            h.span.class("ms-file-type").children("TS"),
-                            example?.filename ?? "chart.ts",
-                          ),
-                        morphBadge(h, morph),
-                        h.button
-                          .attr("type", "button")
-                          .on("click", { _tag: "Tab", tab: "Source" })
-                          .children("Full source →"),
-                      ),
-                    h.lazy(sourceLines, props.catalog, preview, true, hovered, expanded, previous),
-                  ),
+                !snapshot?.switchboard &&
+                  h.div
+                    .key("preview")
+                    .attr("class", "ms-code-frame ms-lesson-source ms-lesson-preview")
+                    .attr("data-language", "ts")
+                    .children(
+                      h.div
+                        .class("ms-code-head")
+                        .children(
+                          h.span
+                            .class("ms-file")
+                            .children(
+                              h.span.class("ms-file-type").children("TS"),
+                              example?.filename ?? "chart.ts",
+                            ),
+                          morphBadge(h, morph),
+                          h.button
+                            .attr("type", "button")
+                            .on("click", { _tag: "Tab", tab: "Source" })
+                            .children("Full source →"),
+                        ),
+                      h.lazy(sourceLines, props.catalog, preview, true, hovered, expanded, previous),
+                    ),
               ]
             : tab === "Evidence"
               ? snapshot

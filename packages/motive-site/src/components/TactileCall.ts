@@ -27,9 +27,31 @@ export function callAction(beat: LessonBeat, snapshot: LessonBeatSnapshot, level
   )
 }
 
-// A fixed sample keeps the meter in sync with the simulation, including SSR.
-const sample = [5, 8, 13, 7, 18, 25, 16, 9, 14, 20, 10, 6, 12, 24, 30, 21, 12, 16, 8, 5, 7]
-const readings = { Call: "Ready", Idle: "Standby", Live: "-12 dB", Muted: "Mic off" }
+const readings = { Call: "Ready", Idle: "Standby", Live: "Mic active", Muted: "Mic off" }
+
+export function callReading(level: Level | "Unborn") {
+  return level === "Unborn" ? level : level + " · " + readings[level]
+}
+
+export function Microphone<Msg>(h: SiteView<Msg>, level: Level | "Unborn") {
+  return h.svg
+    .attrs({
+      viewBox: "0 0 36 48",
+      "aria-hidden": "true",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-linecap": "round",
+      "stroke-width": "2",
+    })
+    .children(
+      h.rect.attrs({ x: "12", y: "10", width: "12", height: "20", rx: "6" }),
+      h.path.attrs({ d: "M7 23a11 11 0 0 0 22 0M18 34v5m-5 0h10" }),
+      level === "Muted" && [
+        h.path.attrs({ d: "M5 10l26 26", stroke: "var(--ms-well)", "stroke-width": "6" }),
+        h.path.attrs({ d: "M5 10l26 26", class: "ms-call-slash", "stroke-width": "3" }),
+      ],
+    )
+}
 
 export function TactileCall<Msg>(
   h: SiteView<Msg>,
@@ -37,51 +59,12 @@ export function TactileCall<Msg>(
   action: string | undefined,
   dispatch: (id: string) => Msg,
 ) {
-  const readout = level === "Unborn" ? level : level + " · " + readings[level]
+  const readout = callReading(level)
   return h.div
     .class("ms-call")
     .attr("data-level", level)
     .children(
-      h.svg
-        .attrs({
-          viewBox: "0 0 168 48",
-          "aria-hidden": "true",
-          fill: "none",
-          stroke: "currentColor",
-          "stroke-linecap": "round",
-          "stroke-width": "2",
-        })
-        .children(
-          h.rect.attrs({ x: "12", y: "10", width: "12", height: "20", rx: "6" }),
-          h.path.attrs({ d: "M7 23a11 11 0 0 0 22 0M18 34v5m-5 0h10" }),
-          level === "Muted" && [
-            h.path.attrs({ d: "M5 10l26 26", stroke: "var(--ms-well)", "stroke-width": "6" }),
-            h.path.attrs({ d: "M5 10l26 26", class: "ms-call-slash", "stroke-width": "3" }),
-          ],
-          h.path.attrs({
-            d: "M37.5 5v38M44 8h120M44 40h120",
-            stroke: "var(--ms-hairline)",
-            "stroke-width": "1",
-          }),
-          h.path.attrs({
-            d: "M44 5v3m30-3v3m30-3v3m30-3v3m30-3v3",
-            stroke: "var(--ms-border)",
-            "stroke-width": "1",
-          }),
-          sample.map((height, i) => {
-            const size = level === "Live" ? height : 2
-            return h.rect.attrs({
-              class: "ms-call-bar",
-              x: String(42 + i * 6),
-              y: String(40 - size),
-              width: "4",
-              height: String(size),
-              rx: "1",
-              stroke: "none",
-              fill: "currentColor",
-            })
-          }),
-        ),
+      Microphone(h, level),
       h.strong.attr("role", "status").children(readout),
       h.button
         .class("ms-call-action")

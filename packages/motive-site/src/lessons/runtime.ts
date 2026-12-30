@@ -140,9 +140,13 @@ export function evidence(
 
 // Call and Signal have only fieldless, unqualified commands. Read their
 // accepted vocabulary from this exact program. Disabled edges stay sendable.
-export function switches(chart: Statechart.AnyStatechart, name = chart.name, first?: string) {
+export function switches(
+  chart: Statechart.AnyStatechart,
+  name: string | null = chart.name,
+  first?: string,
+) {
   return experiment(
-    () => Effect.runSync(Simulator.make(chart, { name })),
+    () => Effect.runSync(Simulator.make(chart, { name: name ?? chart.name })),
     (run) => {
       const { snapshot } = run
       const commands = [...snapshot.program.manifest.accepts].sort(
@@ -155,7 +159,7 @@ export function switches(chart: Statechart.AnyStatechart, name = chart.name, fir
       })
       return evidence(run, actions, [
         ...facts,
-        readout("Instance", snapshot.instanceId),
+        ...(name === null ? [] : [readout("Instance", snapshot.instanceId)]),
         readout("Status", snapshot._tag),
         readout("Accepted events", commands.join(", ") || "None"),
       ])

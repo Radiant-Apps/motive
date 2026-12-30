@@ -353,6 +353,18 @@ it("grows the voice call from six lines to twelve focused excerpts with a runnab
   expect(beat(call, 12).sourceCode).toContain("NodeRuntime.runMain")
 })
 
+it("starts an input-free call on its first send, but never on a snapshot read", () => {
+  const run = runtime(call, 9)
+  onTestFinished(() => run.dispose?.())
+  expect(run.dispatch("standup-call.snapshot")).toMatchObject({ seq: 0, trace: [] })
+  const connected = run.dispatch("standup-call.Connect")
+  expect(connected.trace).toMatchObject([
+    { trigger: "Start", seq: 1, activePaths: ["", "Idle"] },
+    { trigger: "Connect", seq: 2, activePaths: ["", "Connected", "Connected.Live"] },
+  ])
+  expect(connected.switchboard?.lines[1]?.seq).toBeNull()
+})
+
 it("keeps both addresses on the same live engine across the closing steps", () => {
   expect(call.beats.slice(8).map((step) => step.runtimeKey)).toEqual(Array(4).fill("call-engine"))
   const run = runtime(call, 9)

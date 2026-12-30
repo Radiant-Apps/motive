@@ -9,7 +9,7 @@ export const callDesk = `
   .ms-applications section:has(a:is(:hover,:focus-visible)) { border-color: var(--ms-accent); }
   .ms-applications h3 a:focus-visible::after { outline: 2px solid currentColor; outline-offset: 3px; }
 
-  .ms-call-snapshot, .ms-engine-bar, .ms-line-head, .ms-line-controls, .ms-line-status {
+  .ms-call-snapshot, .ms-engine-bar, .ms-line-status {
     display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
   }
   .ms-call-snapshot, .ms-switchboard, .ms-program-output {
@@ -47,20 +47,26 @@ export const callDesk = `
   .ms-switchboard button:hover:enabled { text-decoration: underline; border-color: currentColor; }
   .ms-switchboard button:disabled { color: var(--ms-ink-muted); border-style: dashed; background: var(--ms-well); }
   .ms-engine-bar button:first-of-type { margin-inline-start: auto; }
+  .ms-lesson-evidence .ms-program-output { margin-block-end: 12px; }
   .ms-engine-bar span { color: var(--ms-ok); }
-  .ms-call-lines { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); border-block-end: 1px solid var(--ms-hairline); }
-  .ms-call-line { padding: 8px 10px; border-block-start: 3px solid transparent; }
-  .ms-call-line + .ms-call-line { border-inline-start: 1px solid var(--ms-hairline); }
-  .ms-call-line[data-focused="true"] { border-block-start-color: var(--ms-accent); background: var(--ms-accent-subtle); }
-  .ms-line-head { justify-content: space-between; }
-  .ms-line-head button { font-family: var(--ms-mono); border-radius: 24px; }
-  .ms-line-head button[aria-pressed="true"] { color: var(--ms-accent); border-color: currentColor; text-decoration: underline; text-underline-offset: 3px; }
-  .ms-call-line .ms-call {
-    display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center;
-    padding: 4px 6px; gap: 5px; margin-block: 6px;
+  .ms-call-lines {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px 10px;
+    padding: 8px 10px; border-block-end: 1px solid var(--ms-hairline);
   }
-  .ms-call-line .ms-call-action { inline-size: auto; }
-  .ms-line-controls { gap: 4px; }
+  .ms-call-lines .ms-call {
+    display: grid; grid-column: auto; grid-template-columns: auto 1fr auto;
+    gap: 4px 8px; margin: 0; min-block-size: 42px; font: inherit;
+  }
+  .ms-call-lines .ms-call[aria-pressed="true"] {
+    border-color: var(--ms-accent); background: var(--ms-accent-subtle);
+    box-shadow: inset 0 -2px var(--ms-accent);
+    & .ms-line-id { color: var(--ms-accent); }
+  }
+  .ms-line-id { font-weight: 650; }
+  .ms-call-lines strong { display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .ms-call-lines svg { inline-size: 16px; }
+  .ms-line-seq { font-weight: 600; white-space: nowrap; }
+  .ms-line-controls { display: flex; flex-wrap: wrap; gap: 4px; }
   .ms-line-controls button { flex: 1 1 auto; font-size: 12px; padding-inline: 4px; white-space: nowrap; }
   .ms-line-status { margin-block-start: 6px; align-items: baseline; }
   .ms-line-status strong { color: var(--ms-ink); }
@@ -69,60 +75,76 @@ export const callDesk = `
   .ms-line-status code { font: inherit; }
   .ms-switchboard + .ms-lesson-topology .ms-lesson-drawing { block-size: clamp(260px, 35dvh, 380px); }
   .ms-program-output { border-block-start: 1px solid var(--ms-hairline); }
-  .ms-call-log { position: relative; display: block; max-block-size: 9lh; overflow: auto; scrollbar-width: thin; }
+  .ms-call-log { display: block; }
   .ms-call-log > div { display: flex; flex-wrap: wrap; gap: 0 12px; padding-block: 3px; }
   .ms-call-log code { font: inherit; }
   .ms-prose .ms-code-scroll pre { inline-size: 100%; }
   .ms-prose .ms-code-line { block-size: auto; }
   .ms-prose .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; }
-  @container ms-stage (width < 670px) {
-    .ms-call-line { padding: 6px; }
-    .ms-call-line .ms-call { grid-template-columns: minmax(0,1fr) auto; }
-    .ms-call-line .ms-call strong { grid-column: 1 / -1; grid-row: 1; }
-    .ms-line-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .ms-line-controls button:first-child { grid-column: 1 / -1; }
-    .ms-line-controls button { font-size: 12px; padding-inline: 1px; }
-    .ms-line-status { display: grid; gap: 2px; }
-    .ms-engine-bar, .ms-call-snapshot { padding: 5px 8px; gap: 4px 6px; }
-    .ms-engine-bar strong { flex: 1 0 100%; }
-    .ms-line-head button { font-size: 12px; }
-    .ms-lesson-panel:has(.ms-switchboard) { display: flex; flex-direction: column; }
-    .ms-lesson-panel:has(.ms-switchboard) > * { flex: none; }
-    .ms-switchboard { order: -2; }
-    .ms-program-output { order: -1; }
+  .ms-lesson-source .ms-code-scroll { font-size: 12px; }
+  /* Reserve the inset outside the scrolling rows. At the end of the file
+     the first visible line must still fit above the horizontal scrollbar. */
+  [data-panel="Source"] .ms-lesson-source {
+    padding-block: 9px;
+    & .ms-code-scroll { padding-block: 0; }
   }
-  @container ms-stage (width < 360px) {
-    .ms-line-head { gap: 2px; font-size: 11px; }
-    .ms-line-head button { padding-inline: 4px; font-size: 11px; }
-    .ms-line-status code { font-size: 11px; }
-    .ms-engine-bar:has([data-action="run"]) {
-      display: grid; grid-template-columns: auto auto;
-      & strong, & span { grid-column: 1 / -1; }
-      & button { margin: 0; }
+  [data-panel="Source"] .ms-lesson-source:not(:has([data-morph-state])) {
+    block-size: 100dvh; container-type: size;
+    & .ms-code-scroll {
+      --bar: var(--ms-scrollbar, 0px);
+      max-block-size: calc(round(down, 100cqh - var(--bar), 1lh) + var(--bar));
     }
   }
-  /* A soft wrap changes token coordinates. Use the selectable native rows
-     instead of the fixed-column motion layer when the pane gets narrow. */
-  .ms-lesson-source .ms-code-scroll { font-size: 12px; }
-  @container ms-code (width < 740px) {
-    .ms-lesson-source .ms-code-scroll pre { inline-size: 100%; }
-    .ms-lesson-source .ms-source-rows .ms-code-line { block-size: auto; }
-    .ms-source-rows .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ms-ink); forced-color-adjust: auto; }
-    .ms-source-rows .ms-brush-token { color: var(--ms-syn-type); }
-    .ms-source-rows [data-brushed].ms-brush-token { background: var(--ms-accent); color: var(--ms-on-accent); }
-    .ms-source-rows :is(.ms-source, .ms-brush-token)::selection { color: HighlightText; background: Highlight; }
-    motive-code-morph { display: none; }
+  @media (width < 680px) and (height > 500px) {
+    .ms-lesson { --reading-height: 34svh; }
+  }
+  .ms-lesson-panel { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+  @container ms-stage (width < 640px) {
+    .ms-engine-bar, .ms-call-snapshot { min-block-size: 0; padding: 4px 6px; gap: 4px 6px; }
+    .ms-engine-bar strong, .ms-engine-bar:has([data-action="run"]) span { display: none; }
+    .ms-engine-bar button[data-action="run"] { margin: 0; }
+    .ms-call-lines { padding: 5px 6px; gap: 5px; }
+    .ms-call-lines .ms-call {
+      grid-template-columns: 1fr auto; gap: 0 4px; padding: 3px 6px;
+      & strong { grid-area: 2 / 1 / 3 / -1; }
+    }
+    .ms-line-id { text-align: start; }
+    .ms-call-line { grid-column: 1 / -1; }
+    .ms-call-line[data-focused="false"], .ms-line-status { display: none; }
+    .ms-line-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ms-lesson-panel:has(.ms-switchboard) {
+      display: grid; grid-template-rows: auto minmax(160px, 1fr) auto;
+      & :is(.ms-lesson-graph,.ms-lesson-drawing) { block-size: 100%; }
+      & .ms-program-output { padding: 5px 8px; font-size: 11px; line-height: 1.4; min-block-size: calc(4lh + 14px); }
+      & .ms-program-output strong { position: absolute; }
+      & .ms-call-log time { margin-inline-start: 11ch; }
+      & .ms-call-log span { display: none; }
+      & .ms-call-log > div { padding: 0; gap: 0 6px; }
+      & .ms-call-log > div:not(:last-child) { display: none; }
+      & .ms-call-log code { margin-block-start: 2px; }
+    }
+  }
+  @container ms-stage (width < 360px) {
+    .ms-lesson-stage-head { gap: 2px; padding-inline: 3px; }
+    .ms-lesson-stage-head :is(button,.ms-lesson-playground) { padding-inline: 3px; font-size: 11px; }
+    .ms-call-lines .ms-call { font-size: 11px; padding-inline: 4px; }
+    .ms-call-lines strong { gap: 2px; white-space: nowrap; }
+    .ms-call-lines svg { inline-size: 13px; }
   }
   @media (forced-colors: active) {
     .ms-call-snapshot + .ms-lesson-panel .ms-call-action, .ms-engine-bar [data-action="run"] {
       forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
       &:focus-visible { outline: 2px solid ButtonText; outline-offset: 2px; }
     }
-    .ms-call-line[data-focused="true"] { border-block-start-color: Highlight; }
-    .ms-line-head button[aria-pressed="true"] { outline: 2px solid Highlight; }
+    .ms-call-lines .ms-call[aria-pressed="true"] {
+      outline: 2px solid Highlight; outline-offset: -2px; text-decoration: underline;
+    }
     .ms-switchboard button:focus-visible { outline: 3px double Highlight; outline-offset: 1px; }
     .ms-source-rows [data-brushed].ms-brush-token { text-decoration: underline; }
-    .ms-source-rows .ms-code-line[data-highlight] { border-inline-start: 2px solid Highlight; }
+    @media (width < 1024px) {
+      .ms-lesson-progress { padding-block-start: 8px; }
+      .ms-lesson-beats:has(.ms-lesson-progress) { --step-offset: calc(var(--stage-bottom) + 53px); }
+    }
   }
 }
 `

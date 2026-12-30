@@ -1,6 +1,13 @@
-import type { LessonBeatSnapshot, LessonLogEntry } from "../contracts.js"
-import { scrollRegion, type SiteView } from "./Html.js"
-import { TactileCall } from "./TactileCall.js"
+import type { CallLine, LessonBeatSnapshot, LessonLogEntry } from "../contracts.js"
+import type { SiteView } from "./Html.js"
+import { callReading, Microphone } from "./TactileCall.js"
+
+function leaf({ seq, configuration }: CallLine) {
+  if (seq === null) return "Unborn"
+  if (configuration.includes("Connected.Live")) return "Live"
+  if (configuration.includes("Connected.Muted")) return "Muted"
+  return "Idle"
+}
 
 export function CallSwitchboard<Msg>(
   h: SiteView<Msg>,
@@ -28,38 +35,37 @@ export function CallSwitchboard<Msg>(
           .children("Close scope & reset"),
       ),
     h.div.class("ms-call-lines").children(
-      desk.lines.map(({ id, seq, configuration, outcome }) => {
-        const selected = id === desk.focus
-        const level =
-          seq === null
-            ? "Unborn"
-            : configuration.includes("Connected.Live")
-              ? "Live"
-              : configuration.includes("Connected.Muted")
-                ? "Muted"
-                : "Idle"
-        return h.div
+      desk.lines.map((line) => {
+        const { id, seq } = line
+        const level = leaf(line)
+        return h.button
           .key(id)
-          .class("ms-call-line")
-          .attrs({ role: "group", "aria-label": id, "data-line-id": id, "data-focused": String(selected) })
+          .class("ms-call")
+          .attrs({
+            type: "button",
+            "data-level": level,
+            "data-line-id": id,
+            "aria-pressed": id === desk.focus ? "true" : "false",
+            title: "Focus diagram on " + id,
+          })
+          .on("click", dispatch(id))
           .children(
-            h.div.class("ms-line-head").children(
-              h.button
-                .attrs({
-                  type: "button",
-                  "aria-pressed": selected ? "true" : "false",
-                  title: "Focus diagram on " + id,
-                })
-                .on("click", dispatch(id))
-                .children(id),
-              h.span("seq ", seq === null ? "none" : "#" + seq),
-            ),
-            TactileCall(h, level, "start()", () => dispatch(id + ".start")),
+            h.span.class("ms-line-id").children(id),
+            h.strong(Microphone(h, level), callReading(level)),
+            seq !== null && h.span.class("ms-line-seq").children("#" + seq),
+          )
+      }),
+      desk.lines.map(({ id, seq, configuration, outcome }) =>
+        h.div
+          .key(id + "-commands")
+          .class("ms-call-line")
+          .attrs({ role: "group", "aria-label": id, "data-focused": String(id === desk.focus) })
+          .children(
             h.div
               .class("ms-line-controls")
               .children(
                 actions
-                  .filter((item) => item.id.startsWith(id + ".") && item.id !== id + ".start")
+                  .filter((item) => item.id.startsWith(id + "."))
                   .map((item) =>
                     h.button
                       .key(item.id)
@@ -76,31 +82,33 @@ export function CallSwitchboard<Msg>(
                 h.strong(outcome),
                 seq !== null && h.code(JSON.stringify(configuration).replaceAll(",", ", ")),
               ),
-          )
-      }),
+          ),
+      ),
     ),
   )
 }
 
 export function CallLog<Msg>(h: SiteView<Msg>, logs: readonly LessonLogEntry[]) {
+  const start = Math.max(0, logs.length - 3)
   return h.div.class("ms-program-output").children(
     h.strong("Effect.log"),
-    scrollRegion(h, String(logs.at(-1)?.fiberId))
-      .attr("class", "ms-call-log")
-      .attrs({ role: "log", "aria-label": "Effect log", tabindex: "0" })
+    h.div
+      .class("ms-call-log")
+      .attrs({ role: "log", "aria-label": "Effect log" })
       .children(
-        logs.map(({ timestamp, level, fiberId, message }, index) =>
-          h.div
-            .key(fiberId + "-" + index)
-            .attr("data-reveal", index === logs.length - 1 ? "" : undefined)
-            .children(
-              h.time.attr("datetime", timestamp).children(timestamp.slice(11, 23) + " UTC"),
-              h.span(level + " · Fiber #" + fiberId),
-              h.code(
-                message.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "),
+        logs
+          .slice(start)
+          .map(({ timestamp, level, fiberId, message }, index) =>
+            h.div
+              .key(fiberId + "-" + (start + index))
+              .children(
+                h.time.attr("datetime", timestamp).children(timestamp.slice(11, 23) + " UTC"),
+                h.span(level + " · Fiber #" + fiberId),
+                h.code(
+                  message.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "),
+                ),
               ),
-            ),
-        ),
+          ),
       ),
   )
 }
