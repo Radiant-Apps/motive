@@ -2282,24 +2282,43 @@ it("mounts both nested routing instruments without a beat stage", async () => {
   await expect.poll(() => handoff.textContent).toContain("Sam → Ada")
 })
 
-it.each([
-  ["child-done", "render", "Rendered", "Published"],
-  ["child-error", "translate", "RenderFailed", "NeedsRevision"],
-])("tracks the %s diagram through settlement and retirement", async (slug, action, terminal, target) => {
-  const { get, click, selected, seq } = await mount(lesson("child-charts/" + slug))
+it("hydrates the Child.Error comparison and routing gate independently", async () => {
+  const { get, click, host } = await mount(lesson("child-charts/child-error"))
+  expect(host.querySelector("article :is(.ms-eyebrow,.ms-lesson,.ms-exercises)")).toBeNull()
+  const first = '[data-explorable="child-cause"]'
+  const gate = '[data-explorable="child-gate"]'
+  const run = (lab: string, action: string) => click(lab + ' [data-command="' + action + '"]')
+  const phase = () => get(first + " [data-phase]").dataset.phase
+  run(first, "fail")
+  await expect.poll(phase).toBe("held")
+  expect(get(first + " s").textContent).toContain("map.png")
+  run(first, "deliver")
+  await expect.poll(phase).toBe("delivered")
+  run(first, "stay")
+  await expect.poll(() => get(first).textContent).toContain("Renderer · Settled")
+  run(gate, "mixed")
+  await expect.poll(() => get(gate).textContent).toContain("Corrupt font table")
+  expect(get(gate).textContent).toContain("Renderer.Defect")
+  run(first, "reset")
+  await expect.poll(phase).toBe("ready")
+  expect(get(gate).textContent).toContain("Renderer.Defect")
+})
+
+it("tracks the child-done diagram through settlement and retirement", async () => {
+  const { get, click, selected, seq } = await mount(lesson("child-charts/child-done"))
   const active = (path: string) => get('[data-state-path="' + path + '"]').dataset.active === "true"
-  const child = () => [active("Rendering"), active(terminal)]
+  const child = () => [active("Rendering"), active("Rendered")]
   for (const retire of [false, true]) {
     if (retire) click("[data-next]")
     await expect.poll(selected).toBe(retire ? "beat-2" : "beat-1")
     expect(child()).toEqual([true, false])
-    click('[data-action="' + action + '"]')
+    click('[data-action="render"]')
     await expect.poll(child).toEqual([false, true])
     expect(active("Preparing")).toBe(true)
     const before = seq()
     click('[data-action="deliver"]')
     await expect.poll(seq).not.toBe(before)
-    expect(active(retire ? target : "Preparing")).toBe(true)
+    expect(active(retire ? "Published" : "Preparing")).toBe(true)
     expect(child()).toEqual([false, !retire])
   }
 })

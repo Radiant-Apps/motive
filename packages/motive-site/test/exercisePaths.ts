@@ -51,7 +51,7 @@ export const proofs: Record<string, readonly string[]> = {
 export const syllabus = [
   ["child-charts/child-inputs-and-lifecycle", "inputs", 2],
   ["child-charts/child-done", "done", 2],
-  ["child-charts/child-error", "error", 2],
+  ["child-charts/child-error", "error", 0],
   ["child-charts/child-mail-and-send", "mail", 0],
   ["child-charts/child-emissions", "emissions", 0],
   ["child-charts/ports", "ports", 0],
@@ -63,6 +63,8 @@ export const syllabus = [
   ["multiplicity/dynamic-family-views", "views", 2],
 ] as const
 export const standalonePrograms = [
+  "error01",
+  "error02",
   "emissions01",
   "emissions02",
   "mail01",
@@ -76,8 +78,6 @@ export const paths: Record<ExerciseKey, string> = {
   inputs02: "begin cancel begin late",
   done01: "render deliver",
   done02: "render deliver",
-  error01: "translate deliver",
-  error02: "escalate deliver",
   activity01: "die refresh restart",
   activity02: "throw die",
   causes01: "fail",

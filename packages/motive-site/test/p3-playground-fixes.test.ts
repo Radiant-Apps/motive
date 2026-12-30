@@ -392,27 +392,30 @@ describe("Playground presentation", () => {
     return { ...session(example.sourceCode), render, window }
   }
 
-  it.each(["ports-03", "expiration-and-acknowledgement-01", "review-02"])(
-    "explains simulated work in forks even alongside other controls in %s",
-    async (id) => {
-      const { step, initial, render, window } = simulatorPage(id)
-      try {
-        const branch = step({ type: "forkAt", seq: initial.seq })
-        expect(branch.fork?.runningWork).toHaveLength(id === "ports-03" ? 2 : 1)
-        expect(branch.fork?.runningTimers).toEqual([])
-        expect(branch.fork?.hasTimers).toBe(id === "expiration-and-acknowledgement-01")
-        expect(Boolean(branch.fork?.acceptedEvents.length)).toBe(id === "review-02")
-        const explanation = "This fork simulates Activities and child charts"
-        const panel = (await render(branch)).querySelector(".pg-events")
-        expect(panel?.textContent).toContain(explanation)
-        expect(panel?.querySelectorAll(".pg-summary")).toHaveLength(1)
-        expect(panel?.querySelector(".pg-work")).toBeNull()
-        expect((await render(initial)).querySelector(".pg-events")?.textContent).not.toContain(explanation)
-      } finally {
-        await window.happyDOM.close()
-      }
-    },
-  )
+  it.each([
+    "child-error-01",
+    "child-error-02",
+    "ports-03",
+    "expiration-and-acknowledgement-01",
+    "review-02",
+  ])("explains simulated work in forks even alongside other controls in %s", async (id) => {
+    const { step, initial, render, window } = simulatorPage(id)
+    try {
+      const branch = step({ type: "forkAt", seq: initial.seq })
+      expect(branch.fork?.runningWork).toHaveLength(id === "ports-03" ? 2 : 1)
+      expect(branch.fork?.runningTimers).toEqual([])
+      expect(branch.fork?.hasTimers).toBe(id === "expiration-and-acknowledgement-01")
+      expect(Boolean(branch.fork?.acceptedEvents.length)).toBe(id === "review-02")
+      const explanation = "This fork simulates Activities and child charts"
+      const panel = (await render(branch)).querySelector(".pg-events")
+      expect(panel?.textContent).toContain(explanation)
+      expect(panel?.querySelectorAll(".pg-summary")).toHaveLength(1)
+      expect(panel?.querySelector(".pg-work")).toBeNull()
+      expect((await render(initial)).querySelector(".pg-events")?.textContent).not.toContain(explanation)
+    } finally {
+      await window.happyDOM.close()
+    }
+  })
 
   it("does not promise results for a review already cancelled on live", async () => {
     const { initial, send, step, render, window } = simulatorPage("review-02")

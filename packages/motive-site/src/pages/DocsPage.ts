@@ -82,6 +82,7 @@ function blockView<Msg>(
       lessonId === "resource-boundaries/durable-keys-and-resource-input" ||
       lessonId === "versioning-and-migrations/migrations" ||
       lessonId === "events-and-transitions/on" ||
+      lessonId === "child-charts/child-error" ||
       lessonId === "actions/entry" ||
       lessonId === "events-and-transitions/internal-descendant-transitions" ||
       lessonId === "data-and-queries/query-gen"

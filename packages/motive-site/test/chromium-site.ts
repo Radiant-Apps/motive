@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled,.ce-lab button"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -9474,6 +9475,131 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     )
     assert.deepEqual(chrome.exceptions, [])
     return { samples, focus }
+  },
+  async childError({ ui, chrome }) {
+    const first = '[data-explorable="child-cause"]'
+    const gate = '[data-explorable="child-gate"]'
+    const samples: ReturnType<typeof measure>[] = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/child-charts/child-error")
+        await ui.wait(get(gate + " [data-command=mixed]") + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        for (const [i, id] of ["collapse-or-escalate", "escalate-intact"].entries())
+          assert.equal(await ui.evaluate(get("#beat-" + (i + 1)) + "?.closest('section')?.id"), id)
+        await ui.rect("#boundary-failure")
+        const audit = async (selector: string) => {
+          await ui.frames()
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article *") +
+                '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
+            ),
+            [],
+          )
+          samples.push(await activeAudit(ui, selector))
+        }
+        const shot = async (name: string, selector?: string) => {
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const file = [width + "x" + height, mode, name].join("-")
+          if (!selector) return ui.capture(file, width, height)
+          const box = await ui.rect(selector)
+          const y = Math.max(0, Math.floor(box.top) - 12)
+          const fullHeight = Math.ceil(box.bottom) - y + 12
+          return ui.capture(file, width, fullHeight, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: fullHeight,
+            scale: 1,
+          })
+        }
+        const click = async (lab: string, action: string, expected: string) => {
+          await press(ui, lab + " [data-command=" + action + "]")
+          await ui.wait(get(lab + " " + expected) + "?.checkVisibility()")
+          await audit(lab)
+        }
+        await shot("hero")
+        await audit("article")
+        await shot("ready", first)
+        const fail = get(first + " [data-command=fail]")
+        await ui.evaluate(get(first + " [data-command=reset]") + ".focus()")
+        await ui.key("Tab")
+        await ui.wait(fail + " === document.activeElement")
+        const ring = await ui.evaluate(
+          "(" +
+            focusRing.toString() +
+            ")(" +
+            contrastRatio.toString() +
+            "," +
+            fail +
+            "," +
+            get(first) +
+            ")",
+        )
+        assert(ring >= 3, JSON.stringify({ mode, width, ring }))
+        await ui.key("Enter")
+        await ui.wait(get(first + " [data-phase=held]") + "?.checkVisibility()")
+        await audit(first)
+        assert.match(await read(ui, first), /Dropped at State.Error/u)
+        await shot("held", first)
+        await click(first, "deliver", "[data-phase=delivered]")
+        assert.match(await read(ui, first), /#2 NeedsRevision/u)
+        await shot("delivered", first)
+        await click(first, "stay", "[data-command=stay][aria-pressed=true]")
+        assert.match(await read(ui, first), /Renderer · Settled/u)
+        await shot("settled", first)
+        await click(first, "nested", "[data-path=nested]")
+        assert.match(await read(ui, first), /missing-artwork/u)
+        await shot("nested", first)
+        await click(first, "reset", "[data-phase=ready]")
+        for (const [action, outcome] of [
+          ["fail", "Renderer.Error"],
+          ["mixed", "Corrupt font table"],
+          ["interrupt", "ChildInterruptedWithoutCancellation"],
+          ["cancel", "No outcome (Cancelled)"],
+        ] as const) {
+          await click(gate, action, "[data-ending=" + action + "]")
+          assert.ok((await read(ui, gate)).includes(outcome))
+          await shot("gate-" + action, gate)
+        }
+        await click(gate, "reset", "[data-ending=ready]")
+        await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+        await audit("article")
+        for (const [name, selector] of [
+          ["translation", "#collapse-or-escalate .ms-source-fold"],
+          ["escalation", "#escalate-intact"],
+          ["contract", "#boundary-failure"],
+          ["diagnostics", "#error-vs-defect"],
+          ["complete", "article"],
+        ] as const)
+          await shot(name, selector)
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    await ui.viewport(1440, 900, "light")
+    for (const id of ["child-error-01", "child-error-02"]) {
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      assert.deepEqual(chrome.exceptions, [])
+    }
+    return { samples }
   },
   async childMail({ ui, chrome }) {
     const one = '[data-explorable="child-envelope"]'

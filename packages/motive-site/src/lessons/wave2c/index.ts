@@ -2,6 +2,7 @@ import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
 import { children } from "./children.js"
+import { childError } from "./childError.js"
 import { childMailAndSend } from "./childMailAndSend.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
@@ -161,52 +162,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "child-charts/child-error",
-    title: "Child.Error",
-    deck: "Enter State.Error to return a single typed child error, or call .escalate() to forward a multi-reason Cause intact.",
-    summary:
-      "Compare translating two Activity failures into one State.Error against forwarding the original Cause with .escalate().",
-    keywords: ["Publication", "MissingAsset", "translation", "Cause"],
-    symbols: ["State.Error", "Renderer.Error", "Schema.Cause", "Statechart.BoundaryFailure", ".escalate"],
-    diagnostics: ["EscalationRequiresCause"],
-    steps: [
-      {
-        program: "error01",
-        title: "Collapse multiple failures into State.Error",
-        body: "Reject `RenderEdition` with two `Fail` reasons. The transition copies `event.error` into `RenderFailed` (`State.Error`), so delivering `Renderer.Error` to the parent carries a single failure reason.",
-        focus: ["on(RenderEdition.Error, RenderFailed", "on(Renderer.Error)"],
-        prompt: "Translate the two Activity failures and deliver `Renderer.Error`.",
-        expected: "`Activity reasons` is `2`, `Boundary reasons` is `1`, and `Parent slot` is `Settled`.",
-        check: shows({ "Activity reasons": "2", "Boundary reasons": "1", "Parent slot": "Settled" }),
-      },
-      {
-        program: "error02",
-        title: "Forward all reasons with .escalate()",
-        body: "Run the translation path to see `NeedsRevision` with one reason, then reset and click escalate instead. Both report `cover.svg`, while `.escalate()` keeps both missing assets in `event.cause`.",
-        focus: ["on(Renderer.Error, NeedsRevision", ".escalate()", "Schema.Cause"],
-        prompt: "Escalate both missing-asset failures into `NeedsRevision`.",
-        expected: "`Saved error` is `cover.svg` and `Saved reasons` is `2`.",
-        check: shows({ "Saved error": "cover.svg", "Saved reasons": "2" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "boundary-failure",
-        heading: "What survives across the child error channel",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Entering `State.Error` builds a terminal `Exit.fail` from a single error value. Saving `event.cause` in the parent records whatever the child delivered; it cannot recover secondary reasons the child already dropped.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Calling `.escalate()` forwards the incoming `Cause` directly without collapsing it. `Statechart.BoundaryFailure<typeof RenderJob>` covers both terminal `State.Error` values and explicitly escalated modeled errors, while defects follow `.Defect`.",
-          },
-        ],
-      },
-    ],
-  }),
+  childError,
   childMailAndSend,
   childEmissions,
   ports,

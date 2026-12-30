@@ -1,6 +1,6 @@
 import { type Snapshot } from "@radiantops/motive"
 import { Identity } from "@radiantops/motive/driver"
-import { Cause, Exit, Option, Result, Schema } from "effect"
+import { Exit, Option, Result, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, Run, childRows, control, type Chart } from "./lab.js"
@@ -8,8 +8,6 @@ import * as inputs01 from "./charts/inputs01.js"
 import * as inputs02 from "./charts/inputs02.js"
 import * as done01 from "./charts/done01.js"
 import * as done02 from "./charts/done02.js"
-import * as error01 from "./charts/error01.js"
-import * as error02 from "./charts/error02.js"
 
 function pair(chart: Chart, worker: Chart, setup: Parameters<typeof lab>[1]) {
   return { ...demonstration(chart, lab(chart, setup)), relatedCharts: [worker] }
@@ -138,60 +136,9 @@ function publication(m: typeof done01 | typeof done02) {
   })
 }
 
-function missing(m: typeof error01 | typeof error02) {
-  return pair(m.PublicationChart, m.RenderJobChart, (parent) => {
-    const child = new Run(m.RenderJobChart, parent)
-    const cause = Cause.fromReasons(
-      ["cover.svg", "map.png"].map((file) => Cause.makeFailReason(m.MissingAsset.make({ file }))),
-    )
-    const fail = () => child.accept(child.sim.reject(m.RenderEdition, cause))
-    return () => {
-      const saved =
-        "NeedsRevision" in m ? Option.getOrUndefined(parent.frame.at(m.NeedsRevision)) : undefined
-      const running = child.frame._tag === "Running"
-      return {
-        relatedActivePaths: { 0: parent.childPaths(child) },
-        rows: [
-          ...childRows(parent, child),
-          readout("Activity reasons", running ? "—" : cause.reasons.length),
-          readout("Boundary reasons", child.frame.cause?.reasons.length ?? "—"),
-          readout("Saved error", saved?.error.file ?? "—"),
-          readout("Saved reasons", saved?.cause.reasons.length ?? "—"),
-        ],
-        controls: [
-          control("translate", "Translate missing assets", running, fail, "reject"),
-          ...("Forward" in m
-            ? [
-                control(
-                  "escalate",
-                  "Escalate both failures",
-                  running,
-                  () => {
-                    child.accept(child.sim.send(m.Forward.make({})))
-                    fail()
-                  },
-                  "reject",
-                ),
-              ]
-            : []),
-          control(
-            "deliver",
-            "Deliver Renderer.Error",
-            !running && parent.frame.children[0]?.status === "Running",
-            () => parent.deliver(child, "Renderer.Error"),
-            "reject",
-          ),
-        ],
-      }
-    }
-  })
-}
-
 export const children = {
   inputs01: document(inputs01),
   inputs02: document(inputs02),
   done01: publication(done01),
   done02: publication(done02),
-  error01: missing(error01),
-  error02: missing(error02),
 }
