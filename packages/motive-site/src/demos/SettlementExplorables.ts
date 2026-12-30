@@ -65,6 +65,20 @@ function fact(h: UI, label: string, value: string | number) {
   return h.div.children(h.dt(label), h.dd.attr("data-value", String(value)).children(String(value)))
 }
 
+function publicationStatus(s: Redemption) {
+  if (s.receipt === "Publishing")
+    return { title: "Publication committed", detail: "Cancel can’t undo publication." }
+  if (s.receipt === "Published")
+    return {
+      title: "Receipt published",
+      detail: s.state === "Redeemed" ? "Checkout received Redeem.Done." : "Checkout stayed cancelled.",
+    }
+  return {
+    title: s.activity === "Running" ? "Before publication" : "No publication",
+    detail: "No receipt is owed.",
+  }
+}
+
 function summary(s: Redemption) {
   if (s.state === "Failed") return "Redemption failed. The grant closed without spending the voucher."
   if (s.state === "Cancelled") {
@@ -95,7 +109,7 @@ export const redemptionLab = lab<Redemption>(
     const running = s.activity === "Running"
     const { calls, credits } = s.store
     const spent = !credits.has("voucher-1")
-    const committed = s.receipt !== "None"
+    const publication = publicationStatus(s)
     return h.div.children(
       h.div
         .class("vs-policy")
@@ -113,35 +127,32 @@ export const redemptionLab = lab<Redemption>(
           button(h, "replay", "Replay Consume", !!s.consume),
           button(h, "confirm", "Confirm receipt", s.receipt === "Publishing"),
         ),
-      h.div.attr("role", "status").children(
-        h.div
-          .class("vs-boundary")
-          .attr("data-committed", String(committed))
-          .children(
-            h.strong(
-              committed ? "Publication committed" : running ? "Before publication" : "No publication",
+      h.div
+        .attr("role", "status")
+        .children(
+          h.div
+            .class("vs-boundary")
+            .attr("data-receipt", s.receipt)
+            .children(h.strong(publication.title), h.span(publication.detail)),
+          h.dl
+            .class("vs-record")
+            .children(
+              fact(h, "State machine", s.state),
+              fact(h, "Redeem Activity", s.activity),
+              fact(h, "Local release calls", calls.releases),
+              fact(h, "Durable releaseGrant", calls.grants.at(-1) ?? "Pending"),
+              fact(h, "voucher-1", spent ? "Consumed" : "Intact"),
+              fact(h, "receipt-1", s.receipt),
             ),
-            h.span(committed ? "Cancel can’t undo publication." : "No receipt is owed."),
-          ),
-        h.dl
-          .class("vs-record")
-          .children(
-            fact(h, "State machine", s.state),
-            fact(h, "Redeem Activity", s.activity),
-            fact(h, "Local release calls", calls.releases),
-            fact(h, "Durable releaseGrant", calls.grants.at(-1) ?? "Pending"),
-            fact(h, "voucher-1", spent ? "Consumed" : "Intact"),
-            fact(h, "receipt-1", s.receipt),
-          ),
-        h.dl
-          .class("vs-counts")
-          .children(
-            fact(h, "Unique Consume commits", s.intents.size),
-            fact(h, "settle() calls including replays", calls.callbacks),
-            fact(h, "Actual voucher debits", calls.mutations),
-          ),
-        h.div.class("vs-summary").children(summary(s)),
-      ),
+          h.dl
+            .class("vs-counts")
+            .children(
+              fact(h, "Unique Consume commits", s.intents.size),
+              fact(h, "settle() calls including replays", calls.callbacks),
+              fact(h, "Actual voucher debits", calls.mutations),
+            ),
+          h.div.class("vs-summary").children(summary(s)),
+        ),
     )
   },
 )
