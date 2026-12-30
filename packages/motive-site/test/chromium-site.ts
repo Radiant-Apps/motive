@@ -1762,7 +1762,7 @@ async function checkCodeWidth(ui: UI, selector = ".ms-code-scroll"): Promise<num
       `.filter(el=>el.checkVisibility()).map(el=>({
       client: el.clientWidth, scroll: el.scrollWidth, overflow: getComputedStyle(el).overflowX,
       plan: !!el.closest(".ms-iae"),
-      lines: el.closest('.ms-lesson-source, [data-lesson="deployment/overview"] .ms-prose') ? [...el.querySelectorAll(".ms-code-line")].map(row=>row.clientHeight) : null,
+      lines: el.closest('.ms-lesson-source, :is([data-lesson="deployment/overview"], [data-lesson="child-charts/ports"]) .ms-prose') ? [...el.querySelectorAll(".ms-code-line")].map(row=>row.clientHeight) : null,
       preview: !!el.closest(".ms-lesson-preview"),
       lesson: el.closest("[data-lesson]")?.dataset.lesson,
       window: el.hasAttribute("data-long-preview") ? {
@@ -3619,7 +3619,6 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
       2,
       ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
     ],
-    ["child-charts/ports", 1, ["authorize"]],
     ["multiplicity/dynamic-family-views", 1, ["finish-guide"]],
   ] as const) {
     await ui.viewport(1440, 900, "dark")
@@ -6440,7 +6439,7 @@ async function exactSearch(ui: UI, chrome: Chrome, width: number, height: number
       await ui.wait(get("#strict-vs-optional [data-explorable=absence-lab]") + " !== null")
     else if (name === "view-make")
       await ui.wait(get('#view-surface [data-explorable="customer-view-boundary"]') + " !== null")
-    else await ui.wait(get(".ms-lesson") + "?.dataset.beat===" + JSON.stringify(target.split("#")[1]))
+    else await ui.wait(get("#beat-1 [data-explorable=gateway-layers]") + " !== null")
     hits[query] = { rank: 1, badge: "API", target }
   }
   return hits
@@ -6840,6 +6839,142 @@ type Site = Awaited<ReturnType<typeof serveSite>> & {
   ui: UI
   reopen: () => Promise<Site>
 }
+async function checkPorts(ui: UI, chrome: Chrome) {
+  const path = "/docs/child-charts/ports"
+  const lab = "#beat-1 [data-explorable=gateway-layers]"
+  const ready = () => ui.wait(get(lab + ' [aria-busy="false"]') + " != null")
+  const choose = async (id: string) => {
+    await press(ui, lab + ' [data-command="' + id + '"]')
+    await ready()
+  }
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of [...themes, "forced"]) {
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      // Enter from a separate document so repeat hash visits also exercise initial scrolling.
+      await chrome.navigate("/docs")
+      await chrome.navigate(path + "#beat-1")
+      await ready()
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.soon(async () => {
+        const top = (await ui.rect(lab)).top
+        assert(top >= (await ui.rect(".ms-header")).bottom && top < height / 2)
+      })
+      assert.equal(await read(ui, "#handlers h2"), "Complete Port bindings")
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(await ui.evaluate(all("#handlers tbody tr") + ".length"), 6)
+      for (const selector of ["#handlers", "#when-to-use-a-port", ".ms-pagination"])
+        assert.equal((await ui.rect(selector)).right, (await ui.rect(lab)).right)
+      assert.equal(await ui.evaluate(all("article figure") + ".filter(el=>el.checkVisibility()).length"), 3)
+      assert.equal(await checkCodeWidth(ui, "article .ms-code-scroll"), 3)
+      if (width === 390) {
+        assert.equal(
+          await ui.evaluate(all("article .ms-code-scroll") + ".every(el=>el.scrollWidth>el.clientWidth)"),
+          true,
+        )
+        assert.equal(
+          (await ui.rect(".pt-switch button")).top,
+          (await ui.rect(".pt-switch button:last-child")).top,
+        )
+      }
+      const audits: ReturnType<typeof measure>[] = []
+      async function capture(state: string, panel?: string) {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        assert.deepEqual(await ui.evaluate(all("article [role=alert]") + ".map(el=>el.innerText)"), [])
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article *") +
+              '.filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1 && !el.matches(".ms-code-scroll") && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,40)])',
+          ),
+          [],
+        )
+        audits.push(await activeAudit(ui, panel ?? "article", panel !== "#handlers"))
+        const region = panel && (await ui.rect(panel))
+        const y = region ? Math.floor(region.top) - 12 : 0
+        const extent = region
+          ? Math.ceil(region.height) + 24
+          : await ui.evaluate("document.documentElement.scrollHeight")
+        const name = [width + "x" + height, theme, state].join("-")
+        await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+        if (panel) {
+          await ui.evaluate(get(panel) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.frames()
+        }
+        await ui.capture(name + "-viewport", width, height)
+      }
+      const stats = () => ui.evaluate(all(lab + " .pt-stats dd") + ".map(el=>el.textContent)")
+      const receipts = () =>
+        ui.evaluate(
+          all(lab + " [data-stage]") +
+            '.map(row=>[row.dataset.stage,row.querySelector("code").textContent])',
+        )
+      function pair(rows: string[][], prefix: string) {
+        assert.equal(rows.length, 4)
+        for (const part of ["Deposit-2500", "Balance-7500"])
+          assert.deepEqual(
+            rows.filter(([, detail]) => detail === prefix + "-" + part).map(([stage]) => stage),
+            ["issued", "accepted"],
+          )
+      }
+      await capture("page")
+      await capture("bindings", "#handlers")
+      if (theme === "forced") {
+        if (width === 1440) audits.push(await activeAudit(ui, ".ms-lesson-sidebar"))
+        audits.push(await activeAudit(ui, ".ms-pagination"))
+        await capture("pagination", ".ms-pagination")
+      }
+      const actions = () =>
+        ui.evaluate(all(lab + " .pt-orders button:enabled") + ".map(el=>el.textContent)")
+      pair(await receipts(), "order-101")
+      assert.deepEqual(await stats(), ["1", "order-101", "None"])
+      assert.deepEqual(await actions(), ["Interrupt order-101", "Start order-102"])
+      await capture("default", lab)
+      await choose("order-102")
+      const both = await receipts()
+      pair(both.slice(4), "order-102")
+      assert.deepEqual(await stats(), ["2", "order-101, order-102", "None"])
+      await capture("scoped", lab)
+      assert.deepEqual(await actions(), ["Interrupt order-101", "Interrupt order-102"])
+      await choose("order-101")
+      assert.deepEqual(await stats(), ["2", "order-102", "Closed order-101"])
+      assert.deepEqual(await receipts(), both)
+      assert.deepEqual(await actions(), ["Restart order-101", "Interrupt order-102"])
+      await capture("interrupt", lab)
+      await choose("order-101")
+      pair((await receipts()).slice(8), "order-101.2")
+      assert.deepEqual(await stats(), ["3", "order-102, order-101.2", "Closed order-101"])
+      await choose("order-102")
+      assert.deepEqual(await actions(), ["Interrupt order-101.2", "Restart order-102"])
+      await choose("Sandbox")
+      assert.deepEqual(await receipts(), [])
+      await choose("order-101")
+      pair(await receipts(), "sandbox")
+      assert.deepEqual(await stats(), ["Static (shared record)", "None", "None"])
+      await capture("sandbox", lab)
+      await choose("Per-Instance")
+      assert.deepEqual(await receipts(), [])
+      await choose("reset")
+      assert.deepEqual(await stats(), ["1", "order-101", "None"])
+      pair(await receipts(), "order-101")
+      assert.deepEqual(chrome.exceptions, [])
+      results.push({ width, height, theme, audits })
+    }
+  }
+  return { path, results }
+}
+
 async function checkVersioning(ui: UI, chrome: Chrome) {
   const path = "/docs/versioning-and-migrations/overview"
   const lab = '[data-explorable="release-activation"]'
@@ -8181,6 +8316,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path }
   },
+  ports: ({ ui, chrome }) => checkPorts(ui, chrome),
   versioning: ({ ui, chrome }) => checkVersioning(ui, chrome),
   async incidents({ ui, chrome }) {
     return checkIncidents(ui, chrome)

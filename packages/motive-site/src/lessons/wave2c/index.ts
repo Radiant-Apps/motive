@@ -7,9 +7,9 @@ import { supervision } from "./supervision.js"
 import { multiplicity } from "./multiplicity.js"
 import { sources } from "./sources.js"
 
-const labs = { ...children, ...ports, ...supervision, ...multiplicity }
+const labs = { ...children, ...supervision, ...multiplicity }
 type Step = {
-  readonly program: keyof typeof sources
+  readonly program: keyof typeof labs
   readonly title: string
   readonly body: string
   readonly focus: readonly string[]
@@ -381,75 +381,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "child-charts/ports",
-    title: "Ports",
-    deck: "Group related Activities and outbound emits into a Port so every implementation binds all members together.",
-    summary:
-      "Declare a payment Gateway Port, alias its authorize job for deposit and balance, and swap its Layer without changing the chart.",
-    keywords: ["Gateway", "authorize", "Layer", "receipt", "audit"],
-    symbols: ["Port.make", "Port.activity", "Port.emit", "Gateway.of", "Gateway.toLayer"],
-    diagnostics: ["PortRequiresEveryHandler", "ReservedPortMember"],
-    steps: [
-      {
-        program: "ports01",
-        title: "Declare a Port with an Activity and emit",
-        body: "`Gateway` bundles `authorize` (`Port.activity`) and `audit` (`Port.emit`). Complete `authorize` to emit a receipt under the qualified `Gateway.audit` tag.",
-        focus: ["Port.make", "Port.activity", "Port.emit"],
-        prompt: "Authorize the order and inspect the emitted `Gateway.audit` tag.",
-        expected: "`Fact` is `Gateway.audit` and `Receipt` is `order-42`.",
-        check: shows({ Fact: "Gateway.audit", Receipt: "order-42" }),
-      },
-      {
-        program: "ports02",
-        title: "Reuse one Port job across multiple aliases",
-        body: "Two `.as()` aliases (`Deposit` and `Balance`) share the single `Gateway.authorize` implementation. Each job emits an issued receipt and each `Done` transition emits an accepted receipt through `Gateway.audit` in commit order.",
-        focus: ["Gateway.authorize.as", "emit(Gateway.audit"],
-        prompt: "Authorize both the deposit and the balance.",
-        expected: "`Jobs remaining` is `0` and `Gateway.audit` holds four receipts.",
-        check: (s) =>
-          valueOf(s, "Jobs remaining") === "0" && valueOf(s, "Gateway.audit")?.split(" → ").length === 4,
-      },
-      {
-        program: "ports03",
-        title: "Swap the Port Layer at registration",
-        body: "Run the fixed Layer first, then reset and select the per-order Layer. The effectful `Gateway.toLayer(Effect.gen(...))` reads `Statechart.CurrentInstance` and supplies both handlers without touching the chart.",
-        focus: [
-          "Gateway.toLayer(Gateway.of",
-          "Statechart.CurrentInstance",
-          "Effect.provide(perOrderGateway",
-        ],
-        prompt: "Run the per-order Layer for both the deposit and balance.",
-        expected: "Both accepted receipts in `Gateway.audit` include the `Order` prefix.",
-        check: (s) =>
-          valueOf(s, "Gateway.audit")?.includes("accepted Order-Deposit") === true &&
-          valueOf(s, "Gateway.audit")?.includes("accepted Order-Balance") === true,
-      },
-    ],
-    proseSections: [
-      {
-        id: "handlers",
-        heading: "Complete Port bindings",
-        blocks: [
-          {
-            _tag: "Code",
-            language: "ts",
-            filename: "payment-gateway.ts",
-            code: excerpt(sources.ports01, "import", "const rules"),
-            caption: "A Port groups related Activities and outbound emits under one namespace.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Port Activities support `.as`, `.batch`, and `.each` like standalone Activities, and their handlers can emit the Port's qualified events alongside chart transitions. Provide every member through `Gateway.toLayer(Gateway.of(...))` or an effectful `Gateway.toLayer(Effect.gen(...))`; missing or extra keys fail typechecking and throw `PortRequiresEveryHandler` at runtime.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Member names cannot use reserved Port keys (`_tag`, `name`, `members`, `of`, `toLayer`), which trigger `ReservedPortMember`. Register the chart alongside the Port Layer so all aliases share one implementation and preserve emission ordering.",
-          },
-        ],
-      },
-    ],
-  }),
+  ports,
   page({
     id: "supervision/modeled-error-and-defect",
     title: "Modeled Error and Defect",

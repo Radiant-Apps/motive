@@ -1,4 +1,5 @@
 import { entrySnippet, entrySource } from "./entrySnippet.js"
+import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { application } from "@radiantops/motive-lint/config"
 import { execFileSync, spawnSync } from "node:child_process"
 import {
@@ -357,6 +358,11 @@ if (p.isPresent(snapshot)) {
 }
 `,
     )
+    for (const name of ["payment-gateway.ts", "split-order.ts", "live-gateway.ts"]) {
+      const source = files.get(name)!
+      expect(readFileSync(join(dir, name), "utf8")).toBe(source)
+      expect(analyzeChartStyleSource(name, source)).toEqual([])
+    }
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
     const programs = new Set<string>()
@@ -671,13 +677,26 @@ Statechart.make(Interlocking)`,
       ],
     ]
     for (const [file, source] of atomicFailures) write(file, source)
+    write(
+      "invalid-ports.ts",
+      [
+        'import { Gateway, OrderChart } from "./payment-gateway.ts"',
+        'import { Port, StatechartEngine } from "@radiantops/motive"',
+        'import { Effect } from "effect"',
+        'const authorize = () => Effect.succeed({ authId: "test" })',
+        "Gateway.of({ authorize })",
+        'OrderChart.toLayer({ activities: { "Gateway.authorize": authorize } })',
+        "Effect.runPromise(OrderChart.register().pipe(Effect.provide(StatechartEngine.layerMemory)))",
+        'Port.make("Bad", { of: Port.emit({}) })',
+      ].join("\n"),
+    )
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
     for (const [file, source, needle, pattern] of atomicFailures) {
       const row = source.split("\n").findIndex((line) => line.includes(needle)) + 1
       expectFailure(invalid.diagnostics, file, row, pattern)
     }
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(9 + atomicFailures.length)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(13 + atomicFailures.length)
     expectFailure(invalid.diagnostics, "entry-event.ts", 6, /QueryEventMustMatchTrigger/u)
     expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(
@@ -699,6 +718,10 @@ Statechart.make(Interlocking)`,
         rejectedLine,
         /StrictReadMustBeProvablyActive<"Collecting", "perspective">/u,
       )
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 5, /TS2345:[\s\S]*Property 'audit' is missing/u)
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 6, /TS2345:.*parameter of type 'undefined'/u)
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 7, /TS2379:[\s\S]*Service<"Gateway">/u)
+    expectFailure(invalid.diagnostics, "invalid-ports.ts", 8, /TS2345:.*ReservedPortMember/u)
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

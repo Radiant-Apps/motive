@@ -29,7 +29,7 @@ const programs = wave2cLessons.flatMap(({ lesson, examples }, i) => {
   const [id, base] = syllabus[i]!
   return lesson.beats.map((beat, index) => {
     const number = String(index + 1).padStart(2, "0")
-    const key = (base + number) as keyof typeof sources
+    const key = (base + number) as keyof typeof paths
     return { lesson, beat, example: examples[index]!, key, id, exampleId: id.split("/")[1] + "-" + number }
   })
 })
@@ -50,7 +50,7 @@ function literal(value: string) {
 it("derives the entire source catalog verbatim from the compiled chart modules", async () => {
   const folder = join(root, "charts")
   const files = readdirSync(folder).sort()
-  expect(files).toEqual(programs.map((p) => p.key + ".ts").sort())
+  expect(files).toEqual([...programs.map((p) => p.key + ".ts"), "ports03.ts"].sort())
   const generated =
     "// Generated from charts by wave2c.test.ts --update.\nexport const sources = {\n" +
     files
@@ -77,10 +77,10 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(35)
+  expect(programs).toHaveLength(32)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
-    expect(examples).toHaveLength(lesson.beats.length)
+    expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
     expect(lesson.exercises.map((e) => e.beatId)).toEqual(lesson.beats.map((beat) => beat.id))
   }
 })
@@ -140,7 +140,12 @@ it.each(["typescript-ts6", "typescript"])(
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2c-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
-    for (const { lesson } of [...wave2cLessons, childDefect, fixedFamilies])
+    // The incremental Ports excerpts compile together in docs-compile.test.ts.
+    for (const { lesson } of [
+      ...wave2cLessons.filter(({ lesson }) => lesson.id !== "child-charts/ports"),
+      childDefect,
+      fixedFamilies,
+    ])
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue

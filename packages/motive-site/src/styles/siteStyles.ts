@@ -221,7 +221,11 @@ ${siteThemeCss}
     }
     @media (forced-colors: active) {
       :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+      .ms-mark, .ms-nav, .ms-file-type { --ms-accent: CanvasText; }
       .ms-nav [aria-current="page"] { text-decoration: underline 2px; }
+      .ms-header button, .ms-copy, .ms-reset {
+        --ms-accent: ButtonText; color: ButtonText; background: ButtonFace; border: 1px solid ButtonText;
+      }
       .ms-palette-option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
       .ms-button, .ms-palette { border-color: ButtonText; }
       .ms-button:is(.ms-primary, [data-variant="primary"]) {
@@ -1286,7 +1290,12 @@ ${machineStyles}
     }
     @media (forced-colors: active) {
       .ms-code-line[data-highlight] { border-inline-start-color: Highlight; }
-      .ms-reset { border-color: ButtonText; }
+      .ms-lesson-page a[href] { --ms-accent: LinkText; }
+      .ms-lesson-page :is(.ms-pagination, .ms-prose) a[href] { color: LinkText; text-decoration: underline; }
+      .ms-lesson-page .ms-doc-section a[aria-current] {
+        --ms-accent: CanvasText; background: Canvas; border-inline-start-color: CanvasText;
+        text-decoration: underline 2px; text-underline-offset: .2em;
+      }
     }
   }
 }
