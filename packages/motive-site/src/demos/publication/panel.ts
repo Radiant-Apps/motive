@@ -54,43 +54,60 @@ const introductions: Record<Scenario, string> = {
   leave: "Leave Issuing after the first confirmation. Who still owes the audit record?",
 }
 
-function rule(b: Bench) {
+function rule(b: Bench): [tone: "info" | "ok" | "warn" | "error", message: string] {
   if (!b.open)
     return b.duties.length
       ? b.actions.length
-        ? "Issuing has exited. The store still owes audit."
-        : "The store published audit. Closed ignored the late reply."
-      : "Leave retired the attempt. One keyless abandon cleared staging."
+        ? ["info", "Issuing has exited. The store still owes audit."]
+        : ["warn", "The store published audit. Closed ignored the late reply."]
+      : ["warn", "Leave retired the attempt. One keyless abandon cleared staging."]
   if (b.issuing?.result === "Defect")
-    return "Motive redacted the defect before preparation. No keys committed."
+    return ["error", "Motive redacted the defect before preparation. No keys committed."]
   if (!b.duties.length && b.store.staged.size)
-    return "The bytes are private. If the attempt ends here, abandon clears the whole grant."
-  if (!b.duties.length)
-    return b.issuing?.result
-      ? "Preparation failed. One keyless abandon cleared the grant before Error."
-      : introductions[b.scenario]
+    return ["info", "The bytes are private. If the attempt ends here, abandon clears the whole grant."]
+  if (!b.duties.length) {
+    if (b.issuing?.result)
+      return ["error", "Preparation failed. One keyless abandon cleared the grant before Error."]
+    if (b.distinct) return ["info", "Prepare both outputs. Each path will get a different key."]
+    return ["info", introductions[b.scenario]]
+  }
   if (b.duties.some((d) => d.status === "Reply lost"))
-    return "The store has evidence. Recovery replays settle with the same commit.id and order."
+    return ["warn", "The store has evidence. Recovery replays settle with the same commit.id and order."]
   if (!b.actions.length)
     return b.scenario === "error"
-      ? "Both paths confirmed. IssueToken.Error received the rejection key."
-      : "Both paths confirmed. IssueToken.Done received the evidence key."
+      ? ["warn", "Both paths confirmed. IssueToken.Error received the rejection key."]
+      : ["ok", "Both paths confirmed. IssueToken.Done received the evidence key."]
   if (b.run.member?.confirmed?.length) {
     const pending = b.duties.find((d) => d.status === "Pending")!
-    return "One path confirmed. IssueToken still needs the reply for " + pending.row.path.join(".") + "."
+    return [
+      "info",
+      "One path confirmed. IssueToken still needs the reply for " + pending.row.path.join(".") + ".",
+    ]
   }
-  return "After commit, recovery replays settle for each unconfirmed path."
+  return ["info", "After commit, recovery replays settle for each unconfirmed path."]
 }
 
 type UI = SiteView<string>
-function button(h: UI, id: string, label: string, pressed?: boolean, disabled = false) {
+function button(h: UI, id: string, label: string, pressed?: boolean) {
   return h.button
     .attrs({ type: "button", "data-command": id })
     .attr("id", Object.hasOwn(scenarios, id) ? "publication-" + id : undefined)
-    .disabled(disabled)
     .attr("aria-pressed", pressed === undefined ? undefined : pressed ? "true" : "false")
     .on("click", id)
     .children(label)
+}
+function keySwitch(h: UI, distinct: boolean, locked: boolean) {
+  return h.button
+    .attrs({
+      type: "button",
+      role: "switch",
+      "data-command": "keys",
+      "aria-label": "Distinct keys",
+      "aria-checked": distinct ? "true" : "false",
+    })
+    .disabled(locked)
+    .on("click", "keys")
+    .children(h.span.attr("aria-hidden", "true").children(), distinct ? "Keys: Distinct" : "Keys: Same")
 }
 function stamp(seq: number, index: number, order: number) {
   return "#" + seq + "." + index + " · order " + order
@@ -188,6 +205,7 @@ const Panel = Html.component({
   view(h, { cursor, revision }) {
     const b = cursor.current
     const actions = b.actions
+    const [tone, message] = rule(b)
     const grant = b.store.grants.values().next().value
     return h.section
       .class("pub-lab")
@@ -208,21 +226,14 @@ const Panel = Html.component({
           .class("pub-actions")
           .children(
             h.div.class("pub-steps").children(actions.map(([id, label]) => button(h, id, label))),
-            b.scenario === "success" &&
-              button(
-                h,
-                "keys",
-                b.distinct ? "Keys: Distinct" : "Keys: Same",
-                undefined,
-                actions[0]?.[0] !== "prepare",
-              ),
+            b.scenario === "success" && keySwitch(h, b.distinct, actions[0]?.[0] !== "prepare"),
             button(h, "reset", "Reset"),
           ),
         h.div
           .class("pub-rule")
-          .attr("role", "status")
+          .attrs({ role: "status", "data-tone": tone })
           .children(
-            rule(b),
+            message,
             h.span.class("pub-sr").children(" " + (b.store.log.at(-1) ?? "") + " " + b.status),
           ),
         h.div.class("pub-zones").children(storeView(h, b), manifest(h, b), machine(h, b)),

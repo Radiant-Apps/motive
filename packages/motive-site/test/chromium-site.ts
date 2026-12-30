@@ -1284,6 +1284,11 @@ function measure(ratio: typeof contrastRatio, selector: string) {
         : style.color,
     )
   })
+  for (const el of visible(".pub-rule,.pub-actions [role=switch]:enabled span")) {
+    const border = getComputedStyle(el).borderInlineStartColor
+    controlRatios.push(contrast(el.parentElement!, border))
+    if (el.matches(".pub-rule")) controlRatios.push(contrast(el, border))
+  }
   const track = root.querySelector(".mw-track")
   const tab = root.querySelector(':is(.ms-iae-tabs,.ms-tabs) [aria-selected="true"]')
   const bar = root.querySelector(".ms-iae [data-highlight],.ms-host .ms-passage[data-lit]")
@@ -8087,7 +8092,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           )
           assert.deepEqual(
             await ui.evaluate(
-              all(".pub-lab,.pub-lab *:not(.pub-sr),.ms-table-scroll,.ms-code-scroll") +
+              all(".pub-lab,.pub-lab *:not(.pub-sr),.ms-table-scroll,.ms-code-frame") +
                 ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
             ),
             [],
@@ -8108,6 +8113,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await ui.capture(name + "opening", width, height)
         await capture("full", "body")
+        if (width === 320) {
+          const scrolls = await ui.evaluate(`(() => {
+            const cards = ${all("article .ms-code-scroll")}.filter(el => el.clientWidth)
+            return cards.some(el => el.scrollWidth > el.clientWidth) && cards.every(el => {
+              const style = getComputedStyle(el.querySelector(".ms-source"))
+              return getComputedStyle(el).overflowX === "auto" && style.whiteSpace === "pre" &&
+                style.overflowWrap === "normal" && style.wordBreak === "normal"
+            })
+          })()`)
+          assert(scrolls, name)
+        }
         for (const id of sections) await capture(id, "#" + id)
         for (const id of ["material-and-keys", "beat-2"]) {
           const fold = "#" + id + " .ms-source-fold"
@@ -8124,13 +8140,29 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             [],
           )
         let revision = 0
-        const resetPosition = () =>
+        const toolbar = () =>
           ui.evaluate(`(() => {
             const box = ${get(lab)}.getBoundingClientRect()
             const reset = ${get(lab + " [data-command=reset]")}.getBoundingClientRect()
-            return [Math.round(box.right-reset.right),Math.round(reset.top-box.top)]
+            const keys = ${get(lab + " [role=switch]")}?.getBoundingClientRect()
+            return {
+              reset: [Math.round(box.right-reset.right), Math.round(reset.top-box.top), reset.width],
+              keys: keys && [keys.left, Math.round(keys.top-box.top), keys.width]
+            }
           })()`)
-        const origin = await resetPosition()
+        const origin = await toolbar()
+        assert(origin.keys)
+        const tones: Record<string, string> = {
+          done: "ok",
+          "distinct-done": "ok",
+          recovered: "ok",
+          stale: "warn",
+          dropped: "warn",
+          crash: "warn",
+          "error-delivered": "warn",
+          abandon: "error",
+          defect: "error",
+        }
         const introductions = new Set<string>()
         const jump = async (id: string) => {
           await press(ui, 'article a[href="#publication-' + id + '"]')
@@ -8149,7 +8181,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.wait(get(lab) + ".dataset.revision===" + JSON.stringify(String(++revision)))
           assert((await read(ui, lab)).includes(proof), state + " " + (await read(ui, lab)))
           assert.equal(await read(ui, ".pub-scan"), "rawToken in checkpoint: 0")
-          assert.deepEqual(await resetPosition(), origin, state)
+          const { reset, keys } = await toolbar()
+          const count = width === 1440 ? 3 : 2
+          assert.deepEqual(reset.slice(0, count), origin.reset.slice(0, count), state)
+          if (width === 1440 && keys) assert.deepEqual(keys, origin.keys, state)
+          assert.equal(await ui.evaluate(get(".pub-rule") + ".dataset.tone"), tones[state] ?? "info", state)
           await capture(state)
         }
         await jump("success")
@@ -8165,6 +8201,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await act("settle", "done", "Done · evidence-1")
         await act("reset", "reset", "Running")
         await act("keys", "distinct", "Keys: Distinct")
+        assert.match(await read(ui, ".pub-rule"), /different key/u)
         await act("prepare", "distinct-staged", "signed-audit")
         await act("commit", "distinct-commit", "evidence-2")
         await act("settle", "distinct-partial", "Publishing")

@@ -86,7 +86,7 @@ const { lesson } = defineLesson({
         bench,
         {
           _tag: "Paragraph",
-          text: "The lab runs the Activity and provider in memory. It pauses before commit and lets you deliver each settlement. The scan counts the `rawToken` field and the sample token strings in the serialized state machine data. An ordinary field or a log can still leak whatever you copy into it.",
+          text: "The lab runs the Activity and provider in memory. It pauses before commit and lets you deliver each settlement. The scan counts occurrences of `rawToken` and the sample token strings in the serialized instance data. An ordinary field or a log can still leak whatever you copy into it.",
         },
       ],
     },
