@@ -179,6 +179,8 @@ const programIds = [
   "update-01",
   "update-02",
   "update-03",
+  "child-emissions-01",
+  "child-emissions-02",
   "ports-03",
   "resource-boundaries-01",
   "providers-and-requirement-closure-01",
@@ -228,7 +230,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(184)
+  expect(programIds).toHaveLength(186)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {

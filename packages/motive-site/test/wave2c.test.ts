@@ -7,7 +7,7 @@ import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Deferred, Effect, Exit, Option, Stream } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
-import { syllabus, paths } from "./exercisePaths.js"
+import { syllabus, paths, standalonePrograms } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
 import { modeledErrorAndDefect } from "../src/lessons/supervision/modeledErrorAndDefect.js"
@@ -51,7 +51,8 @@ function literal(value: string) {
 it("derives the entire source catalog verbatim from the compiled chart modules", async () => {
   const folder = join(root, "charts")
   const files = readdirSync(folder).sort()
-  expect(files).toEqual([...programs.map((p) => p.key + ".ts"), "ports03.ts"].sort())
+  const keys = [...programs.map((p) => p.key), ...standalonePrograms]
+  expect(files).toEqual(keys.map((key) => key + ".ts").sort())
   const generated =
     "// Generated from charts by wave2c.test.ts --update.\nexport const sources = {\n" +
     files

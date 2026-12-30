@@ -100,6 +100,7 @@ export type DocBlock =
     }
 
 export interface DocSection {
+  readonly headingAlias?: string
   readonly id: string
   readonly heading: string
   readonly blocks: ReadonlyArray<DocBlock>

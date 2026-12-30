@@ -3,6 +3,8 @@ import { join } from "node:path"
 import { Snapshot } from "@radiantops/motive/driver"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
+import { SiteRoute } from "../src/contracts.js"
+import { createBrowserCatalog } from "../src/data/browserCatalog.js"
 import { openChannels } from "../src/demos/emissions/channels.js"
 import { DeliveryQueue } from "../src/demos/emissions/cursor.js"
 import { BookExportChart } from "../src/demos/emissions/family-emissions.js"
@@ -142,6 +144,15 @@ it("publishes the four runnable modules verbatim and preserves the cursor link",
     "cursor",
     "checks",
   ])
+  expect(lesson.exercises).toEqual([])
+  expect(
+    lesson.proseSections
+      .filter((section) => section.headingAlias)
+      .map(({ id, headingAlias }) => [id, headingAlias]),
+  ).toEqual([
+    ["external-vs-parent", "beat-1"],
+    ["cursor", "beat-2"],
+  ])
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
   const examples = blocks.filter((b) => b._tag === "Code")
@@ -162,3 +173,17 @@ it("publishes the four runnable modules verbatim and preserves the cursor link",
   }
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2c/emissionSources.ts")
 })
+
+it.each(["child-emissions-01", "child-emissions-02"])(
+  "loads bookmarked Playground program %s on a cold visit",
+  async (example) => {
+    const browser = createBrowserCatalog()
+    const load = browser.loader(SiteRoute.Playground({ search: { example } }))
+    expect(load).toBeDefined()
+    await load!()
+    const program = browser.catalog.getPlaygroundExample(example)!
+    expect(program).toEqual(childEmissions.examples.find((item) => item.id === example))
+    expect(program.sourceCode).toContain("export default ExportJobChart")
+    expect(program.beatId).toBeUndefined()
+  },
+)

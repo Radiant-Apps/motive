@@ -8,10 +8,10 @@ function metric(h: UI, name: string, value: string | number) {
   return h.div.children(h.dt(name), h.dd(String(value)))
 }
 
-function progress(h: UI, name: string, value: number) {
+function progress(h: UI, name: "fromChild" | "fromExternal", value: number) {
   return h.div.class("ce-meter").children(
-    h.dt(name),
-    h.dd.children(
+    h.dt.children(name, h.span(name === "fromChild" ? "Child emission" : "Parent command")),
+    h.dd.attr("data-channel", name).children(
       h.span
         .style({ "--percent": value + "%" })
         .attr("aria-hidden", "true")
@@ -61,18 +61,19 @@ function channels(s: Channels): Draw {
                   .attr("data-verdict", s.bound ? "Active" : "Unbound")
                   .children(s.bound ? "Active" : "Unbound · no duty queued"),
               ),
+              !s.bound &&
+                s.receipts.length > 0 &&
+                h.div.class("ce-history").children("Received while Bound"),
               !s.receipts.length && h.div.class("ce-empty").children("No receipts yet."),
               s.receipts.map(({ event, idempotencyKey }) =>
                 h.div
                   .class("ce-receipt")
+                  .attr("data-prior", String(!s.bound))
                   .key(idempotencyKey)
                   .children(
                     h.div
                       .class("ce-line")
-                      .children(
-                        h.code(event._tag),
-                        h.span(event.documentId + ("percent" in event ? " · " + event.percent + "%" : "")),
-                      ),
+                      .children(h.code(event._tag), "percent" in event && h.span(event.percent + "%")),
                     h.details.children(
                       h.summary("idempotencyKey · " + idempotencyKey.slice(0, 8) + "…"),
                       h.code(idempotencyKey),
@@ -93,10 +94,7 @@ function channels(s: Channels): Draw {
           ),
           h.div
             .class("ce-foot")
-            .children(
-              h.code("RenderJob.seq " + s.childSeq),
-              h.span("Switching Layers replays your inputs locally and keeps the original receipts."),
-            ),
+            .children(h.code("RenderJob.seq " + s.childSeq), h.code('documentId "guide"')),
         ),
     )
 }
@@ -151,34 +149,68 @@ function explain(q: DeliveryQueue) {
 function cursor(q: DeliveryQueue): Draw {
   const { member, canProduce, last } = q
   const waiting = member?.status === "Retrying"
+  const finished = q.child._tag === "Done"
+  const disconnected = q.child._tag === "Error"
   return (h) =>
     h.div.children(
       h.div.class("ce-controls").children(
-        h.div.class("ce-actions").children(
-          button(h, "first", "Emit #1 (40%)", { disabled: !canProduce || q.emitted !== 0 }),
-          button(h, "second", "Emit #2 (80%)", { disabled: !canProduce || q.emitted !== 1 }),
-          button(h, "finish", "Finish render", { disabled: !canProduce }),
-          button(h, "disconnect", member?.attempt === 2 ? "Disconnect (Error)" : "Disconnect & retry", {
-            disabled: !canProduce,
+        h.div
+          .class("ce-note")
+          .children(
+            "Motive’s kernel makes the decisions. You choose packet order and advance the clock for one fixed retry.",
+          ),
+        h.div.class("ce-actions ce-steps").children(
+          button(h, "first", q.emitted >= 1 ? "✓ Emitted #1" : "Emit #1 (40%)", {
+            disabled: !canProduce || q.emitted !== 0,
+            active: q.emitted >= 1,
           }),
+          button(h, "second", q.emitted === 2 ? "✓ Emitted #2" : "Emit #2 (80%)", {
+            disabled: !canProduce || q.emitted !== 1,
+            active: q.emitted === 2,
+          }),
+          button(h, "finish", finished ? "✓ Finished" : "Finish render", {
+            disabled: !canProduce,
+            active: finished,
+          }),
+          button(
+            h,
+            "disconnect",
+            disconnected
+              ? "✓ Disconnected"
+              : member?.attempt === 2
+                ? "Disconnect (Error)"
+                : "Disconnect & retry",
+            {
+              disabled: !canProduce,
+              active: disconnected,
+            },
+          ),
           button(h, "retry", "Fire retry", { disabled: !waiting }),
-          button(h, "replace", "Replace renderer (.reenter())", { disabled: !member }),
+          button(h, "replace", "Replace renderer", { disabled: !member }),
         ),
       ),
       h.div
         .class("ce-readout")
         .attr("role", "status")
         .children(
-          h.dl
+          h.div
             .class("ce-summary")
             .children(
-              metric(h, "ExportJob", q.state),
-              metric(h, "seq", q.frame.seq),
-              metric(h, "progress", q.progress + "%"),
-              metric(h, "Renderer", member?.status ?? "Unmounted"),
-              member && metric(h, "attempt", member.attempt),
-              member && metric(h, "ref", refLabel(member.ref)),
-              member && metric(h, "childThrough", member.childThrough!),
+              h.dl
+                .attr("aria-label", "Parent")
+                .children(
+                  metric(h, "ExportJob", q.state),
+                  metric(h, "seq", q.frame.seq),
+                  metric(h, "progress", q.progress + "%"),
+                  metric(h, "childThrough", member?.childThrough ?? "N/A"),
+                ),
+              h.dl
+                .attr("aria-label", "Child")
+                .children(
+                  metric(h, "Renderer", member?.status ?? "Unmounted"),
+                  metric(h, "attempt", member?.attempt ?? "N/A"),
+                  metric(h, "ref", member ? refLabel(member.ref) : "N/A"),
+                ),
             ),
           h.div
             .class("ce-decision")
@@ -187,7 +219,10 @@ function cursor(q: DeliveryQueue): Draw {
                 h.div
                   .class("ce-verdict")
                   .children(
-                    h.strong.attr("data-verdict", last.decision.outcome).children(last.decision.outcome),
+                    h.strong
+                      .class("ce-badge")
+                      .attr("data-verdict", last.decision.outcome)
+                      .children(last.decision.outcome),
                     h.code("committed: " + last.decision.committed),
                   ),
               h.span(last ? explain(q) : "Emit #1 and #2, then deliver #2 first. Try delivering #1 twice."),

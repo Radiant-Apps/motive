@@ -237,7 +237,9 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
           .key(section.id)
           .attr("id", section.id)
           .children(
-            section.heading && !(isAtlas && section.id === "atlas") && view.h2(section.heading),
+            section.heading &&
+              !(isAtlas && section.id === "atlas") &&
+              view.h2.attr("id", section.headingAlias).children(section.heading),
             section.blocks.map((block, i) =>
               blockView(
                 view,

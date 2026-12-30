@@ -39,8 +39,8 @@ export function label(packet: Packet) {
   return "ChildEmit #" + packet.n + " · " + percent + "%"
 }
 
-// Only the transport is manual. A row keeps its original coordinate even
-// after the mounting state has left or the retry deadline has fired.
+// The lab supplies transport, clock and retry policy. Each packet keeps its
+// original coordinate across retries and replacement.
 export class DeliveryQueue {
   frame = Kernel.boot(parent).snapshot
   child = spawn(this.frame)

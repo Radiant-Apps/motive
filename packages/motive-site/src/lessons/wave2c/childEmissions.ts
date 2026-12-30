@@ -1,20 +1,23 @@
 import { channelsLab, cursorLab } from "../../demos/emissions/labs.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 import {
   renderEmissions,
   separateChannels,
   familyEmissions,
   orderedRetryExport,
 } from "./emissionSources.js"
+import Observer from "./charts/emissions01.js"
+import Subscriber from "./charts/emissions02.js"
+import { sources } from "./sources.js"
 
-export const childEmissions = defineLesson({
+const { lesson } = defineLesson({
   id: "child-charts/child-emissions",
   title: "Child emissions",
   pageLayout: "reference",
   examplePrefix: "child-emissions",
-  deck: "Subscribe to a child state machine's `.emit()` facts from its parent with `ChildSite.emits.<Event>` and get strict sequence ordering, duplicate suppression, and retry fencing through `childThrough`.",
+  deck: "A child can report progress to its parent and to an external observer. Each decides independently which events to receive.",
   summary:
-    "Separate external `toLayer({ emits })` observers from parent `ChildSite.emits.<Event>` subscriptions, compare singular and family payloads, and trace how `childThrough` orders emissions against completion, retries, and child replacement.",
+    "Compare external observers with parent subscriptions, read family payloads and see how `childThrough` orders progress, completion and retries.",
   keywords: [
     "RenderProgress",
     "RenderJob",
@@ -52,23 +55,26 @@ export const childEmissions = defineLesson({
   ],
   beats: [],
   exercises: [],
-  opening: [
-    "When a child state machine emits an event with `.emit()`, both external handlers bound on the child's `toLayer({ emits })` and parent rules listening to `ChildSite.emits.<Event>` can observe it. They run independently from the same committed child step, and parent subscriptions preserve the order in which each attempt emitted its events.",
-  ],
   proseSections: [
     {
       id: "external-vs-parent",
+      headingAlias: "beat-1",
       heading: "External observers vs. parent subscriptions",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Take a document export pipeline. `RenderJob` renders a document and emits `RenderProgress` as pages finish, plus a `RenderHeartbeat` for metrics. `ExportJob` spawns `RenderJob` under the occurrence `Renderer`, listens only to `Renderer.emits.RenderProgress`, and transitions to `Published` on `Renderer.Done`.",
+          text: "As `RenderJob` renders a document, it calls `.emit()` to report progress and send heartbeats. The parent state machine, `ExportJob`, spawns it as `Renderer` and listens for progress with `on(Renderer.emits.RenderProgress)`. The external observer listens for both events.",
         },
+        {
+          _tag: "Paragraph",
+          text: "Emit progress, then switch the observer to Omitted and emit again. Watch which values change when you send the same event directly to the parent.",
+        },
+        channelsLab,
         {
           _tag: "Code",
           filename: "render-emissions.ts",
           language: "ts",
-          expand: true,
+          foldLabel: "Child, parent and observer",
           code: renderEmissions,
         },
         {
@@ -76,27 +82,16 @@ export const childEmissions = defineLesson({
           ordered: false,
           items: [
             {
-              lead: "External `emits` handlers are optional.",
+              lead: "External delivery.",
               detail:
-                "Binding `RenderJobChart.toLayer({ emits: { ... } })` attaches outbox listeners for external systems (logging, metrics, webhooks). Each handler receives `{ event, provenance, origin, stamp: { seq, actionIndex }, idempotencyKey, redelivery }` and returns `Effect.Effect<void, never, R>`. If you omit a key or call `RenderJobChart.toLayer()` with no `emits` object at all, Motive creates no external delivery duty for it.",
+                "Each handler you bind in `RenderJobChart.toLayer({ emits })` receives the decoded event, its origin, provenance, commit stamp, redelivery status and an `idempotencyKey` you can use to deduplicate deliveries. Omit the handler and Motive queues no external duty for that event.",
             },
             {
-              lead: "Parent subscriptions are derived from parent rules.",
+              lead: "Parent delivery.",
               detail:
-                "`Statechart.make` collects every `Renderer.emits.<Event>` listener in `ExportJob` into that mount's compiled `subscriptions` list. When `RenderJob` commits an `.emit(RenderProgress, ...)`, the engine schedules a `ChildEmit` duty to `ExportJob` because it subscribed. If `RenderJobChart.toLayer` bound `RenderProgress`, the engine also schedules an independent external `Emit` duty.",
-            },
-            {
-              lead: "Unsubscribed child emits never wake the parent.",
-              detail:
-                "When `RenderJob` emits `RenderHeartbeat`, the external `RenderHeartbeat` handler runs as usual, while `ExportJob` receives nothing and its sequence number does not advance. Conversely, dropping `RenderProgress` from `RenderJobChart.toLayer({ emits })` stops telemetry without affecting `ExportJob`'s subscription.",
+                "Motive derives the subscription from the parent state machine’s rules. Committing `RenderProgress` queues a `ChildEmit` duty independently of the external `Emit` duty. A `RenderHeartbeat` leaves the parent’s sequence number unchanged.",
             },
           ],
-        },
-        {
-          _tag: "Callout",
-          tone: "note",
-          title: "Forward contracts",
-          text: "If you declare the child boundary up front with `Statechart.contract({ name, output, error, accepts, emits: [RenderProgress, RenderHeartbeat] })`, list every event the child will emit in `emits` so the parent can subscribe before the child implementation exists. Closing the contract with `.make(RenderJob)` verifies the set matches and fails with `ContractEmitsMustMatchClosure` if they drift.",
         },
       ],
     },
@@ -106,22 +101,22 @@ export const childEmissions = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Suppose `ExportJob` also accepts `RenderProgress` as a plain external command (say, from an operator override) while still listening to `Renderer.emits.RenderProgress`.",
+          text: 'The lab imports `Renderer` from `render-emissions.ts` and gives `ExportJob` a second rule for plain commands. Calling `client.send.RenderProgress({ documentId: "guide", percent: 50 })` updates `fromExternal` to `50` and leaves `fromChild` alone.',
         },
         {
           _tag: "Code",
           filename: "separate-channels.ts",
           language: "ts",
-          expand: true,
+          foldLabel: "Separate progress fields",
           code: separateChannels,
         },
         {
           _tag: "Paragraph",
-          text: 'Sending `client.send.RenderProgress({ documentId: "guide", percent: 50 })` to `ExportJob` updates `fromExternal` to `50` and leaves `fromChild` at `0`. Internally, a plain event listener compiles to `e:RenderProgress`, whereas a child emission subscription compiles to a work channel bound to that specific mount (`w:<mount>:Emit:RenderProgress`). An external caller cannot forge a child emission either. Sending a raw tag like `emit.child.Renderer.RenderProgress` fails engine admission with `EventTagMustBelongToChartAlphabet`, and `emit.` is a reserved event prefix (`ReservedEventPrefix`).',
+          text: "The command routes to `e:RenderProgress`. The child subscription routes to `w:<mount>:Emit:RenderProgress`, which identifies the mounted renderer. An external caller cannot forge that delivery by sending an internal tag.",
         },
         {
           _tag: "Paragraph",
-          text: "The same separation holds even if a child state machine defines an event literally named `Done` (and both accepts and emits it). All three channels stay distinct on the child occurrence.",
+          text: "A child can even accept and emit an event named `Done`. The reference tells Motive which channel you mean.",
         },
         {
           _tag: "Table",
@@ -151,7 +146,6 @@ export const childEmissions = defineLesson({
           _tag: "Paragraph",
           text: "If a child emits events inside a `Namespace` (such as `Media.Progress`), Motive mirrors that tree on the occurrence as `Renderer.emits.Media.Progress`.",
         },
-        channelsLab,
       ],
     },
     {
@@ -160,170 +154,109 @@ export const childEmissions = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'On a singular child (`RenderJobChart` directly or `RenderJobChart.as("Renderer")`), `on(Renderer.emits.RenderProgress)` hands your callback the decoded event directly, so you read `event.documentId` and `event.percent`.',
+          text: "For a single child, read `event.documentId` and `event.percent` directly. With `.each()` or `.batch()`, `event.payload.key` identifies the member and `event.payload.event` holds the decoded event. This keeps the member key separate even if the event has its own `key` field.",
         },
         {
           _tag: "Paragraph",
-          text: "On a child family created with `.each(name)` or `.batch(name)`, Motive needs to tell you which member emitted the event without colliding with any field names on the event itself (such as an event that already has a `key` or `event` property). Family emission listeners therefore receive `{ payload: { key, event } }`.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail: "`event.payload.key` is the string key of the child member that emitted it.",
-            },
-            {
-              detail:
-                "`event.payload.event` is the decoded emitted event struct (for example, `event.payload.event.percent`).",
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: 'This multi-chapter export uses `.each("Renderers")` to track progress per chapter and collect finished files as each child settles.',
+          text: 'Here `.each("Renderers")` tracks progress by chapter. Each member has its own cursor, so updates from different chapters can interleave.',
         },
         {
           _tag: "Code",
           filename: "family-emissions.ts",
           language: "ts",
-          expand: true,
+          foldLabel: "Progress by chapter",
           code: familyEmissions,
         },
         {
           _tag: "Paragraph",
-          text: 'A `.batch("Renderers")` family uses the exact same `event.payload.key` and `event.payload.event` shape (and adds the required aggregate `Renderers.Done` barrier).',
+          text: "With `.batch()`, the payload stays the same and you also handle `Renderers.Done` when the whole batch settles.",
         },
         {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              lead: "Per-key ordering, cross-key independence.",
-              detail:
-                'Each member row in the family carries its own `childThrough` cursor. Emissions from `"ch-1"` arrive in strict order relative to `"ch-1"`, and emissions from `"ch-2"` arrive in strict order relative to `"ch-2"`, while `"ch-1"` and `"ch-2"` can interleave freely.',
-            },
-            {
-              lead: "Reusable Queries stay pinned to the exact occurrence.",
-              detail:
-                "If you extract a helper with `Query.event(Renderer.emits.RenderProgress)` or `Query.event(Renderers.emits.RenderProgress)`, TypeScript ties it to that exact occurrence reference. Neither the bare `RenderProgress` schema, another child site's `emits.RenderProgress`, nor a child command reference can satisfy it.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "Use `Query.event(Renderer.emits.RenderProgress)` to read the trigger in a reusable Query. TypeScript compares `WorkOutcome` types structurally. Two placements that each expose a `Renderer` with the same emitted payload can satisfy the same Query. At runtime, Motive routes the emission to the occurrence named by the listening rule.",
         },
       ],
     },
     {
       id: "cursor",
+      headingAlias: "beat-2",
       heading: "Ordered delivery and the parent emission cursor",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Suppose `RenderJob` emits `40%` (`#1`), emits `80%` (`#2`), and then enters `Rendered`. Without ordering guarantees between a child and its parent, retries and redelivery could cause two problems.",
+          text: "A late 40% update could undo 80% progress, or completion could arrive before the last update. To prevent both, the parent records the last consecutive emission it consumed for this attempt in `childThrough`.",
         },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              detail:
-                "If `#1` (`40%`) is redelivered after `#2` (`80%`), the parent moves `progress` back from `80%` to `40%`.",
-            },
-            {
-              detail:
-                "If `Renderer.Done` arrives before `#2`, the child slot has already settled or been removed, so `#2` is dropped as stale and the parent transitions without ever seeing the final progress event.",
-            },
-          ],
-        },
+        cursorLab,
         {
           _tag: "Paragraph",
-          text: "Motive prevents both by keeping a per-child-attempt cursor called `childThrough` on the parent's child member record.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "When `ExportJob` mounts `Renderer` (or adds a member key to `Renderers`), the member record starts at `attempt: 1` and `childThrough: 0`. Each time the child commits an `.emit(...)` whose address is in the parent mount's compiled `subscriptions` list, the runtime allocates the next 1-based sequence number `n` (`1, 2, 3, ...`) for that child incarnation and attempt and attaches it to the `ChildEmit` delivery packet. Redeliveries of the same duty reuse the same `n`. Unsubscribed emissions like `RenderHeartbeat` do not consume a number.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'When a `ChildEmit` packet `(ref, attempt, n, address, event)` arrives at the parent, the kernel checks `ref`, `attempt`, `status === "Running"`, and `n` against `childThrough`.',
+          text: "Only subscribed emissions get a number `n`, starting at 1. Redelivery keeps the same number. The parent checks each `ChildEmit` against the current child and its cursor, which starts at 0.",
         },
         {
           _tag: "Table",
-          headers: ["Incoming `ChildEmit` condition", "Kernel outcome", "Parent commit & state"],
+          headers: ["Incoming `ChildEmit`", "Outcome", "Parent decision"],
           rows: [
             [
-              'Wrong `ref`, wrong `attempt`, `status !== "Running"`, or `n < 1`',
+              "Wrong `ref` or `attempt`, member no longer running, or `n` outside the positive safe integers",
               "`Stale`",
-              "No commit. Snapshot and `seq` stay unchanged.",
+              "Reject the packet without committing.",
             ],
-            [
-              "`n <= childThrough`",
-              "`Duplicate`",
-              "No commit. Ignored without running the rule or bumping `seq`.",
-            ],
+            ["`n <= childThrough`", "`Duplicate`", "Ignore the replay. The parent’s `seq` stays put."],
             [
               "`n > childThrough + 1`",
               "`Gap`",
-              "No commit. Deliver it again after the missing emissions commit.",
+              "Wait for the missing emissions, then deliver this packet again.",
             ],
             [
               "`n === childThrough + 1`",
               "`Handled`",
-              "Runs the matching `on(Renderer.emits.<Event>)` rule and advances `childThrough` to `n` atomically in one parent commit.",
+              "Dispatch the subscribed emission and commit any enabled rule’s effects together with `childThrough = n`. The cursor advances even if no rule runs.",
             ],
           ],
         },
         {
-          _tag: "Paragraph",
-          text: "The same cursor fences completion and retry handoffs.",
-        },
-        {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "Completion waits for the full emission prefix.",
+              lead: "Completion and retry.",
               detail:
-                "When `RenderJob` finishes without a retry, its `ChildOutcome` packet carries `through`, the total count of subscribed emissions that attempt produced. The parent rejects `ChildOutcome` with `Gap` whenever `through > childThrough` (and `Stale` if `through < childThrough`). `Renderer.Done` or `Renderer.Error` commits only once `through === childThrough`. If the parent stays running after the member settles, a late `ChildEmit` returns `Stale`. Here `Published` ends the parent itself, so further deliveries return `AlreadyTerminal`.",
+                "`ChildOutcome` and `ChildRetry` carry `through`, the attempt’s final count. The parent can settle the child or schedule a retry only when `through === childThrough`. A higher count gives `Gap` and a lower one gives `Stale`. Once `ExportJob` ends, further deliveries return `AlreadyTerminal`.",
             },
             {
-              lead: "Retries wait for the prefix, then start a fresh cursor at `0`.",
+              lead: "Retry policy.",
               detail:
-                'If the parent attaches `.retry(RetryRender)` to `spawn(Renderer)` and `RenderJob` enters `Disconnected` after emitting `#1`, `ChildRetry` also carries `through: 1` and cannot move the member into `Retrying` until `childThrough === 1`. While waiting on the retry deadline, the member stays in `status: "Retrying"` with `childThrough: 1`. When the retry fires, Motive spawns a new child instance at `attempt: 2` and resets `childThrough` to `0`. Late packets from attempt `1` fail the `attempt` check as `Stale`, and attempt `2` starts numbering its subscribed emissions at `1`.',
+                "`spawn(Renderer).retry(RetryRender)` declares retryable work. The policy you bind in `ExportJobChart.toLayer({ retries })` sets the schedule. The cursor holds its value while the child is `Retrying`. When the retry fires, the same `ref` gets a new attempt with `childThrough` reset to 0.",
             },
             {
-              lead: "Replacements allocate a new `ref` at `childThrough: 0`.",
+              lead: "Replacement.",
               detail:
-                "Re-entering the mounting state with `.reenter()` (or removing and re-adding a key in `.each()`) cancels the old child and creates a fresh incarnation with a new `ref`, `attempt: 1`, and `childThrough: 0`. Any late packet from the retired child fails the `ref` check as `Stale`.",
+                "Re-entering `Exporting` with `.reenter()` or removing and re-adding an `.each()` key creates a new `ref` at attempt 1 with a fresh cursor. Packets for the old child are stale.",
             },
           ],
         },
-        cursorLab,
         {
           _tag: "Code",
           filename: "ordered-retry-export.ts",
           language: "ts",
-          expand: true,
+          foldLabel: "Retry and replacement rules",
           code: orderedRetryExport,
         },
         {
-          _tag: "Paragraph",
-          text: "The engines preserve this ordering across delivery and recovery.",
+          _tag: "Subheading",
+          id: "checkpoints",
+          text: "Delivery across restarts and migrations",
         },
         {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              lead: "Shared parent delivery lane.",
-              detail:
-                'Both the memory engine and Cluster enqueue `ChildEmit` and `ChildOutcome` on the child\'s `"parent"` delivery lane in commit order, so normal execution delivers `#1`, `#2`, and `through: 2` sequentially without even triggering gaps.',
-            },
-            {
-              lead: "Checkpoint and migration safety.",
-              detail:
-                "Checkpoint validation requires `0 <= childThrough <= frame.seq - member.revision` (rejecting impossible cursors with `InvalidMemberPhase`), because each consumed emission commits a parent step after the child's birth revision. If a live migration removes a subscription while an already-numbered `ChildEmit` is still in flight, the kernel still advances `childThrough` on arrival without running a rule so the remaining stream and `through` barrier stay aligned.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "The memory engine and Cluster queue emissions and completion in commit order on the child’s parent delivery lane. Checkpoint validation requires `0 <= childThrough <= frame.seq - member.revision` because each consumed emission takes a parent commit.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "If a migration removes a subscription while a numbered emission is in flight, the parent still counts it without dispatching it. That keeps later emissions and completion in order.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "If you declare the child’s emissions up front in `Statechart.contract({ name, output, error, emits })`, closing it with `.make(RenderJob)` checks that the implementation emits exactly that set.",
         },
       ],
     },
@@ -333,32 +266,7 @@ export const childEmissions = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Unlike `Renderer.Done` and `Renderer.Error`, subscribing to a child's emissions is always optional. A parent that spawns `Renderer` and never writes `on(Renderer.emits.RenderProgress)` assembles cleanly.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Once you do add a child emission listener, `Statechart.make` checks that the subscription names a real mounted occurrence and can actually run.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              lead: "Shared lifetime.",
-              detail:
-                "The listening state and the state that mounts `spawn(Renderer)` must be able to be active at the same time. Put `on(Renderer.emits.RenderProgress)` on the mounting state itself (`Exporting`), an ancestor (`ExportJob`), a descendant of `Exporting`, or a parallel peer region. Putting it on a mutually exclusive sibling like a nonterminal `Idle` fails assembly with `ListenerCannotBeActive`.",
-            },
-            {
-              lead: "No dead ancestor listeners.",
-              detail:
-                "If `Exporting` already has an unconditional `on(Renderer.emits.RenderProgress)` handler and `ExportJob` adds another one for the same occurrence, `Exporting` always preempts `ExportJob`. Assembly rejects the unreachable ancestor rule with `ListenerAlwaysPreempted`. Guarding the nearer handler with `.when(...)` or placing it in only one branch of a choice leaves the ancestor reachable.",
-            },
-            {
-              lead: "Exact occurrence reference.",
-              detail:
-                'Subscribe through the exact occurrence mounted by `spawn(...)`. If you mount `const Renderer = RenderJobChart.as("Renderer")` and write `on(RenderJobChart.emits.RenderProgress)`, assembly cannot match `RenderJob` to `Renderer` and fails with `UnresolvedReference`. When two `Component` placements both mount a child with the same short name, qualify the subscription with the placement (for example, `Left.children.Renderer.emits.RenderProgress`) to avoid `AmbiguousInjection`.',
-            },
-          ],
+          text: "Subscriptions are optional. If you add one, the listener must be able to run while its child is mounted. Qualify shared names by placement, as in `Left.children.Renderer.emits.RenderProgress`. If a nearer rule would always win, guard it with `.when(...)` to leave the ancestor reachable.",
         },
         {
           _tag: "Table",
@@ -385,7 +293,7 @@ export const childEmissions = defineLesson({
               "`AmbiguousInjection`",
             ],
             [
-              "Closing a `Statechart.contract` whose `emits` list disagrees with the chart's actual `.emit()` calls",
+              "Closing a `Statechart.contract` whose `emits` list disagrees with the child’s actual `.emit()` calls",
               "`contract.make`",
               "`ContractEmitsMustMatchClosure`",
             ],
@@ -410,3 +318,31 @@ export const childEmissions = defineLesson({
     },
   ],
 })
+
+// Keep the original standalone programs available to bookmarked Playground URLs.
+export const childEmissions: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      id: "child-emissions-01",
+      lessonId: lesson.id,
+      title: "Child emissions · External observers vs. parent subscriptions",
+      filename: "child-emissions.ts",
+      mode: "browser",
+      chart: Observer,
+      sourceCode: sources.emissions01,
+      summary:
+        "Inspect the renderer’s progress observer and the parent that spawns it without subscribing.",
+    },
+    {
+      id: "child-emissions-02",
+      lessonId: lesson.id,
+      title: "Child emissions · Ordered delivery and gap/duplicate handling",
+      filename: "child-emissions.ts",
+      mode: "browser",
+      chart: Subscriber,
+      sourceCode: sources.emissions02,
+      summary: "Send Restart and inspect the replacement renderer. Open the lesson to reorder deliveries.",
+    },
+  ],
+}
