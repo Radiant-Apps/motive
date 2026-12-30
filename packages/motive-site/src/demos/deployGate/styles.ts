@@ -5,6 +5,7 @@ export const styles = `@layer site-components {
     .ms-prose .ms-source [data-token="punct"]::after { content: "\\200b"; }
     .ms-lesson-article .ms-deck, .ms-prose > section > :is(p,ul) { max-inline-size: 68ch; }
     .ms-lesson-article .ms-prose :is(.ms-table-scroll,figure,.ms-source-fold,.dg-panel) { max-inline-size: 960px; }
+    .ms-prose :is(p,li) a { padding-block: 3px; }
     .ms-prose h2 { text-wrap: balance; line-height: 1.23; }
     .dg-panel {
       container: gate / inline-size; margin-block: 20px; font-size: 14px; line-height: 1.45;
