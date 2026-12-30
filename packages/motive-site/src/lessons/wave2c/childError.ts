@@ -400,7 +400,7 @@ export const PublicationChart = Statechart.make(Publication)`,
             {
               lead: "Parent decoding failure → neither handler runs.",
               detail:
-                "If Publication cannot decode a modeled failure against its child contract, neither `Renderer.Error` nor `Renderer.Defect` runs for that delivery. A root parent parks for inspection. An intermediate parent escalates the defect to its own parent.",
+                "If Publication cannot decode a modeled failure against its child contract, neither `Renderer.Error` nor `Renderer.Defect` runs for that delivery. If both charts are versioned and the child’s `(release, build)` matches neither the parent’s own pair nor an entry in `readsMessagesFrom`, the outcome stays pending with the child while the parent keeps running. Otherwise, a root parent parks for inspection and an intermediate parent escalates the defect to its own parent.",
             },
           ],
         },
