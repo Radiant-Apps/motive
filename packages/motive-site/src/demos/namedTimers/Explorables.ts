@@ -2,12 +2,13 @@ import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { Explorable } from "../../contracts.js"
 import { button, type UI } from "../scopedInstrument.js"
-import { checkAlias, checks, presets, race, valid, type Race, type Reading } from "./model.js"
+import { aliases, checkAlias, presets, race, valid, type Race, type Reading } from "./model.js"
 import { styles } from "./styles.js"
 
 const raceTitle = "Race Reminder and Expiration on one timeline"
 const aliasTitle = "Check alias naming and mount rules"
-const ms = (n: number | undefined) => (n === undefined ? "None" : n + " ms")
+const numbers = new Intl.NumberFormat("en-US")
+const ms = (n: number | undefined) => (n === undefined ? "None" : numbers.format(n) + " ms")
 
 function clock(h: UI, run: Race, clock: Reading["reminder"]) {
   const { name, ref, status, deadline, revision } = clock
@@ -44,7 +45,7 @@ function clock(h: UI, run: Race, clock: Reading["reminder"]) {
 }
 
 function timeline(h: UI, { now, reminder, expiration }: Reading) {
-  const end = Math.max(reminder.deadline ?? 0, expiration.deadline ?? 0)
+  const end = Math.max(now, reminder.deadline ?? 0, expiration.deadline ?? 0)
   const percent = (value: number) => (end ? (100 * value) / end : 0) + "%"
   return h.div.class("nt-time").children(
     h.div.class("nt-row").children(h.span("0 ms"), h.strong("Now " + ms(now)), h.span(ms(end))),
@@ -67,7 +68,7 @@ function timeline(h: UI, { now, reminder, expiration }: Reading) {
 }
 
 function outcome(s: Reading, before?: Reading) {
-  if (s.session === "Idle") return "Enter a whole number from 1 to 99999 in each field."
+  if (s.session === "Idle") return "Enter a whole number from 1 to 99,999 in each field."
   if (before && before.reminder.ref !== s.reminder.ref)
     return (
       "Reminder@" +
@@ -174,7 +175,7 @@ const RacePanel = Html.component({
           .class("nt-actions")
           .children(
             button(h, "next", "Advance to next due", next !== undefined),
-            button(h, "step", "Advance 400 ms", next !== undefined && now + 400 < next),
+            button(h, "step", "Advance 400 ms", next !== undefined),
             button(h, "restart", "Restart Reminder", reminder.status === "Armed"),
             button(h, "reset", "Reset"),
           ),
@@ -206,25 +207,59 @@ const RacePanel = Html.component({
 const AliasPanel = Html.component({
   name: "TimerAliasChecks",
   props: Schema.Struct({}),
-  model: Schema.String,
+  model: Schema.Struct({ name: Schema.String, twice: Schema.Boolean }),
   message: Schema.String,
 }).make({
-  init: () => "reserved",
-  update: (_, id) => id,
-  view(h, id) {
-    const { stage, result } = checkAlias(id)
+  init: () => ({ name: "Reminder", twice: false }),
+  update: ({ model }, command) => {
+    if (command === "twice") return { ...model, twice: !model.twice }
+    const preset = aliases.find((item) => item.id === command)
+    return { ...model, name: preset?.name ?? command.slice("name:".length) }
+  },
+  view(h, { name, twice }) {
+    const { stage, accepted, detail } = checkAlias(name, twice)
     return h.div
       .class("nt-lab")
       .attrs({ "data-explorable": "timer-aliases", role: "group", "aria-label": aliasTitle })
       .children(
         h.h3(aliasTitle),
-        h.div.class("nt-checks").children(checks.map((c) => button(h, c.id, c.label, true, c.id === id))),
+        h.div.class("nt-alias").children(
+          h.label.class("nt-expression").children(
+            'Deadline.as("',
+            h.input
+              .attrs({
+                type: "text",
+                name: "alias",
+                spellcheck: "false",
+                autocomplete: "off",
+                "aria-label": "Timer alias",
+                "aria-invalid": stage === "Declaration" ? "true" : "false",
+                "aria-describedby": "nt-detail",
+              })
+              .value(name)
+              .on("input", ({ value }) => "name:" + value),
+            '")',
+          ),
+          h.div
+            .class("nt-checks")
+            .children(aliases.map((a) => button(h, a.id, a.name || '""', true, a.name === name))),
+          h.label
+            .class("nt-toggle")
+            .children(
+              h.input
+                .attrs({ type: "checkbox", "data-command": "twice" })
+                .checked(twice)
+                .on("change", "twice"),
+              "Mount twice on Waiting",
+            ),
+        ),
         h.div
           .class("nt-verdict")
-          .attrs({ role: "status", "data-accepted": String(result === "Accepted") })
+          .attrs({ role: "status", "data-accepted": String(accepted) })
           .children(
-            h.strong(stage),
-            h.code(result.split(/(?<=\/)/u).flatMap((part, i) => (i ? [h.wbr, part] : [part]))),
+            h.strong(stage + (accepted ? " · Accepted" : " · Rejected")),
+            h.code("Deadline.as(" + JSON.stringify(name) + ")"),
+            h.span.attr("id", "nt-detail").children(detail),
           ),
       )
   },
@@ -240,6 +275,6 @@ export const raceLab: Explorable = {
 export const aliasLab: Explorable = {
   _tag: "Explorable",
   title: aliasTitle,
-  outcome: "Waiting can arm Reminder and Expiration once each.",
+  outcome: "Each alias can be mounted only once on Waiting.",
   render: (h, key) => AliasPanel(h, { key, props: {} }),
 }

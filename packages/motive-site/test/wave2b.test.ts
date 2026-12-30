@@ -171,10 +171,8 @@ it.each(["typescript-ts6", "typescript"])(
       for (const [index, block] of blocks.entries()) {
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(
-            join(
-              dir,
-              lesson.slug === "timers-and-arm" ? block.filename! : lesson.slug + "-prose-" + index + ".ts",
-            ),
+            // Preserve relative imports between exhibits, such as the Session binding.
+            join(dir, block.filename ?? lesson.slug + "-prose-" + index + ".ts"),
             entrySnippet(block.filename, block.code),
           )
       }

@@ -4,7 +4,8 @@ import { SessionChart as single } from "./charts/namedTimerOccurrences01.js"
 import { SessionChart as pair } from "./charts/namedTimerOccurrences02.js"
 import { sources } from "./sources.js"
 
-const binding = `export const SessionLive = SessionChart.toLayer({
+const binding = `import { SessionChart } from "./session.js"
+export const SessionLive = SessionChart.toLayer({
   timers: {
     Deadline: ({ address, input }) => {
       console.log(address.occurrence)
@@ -18,7 +19,7 @@ const { lesson } = defineLesson({
   title: "Named Timer occurrences",
   pageLayout: "reference",
   examplePrefix: "named-timer-occurrences",
-  deck: "A session needs a reminder at 800 ms and a hard expiration at 1,900 ms. Use `Timer.as(name)` to run both clocks from one `Deadline` definition.",
+  deck: "A session needs a reminder at 800 ms and a hard expiration at 1,900 ms. Use `Deadline.as(name)` to run both clocks from one `Deadline` definition.",
   summary: "Arm Reminder and Expiration on Waiting, swap their delays and restart just the reminder.",
   keywords: [
     "Reminder",
@@ -97,7 +98,7 @@ export const Expiration = Deadline.as("Expiration")`,
         },
         {
           _tag: "Paragraph",
-          text: "Advance to the next deadline, then try Swap and Tie. To see a ref change, reset, advance 400 ms and restart `Reminder`. Its deadline moves to 1,200 ms. `Expiration` keeps its original ref and deadline.",
+          text: "Try restarting `Reminder` at 400 ms and see which ref changes.",
         },
         raceLab,
         {
@@ -139,9 +140,8 @@ export const Expiration = Deadline.as("Expiration")`,
           _tag: "Code",
           filename: "deadline-binding.ts",
           language: "ts",
-          expand: false,
-          code: sources.namedTimerOccurrences02 + "\n\n" + binding,
-          foldLabel: "Shared binding",
+          expand: true,
+          code: binding,
         },
         {
           _tag: "List",
@@ -159,7 +159,7 @@ export const Expiration = Deadline.as("Expiration")`,
             {
               lead: "Handlers.",
               detail:
-                "Every singular timer needs a [total .Done handler](/docs/time/timer-done) on the arming state, an ancestor or a parallel peer guaranteed to be active.",
+                "Every singular timer needs [total .Done coverage](/docs/time/timer-done) whenever its arming state is active. The arming state, an ancestor or a guaranteed active parallel peer can handle it. Descendants can also cover it together if every possible active configuration includes a handler.",
             },
           ],
         },
@@ -181,6 +181,7 @@ export const namedTimerOccurrences: PublishedLesson = {
     {
       ...session,
       id: "named-timer-occurrences-01",
+      lessonAnchor: "beat-1",
       title: "Named Timer occurrences · Single unaliased timer",
       chart: single,
       sourceCode: sources.namedTimerOccurrences01,
@@ -189,6 +190,7 @@ export const namedTimerOccurrences: PublishedLesson = {
     {
       ...session,
       id: "named-timer-occurrences-02",
+      lessonAnchor: "beat-2",
       title: "Named Timer occurrences · Two named deadlines on one state",
       chart: pair,
       sourceCode: sources.namedTimerOccurrences02,

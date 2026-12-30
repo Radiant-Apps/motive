@@ -9431,19 +9431,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               { name: "prefers-reduced-motion", value: "reduce" },
             ],
           })
-        const visit = async (anchor: string) => {
-          await chrome.navigate(path + anchor)
+        const checkAnchor = async (anchor: string) => {
+          await ui.wait("location.pathname + location.hash === " + JSON.stringify(path + anchor))
           await ui.wait(get(race) + " != null")
           await ui.evaluate("document.fonts.ready.then(()=>true)")
           await ui.frames()
           assert.equal(await ui.evaluate("location.hash"), anchor)
           assert.equal(await ui.evaluate(all("article " + anchor) + ".length"), 1)
-          const box = await ui.rect(anchor + " h2")
-          assert(box.top >= 0 && box.bottom <= height, JSON.stringify({ name, anchor, box }))
+          const box = await ui.soon(async () => {
+            const heading = await ui.rect(anchor + " h2")
+            assert(heading.top >= 0 && heading.bottom <= height, JSON.stringify({ name, anchor, heading }))
+            return heading
+          })
           links.push({ name, anchor, top: box.top })
         }
         await chrome.navigate("/docs")
-        await visit("#beat-1")
+        await chrome.navigate(path + "#names")
+        await checkAnchor("#names")
         assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
         assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
         const capture = async (state: string, region: string) => {
@@ -9477,7 +9481,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate(
             get(".nt-clock") + ".offsetTop === " + get(".nt-clock:last-child") + ".offsetTop",
           ),
-          true,
+          width >= 380,
         )
         assert.deepEqual(await statuses(), ["Armed", "Armed"])
         assert.deepEqual(await session(), ["Waiting", "false", "2"])
@@ -9494,7 +9498,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.deepEqual(await statuses(), ["Fired", "Fired"])
         await capture("expired", race)
         await click("swap")
-        assert.deepEqual(await deadlines(), ["1900 ms", "800 ms"])
+        assert.deepEqual(await deadlines(), ["1,900 ms", "800 ms"])
         await capture("swap", race)
         await click("next")
         assert.deepEqual(await statuses(), ["Canceled", "Fired"])
@@ -9509,16 +9513,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await click("reset")
         await click("step")
         await capture("mid-wait", race)
+        await click("step")
+        assert.equal(await read(ui, ".nt-time strong"), "Now 800 ms")
+        assert.deepEqual(await statuses(), ["Fired", "Armed"])
+        await capture("step-fired", race)
+        await click("reset")
+        await click("step")
         const before = await refs()
         await click("restart")
         const after = await refs()
         assert.notEqual(before[0], after[0])
         assert.equal(before[1], after[1])
-        assert.deepEqual(await deadlines(), ["1200 ms", "1900 ms"])
+        assert.deepEqual(await deadlines(), ["1,200 ms", "1,900 ms"])
         assert.deepEqual(await session(), ["Waiting", "false", "3"])
         await capture("restarted", race)
         await click("next")
-        assert.match(await read(ui, ".nt-message"), /Reminder.Done at 1200 ms/u)
+        assert.match(await read(ui, ".nt-message"), /Reminder.Done at 1,200 ms/u)
         await capture("restarted-fired", race)
         for (const [field, text] of [
           ["reminderMs", "0"],
@@ -9537,23 +9547,49 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         assert.deepEqual(await deadlines(), ["500 ms", "625 ms"])
         await capture("edited", race)
-        for (const [id, diagnostic] of [
-          ["reserved", "OccurrenceNameReserved"],
-          ["dotted", "InvalidOccurrenceName"],
-          ["duplicate", "DuplicateOccurrence"],
-          ["valid", "Accepted"],
+        await click("step")
+        await click("step")
+        assert.equal(await read(ui, ".nt-time strong"), "Now 800 ms")
+        assert.match(await read(ui, ".nt-message"), /Reminder.Done at 500 ms → Expiration.Done at 625 ms/u)
+        assert.equal(await ui.evaluate(get(".nt-actions [data-command=step]") + ".disabled"), true)
+        await capture("step-past-both", race)
+        const input = aliases + " input[name=alias]"
+        const verdict = async (state: string, alias: string, status: string, diagnostic: string) => {
+          assert.equal(await ui.evaluate(get(input) + ".value"), alias)
+          assert.equal(await read(ui, ".nt-verdict strong"), status)
+          assert.equal(await read(ui, ".nt-verdict code"), "Deadline.as(" + JSON.stringify(alias) + ")")
+          const detail = await read(ui, "#nt-detail")
+          assert.equal(detail.split(" ")[0], diagnostic)
+          assert.doesNotMatch(detail, /%2f/iu)
+          await capture(state, aliases)
+        }
+        await verdict("valid", "Reminder", "Assembly · Accepted", "Mounted")
+        for (const [id, alias, diagnostic] of [
+          ["empty", "", "InvalidOccurrenceName"],
+          ["dotted", "billing.retry", "InvalidOccurrenceName"],
+          ["reserved", "Deadline", "OccurrenceNameReserved"],
         ] as const) {
           await click(id)
-          assert.equal((await read(ui, ".nt-verdict code")).split(" ")[0], diagnostic)
           assert.equal(await ui.evaluate(get(aliases + " [aria-pressed=true]") + ".dataset.command"), id)
-          await capture(id, aliases)
+          await verdict(id, alias, "Declaration · Rejected", diagnostic)
         }
-        for (const summary of ["#beat-1", "#beat-2", "#names"]) await press(ui, summary + " summary")
-        assert.equal(await ui.evaluate(all("article details[open]") + ".length"), 3)
+        await click("twice")
+        await verdict("reserved-twice", "Deadline", "Declaration · Rejected", "OccurrenceNameReserved")
+        await click("valid")
+        await verdict("duplicate", "Reminder", "Assembly · Rejected", "DuplicateOccurrence")
+        await press(ui, input)
+        await ui.evaluate(get(input) + ".select()")
+        await ui.send("Input.insertText", { text: "Invoice/Nudge" })
+        await ui.frames()
+        await verdict("duplicate-custom", "Invoice/Nudge", "Assembly · Rejected", "DuplicateOccurrence")
+        await click("twice")
+        await verdict("custom", "Invoice/Nudge", "Assembly · Accepted", "Mounted")
+        for (const summary of ["#beat-1", "#beat-2"]) await press(ui, summary + " summary")
+        assert.equal(await ui.evaluate(all("article details[open]") + ".length"), 2)
         await capture("sources", "article")
         for (const [n, anchor] of [
-          [1, "#beat-2"],
-          [2, "#names"],
+          [1, "#beat-1"],
+          [2, "#beat-2"],
         ] as const) {
           const example = "named-timer-occurrences-0" + n
           const href = "/playground?example=" + example
@@ -9561,9 +9597,12 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await chrome.navigate(href)
           await editorReady(ui, example, false)
           await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
-          links.push({ name, example, status: "Running" })
-          await ui.capture(name + "-" + example, width, height)
-          await visit(anchor)
+          const back = ".pg-title a"
+          assert.match(await read(ui, back), /Open lesson/u)
+          assert.equal(await ui.evaluate(get(back) + '.getAttribute("href")'), path + anchor)
+          await press(ui, back)
+          await checkAnchor(anchor)
+          links.push({ name, example, status: "Running", returnedTo: path + anchor })
         }
       }
     }

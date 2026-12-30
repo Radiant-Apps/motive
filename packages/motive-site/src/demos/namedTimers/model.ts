@@ -38,15 +38,12 @@ class Waiting extends State.Atomic<Waiting>()("Waiting", {
 }
 class Expired extends State.Atomic<Expired>()("Expired") {}
 
-function sessionChart() {
-  return Statechart.make(Session, { accepts: [BeginWaiting, RestartReminder] })
-}
-const SessionChart = sessionChart()
+const SessionChart = Statechart.make(Session, { accepts: [BeginWaiting, RestartReminder] })
 
 export const presets = [
-  { id: "normal", label: "800 / 1900 ms", reminderMs: "800", expirationMs: "1900" },
-  { id: "swap", label: "Swap 1900 / 800 ms", reminderMs: "1900", expirationMs: "800" },
-  { id: "tie", label: "Tie 800 / 800 ms", reminderMs: "800", expirationMs: "800" },
+  { id: "normal", label: "Default 800 / 1,900 ms", reminderMs: "800", expirationMs: "1900" },
+  { id: "swap", label: "Swap 1,900 / 800 ms", reminderMs: "1900", expirationMs: "800" },
+  { id: "tie", label: "Tie 800 / 800 ms", reminderMs: "800", expirationMs: "800" },
 ] as const
 
 export function valid(text: string) {
@@ -134,7 +131,7 @@ export function race(reminderMs = "800", expirationMs = "1900") {
       const { now, next, reminder } = read()
       if (next === undefined) return
       if (command === "next") run = Result.getOrThrow(run.advance(next - now))
-      if (command === "step" && now + 400 < next) run = Result.getOrThrow(run.advance(400))
+      if (command === "step") run = Result.getOrThrow(run.advance(400))
       if (command === "restart" && reminder.status === "Armed")
         run = Result.getOrThrow(run.send(RestartReminder.make({})))
     },
@@ -143,38 +140,43 @@ export function race(reminderMs = "800", expirationMs = "1900") {
 export type Race = ReturnType<typeof race>
 export type Reading = ReturnType<Race["read"]>
 
-function duplicateMount() {
-  const rules = Rules.of<typeof Waiting>()
-  class Waiting extends State.Atomic<Waiting>()("Waiting") {
-    static rules = rules(this, ({ arm, on }) => [
-      arm(Reminder, () => ({ milliseconds: 800 })),
-      arm(Reminder, () => ({ milliseconds: 1900 })),
-      on(Reminder.Done),
-    ])
-  }
-  Statechart.make(Waiting)
-}
-
-export const checks = [
-  { id: "reserved", label: 'Deadline.as("Deadline")', name: "Deadline" },
-  { id: "dotted", label: 'Deadline.as("hold.reminder")', name: "hold.reminder" },
-  { id: "duplicate", label: "Mount Reminder twice" },
-  { id: "valid", label: "Mount Reminder + Expiration" },
+export const aliases = [
+  { id: "valid", name: "Reminder" },
+  { id: "empty", name: "" },
+  { id: "dotted", name: "billing.retry" },
+  { id: "reserved", name: "Deadline" },
 ] as const
 
-export function checkAlias(id: string) {
-  const selected = checks.find((item) => item.id === id)!
-  const stage = "name" in selected ? "Declaration" : "Assembly"
+function diagnostic(error: Violation) {
+  switch (error._tag) {
+    case "InvalidOccurrenceName":
+      return error._tag + (error.detail ? " · Remove the dot from the name." : " · Enter a name.")
+    case "OccurrenceNameReserved":
+      return error._tag + " · Deadline already names the default occurrence."
+    case "DuplicateOccurrence":
+      return error._tag + " · Waiting already mounts this timer."
+    default:
+      return error.message
+  }
+}
+
+export function checkAlias(name: string, twice: boolean) {
+  let stage: "Declaration" | "Assembly" = "Declaration"
   try {
-    if ("name" in selected) {
-      // Use a runtime string so the declaration reaches Motive's own check.
-      const name: string = selected.name
-      Deadline.as(name)
-    } else if (selected.id === "duplicate") duplicateMount()
-    else sessionChart()
-    return { stage, result: "Accepted" }
+    const timer = Deadline.as(name)
+    stage = "Assembly"
+    const rules = Rules.of<typeof Waiting>()
+    class Waiting extends State.Atomic<Waiting>()("Waiting") {
+      static rules = rules(this, ({ arm, on }) => [
+        arm(timer, () => ({ milliseconds: 800 })),
+        ...(twice ? [arm(timer, () => ({ milliseconds: 1900 }))] : []),
+        on(timer.Done),
+      ])
+    }
+    Statechart.make(Waiting)
+    return { stage, accepted: true, detail: "Mounted once on Waiting." }
   } catch (error) {
     if (!(error instanceof Violation)) throw error
-    return { stage, result: error.message }
+    return { stage, accepted: false, detail: diagnostic(error) }
   }
 }

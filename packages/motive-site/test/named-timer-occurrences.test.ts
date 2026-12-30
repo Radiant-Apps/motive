@@ -5,10 +5,11 @@ import * as single from "../src/lessons/wave2b/charts/namedTimerOccurrences01.js
 import * as pair from "../src/lessons/wave2b/charts/namedTimerOccurrences02.js"
 import { namedTimerOccurrences } from "../src/lessons/wave2b/namedTimerOccurrences.js"
 
-it("keeps both Playground sessions runnable independently of the three reference anchors", () => {
+it("keeps both Playground sessions runnable with return links to their original sections", () => {
   const { lesson, examples } = namedTimerOccurrences
   expect(lesson.pageLayout).toBe("reference")
   expect(lesson.proseSections.map((section) => section.id)).toEqual(["beat-1", "beat-2", "names"])
+  expect(examples.map((program) => program.lessonAnchor)).toEqual(["beat-1", "beat-2"])
   expect(examples.map((program) => program.chart)).toEqual([single.SessionChart, pair.SessionChart])
   const start = Result.getOrThrow(Effect.runSync(single.start).send(single.BeginWaiting.make({})))
   expect(start.snapshot.timers[0]?.deadline).toBe(1400)
@@ -100,18 +101,45 @@ it("can move the reminder past expiration and leaves invalid inputs idle", () =>
   }
 })
 
-it("reports declaration and assembly failures from Motive", () => {
-  expect(checkAlias("reserved")).toEqual({
-    stage: "Declaration",
-    result: "OccurrenceNameReserved (Deadline)",
+it("steps through due timers and stops advancing once none remain armed", () => {
+  const run = race()
+  run.send("step")
+  run.send("step")
+  expect(run.read()).toMatchObject({ now: 800, reminded: true, next: 1900 })
+  const short = race("100", "275")
+  short.send("step")
+  expect(short.read()).toMatchObject({
+    now: 400,
+    session: "Expired",
+    firings: [
+      { at: 100, event: "Reminder.Done" },
+      { at: 275, event: "Expiration.Done" },
+    ],
   })
-  expect(checkAlias("dotted")).toEqual({
-    stage: "Declaration",
-    result: "InvalidOccurrenceName (hold.reminder)",
-  })
-  expect(checkAlias("duplicate")).toEqual({
-    stage: "Assembly",
-    result: expect.stringMatching(/^DuplicateOccurrence .*Waiting.*Timer\/Reminder/u),
-  })
-  expect(checkAlias("valid")).toEqual({ stage: "Assembly", result: "Accepted" })
+  short.send("step")
+  expect(short.read().now).toBe(400)
+})
+
+it("checks declarations before assembling the actual alias on Waiting", () => {
+  for (const twice of [false, true]) {
+    expect(checkAlias("Deadline", twice)).toMatchObject({
+      stage: "Declaration",
+      accepted: false,
+      detail: "OccurrenceNameReserved · Deadline already names the default occurrence.",
+    })
+    for (const name of ["", "billing.retry"])
+      expect(checkAlias(name, twice)).toMatchObject({
+        stage: "Declaration",
+        accepted: false,
+        detail: expect.stringMatching(/^InvalidOccurrenceName/u),
+      })
+  }
+  for (const name of ["Reminder", "Invoice/Nudge", 'a"b']) {
+    expect(checkAlias(name, false)).toMatchObject({ stage: "Assembly", accepted: true })
+    expect(checkAlias(name, true)).toMatchObject({
+      stage: "Assembly",
+      accepted: false,
+      detail: "DuplicateOccurrence · Waiting already mounts this timer.",
+    })
+  }
 })

@@ -40,6 +40,9 @@ export const styles = `
   }
   .nt-lab input { background: var(--ms-well); inline-size: 100%; }
   .nt-lab input[aria-invalid=true] { border-color: var(--ms-error); border-style: dashed; }
+  .nt-lab input[aria-invalid=true]:focus {
+    border-style: solid; outline: 2px solid var(--ms-error); outline-offset: 0;
+  }
   .nt-lab button { font: 570 14px/1.35 var(--ms-font); text-wrap: balance; }
   .nt-lab button[aria-pressed=true] {
     background: var(--ms-accent-subtle); color: var(--ms-accent); border-color: currentColor;
@@ -51,7 +54,7 @@ export const styles = `
   .nt-lab button:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
   .nt-lab button:disabled { opacity: 1; color: var(--ms-ink-muted); border-style: dashed; background: var(--ms-well); }
   .nt-lab :focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
-  .nt-presets,.nt-actions,.nt-pair,.nt-checks {
+  .nt-presets,.nt-actions,.nt-pair {
     display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: var(--pad);
   }
   .nt-presets { grid-template-columns: repeat(3,1fr); padding-block-end: 8px; }
@@ -90,9 +93,18 @@ export const styles = `
   .nt-data { padding: 8px var(--pad) 0; }
   .nt-actions { grid-template-columns: auto auto auto auto; }
   .nt-message,.nt-verdict { padding: 14px var(--pad); border-block-start: 1px solid var(--ms-border); background: var(--ms-well); border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
+  .nt-alias { display: grid; gap: 12px; padding: var(--pad); }
+  .nt-lab .nt-expression,.nt-lab .nt-toggle { display: flex; align-items: center; gap: 6px; color: var(--ms-ink); }
+  .nt-lab .nt-expression { font: 560 14px/1.5 var(--ms-mono); white-space: nowrap; }
+  .nt-expression input { flex: 1; max-inline-size: 28ch; }
+  .nt-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .nt-checks button { font-family: var(--ms-mono); }
+  .nt-lab .nt-toggle { width: fit-content; gap: 10px; min-block-size: 36px; font-size: 14px; cursor: pointer; }
+  .nt-toggle input { inline-size: 24px; block-size: 24px; min-block-size: 24px; margin: 0; padding: 0; accent-color: var(--ms-accent); }
   .nt-verdict { display: grid; gap: 5px; }
-  .nt-verdict code { color: var(--ms-error); white-space: normal; }
-  .nt-verdict[data-accepted=true] code { color: var(--ms-ok); }
+  .nt-verdict code { white-space: pre-wrap; }
+  .nt-verdict strong { color: var(--ms-error); }
+  .nt-verdict[data-accepted=true] strong { color: var(--ms-ok); }
   @container timers (width < 630px) {
     .nt-lab button { font-size: 13px; padding-inline: 5px; }
     .nt-pair,.nt-presets,.nt-actions { gap: 6px; }
@@ -104,15 +116,24 @@ export const styles = `
     .nt-row { gap: 5px; }
     .nt-actions { grid-template-columns: 1fr 1fr; }
     .nt-data > div:last-child { display: flex; flex-basis: 100%; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-    .nt-checks { grid-template-columns: 1fr; gap: 6px; }
+    .nt-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .nt-lab .nt-expression { font-size: 13px; gap: 4px; }
   }
   @container timers (width < 375px) {
     .nt-time .nt-row { font-size: 12px; }
     .nt-clock { padding: 7px; }
-    .nt-presets { grid-template-columns: .94fr 1.15fr .91fr; }
+    .nt-presets button { padding-inline: 2px; }
     .nt-clock .nt-row { display: grid; justify-items: start; }
     .nt-clock strong { font-size: 14px; }
     .nt-clock :is(dd,label) { font-family: var(--ms-font); font-size: 13px; }
+  }
+  @container timers (width < 346px) {
+    .nt-pair,.nt-presets { grid-template-columns: 1fr; }
+    .nt-clock .nt-row,.nt-clock dl { display: flex; }
+    .nt-clock { padding: 10px; }
+    .nt-clock label { display: flex; }
+    .nt-clock input { max-inline-size: 8em; }
+    .nt-expression input { padding-inline: 5px; }
   }
   @media (forced-colors: active) {
     .nt-lab {
@@ -120,14 +141,19 @@ export const styles = `
       --ms-ink-muted: CanvasText; --ms-ink: CanvasText; --ms-surface: Canvas; --ms-well: Canvas;
     }
     .nt-lab,.nt-clock,.nt-verdict,.nt-message,.nt-badge { border-color: CanvasText; }
-    .nt-lab :is(input,button),.nt-lab button:enabled,.nt-lab button[data-command=next]:enabled {
+    .nt-lab :is(input,button),.nt-lab button:enabled {
       background: ButtonFace; color: ButtonText; border-color: ButtonText;
+    }
+    .nt-lab button[data-command=next]:enabled {
+      forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: ButtonText; font-weight: 700;
     }
     .nt-lab button[aria-pressed=true] { outline: 1px solid ButtonText; outline-offset: -4px; text-decoration: underline; }
     .nt-lab button:disabled { border-color: ButtonText; color: ButtonText; border-style: dashed; }
     .nt-lab :focus-visible,.nt-lab button[aria-pressed=true]:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
     .nt-clock strong::before,.nt-track span::after { forced-color-adjust: none; background: CanvasText; }
     .nt-track,.nt-ruler { background: transparent; }
+    .nt-ruler { outline: 1px solid CanvasText; }
+    .nt-track { border-block-start: 1px dotted CanvasText; }
     .nt-ruler,.nt-track span,.nt-ruler::after { border-color: CanvasText; }
     .nt-verdict[data-accepted=false] { border-block-start-style: dashed; }
   }

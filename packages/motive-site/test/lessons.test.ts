@@ -220,6 +220,13 @@ it("connects every beat to exactly one checked chart, Playground program and sea
   const searchRecords = buildSearchIndex(catalog).records
   const beats = lessons.flatMap((item) => item.beats)
   expect(playgroundExamples.filter((example) => example.beatId)).toHaveLength(beats.length)
+  expect(new Set(beats.map((beat) => beat.playgroundExampleId)).size).toBe(beats.length)
+  for (const example of playgroundExamples) {
+    if (!example.lessonAnchor) continue
+    expect(example.beatId).toBeUndefined()
+    const sections = lesson(example.lessonId!).proseSections
+    expect(sections.map((section) => section.id)).toContain(example.lessonAnchor)
+  }
   expect(new Set(playgroundExamples.map((example) => example.id)).size).toBe(playgroundExamples.length)
   expect(new Set(searchRecords.map((record) => record.id)).size).toBe(searchRecords.length)
   expect(new Set(searchRecords.map((record) => record.kind))).toEqual(
