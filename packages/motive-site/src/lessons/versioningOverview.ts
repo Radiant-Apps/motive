@@ -8,7 +8,7 @@ export const versioningOverview = defineLesson({
   title: "Versioning & Migrations",
   pageLayout: "hub",
   examplePrefix: "versioning-and-migrations-overview",
-  deck: "Decide when V2 can open live checkpoints directly, when static `stableId` and `Migration.make` are required, how overlapping releases exchange messages without parking, and how to act on `CheckpointIncompatible` and `StorageError` phases.",
+  deck: "Check whether V2 can open a V1 checkpoint, migrate a running state machine, and see which messages can still reach their recipients during a rollback.",
   summary:
     "Compare compiled manifests and live checkpoint activation across six Order state machine revisions, verify bidirectional V1/V2 message compatibility during rolling upgrades and rollbacks, and map CheckpointIncompatible and StorageError phases to safe recovery steps.",
   keywords: [
@@ -52,11 +52,11 @@ export const versioningOverview = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "If you already have durable state machines running in production, you need one clear answer before deploying V2: can the new release open existing checkpoints as-is, or do live instances need an explicit migration?",
+          text: "To deploy V2 without a migration, first check that it can open the checkpoints V1 saved.",
         },
         {
           _tag: "Paragraph",
-          text: "Durable runners (Cluster on SQLite or PostgreSQL, and the resident browser SharedWorker on IndexedDB) check two things before stepping a persisted state machine:",
+          text: "Cluster on SQLite or PostgreSQL and the resident browser SharedWorker on IndexedDB both check two things before taking the next step.",
         },
         {
           _tag: "List",
@@ -76,11 +76,11 @@ export const versioningOverview = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "You can ship V2 directly with zero migration only when **both** hold. In practice, that covers handler bug fixes (activities, timers, retries, emits), guard and action edits, rule reordering, and backwards-compatible schema widenings where field names, state paths, mounts, event vocabularies, and `lineage` all stay the same.",
+          text: "Both checks must pass. A handler fix or a new guard can leave the manifest unchanged. A new field decoder must also accept the values V1 actually saved.",
         },
         {
           _tag: "Paragraph",
-          text: "Everything else fails safely at load time with `CheckpointIncompatible` instead of silently dropping data or timers:",
+          text: "If either check fails, direct activation stops with `CheckpointIncompatible`. Declare a migration with `Migration.make`, which validates and freezes the declaration. To apply it to a live instance, run `StatechartMigration.migrate` on Cluster or `BrowserMigration.migrate` in the browser.",
         },
         {
           _tag: "Table",
@@ -105,39 +105,39 @@ export const versioningOverview = defineLesson({
             ],
             [
               "Change a field's type incompatibly (`Int` to `String`, same name and `lineage`)",
-              "Same (manifest records field names, not types)",
-              'Fails with `CheckpointIncompatible` (`artifact: "Head"`)',
-              "Bump `lineage` and run `Migration.make`.",
+              "Same (only field names are recorded)",
+              "Fails with `CheckpointIncompatible`",
+              "Declare a migration and bump `lineage`.",
             ],
             [
               "Rename a state **with** `static stableId`",
               "Changed (`state.id` and mount IDs stay pinned, `state.path` changes)",
               "Fails with `CheckpointIncompatible`",
-              "Run `Migration.make`. `stableId` keeps state and mount IDs anchored across the rename.",
+              "Declare a migration. Keep the existing state and mount IDs.",
             ],
             [
               "Rename a state **without** `static stableId`",
               "Changed (`path`, `state.id`, and mount IDs all change)",
               "Fails with `CheckpointIncompatible`",
-              "Run `Migration.make` (retained work needs aliases across the new mount IDs).",
+              "Declare a migration. Retained work needs aliases for the new mount IDs.",
             ],
             [
               "Rename a persisted field, add/remove states, change `Atomic` to `Compound`/`Parallel`, or change mounts",
               "Changed",
               "Fails with `CheckpointIncompatible`",
-              "Run `Migration.make` to build valid V2 configuration and account for live obligations.",
+              "Declare a migration. Restore the V2 configuration and account for live work.",
             ],
             [
               "Bump `lineage` (`release`, `build`, `readsMessagesFrom`, or `providers`)",
               "Changed (`lineage` is part of the manifest)",
               "Fails with `CheckpointIncompatible`",
-              "Expected for explicit releases. Supply V1 in `migrationSources` and migrate live instances with `Migration.make`.",
+              "Declare a migration and supply V1 in `migrationSources`.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Try all six cases below against a live persisted `Order` checkpoint on the browser IndexedDB engine. Each preset compiles real V1 and V2 state machines, diffs their canonical manifests, attempts real checkpoint activation on V2, and lets you run the actual migration when direct activation is refused.",
+          text: "Try six representative V1 → V2 changes below. Each preset compares the compiled manifests and opens a saved `Order` checkpoint in IndexedDB. If V2 refuses to open it, run the migration and check what happened to the timer.",
         },
         releaseActivation,
       ],
@@ -205,11 +205,11 @@ export const versioningOverview = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Adding `static stableId = "parcel"` to `Packed` pins `state.id` to `"parcel"` and anchors its mounts to `"mount:parcel/Timer/PackTimeout"`. Duplicate state IDs in the same state machine fail compilation with `StateIdentityConflict`. (Inside a reusable `Component.make` definition, a `static stableId` does not carry over automatically to generated placement states; pin it on host states or give each placement a unique ID.)',
+          text: 'Adding `static stableId = "parcel"` to `Packed` pins `state.id` to `"parcel"` and anchors its mounts to `"mount:parcel/Timer/PackTimeout"`. Duplicate state IDs in the same state machine fail compilation with `StateIdentityConflict`.',
         },
         {
           _tag: "Paragraph",
-          text: 'One common surprise: **`static stableId` does not make a state rename skip `Migration.make`.** The manifest still stores `state.path` (`"Packed"` vs. `"Boxed"`), so renaming a state changes `Migration.canonical` and triggers `CheckpointIncompatible` on direct activation. What `stableId` does give you is durable identity continuity: inserting a preceding sibling or renaming a state keeps `state.id` and every mount ID under it fixed instead of shifting mount addresses or breaking inspection continuity across revisions.',
+          text: "Rename `Packed` to `Boxed` and keep `static stableId` on both. The state and timer IDs stay the same, but `state.path` changes. Direct activation still fails with `CheckpointIncompatible`, so the rename needs a migration.",
         },
         {
           _tag: "Subheading",
@@ -236,19 +236,20 @@ export const versioningOverview = defineLesson({
             {
               lead: "`providers`",
               detail:
-                "(defaults to `{}`): optional contract version strings keyed by Provider mount ID (`Record<mountId, version>`). Every key must name a Provider mount in the manifest, or `Migration.versioned` fails with `UnknownProvider`. Tagging a Provider with a contract version lets a migration retain its ledger across a compatible replacement `Resource` definition carrying the same version; without a version, retention requires the exact same `Resource` object.",
+                "(defaults to `{}`): optional contract version strings keyed by Provider mount ID (`Record<mountId, version>`). Every key must name a Provider mount in the manifest, or `Migration.versioned` fails with `UnknownProvider`. Tagging a Provider with a contract version lets a migration retain its ledger across a compatible replacement `Resource` definition carrying the same version. Without a version, retention requires the exact same `Resource` object.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Compare two manifests deterministically with `Migration.canonical(manifest)` (which serializes JSON with recursively sorted object keys). Note that giving V1 and V2 distinct `lineage` stamps makes `Migration.canonical` differ on purpose: that is how durable engines and `migrateTree` tell an already-upgraded V2 instance apart from an unmigrated V1 instance during a rolling deploy.",
+          text: "Compare the two releases with `Migration.canonical`, which serializes the manifest with sorted object keys. Distinct lineage stamps let `migrateTree` recognize instances already on V2. Here both releases keep the same printer contract, and V2 declares that it can read messages from V1.",
         },
         {
           _tag: "Code",
-          filename: "release-check.ts",
+          filename: "order-revisions.ts",
+          foldLabel: "Keep the timer ID when Packed becomes Boxed",
           language: "ts",
-          code: `import { Migration, Resource, Rules, State, Statechart, States, Timer, check } from "@radiantops/motive"
+          code: `import { Resource, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
 const units = Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(2)))
@@ -298,37 +299,26 @@ function buildOrderV2() {
 }
 
 export const OrderV1 = buildOrderV1()
-export const OrderV2 = buildOrderV2()
+export const OrderV2 = buildOrderV2()`,
+        },
+        {
+          _tag: "Code",
+          filename: "release-check.ts",
+          expand: true,
+          language: "ts",
+          code: `import { Migration, check } from "@radiantops/motive"
+import { OrderV1, OrderV2 } from "./order-revisions.js"
 
-const v1Stamp = { release: "1", build: "order-1" } as const
-const v1Raw = check(OrderV1).manifest
-const v2Raw = check(OrderV2).manifest
-const printerMountId = v1Raw.mounts.find((m) => m.kind === "Provider")!.id
+const v1 = check(OrderV1).manifest
+const v2 = check(OrderV2).manifest
+const printer = v1.mounts.find((m) => m.kind === "Provider")!
+const providers = { [printer.id]: "printer-v1" }
+const stamp = { release: "1", build: "order-1" }
 
-export const v1Manifest = Migration.versioned(v1Raw, {
-  ...v1Stamp,
-  providers: { [printerMountId]: "printer-v1" },
-})
-
-export const v2Manifest = Migration.versioned(v2Raw, {
-  release: "2",
-  build: "order-2",
-  readsMessagesFrom: [v1Stamp],
-  providers: { [printerMountId]: "printer-v1" },
-})
-
-// Both state.id ("parcel") and PackTimeout's mount.id stay pinned across the rename,
-// yet state.path changed ("Packed" -> "Boxed") and lineage bumped, so canonical differs.
-export const releaseReport = {
-  formatVersion: Migration.formatVersion,
-  sameCanonical: Migration.canonical(v1Manifest) === Migration.canonical(v2Manifest),
-  v1StateId: v1Manifest.states[1]!.id,
-  v2StateId: v2Manifest.states[1]!.id,
-  v1Path: v1Manifest.states[1]!.path,
-  v2Path: v2Manifest.states[1]!.path,
-  v2ReadsV1Messages: Migration.readsMessages(v2Manifest, v1Stamp),
-  v1ReadsV2Messages: Migration.readsMessages(v1Manifest, v2Manifest.lineage),
-}`,
+export const v1Manifest = Migration.versioned(v1, { ...stamp, providers })
+export const v2Manifest = Migration.versioned(v2, {
+  release: "2", build: "order-2", providers, readsMessagesFrom: [stamp],
+})`,
         },
       ],
     },
@@ -359,14 +349,14 @@ export const releaseReport = {
                 "It returns `true` when the recipient is versioned and `sender` matches either the recipient's own `(release, build)` or an entry in `readsMessagesFrom`.",
             },
             {
-              lead: "Unlisted incompatible build: wait and retry, never park.",
+              lead: "A message from an unlisted build waits.",
               detail:
-                'When both sides are versioned and `readsMessages` returns `false` (whether the sender is older or newer), delivery fails with `CheckpointIncompatible` (`phase: "BeforeCommit"`). The sender keeps running unparked and retries the queued duty with exponential backoff (`min(60_000, 100 * 2 ** attempts)` ms, capped at one minute) until a compatible release takes over the recipient.',
+                'When both sides are versioned and `Migration.readsMessages` returns `false`, the recipient reports `CheckpointIncompatible` with `phase: "BeforeCommit"`. Delivery retries without parking. For `ChildOutcome`, the child is already `done`. Its outcome stays pending and the parent keeps running. The delay in milliseconds is `min(60_000, 100 * 2 ** attempt)`, starting at attempt 1.',
             },
             {
-              lead: "Listed build (or unversioned build): normal error handling.",
+              lead: "Other decode failures follow normal error handling.",
               detail:
-                "If the sender *is* listed in `readsMessagesFrom`, matches the recipient's own build, or either side is unversioned, a decode failure is treated as a real contract bug rather than a rollout race: a child escalates `ChildContractMismatch` and a root parks.",
+                "If the sender is listed, the builds match, or either side is unversioned, the failure signals a contract bug. A child escalates `ChildContractMismatch` and a root parks.",
             },
           ],
         },
@@ -386,7 +376,7 @@ export const releaseReport = {
             {
               lead: "`migrationSources`",
               detail:
-                "(on `ClusterStatechartEngine.layerSingle({ migrationSources })` or `BrowserStatechartEngine.layer(..., { migrationSources })`) installs V1 state machine registrations so the V2 runner has the decoders needed to open unmigrated V1 checkpoints during migration (and to read terminal instances saved by V1).",
+                "supplies the old registration to the Cluster or browser engine. V2 can use it to migrate a live V1 instance or to `interrupt` it. An ordinary V2 `snapshot` still uses the active registration. Even after the interrupt, reading the incompatible V1 checkpoint fails with `CheckpointIncompatible` in phase `Read`.",
             },
             {
               lead: "`readsMessagesFrom`",
@@ -408,7 +398,7 @@ export const releaseReport = {
             {
               lead: "Rolling back (V2 to V1):",
               detail:
-                "Remember that V1 was built before V2 existed, so `Migration.readsMessages(v1Manifest, v2Lineage)` is `false`. If V2 only sent payloads V1 can decode, V1 accepts them on step 1. If V2 sent a new event or outcome shape V1 cannot decode, V1 refuses with `CheckpointIncompatible` and the message sits retrying until a V2-capable release returns. Any checkpoint already migrated to V2 also cannot open on V1 without a reverse `Migration.make` from V2 back to V1. Before rolling back, confirm no live checkpoints have migrated to V2 (or prepare a reverse migration) and confirm no in-flight messages require V2-only decoders. For breaking wire shapes under strict zero-downtime rules, use expand-and-contract: ship an intermediate release that decodes both V1 and V2 payloads before any producer starts emitting V2 payloads.",
+                "In this example `Migration.readsMessages(v1Manifest, v2Manifest.lineage)` is `false`. V1 can still accept any payload it decodes. A V2-only message waits for a compatible recipient and blocks later messages in that queue. Check for those messages before rolling back. Any checkpoint already on V2 needs a reverse migration before V1 can open it. To avoid a gap in delivery, deploy readers that handle both formats before writers send the new format.",
             },
           ],
         },
@@ -420,37 +410,26 @@ export const releaseReport = {
         {
           _tag: "Code",
           filename: "rolling-runner.ts",
+          foldLabel: "Register V2 with readsMessagesFrom and migrationSources",
+          expand: false,
           language: "ts",
           code: `import { ClusterStatechartEngine } from "@radiantops/motive-cluster"
 import { StatechartStorage } from "@radiantops/motive-storage"
 import { Effect } from "effect"
-import { OrderV1, OrderV2 } from "./release-check.js"
+import { OrderV1, OrderV2 } from "./order-revisions.js"
+import { v1Manifest, v2Manifest } from "./release-check.js"
 
-const v1Stamp = { release: "1", build: "order-1" } as const
 const timers = { PackTimeout: () => "30 minutes" as const }
 
 export const bootRollingV2Runner = Effect.gen(function* () {
-  // 1. Capture V1 decoders so the V2 runner can open unmigrated V1 checkpoints
-  //    during StatechartMigration.migrate / migrateTree and read ended V1 instances.
-  const v1Source = yield* OrderV1.registration({ timers }, { lineage: v1Stamp })
-
-  const runner = ClusterStatechartEngine.layerSingle({
-    migrationSources: [v1Source],
-  })
+  // Preserve the provider versions recorded in the V1 checkpoint.
+  const v1Source = yield* OrderV1.registration({ timers }, { lineage: v1Manifest.lineage })
+  const runner = ClusterStatechartEngine.layerSingle({ migrationSources: [v1Source] })
 
   return yield* Effect.gen(function* () {
-    // 2. Register V2 as the active release and declare V1 in readsMessagesFrom.
-    //    Unlisted incompatible senders defer with backoff (up to 1 min) instead of parking.
-    yield* OrderV2.register(
-      { timers },
-      {
-        lineage: {
-          release: "2",
-          build: "order-2",
-          readsMessagesFrom: [v1Stamp],
-        },
-      },
-    )
+    yield* OrderV2.register({ timers }, { lineage: v2Manifest.lineage })
+    // Hold the runner open until the host interrupts this Effect.
+    return yield* Effect.never
   }).pipe(Effect.provide(runner))
 }).pipe(Effect.provide(StatechartStorage.layerSqlite({ filename: "orders.sqlite" })))`,
         },
@@ -462,12 +441,12 @@ export const bootRollingV2Runner = Effect.gen(function* () {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "During a rollout or storage blip, the error tag alone is not enough to decide whether retrying is safe. Both `CheckpointIncompatible` and `StorageError` carry a `phase` field that tells you whether the step committed.",
+          text: "Before you retry a command, check the error’s `phase`. For `StorageError` in phase `AfterCommit`, check `operation` too. A missing reply can leave the outcome unknown.",
         },
         { _tag: "Subheading", text: "`CheckpointIncompatible.phase`" },
         {
           _tag: "Paragraph",
-          text: '`CheckpointIncompatible` reports `{ chartName, instanceId, seq, artifact, phase, evidence }`. On Cluster, a stored manifest mismatch sets `artifact: "ManifestMismatch"` while a schema decode failure sets `artifact: "Head"`; on Browser IndexedDB, both report `artifact: "Head"` with the underlying cause in `evidence`.',
+          text: '`CheckpointIncompatible` reports `{ chartName, instanceId, seq, artifact, phase, evidence }`. On Cluster, a stored manifest mismatch sets `artifact: "ManifestMismatch"` while a schema decode failure sets `artifact: "Head"`. On Browser IndexedDB, both report `artifact: "Head"` with the underlying cause in `evidence`.',
         },
         {
           _tag: "Table",
@@ -483,7 +462,7 @@ export const bootRollingV2Runner = Effect.gen(function* () {
               "`BeforeCommit`",
               "No (though a repeated keyed request may have committed earlier)",
               "A write could not open the checkpoint (`ManifestMismatch` / `Head`), or an incoming message from an unlisted build failed to decode.",
-              "For checkpoints, migrate or route to a compatible runner. For cross-machine messages, let the sender back off while the compatible release rolls out.",
+              "For checkpoints, migrate or route to a compatible runner. For cross-machine messages, let delivery retry while the compatible release rolls out.",
             ],
             [
               "`Reply`",
@@ -509,9 +488,14 @@ export const bootRollingV2Runner = Effect.gen(function* () {
               "Check the storage log (for example lock contention, `StaleEpochOrSequence`, or `MigrationFenceActive`). Safe to retry once the condition clears.",
             ],
             [
-              "`AfterCommit`",
-              '**Yes** (or unknown when `operation === "ReplyUnavailable"`)',
-              "The change committed, then post-commit readback or reply delivery failed (such as `ReplyHistoryPruned`). Recover the receipt or read the committed head via `StatechartInspect`; retry a keyed send only inside the receipt window with the exact original key and encoded bytes.",
+              "`AfterCommit` with a readback failure such as `ReplyHistoryPruned`",
+              "**Yes.** The change committed, but readback failed.",
+              "Recover the receipt or read the committed head with `StatechartInspect`. Do not repeat an unkeyed send.",
+            ],
+            [
+              "`AfterCommit` with `ReplyUnavailable`",
+              "**Unknown.** The reply is gone.",
+              "Inspect `headCheckpoint` and `steps`, or replay within the receipt window using the original `PrimaryKey` and identical encoded bytes.",
             ],
             [
               "`Unknown`",
@@ -523,6 +507,7 @@ export const bootRollingV2Runner = Effect.gen(function* () {
         {
           _tag: "Code",
           filename: "phase-recovery.ts",
+          foldLabel: "Recover a keyed DispatchOrder after a lost reply",
           language: "ts",
           code: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { StatechartInspect } from "@radiantops/motive-storage"
@@ -557,7 +542,7 @@ export const dispatchSafely = (orderId: string, requestId: string) =>
       Effect.catchTags({
         CheckpointIncompatible: (error) => {
           if (error.phase === "Reply") {
-            // The step already committed on another release; retry ONLY with the exact same key.
+            // The step already committed on another release. Retry only with the exact same key.
             return Effect.succeed({
               action: "retry-keyed" as const,
               reason: error.message,

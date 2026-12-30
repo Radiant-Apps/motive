@@ -76,7 +76,7 @@ export function route({ rollback, compatible, policy, duty }: Routing) {
                   target: owner,
                   provider: "LabelPrinter",
                   key: "printer-42",
-                  generation: 1,
+                  generation: JSON.stringify(["grant-42", ["label"]]),
                 }
       const wire = outgoingMessage(sender, duty, task)
       const facts = {
@@ -107,51 +107,4 @@ export function route({ rollback, compatible, policy, duty }: Routing) {
       return { ...facts, outcome: "Delivered" as const, decoded: read.value }
     }),
   )
-}
-
-export const checkpointPhases = ["Read", "BeforeCommit", "Reply"] as const
-export const storagePhases = ["Read", "BeforeCommit", "AfterCommit", "ReplyUnavailable", "Unknown"] as const
-export function checkpoint(phase: (typeof checkpointPhases)[number]) {
-  return new Engine.CheckpointIncompatible({
-    ...owner,
-    phase,
-    seq: 2,
-    artifact: phase === "Reply" ? "Snapshot" : "Head",
-    evidence: [],
-  })
-}
-export function storage(choice: (typeof storagePhases)[number]) {
-  return new Engine.StorageError({
-    ...owner,
-    phase: choice === "ReplyUnavailable" ? "AfterCommit" : choice,
-    operation:
-      choice === "AfterCommit"
-        ? "ReplyHistoryPruned"
-        : choice === "ReplyUnavailable"
-          ? choice
-          : choice === "Read"
-            ? "headCheckpoint"
-            : "commit",
-    evidence: [],
-  })
-}
-export function advise(error: Engine.StorageError | Engine.CheckpointIncompatible) {
-  const { phase } = error
-  const committed =
-    phase === "Unknown" || ("operation" in error && error.operation === "ReplyUnavailable")
-      ? "Unknown"
-      : phase === "Reply" || phase === "AfterCommit"
-        ? "Yes"
-        : "No"
-  const action =
-    committed === "Unknown"
-      ? "Inspect headCheckpoint and steps before acting again."
-      : committed === "Yes"
-        ? "Recover the receipt. Retry only within the receipt window with the original key and encoded bytes."
-        : error._tag === "CheckpointIncompatible"
-          ? "Migrate or route to a compatible runner."
-          : phase === "Read"
-            ? "Check storage availability and retry the read."
-            : "Check the storage log and retry once the condition clears."
-  return { committed, retry: committed === "No" ? "Only after fix" : "No", action }
 }

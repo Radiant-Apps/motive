@@ -94,7 +94,7 @@ function blockView<Msg>(
                     h.code(block.filename),
                   )
               : h.code(block.filename),
-            h.span(lines + " lines"),
+            h.span(block.foldLabel ?? lines + " lines"),
           ),
           figure,
         )

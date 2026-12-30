@@ -2,39 +2,27 @@ import { Schema } from "effect"
 import { Html } from "effect/ui/html"
 import { breakIdentifier, type SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import {
-  advise,
-  checkpoint,
-  checkpointPhases,
-  duties,
-  initial,
-  policies,
-  route,
-  Routing,
-  storage,
-  storagePhases,
-} from "./routing.js"
+import { duties, initial, policies, route, Routing } from "./routing.js"
 
-const title = "Rolling Release & Message Compatibility Lab"
-const Choices = Schema.Struct({
-  ...Routing.fields,
-  advisor: Schema.Boolean,
-  checkpoint: Schema.NullOr(Schema.Literals(checkpointPhases)),
-  storage: Schema.Literals(storagePhases),
-})
-type Choices = typeof Choices.Type
-type UI = SiteView<Choices>
-function button(h: UI, label: string, id: string, selected: boolean, next: Choices) {
+const title = "Message routing during a rolling release"
+type UI = SiteView<Routing>
+function button(h: UI, label: string, id: string, selected: boolean, next: Routing) {
   return h.button
     .key(id)
     .attrs({ type: "button", "data-command": id, "aria-pressed": selected ? "true" : "false" })
     .on("click", next)
     .children(breakIdentifier(h, label, true))
 }
-function routing(h: UI, s: Choices) {
+function progression(delays: readonly number[]) {
+  const start = delays.slice(0, 3).map((ms) => ms + " ms")
+  const end = delays.slice(-2).map((ms) => ms / 1000 + " s")
+  return [...start, "…", ...end].join(" → ")
+}
+function routing(h: UI, s: Routing) {
   const result = route(s)
   const { outcome } = result
   const control = outcome === "Control"
+  const [sender, recipient] = s.rollback ? ["V2", "V1"] : ["V1", "V2"]
   return h.div.class("rel-routing").children(
     h.div.class("rel-controls").children(
       h.fieldset.children(
@@ -78,14 +66,24 @@ function routing(h: UI, s: Choices) {
       .class("rel-route")
       .attr("role", "status")
       .children(
-        h.h4("Wire payload · " + s.duty),
-        h.pre(JSON.stringify(result.wire, null, 2)),
+        h.h4("Wire payload excerpt · " + s.duty),
+        h.pre(
+          "{\n  " +
+            Object.entries(result.wire)
+              .map(([key, value]) => JSON.stringify(key) + ": " + JSON.stringify(value))
+              .join(",\n  ") +
+            "\n}",
+        ),
         h.h4("Migration.readsMessages"),
         h.div
           .class("rel-summary")
           .children(
-            h.span.children("V1 → V2 ", h.strong(String(result.forward))),
-            h.span.children("V2 → V1 ", h.strong(String(result.backward))),
+            h.span
+              .attr("aria-current", s.rollback ? "false" : "true")
+              .children("V1 → V2 ", h.strong(String(result.forward))),
+            h.span
+              .attr("aria-current", s.rollback ? "true" : "false")
+              .children("V2 → V1 ", h.strong(String(result.backward))),
           ),
         h.div
           .class("rel-outcome")
@@ -104,58 +102,26 @@ function routing(h: UI, s: Choices) {
                   h.details.children(h.summary("Decoder error"), h.pre(String(result.error))),
                 ]
               : [
-                  result.error.message,
-                  h.h4("Sender stays running · no parking"),
+                  h.div.children(
+                    `The ${recipient} recipient could not decode the incoming ${sender} ${s.duty} payload (`,
+                    h.code(`phase: "${result.error.phase}"`),
+                    "). ",
+                    h.code("Migration.readsMessages"),
+                    " returned false.",
+                  ),
+                  h.h4("Delivery retries without parking"),
+                  s.duty === "ChildOutcome" &&
+                    "The child is done. Its outcome stays pending and the parent keeps running. ",
+                  `Delivery resumes when a ${sender}-capable recipient returns.`,
                   h.div
                     .class("rel-delays")
-                    .children(result.delays.map((ms) => h.span(ms.toLocaleString("en-US") + " ms"))),
-                  h.span("Backoff capped at one minute."),
+                    .children(
+                      "Calculated backoff: ",
+                      progression(result.delays),
+                      " (cap)",
+                      h.code("min(60_000, 100 * 2 ** attempt) ms"),
+                    ),
                 ],
-      ),
-  )
-}
-function advisor(h: UI, s: Choices) {
-  const error = s.checkpoint ? checkpoint(s.checkpoint) : storage(s.storage)
-  const { committed, retry, action } = advise(error)
-  return h.div.class("rel-routing").children(
-    h.div.class("rel-controls").children(
-      h.fieldset.children(
-        h.legend("CheckpointIncompatible"),
-        h.div.children(
-          checkpointPhases.map((phase) =>
-            button(h, phase, "checkpoint-" + phase, phase === s.checkpoint, { ...s, checkpoint: phase }),
-          ),
-        ),
-      ),
-      h.fieldset.children(
-        h.legend("StorageError"),
-        h.div.children(
-          storagePhases.map((phase) =>
-            button(h, phase, "storage-" + phase, !s.checkpoint && phase === s.storage, {
-              ...s,
-              checkpoint: null,
-              storage: phase,
-            }),
-          ),
-        ),
-      ),
-    ),
-    h.div
-      .class("rel-route")
-      .attr("role", "status")
-      .children(
-        h.h4(error._tag + " · " + error.phase),
-        h.pre(error.message),
-        h.dl
-          .class("rel-facts")
-          .children(
-            h.dt("Committed?"),
-            h.dd(committed),
-            h.dt("Safe for unkeyed retry?"),
-            h.dd(retry),
-            h.dt("Exact next step"),
-            h.dd(action),
-          ),
       ),
   )
 }
@@ -163,31 +129,21 @@ function advisor(h: UI, s: Choices) {
 const Rolling = Html.component({
   name: "RollingRelease",
   props: Schema.Struct({}),
-  model: Choices,
-  message: Choices,
+  model: Routing,
+  message: Routing,
   restore: false,
 }).make({
-  init: () => ({ ...initial, advisor: false, checkpoint: "Reply", storage: "AfterCommit" }),
+  init: () => initial,
   update: (_, next) => next,
   view: (h, s) =>
     h.section
       .class("rel-lab")
       .attrs({ "data-explorable": "rolling-release", "aria-label": title })
-      .children(
-        h.div.class("rel-head").children(h.h3(title)),
-        h.div
-          .class("rel-views")
-          .attrs({ role: "group", "aria-label": "Release checks" })
-          .children(
-            button(h, "Message routing", "routing", !s.advisor, { ...s, advisor: false }),
-            button(h, "Error phase advisor", "advisor", s.advisor, { ...s, advisor: true }),
-          ),
-        s.advisor ? advisor(h, s) : routing(h, s),
-      ),
+      .children(h.div.class("rel-head").children(h.h3(title)), routing(h, s)),
 })
 export const rollingRelease: Explorable = {
   _tag: "Explorable",
   title,
-  outcome: "Try both directions, change the sender list, and inspect error phases.",
+  outcome: "Change the sender list and payload to see which messages cross releases and which retry.",
   render: (h, key) => Rolling(h, { key, props: {} }),
 }

@@ -184,11 +184,16 @@ export function registration(
 export function compare(key: Revision) {
   const a = compile(original)
   const b = compile(variants[key])
+  // The manifest's initial array only holds explicit targets. The compiled
+  // entry path also includes the first child selected by default.
+  const initialChild = (program: typeof a) =>
+    program.initial.map((i) => program.nodes[i]!).find((node) => node.parent === 1)?.path ?? "None"
   const before = Migration.versioned(a.manifest, stamp)
   const after = Migration.versioned(b.manifest, lineage(key))
   return {
     before,
     after,
+    initial: [initialChild(a), initialChild(b)] as const,
     same: Migration.canonical(before) === Migration.canonical(after),
     rules: [ruleDigest(a), ruleDigest(b)] as const,
   }

@@ -6,7 +6,7 @@ import { expect, it } from "vitest"
 import { checkSource } from "./checkLessonSource.js"
 import { activate } from "../src/demos/versioning/activation.js"
 import { compare, presets, variants } from "../src/demos/versioning/orders.js"
-import { advise, checkpoint, duties, policies, route, storage } from "../src/demos/versioning/routing.js"
+import { duties, policies, route } from "../src/demos/versioning/routing.js"
 import { versioningOverview } from "../src/lessons/versioningOverview.js"
 
 const requireBrowser = createRequire(join(import.meta.dirname, "../../motive-browser/package.json"))
@@ -24,6 +24,7 @@ it("compares compiled state and mount addresses independently of codecs and rule
   expect(stable.mounts).toEqual(before.mounts)
   expect(compare("unmarked").after.mounts[0]?.id).toBe("mount:state:Order%2fBoxed/Timer/PackTimeout")
   expect(compare("field").after.states[1]?.fields).toEqual(["count"])
+  expect(compare("topology").initial).toEqual(["None", "Packed.Sealed"])
   expect(compare("topology").after.states[1]?.kind).toBe("Compound")
 })
 it.each(presets)("opens a V1 IndexedDB checkpoint on %s and dispatches on V2", async (key) => {
@@ -76,6 +77,7 @@ it("publishes a four-section hub with both inbound anchors, live labs and checke
   const blocks = lesson.proseSections.flatMap((s) => s.blocks)
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
   expect(blocks.flatMap((b) => (b._tag === "Code" ? [b.filename] : []))).toEqual([
+    "order-revisions.ts",
     "release-check.ts",
     "rolling-runner.ts",
     "phase-recovery.ts",
@@ -98,6 +100,9 @@ it.each([true, false])(
           expect("sender" in result.wire ? result.wire.sender : undefined).toEqual(
             control ? undefined : sender,
           )
+          expect("generation" in result.wire ? typeof result.wire.generation : undefined).toBe(
+            duty === "Expiry" ? "string" : undefined,
+          )
           const expected = control
             ? { outcome: "Control" }
             : compatible
@@ -113,12 +118,13 @@ it.each([true, false])(
         }
   },
 )
-it("distinguishes lost replies from a confirmed commit", () => {
-  expect(advise(checkpoint("Reply"))).toMatchObject({ committed: "Yes", retry: "No" })
-  expect(advise(storage("AfterCommit")).committed).toBe("Yes")
-  for (const phase of ["Unknown", "ReplyUnavailable"] as const)
-    expect(advise(storage(phase))).toMatchObject({ committed: "Unknown", retry: "No" })
-  for (const phase of ["BeforeCommit", "Read"] as const)
-    for (const error of [checkpoint(phase), storage(phase)])
-      expect(advise(error)).toMatchObject({ committed: "No", retry: "Only after fix" })
+it("separates failed readback from an unavailable reply in the storage guidance", () => {
+  const section = versioningOverview.lesson.proseSections.find((s) => s.id === "error-phases")!
+  const table = section.blocks.filter((block) => block._tag === "Table").at(-1)!
+  const rows = table.rows.filter(([label]) => label?.includes("AfterCommit"))
+  expect(rows).toHaveLength(2)
+  expect(rows.find(([label]) => label?.includes("ReplyHistoryPruned"))?.[1]).toContain("Yes")
+  const missing = rows.find(([label]) => label?.includes("ReplyUnavailable"))
+  expect(missing?.[1]).toContain("Unknown")
+  expect(missing?.[2]).toContain("PrimaryKey")
 })

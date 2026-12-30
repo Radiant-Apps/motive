@@ -2,10 +2,10 @@ import { Identity, type Engine } from "@radiantops/motive/driver"
 import { Cause, Effect, Queue, References, Result, Schema, Stream } from "effect"
 import { Command, Component } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
-import { breakIdentifier, type SiteView } from "../../components/Html.js"
+import { breakIdentifier, renderInline, type SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
 import type { Run } from "./activation.js"
-import { compare, presets, type Revision } from "./orders.js"
+import { compare, destination, presets, type Revision } from "./orders.js"
 import { styles } from "./styles.js"
 
 const title = "Release Diff & Activation Check"
@@ -16,6 +16,14 @@ const labels: Record<Revision, string> = {
   field: "Rename field",
   type: "Change field type",
   topology: "Add child state",
+}
+const diagnostics: Record<Exclude<Revision, "control">, string> = {
+  stable: "`Packed` became `Boxed`. The path changed even though `stableId` kept the state and timer IDs.",
+  unmarked: "`Boxed` has no `stableId`. The rename changed the path, state ID and timer mount ID.",
+  field: "V1 saved `units`. V2 expects `count`, so the field names in the manifests differ.",
+  type: `The field name \`units\` matched, but V2’s string schema rejected \`units: 2\`. Migration bumps lineage to \`${destination("type").build}\`.`,
+  topology:
+    "`Packed` became a compound state. V2 needs its initial child, `Packed.Sealed`, in the configuration.",
 }
 const actions = ["migrate", "dispatch"] as const
 type Action = (typeof actions)[number]
@@ -72,12 +80,13 @@ const live = Open.toLayer(({ key }) =>
 )
 type UI = SiteView<Frame | Revision | Action>
 function diff(h: UI, key: Revision) {
-  const { before, after, rules, same } = compare(key)
+  const { before, after, initial, rules, same } = compare(key)
   const a = before.states[1]!
   const b = after.states[1]!
   const v1 = before.mounts[0]!
   const v2 = after.mounts[0]!
-  const row = (label: string, left: string, right: string) =>
+  const row = (label: string, left: string, right: string, hideSame = false) =>
+    !(hideSame && left === right) &&
     h.div
       .attr("data-changed", left === right ? "false" : "true")
       .children(
@@ -93,11 +102,11 @@ function diff(h: UI, key: Revision) {
         row("Build", before.lineage.build, after.lineage.build),
         row("State path", a.path, b.path),
         row("State ID", a.id, b.id),
-        row("Kind", a.kind, b.kind),
+        row("Kind", a.kind, b.kind, true),
         row("Fields", JSON.stringify(a.fields), JSON.stringify(b.fields)),
-        row("Initial", JSON.stringify(a.initial), JSON.stringify(b.initial)),
+        row("Initial child", initial[0], initial[1], true),
         row("Mount ID", v1.id, v2.id),
-        row("Owner", v1.owner, v2.owner),
+        row("Owner", v1.owner, v2.owner, true),
       ),
       h.div
         .class("rel-summary")
@@ -107,7 +116,7 @@ function diff(h: UI, key: Revision) {
         ),
     )
 }
-function evidence(h: UI, { run, migrated, sent, error }: Frame) {
+function evidence(h: UI, { key, run, migrated, sent, error }: Frame) {
   if (error) return h.div.attr("role", "alert").children(error)
   if (!run) return "Opening order-42 in IndexedDB…"
   const { before, read, write, head } = run
@@ -135,6 +144,7 @@ function evidence(h: UI, { run, migrated, sent, error }: Frame) {
         ),
         h.span("order-42 · IndexedDB"),
       ),
+    !live && key !== "control" && h.div.class("rel-diagnosis").children(renderInline(h, diagnostics[key])),
     h.dl
       .class("rel-facts")
       .children(

@@ -6804,7 +6804,15 @@ async function checkVersioning(ui: UI, chrome: Chrome) {
       await ui.viewport(width, height, theme)
       await chrome.navigate(path)
       await has(lab, "CheckpointIncompatible (BeforeCommit)")
-      await has(wire, "60,000 ms")
+      await has(wire, "200 ms → 400 ms → 800 ms → … → 51.2 s → 60 s (cap)")
+      await has(wire, "V1 recipient could not decode the incoming V2 Send payload")
+      await has(wire, 'phase: "BeforeCommit"')
+      await has(wire, "Migration.readsMessages returned false")
+      await has(wire, "Delivery retries without parking")
+      await has(wire, "V2-capable recipient returns")
+      await has(wire + ' [aria-current="true"]', "V2 → V1 false")
+      await has("#lineage > figure", "Migration.versioned")
+      assert.equal(await ui.evaluate(all(".ms-source-fold:not([open])") + ".length"), 3)
       await ui.evaluate("document.fonts.ready.then(()=>true)")
       await ui.wait("document.documentElement.dataset.polarity===" + JSON.stringify(theme))
       const pictures: string[] = []
@@ -6849,7 +6857,18 @@ async function checkVersioning(ui: UI, chrome: Chrome) {
           await has(lab, "CheckpointIncompatible (Read)")
           await has(lab, "CheckpointIncompatible (BeforeCommit)")
           await has(lab, "V1 checkpoint #1")
-          if (key === "type") await has(lab, "Canonical manifest Same")
+          await ui.wait(get(lab + " .rel-diagnosis") + "?.checkVisibility()")
+          assert.equal(
+            await ui.evaluate(all(lab + " .rel-diff dt") + ".length"),
+            key === "topology" ? 7 : key === "unmarked" ? 6 : 5,
+          )
+          assert.equal(await ui.evaluate(get(lab + ' [data-command="dispatch"]') + ".disabled"), true)
+          if (key === "type") {
+            await has(lab, "Canonical manifest Same")
+            await has(lab + " .rel-diagnosis", "string schema rejected units: 2")
+            await has(lab + " .rel-diagnosis", "order-2-type")
+            await capture("field-type", lab)
+          }
           await choose(lab, "migrate")
           await has(lab, "Migrated #1 → #2")
           if (key === "topology") await has(lab, "Packed.Sealed")
@@ -6877,16 +6896,15 @@ async function checkVersioning(ui: UI, chrome: Chrome) {
       await has(wire, "SchemaError")
       await choose(wire, "unlisted")
       await has(wire, "BeforeCommit")
+      await has(wire, "The child is done. Its outcome stays pending")
+      await has(wire + ' [aria-current="true"]', "V1 → V2 false")
+      await check()
       for (const duty of ["Stop", "Expiry"]) {
         await choose(wire, duty)
         await has(wire, "No sender stamp")
         assert.doesNotMatch(await read(ui, wire + " pre"), /sender/u)
       }
-      await choose(wire, "advisor")
-      await has(wire, "The change was saved")
-      await choose(wire, "storage-ReplyUnavailable")
-      await has(wire, "The outcome is unknown")
-      await capture("advisor", wire)
+      assert.equal(typeof JSON.parse(await read(ui, wire + " pre")).generation, "string")
       audits.push(await activeAudit(ui, wire))
       await ui.evaluate(all("article details") + ".forEach(el=>el.open=true)")
       await check()
