@@ -216,6 +216,7 @@ export function sourceFiles(catalog: SiteCatalog) {
         rows.push('  "' + name + '": "' + encodeSource(source, keys) + '",')
       }
     }
+    if (!rows.length) continue
     files.set(id, header + "export default {\n" + rows.join("\n") + "\n}\n")
     all.push("import section" + all.length + ' from "./' + id + '.js"')
     loads.push('  "' + id + '": () => import("./' + id + '.js"),')

@@ -16,15 +16,10 @@ import section13 from "./recursive-systems.js"
 import section14 from "./components.js"
 import section15 from "./run-and-observe.js"
 import section16 from "./observability.js"
-import section17 from "./operations.js"
-import section18 from "./versioning-and-migrations.js"
-import section19 from "./understand.js"
-import section20 from "./recipes.js"
-import section21 from "./reference.js"
-import section22 from "./views-and-rpc.js"
-import section23 from "./effect-ui.js"
-import section24 from "./deployment.js"
-import section25 from "./lint.js"
+import section17 from "./versioning-and-migrations.js"
+import section18 from "./understand.js"
+import section19 from "./views-and-rpc.js"
+import section20 from "./deployment.js"
 
 export const identities: Record<string, string> = {
   ...section0,
@@ -48,9 +43,4 @@ export const identities: Record<string, string> = {
   ...section18,
   ...section19,
   ...section20,
-  ...section21,
-  ...section22,
-  ...section23,
-  ...section24,
-  ...section25,
 }

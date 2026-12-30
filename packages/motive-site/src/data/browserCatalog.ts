@@ -1,11 +1,18 @@
 import { load } from "../lessons/identities/load.js"
-import type { LessonDefinition, PlaygroundExample, SiteCatalog, SiteRoute } from "../contracts.js"
+import type {
+  LessonDefinition,
+  PlaygroundExample,
+  SectionId,
+  SiteCatalog,
+  SiteRoute,
+} from "../contracts.js"
 import type { PublishedLesson } from "../lessons/authoring.js"
 import { curriculum, lessonId } from "../lessons/curriculum.js"
 import { outline, extraPrograms } from "../lessons/outline.js"
 import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
 
 type LessonId = (typeof outline)[number]["id"]
+const identityLoaders: Partial<Record<SectionId, () => Promise<{ default: Record<string, string> }>>> = load
 function group(load: () => Promise<readonly PublishedLesson[]>) {
   return async (id: LessonId) => {
     const publication = (await load()).find(({ lesson }) => lesson.id === id)
@@ -165,7 +172,7 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "recipes/nested-routing": async () => (await import("../lessons/wave2f/nested-routing.js")).routing,
   "reference/overview": platform,
   "views-and-rpc/overview": platform,
-  "effect-ui/overview": platform,
+  "effect-ui/overview": async () => (await import("../lessons/wave2f/effect-ui.js")).effectUi,
   "lint/overview": async () => (await import("../lessons/wave2f/lint.js")).lint,
   "deployment/overview": async () => (await import("../lessons/deployment.js")).deployment,
 }
@@ -223,7 +230,7 @@ export function createBrowserCatalog() {
       const [publication, view, data] = await Promise.all([
         loaders[id](id),
         import("../components/InteractiveLesson.js"),
-        menu.length ? load[sectionId]() : undefined,
+        menu.length ? identityLoaders[sectionId]?.() : undefined,
       ])
       lessonView = view
       if (data) Object.assign(sourceIdentities, data.default)

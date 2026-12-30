@@ -20,7 +20,6 @@ import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import { buildSearchIndex } from "../src/search/index.js"
 import { querySearchIndex } from "../src/search/query.js"
-import { panel } from "../src/lessons/wave2f/effect-ui.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
 import { referenceDocLinks } from "../src/demos/referenceDocLinks.js"
@@ -99,7 +98,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2, 2, 0]
+const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0]
 it("publishes all nineteen pages in curriculum order with their reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -453,6 +452,7 @@ it.each([
     mkdirSync(modules, { recursive: true })
     symlinkSync(join(workspace, "packages/motive-rpc"), join(modules, "motive-rpc"), "dir")
     const ui = new Map<string, string>()
+    write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
     const prose = new Set<string>()
     for (const { lesson, examples } of wave2fLessons) {
       for (const example of examples) {
@@ -469,7 +469,7 @@ it.each([
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const name = block.filename!
-          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+\.ts$/u)
+          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+(?:\.test)?\.ts$/u)
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
@@ -496,8 +496,10 @@ it.each([
       expect([...ui.keys()]).toEqual([
         "routing-routes-and-surface.ts",
         "routing-chartui-wiring.ts",
-        "effect-ui-01",
-        "effect-ui-02",
+        "ticket-view-panel.ts",
+        "mounted-and-children.ts",
+        "projected-view-and-ssr.ts",
+        "ticket-panel.test.ts",
       ])
       const filename = (id: string) => (id.endsWith(".ts") ? id : id + ".ts")
       for (const [id, code] of ui) write(filename(id), code)
@@ -1041,21 +1043,7 @@ it("bundles the entire wave without host or editor dependencies", async () => {
   expect(files.has("wave.js")).toBe(true)
 }, 30000)
 
-it("proves independent component lifetimes through Scene and Play", async () => {
-  const actual = await Effect.runPromise(panel.compare)
-  expect(actual.initial).toBe(actual.untouched)
-  expect(actual).toMatchObject({
-    model: null,
-    restore: false,
-    mounted: "Sam",
-    stopped: ["Interrupted"],
-    frame: { _tag: "Running", seq: 2 },
-  })
-  const ui = runtime("effect-ui-01")
-  expect(valueOf(ui.snapshot(), "Visible text")).toBe("Loading")
-  expect(valueOf(ui.dispatch("absent"), "Visible text")).toBe("Assign")
-  expect(valueOf(ui.dispatch("present"), "Visible text")).toBe("Sam")
-  expect(valueOf(ui.dispatch("failure"), "Visible text")).toBe("Unavailable")
+it("rejects a positioned read for the wrong ticket", () => {
   expect(valueOf(runtime("views-and-rpc-01").dispatch("wrong"), "Positioned read")).toBe("PositionMismatch")
 })
 
@@ -1131,7 +1119,7 @@ it("executes the new browser chart listings in the Playground sandbox adapter", 
   const listings = wave2fLessons
     .slice(15)
     .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
-  expect(listings).toHaveLength(3)
+  expect(listings.map(({ id }) => id)).toEqual(["views-and-rpc-01"])
   const result = spawnSync(
     process.execPath,
     [
