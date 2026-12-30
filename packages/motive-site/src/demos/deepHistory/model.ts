@@ -105,6 +105,10 @@ function branch(model: Editor, draft: typeof Draft.Type) {
   }
 }
 
+export function restartDraft(bodyText: string) {
+  return branch(deep, { ...initial, bodyText, restart: true }).result
+}
+
 export function compare(draft: typeof Draft.Type) {
   const short = branch(shallow, draft)
   const full = branch(deep, draft)

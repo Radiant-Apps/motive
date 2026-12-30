@@ -25,14 +25,16 @@ export const styles = `
   }
   .dh-lab * { min-inline-size: 0; overflow-wrap: anywhere; }
   .dh-lab :is(button,input,summary) { scroll-margin-block: calc(var(--ms-header) + 24px); }
-  .dh-bar,.dh-origin,.dh-restart,.dh-group {
+  .dh-bar,.dh-restart,.dh-group {
     display:flex; align-items:center; flex-wrap:wrap; gap:8px;
   }
-  .dh-bar,.dh-note,.dh-origin,.dh-restart { padding:12px var(--pad); }
-  .dh-origin { justify-content:space-between; }
-  .dh-group,.dh-note,.dh-origin,.dh-restart { font-size: 14px; }
-  .dh-restart > div { flex: 1 1 250px; }
-  .dh-restart { gap:14px; }
+  .dh-bar,.dh-note,.dh-restart { padding:12px var(--pad); }
+  .dh-time { justify-content:space-between; }
+  .dh-bar small { margin-inline-start:auto; }
+  .dh-lab button[data-command=reset] { flex:none; margin-inline-start:auto; }
+  .dh-group,.dh-note,.dh-restart { font-size: 14px; }
+  .dh-restart label { flex: 1 1 250px; }
+  .dh-restart { gap:14px; align-items:end; }
   .dh-lab :is(button,input) {
     color:var(--ms-ink); background:var(--ms-surface-raised); border:1px solid var(--ms-ink-muted);
     border-radius:var(--ms-inner); padding:7px 12px; min-block-size:38px;
@@ -41,28 +43,29 @@ export const styles = `
   .dh-lab button:enabled:hover { border-color:var(--ms-accent); color:var(--ms-accent); background:var(--ms-accent-subtle); }
   .dh-lab button[aria-pressed=true]:enabled { color:var(--ms-on-accent); background:var(--ms-accent); border-color:var(--ms-accent); font-weight:680; }
   .dh-lab :disabled { color:var(--ms-ink-muted); background:var(--ms-well); border-color:var(--ms-border); border-style:dashed; }
-  .dh-lab button:is([data-command=reset],[data-command=rewind]) { margin-inline-start:auto; }
+  .dh-fields { padding-block-end:12px; }
   .dh-fields,.dh-regions { display:grid; grid-template-columns: 1fr 1fr 1.55fr; gap:12px; padding-inline:var(--pad); }
-  .dh-fields label,.dh-lab :is(dt,small) { font: 535 13px/1.45 var(--ms-font); color:var(--ms-ink-muted); }
-  .dh-fields label { font-family:var(--ms-mono); }
-  .dh-fields input { display:block; inline-size:100%; margin-block-start:4px; background:var(--ms-well); font-weight:510; }
+  .dh-lab :is(label,small) { font: 535 13px/1.45 var(--ms-font); color:var(--ms-ink-muted); }
+  .dh-lab label { font-family:var(--ms-mono); }
+  .dh-lab input { display:block; inline-size:100%; margin-block-start:4px; background:var(--ms-well); font-weight:510; }
   .dh-group button { min-block-size:32px; padding:6px 10px; }
   .dh-lab :is(.dh-json,.dh-note,.dh-regions) { background:var(--ms-well); border-block-start:1px solid var(--ms-hairline); }
-  .dh-json:last-child,.dh-note:last-child { border-end-start-radius:var(--ms-radius);border-end-end-radius:var(--ms-radius); }
+  .dh-note:last-child { border-end-start-radius:var(--ms-radius);border-end-end-radius:var(--ms-radius); }
   .dh-json summary { padding:10px var(--pad); font:540 13px/1.5 var(--ms-mono); }
   .dh-json summary span { margin-inline-start:16px; font:550 14px/1.5 var(--ms-font); color:var(--ms-ink-muted); }
   .dh-json .dh-group { padding-inline:var(--pad); }
   .dh-json button[data-command=ids] { margin-inline-start:auto; }
-  .dh-json :is(pre,dl) { padding:12px var(--pad); margin:0; }
-  .dh-json :is(pre,code,dd) { font:500 13px/1.55 var(--ms-mono); white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
-  .dh-json dl > div + div { margin-block-start:10px; }
+  .dh-json pre { padding:12px var(--pad); }
+  .dh-json pre[data-wire] { overflow-x:auto; overscroll-behavior-inline:contain; }
+  .dh-json :is(pre,code) { font:500 13px/1.55 var(--ms-mono); white-space:pre-wrap; margin:0; }
+  .dh-json pre[data-wire],.dh-json pre[data-wire] code { white-space:pre; overflow-wrap:normal; }
   .dh-note { border-inline-start:3px solid var(--ms-accent); text-wrap:pretty; }
   .dh-note strong { display:block; margin-block-start:4px; }
   .dh-regions { grid-template-columns:repeat(3,1fr); padding-block:var(--pad); border-block-end:1px solid var(--ms-hairline); }
   .dh-regions strong { display:block; color:var(--ms-accent); font:600 17px/1.5 var(--ms-mono); }
 
   .dh-lab table { margin:0; border-block-start:1px solid var(--ms-border); }
-  .dh-lab table :is(td,th):nth-child(n) { padding:9px var(--pad); vertical-align:top; }
+  .dh-lab table :is(td,th):nth-child(n) { padding:6px var(--pad); vertical-align:top; }
   .dh-lab table th { font:550 13px/1.48 var(--ms-mono); color:var(--ms-ink-muted); }
   .dh-lab table thead th { font:640 16px/1.4 var(--ms-font); color:var(--ms-ink); }
   .dh-lab table thead th:first-child { inline-size:26%; color:var(--ms-ink-muted); }
@@ -83,6 +86,7 @@ export const styles = `
   .dh-clock span { display:block; margin-block:5px; block-size:5px; background:var(--ms-border); }
   .dh-clock i { display:block; background:var(--ms-accent); block-size:100%; }
   @container history (width < 780px) {
+    .dh-bar small { order:1; flex-basis:100%; }
     .dh-lab table :is(td,th):nth-child(n) { padding:8px; }
     .dh-lab table thead th { font-size:14px; }
     .dh-fields { grid-template-columns: 1fr 1fr; }
@@ -109,13 +113,18 @@ export const styles = `
     .dh-regions strong { font-size:15px; }
     .dh-restart { gap:10px; }
     .dh-fields { gap:8px; }
-    .dh-time button { flex:1 1 39%; }
+    .dh-time .dh-group { flex-basis:100%; }
+    .dh-time .dh-group:last-child button { flex:1 1 39%; }
+    [data-explorable=review-regions] .dh-bar:first-child button:nth-child(-n+2) { flex:1 1 40%; }
+    [data-explorable=review-regions] button[data-command=Pause] { flex:none; }
   }
   @container history (width < 350px) {
     .dh-lab table :is(td,th):nth-child(n) { padding-inline:4px; }
     .dh-lab button { padding-inline:6px; }
+    [data-explorable=resume-bench] .dh-bar:first-child { align-items:stretch; }
+    [data-explorable=resume-bench] .dh-bar:first-child button:nth-child(-n+2) { flex:1 1 0; }
     .dh-fields label { font:530 13px/1.5 var(--ms-font); }
-    .dh-fields input { padding-inline:7px; }
+    .dh-lab input { padding-inline:7px; }
     .dh-lab table thead th { font-size:12px; }
     .dh-group { font-size:13px; }
   }
@@ -129,7 +138,9 @@ export const styles = `
     }
     .dh-lab :focus-visible { outline:2px solid Highlight; outline-offset:2px; }
     .dh-lab tr > :nth-child(3) { border-inline:1px solid CanvasText; }
-    .dh-clock span { outline:1px solid CanvasText; }
+    .dh-clock span {
+      forced-color-adjust:none; background:Canvas; border:1px solid CanvasText; block-size:8px;
+    }
     .dh-clock i { forced-color-adjust:none; background:CanvasText; }
     .ms-lesson-article :is(code,[data-token],strong) { color:CanvasText; text-decoration:none; }
   }

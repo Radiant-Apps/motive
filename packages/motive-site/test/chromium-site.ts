@@ -7031,6 +7031,8 @@ async function checkDeepHistory(ui: UI, chrome: Chrome) {
   const path = "/docs/completion-and-history/deep-history"
   const bench = "[data-explorable=resume-bench]"
   const regions = "[data-explorable=review-regions]"
+  const restart = "#durable-history [data-explorable=paused-restart]"
+  const review = () => ui.evaluate(all(regions + " .dh-regions strong") + ".map(el=>el.textContent)")
   const samples: Array<
     ReturnType<typeof measure> & { mode: string; state: string; keyboard?: ReturnType<typeof focusProof> }
   > = []
@@ -7086,7 +7088,7 @@ async function checkDeepHistory(ui: UI, chrome: Chrome) {
         assert.deepEqual(
           await ui.evaluate(
             all("article .dh-lab *,article .ms-code-scroll") +
-              '.filter(el=>el.clientWidth && el.checkVisibility() && !el.matches("input") && el.scrollWidth>el.clientWidth+1).map(el=>[el.localName,el.className,el.textContent.slice(0,25)])',
+              '.filter(el=>el.clientWidth && el.checkVisibility() && !el.matches("input,.dh-json pre[data-wire]") && el.scrollWidth>el.clientWidth+1).map(el=>[el.localName,el.className,el.textContent.slice(0,25)])',
           ),
           [],
           name + state,
@@ -7143,6 +7145,32 @@ async function checkDeepHistory(ui: UI, chrome: Chrome) {
         true,
       )
       await capture("focus", bench + " .dh-fields")
+      const clocks = async (left: number, server: number) => {
+        const label = left ? left + " s" : "Fired"
+        assert.deepEqual(await ui.evaluate(all(bench + " .dh-clock strong") + ".map(el=>el.textContent)"), [
+          label,
+          label,
+          left ? "Sim " + label : "Sim fired",
+        ])
+        assert.equal(
+          await read(ui, bench + " .dh-clock small[role=status]"),
+          "Server " + (server ? server + " s" : "fired"),
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            all(bench + " .dh-clock span") +
+              `.map(track => {
+                const fill = track.firstElementChild
+                const style = getComputedStyle(track)
+                return track.clientWidth > 0 &&
+                  Math.abs(fill.getBoundingClientRect().width - track.clientWidth * ${left}/30) < 1 &&
+                  (!${forced} || (style.borderTopStyle === "solid" && style.backgroundColor !== getComputedStyle(fill).backgroundColor))
+              })`,
+          ),
+          [true, true, true],
+        )
+      }
+      await clocks(30, 18)
       await capture("comparison")
       await ui.click(bench + " .dh-json summary")
       assert.match(await read(ui, bench + " pre"), /Workspace\.Editing\.Body/u)
@@ -7153,36 +7181,47 @@ async function checkDeepHistory(ui: UI, chrome: Chrome) {
       await send("full")
       await send("ids")
       assert.match(await read(ui, bench + " pre"), /state:Editor\/Workspace\.Editing\.Body/u)
+      if (width === 320)
+        assert.equal(
+          await ui.evaluate(
+            `((el)=>el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === "auto" && getComputedStyle(el.firstElementChild).whiteSpace === "pre")(${get(bench + " pre")})`,
+          ),
+          true,
+        )
       await capture("wire", bench + " pre")
       await ui.click(bench + " .dh-json summary")
       await send("first")
       assert.deepEqual(await values("seq"), ["2", "2", "N/A"])
-      await capture("fallback", bench + " [data-row='Active tree']")
+      assert.equal(await ui.evaluate(all(bench + " :is(input,.dh-time)") + ".length"), 0)
+      await capture("fallback", bench)
       await send("recorded")
       await ui.evaluate(get(bench + " input[name=bodyText]") + ".select()")
       await ui.send("Input.insertText", { text: "Return by noon." })
       await ui.wait(get(bench + " table") + '.textContent.includes("Return by noon.")')
-      await send("elapsed:25")
-      await send("restart")
       assert.deepEqual(await values("Body.bodyText"), ["None", '"Return by noon."', '"Return by noon."'])
-      assert.match(await read(ui, bench + " .dh-restart"), /wire.history intact/u)
-      await capture("restart", bench + " .dh-note")
+      await send("elapsed:0")
+      await clocks(30, 30)
+      await send("elapsed:25")
+      await clocks(30, 5)
+      await capture("before-pause", bench + " .dh-time")
       await send("10")
-      assert.match(await read(ui, bench + " .dh-note"), /Simulator 20 s · Server fired/u)
+      await clocks(20, 0)
       await send("18")
-      assert.match(await read(ui, bench + " .dh-note"), /Simulator 2 s/u)
+      await clocks(2, 0)
       await capture("elapsed", bench + " .dh-time")
       await send("fire")
       assert.deepEqual(await values("seq"), ["10", "10", "8"])
+      await clocks(0, 0)
       await capture("fired", bench + " .dh-time")
       await send("reset")
       await ui.click(".ms-source-fold summary")
       await capture("source", ".ms-source-fold figure")
       await ui.click(".ms-source-fold summary")
-      for (const command of ["Approve", "Read", "Pause", "ResumeDeep", "ResumeShallow"]) {
+      assert.deepEqual(await review(), ["Approved", "InReview", "1 time"])
+      await capture("review", regions)
+      for (const command of ["Pause", "ResumeDeep", "ResumeShallow"]) {
         await send(command, regions)
-        if (command === "Approve" || command === "Read") continue
-        const active = await ui.evaluate(all(regions + " .dh-regions strong") + ".map(el=>el.textContent)")
+        const active = await review()
         assert.deepEqual(
           active,
           command === "Pause"
@@ -7194,9 +7233,25 @@ async function checkDeepHistory(ui: UI, chrome: Chrome) {
         await capture(command, regions)
       }
       await send("reset", regions)
+      assert.deepEqual(await review(), ["Waiting", "Waiting", "0 times"])
+      await send("Approve", regions)
+      await send("Read", regions)
+      assert.deepEqual(await review(), ["Approved", "InReview", "1 time"])
       await capture("defaults", "#before-first-exit")
+      const diagnostics = "#recorded-descendants > .ms-source-fold"
+      await ui.click(diagnostics + " summary")
+      await capture("diagnostics", diagnostics + " table")
+      await ui.click(diagnostics + " summary")
       await capture("lifetime", "#beat-2")
       await capture("durable", "#durable-history")
+      await ui.evaluate(get(restart + " input") + ".select()")
+      await ui.send("Input.insertText", { text: "Return by noon." })
+      await send("restart", restart)
+      assert.match(
+        await read(ui, restart + " [role=status]"),
+        /Workspace → Editing → Body from wire\.history.*Return by noon\./u,
+      )
+      await capture("restart", restart)
       // Use overlapping viewport slices in forced colors. Chromium can change
       // the system palette when capturing beyond the emulated viewport.
       await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')

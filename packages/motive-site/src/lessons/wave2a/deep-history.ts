@@ -1,4 +1,4 @@
-import { bench, regions } from "../../demos/deepHistory/Explorables.js"
+import { bench, regions, restart } from "../../demos/deepHistory/Explorables.js"
 import { playgroundSummary } from "../../playground/PlaygroundExamples.js"
 import { defineLesson, excerpt, type PublishedLesson } from "../authoring.js"
 import * as shallow from "./charts/editorTimed.js"
@@ -56,7 +56,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Change one line on `Recent`, from `State.ShallowHistory` to `State.DeepHistory`, and you land right back in `Body` with the text intact. Now compare the `Autosave` timer with a fork of the draft just before you paused.",
+          text: "Switch `Recent` to `State.DeepHistory` and you return to `Body` with the text intact. Both resumes arm a new `Autosave`. Fork the checkpoint just before `Pause` and the simulator keeps the same `Autosave.ref` but resets the clock. A recovering server keeps the original deadline.",
         },
         bench,
         {
@@ -125,19 +125,39 @@ const { lesson } = defineLesson({
         { _tag: "Subheading", id: "before-first-exit", text: "Before the first exit" },
         {
           _tag: "Paragraph",
-          text: "Before you’ve ever left `Workspace`, there’s no record for `Recent`. So `on(Resume, Recent)` falls back to `static default = HistoryDefault.make(this, () => Browsing)`.",
+          text: "The editor starts in `Paused`. When `on(Resume, Recent)` runs for the first time, `Recent` has no record. Its default opens `Browsing`.",
         },
         {
           _tag: "Paragraph",
-          text: "Every bookmark needs a `static default` made with `HistoryDefault.make` or assembly reports `HistoryNeedsDefault`. A spread copy fails `HistoryDefault.isHistoryDefault`. Target a real descendant of the owner. Another bookmark or a state outside the owner fails with `HistoryTargetMustBeRealDescendant`.",
+          text: "Give each bookmark a `static default` with `HistoryDefault.make(this, () => Browsing)`. The second argument must select a real descendant of the bookmark’s owner. Here, `Browsing` is a child of `Workspace`. If the target has required fields without defaults, pass a producer as the third argument. Give intervening states defaults for their fields.",
         },
         {
           _tag: "Paragraph",
-          text: "If the target needs fields without defaults, supply a producer as the third argument. Otherwise TypeScript reports `HistoryTargetNeedsProducer`. An intervening state that needs data on the fallback path can still cause `HistoryFallbackNeedsProducer` at assembly.",
+          text: "You can chain `.update()`, `.emit()`, `.cancel()` and `.restart()` onto the default. They run after the owner’s entry actions and before the target enters. You can update the owner or an active ancestor. Once the bookmark has a record, Motive skips the fallback entirely.",
         },
         {
-          _tag: "Paragraph",
-          text: "You can chain `.update()`, `.emit()`, `.cancel()` and `.restart()` onto the default. They run at the owner after its entry actions and before the fallback target enters. Updates can only reach the owner and its active ancestors (`HistoryUpdateRequiresAncestor`). Once there’s a saved record, Motive skips those fallback actions.",
+          _tag: "Table",
+          foldLabel: "History default diagnostics",
+          headers: ["Diagnostic", "What to check"],
+          rows: [
+            ["`HistoryNeedsDefault`", "Assembly requires a default on every bookmark."],
+            [
+              "`HistoryTargetMustBeRealDescendant`",
+              "Assembly rejects another bookmark or any target outside the owner’s descendants.",
+            ],
+            [
+              "`HistoryTargetNeedsProducer`",
+              "TypeScript requires a producer for target fields without defaults.",
+            ],
+            [
+              "`HistoryFallbackNeedsProducer`",
+              "Assembly checks for missing data along the entire fallback path.",
+            ],
+            [
+              "`HistoryUpdateRequiresAncestor`",
+              "Assembly rejects updates outside the owner and its ancestors.",
+            ],
+          ],
         },
       ],
     },
@@ -203,6 +223,7 @@ const { lesson } = defineLesson({
           _tag: "Paragraph",
           text: "When a successor loads the head, or you fork a paused snapshot, `Snapshot.validate` checks that the bookmark exists, its record includes the owner and every saved state matches its Schema. Deep history needs a complete subtree, with one child per compound state and every parallel region present down to the leaves. A missing leaf fails with `InvalidHistory`.",
         },
+        restart,
         {
           _tag: "Paragraph",
           text: "Send `Resume` after the restart and `Recent` still restores `Workspace → Editing → Body`. The next exit from `Workspace` overwrites the record. A [live migration](/docs/versioning-and-migrations/migrations) can explicitly carry or clear it with `Migration.History`.",
