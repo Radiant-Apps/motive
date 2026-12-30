@@ -257,7 +257,7 @@ export const childMailAndSend: PublishedLesson = {
       title: "Child mail and .send() · Send a typed command to the child",
       chart: forward,
       sourceCode: sources.mail02,
-      summary: "Send ExportDocument and find the Render command in the parent step.",
+      summary: "In the source, follow `ExportDocument` to `.send(Renderer.events.Render, ...)`.",
     },
     {
       id: "child-mail-and-send-03",
