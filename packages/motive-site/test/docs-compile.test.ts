@@ -1,3 +1,4 @@
+import { entrySnippet } from "./entrySnippet.js"
 import { application } from "@radiantops/motive-lint/config"
 import { execFileSync, spawnSync } from "node:child_process"
 import {
@@ -87,6 +88,20 @@ for (const id of ["draft-01", "draft-02"]) {
     },
   )
 }
+
+it.each([
+  ["entry()", "EntryExitNeedsActions"],
+  ["entry().when(() => true)", "GuardNotAllowed"],
+] as const)("rejects %s at assembly on Working", async (row, law) => {
+  const block = catalog.getLesson("actions/entry")!.proseSections[0]!.blocks.find((b) => b._tag === "Code")
+  if (block?._tag !== "Code") throw new Error("Missing TicketChart")
+  const dir = mkdtempSync(join(tmpdir(), "invalid-entry-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  const file = join(dir, "ticket.ts")
+  writeFileSync(file, block.code.replace("entry()", row + ", entry()"))
+  await expect(import(file)).rejects.toMatchObject({ _tag: law, detail: "Working" })
+})
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url))
 const charts = fileURLToPath(new URL("../src/scenarios/charts/", import.meta.url))
@@ -304,7 +319,10 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             write("migrations/" + filename, code)
             continue
           }
-          write(filename, filename === "acknowledge-step.ts" ? sendingRule(code) : code)
+          write(
+            filename,
+            filename === "acknowledge-step.ts" ? sendingRule(code) : entrySnippet(filename, code),
+          )
         }
       }
     }
@@ -505,9 +523,21 @@ Motive.expose(DeskSurface, { authorize: requireMember })`
     expect(bad).not.toBe(composed)
     const invalidLine = bad.slice(0, bad.indexOf("Query.gen(", bad.indexOf("const bad"))).split("\n").length
     write("composed-query.ts", bad)
+    // Keep the invalid row isolated so it cannot poison type inference for
+    // the valid event listeners or their producers.
+    write(
+      "entry-guard.ts",
+      `import { Rules, State } from "@radiantops/motive"
+export class Working extends State.Atomic<Working>()("Working") {
+  static rules = Rules.of<typeof Working>()(this, ({ entry }) => [
+    entry().when(() => true),
+  ])
+}`,
+    )
     const invalid = compile()
     expect([1, 2]).toContain(invalid.status)
-    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(3)
+    expect(invalid.diagnostics.match(/error TS\d+:/gu)).toHaveLength(4)
+    expectFailure(invalid.diagnostics, "entry-guard.ts", 4, /error TS2339: Property 'when' does not exist/u)
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth
       .split("\n")

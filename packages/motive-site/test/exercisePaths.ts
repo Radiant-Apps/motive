@@ -41,7 +41,6 @@ export const proofs: Record<string, readonly string[]> = {
   always: ["Begin"],
   "internal-descendant-transitions": ["SaveDraft", "SelectProfile", "SelectProfile"],
   reenter: ["SaveDraft", "SelectProfile"],
-  entry: ["EnterGallery", "ReturnToLobby", "VisitGiftShop", "EnterGallery"],
   exit: ["EnterGallery", "WriteNote", "StepOutside"],
   update: ["reverse"],
   raise: ["Submit"],

@@ -7254,6 +7254,164 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async entry({ ui, chrome }) {
+    const ticket = '[data-explorable="entry-ticket"]'
+    const timing = '[data-explorable="entry-timing"]'
+    const samples = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const theme of themes) {
+        const name = "entry-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme)
+        await chrome.navigate("/docs/actions/entry")
+        await ui.evaluate("document.fonts.ready.then(() => true)")
+        await ui.wait(get(timing + " [data-command=Both]") + " != null")
+        await ui.frames()
+        const click = (panel: string, command: string) =>
+          ui.click(panel + " [data-command=" + command + "]")
+        const values = (panel: string) => ui.evaluate(all(panel + " dd") + ".map(node => node.textContent)")
+        const enabled = () =>
+          ui.evaluate(all(ticket + " button:enabled") + ".map(node => node.dataset.command)")
+        const show = async (panel: string, state: string) => {
+          await ui.evaluate(get(panel) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          samples.push({ name, state, ...(await activeAudit(ui, panel)) })
+          await ui.capture(name + "-" + state, width, height)
+        }
+        assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), theme)
+        assert.equal(
+          await ui.evaluate(all("#entry-set,#entry-order,#entry-actions,#entry-timing") + ".length"),
+          4,
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            all(".ms-code-scroll,.en-lab,.en-lab *") +
+              ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)",
+          ),
+          [],
+        )
+        samples.push({ name, state: "default", ...(await activeAudit(ui, ".ms-lesson-article")) })
+        await ui.capture(name + "-default", width, height)
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+        const birth = ["1", "1", "0", "None", "None", "[]", "None", "Ticket → Working → Unassigned"]
+        assert.deepEqual(await values(ticket), birth)
+        assert.deepEqual(await enabled(), ["Restart", "Claim", "Reset", "Pause"])
+        await show(ticket, "ticket-birth")
+        await click(ticket, "Claim")
+        assert.deepEqual(await enabled(), ["Restart", "AddNote", "Reassign", "Reset", "Pause"])
+        assert.deepEqual(await values(ticket), [
+          "1",
+          "1",
+          "1",
+          '"Ada"',
+          "1",
+          "[]",
+          "Unassigned",
+          "Assigned",
+        ])
+        await click(ticket, "AddNote")
+        const notes = '["Checked logs"]'
+        assert.deepEqual(await values(ticket), ["1", "1", "1", '"Ada"', "1", notes, "None", "None"])
+        await click(ticket, "Reassign")
+        assert.deepEqual(await values(ticket), ["1", "1", "2", '"Sam"', "1", notes, "Assigned", "Assigned"])
+        await show(ticket, "reassign")
+        await click(ticket, "Pause")
+        assert.deepEqual(await enabled(), ["Restart", "Resume", "Escalate"])
+        assert.deepEqual(await values(ticket), [
+          "1",
+          "1",
+          "2",
+          "None",
+          "None",
+          notes,
+          "Assigned → Working",
+          "Paused",
+        ])
+        await click(ticket, "Escalate")
+        assert.deepEqual(await values(ticket), [
+          "1",
+          "2",
+          "3",
+          '"Kai"',
+          "1",
+          notes,
+          "Paused",
+          "Working → Assigned",
+        ])
+        await show(ticket, "escalate")
+        await click(ticket, "Reset")
+        assert.deepEqual(await values(ticket), [
+          "1",
+          "2",
+          "3",
+          "None",
+          "None",
+          notes,
+          "Assigned",
+          "Unassigned",
+        ])
+        await click(ticket, "Pause")
+        await click(ticket, "Resume")
+        assert.deepEqual(await values(ticket), [
+          "1",
+          "3",
+          "3",
+          "None",
+          "None",
+          notes,
+          "Paused",
+          "Working → Unassigned",
+        ])
+        await click(ticket, "Restart")
+        assert.deepEqual(await values(ticket), birth)
+        const job = (entered: string, worker: string) => [
+          entered,
+          "{ version: 1 }",
+          JSON.stringify(worker),
+          "2",
+          "{ version: 2 }",
+          "{ ms: 2000 }",
+        ]
+        const initial = job("Job → Run → Setup → Prep → Worker", "none")
+        assert.deepEqual(await values(timing), initial)
+        await show(timing, "job-birth")
+        await click(timing, "Both")
+        assert.deepEqual(await values(timing), job("Run → Setup → Prep → Worker", "departing"))
+        await show(timing, "parallel")
+        await click(timing, "PrepOnly")
+        assert.deepEqual(await values(timing), job("Prep", "fresh"))
+        await show(timing, "prep-only")
+        await click(timing, "Restart")
+        assert.deepEqual(await values(timing), initial)
+      }
+    }
+    await ui.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "forced-colors", value: "active" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ],
+    })
+    await ui.evaluate(get(timing + " [data-command=Both]") + ".focus()")
+    await ui.key("Enter")
+    await ui.wait(get(timing) + '.textContent.includes("departing")')
+    assert.equal(
+      await ui.evaluate(
+        'matchMedia("(forced-colors: active) and (prefers-reduced-motion: reduce)").matches',
+      ),
+      true,
+    )
+    assert.equal(await ui.evaluate('document.activeElement.matches(":focus-visible")'), true)
+    assert.equal(await ui.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+    return { samples }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'
