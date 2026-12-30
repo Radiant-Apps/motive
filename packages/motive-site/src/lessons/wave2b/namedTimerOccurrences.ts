@@ -159,7 +159,7 @@ export const Expiration = Deadline.as("Expiration")`,
             {
               lead: "Handlers.",
               detail:
-                "Every singular timer needs [total .Done coverage](/docs/time/timer-done) whenever its arming state is active. The arming state, an ancestor or a guaranteed active parallel peer can handle it. Descendants can also cover it together if every possible active configuration includes a handler.",
+                "Every singular timer needs [total .Done coverage](/docs/time/timer-done) whenever its arming state is active. The arming state, an ancestor or a guaranteed active parallel peer can handle it.",
             },
           ],
         },
