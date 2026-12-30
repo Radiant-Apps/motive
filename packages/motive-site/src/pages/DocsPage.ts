@@ -56,6 +56,7 @@ function blockView<Msg>(
           ),
       )
     if (
+      lessonId === "recursive-systems/statechart-contract" ||
       lessonId === "operations/overview" ||
       lessonId === "versioning-and-migrations/overview" ||
       lessonId === "views-and-rpc/overview" ||

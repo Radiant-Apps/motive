@@ -7762,6 +7762,136 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     assert.deepEqual(chrome.exceptions, [])
     return { samples, focus }
   },
+  async statechartContract({ ui, chrome }) {
+    const closure = '[data-explorable="contract-closure"]'
+    const tree = '[data-explorable="contract-tree"]'
+    const samples = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        const name = width + "x" + height + "-" + mode + "-"
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/recursive-systems/statechart-contract")
+        await ui.wait(get(tree + " [data-command=step]") + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        assert.equal(
+          await ui.evaluate(all("article .ms-eyebrow, article .ms-source-fold:not([open])") + ".length"),
+          0,
+        )
+        assert.equal(await ui.evaluate(all("article .ms-code-frame") + ".length"), 2)
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        const check = async () => {
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article, article *") +
+                `.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest(".ms-sr-only,thead")).map(el=>[el.className,el.textContent.slice(0,40),el.scrollWidth-el.clientWidth])`,
+            ),
+            [],
+          )
+        }
+        const capture = async (state: string, panel: string) => {
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const bounds = await ui.rect(panel)
+          const y = Math.floor(bounds.top) - 30
+          const extent = Math.ceil(bounds.height) + 54
+          await ui.capture(name + state, width, extent, screenshots, {
+            x: 0,
+            y,
+            width,
+            height: extent,
+            scale: 1,
+          })
+          await check()
+          samples.push(await activeAudit(ui, panel))
+        }
+        const click = async (panel: string, command: string, expected: string) => {
+          await press(ui, panel + ' [data-command="' + command + '"]')
+          await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(expected) + ")")
+          await ui.frames()
+        }
+        await ui.capture(name + "opening", width, height)
+        await capture("boundary", "#contract-boundary")
+        await capture("verification", "#single-closure-verification")
+        await capture("definition", "#recursive-descent-and-return figure")
+        await capture("open", closure)
+        samples.push(await activeAudit(ui, "article"))
+        await click(closure, "name", "ContractRootNameMustMatch")
+        await click(closure, "output", "ContractOutputMustMatchClosure")
+        await click(closure, "event", "ContractMissingPublicEvent")
+        await capture("failed", closure)
+        await click(closure, "valid", "Close again")
+        await click(closure, "send", "Queued → Complete")
+        await capture("sealed", closure)
+        await click(closure, "valid", "ContractMayCloseOnce")
+        assert.match(await read(ui, ".sc-log"), /PackageScan.*DependencyAudit.*ContractMayCloseOnce/su)
+        await capture("again", closure)
+        await click(closure, "reset", "Unavailable until")
+        assert.equal(await ui.evaluate(all(".sc-attempt") + ".length"), 0)
+        await capture("queued", tree)
+        async function descend() {
+          for (const text of [
+            "Spawn next child",
+            "auth-sdk requested",
+            "jose-verify requested",
+            "asn1-parse",
+          ]) {
+            await click(tree, "step", text)
+          }
+          await ui.wait(all(".sc-node") + ".length===4")
+        }
+        await descend()
+        await capture("leaf", tree)
+        await click(tree, "step", "Completed 2 / 4")
+        await capture("return", tree)
+        await click(tree, "step", "Completed 3 / 4")
+        await click(tree, "step", "Root · Done")
+        await capture("done", tree)
+        await press(ui, tree + " summary")
+        await ui.wait(get(tree + " details") + ".open")
+        const ids = await ui.evaluate(all(".sc-id") + ".map(el=>el.title)")
+        const report = JSON.parse(await read(ui, tree + " pre"))
+        assert.deepEqual(
+          report.lineage.map((row: { instanceId: string }) => row.instanceId),
+          ids,
+        )
+        await capture("report", tree)
+        assert.equal(
+          await ui.evaluate(
+            all(".sc-id") +
+              ".every(el=>el.title==='audit-1'||(el.title.startsWith('child-') && el.textContent.includes('…') && !el.textContent.includes(el.title)))",
+          ),
+          true,
+        )
+        await press(ui, ".sc-node:last-child .sc-id button")
+        await ui.wait(get(".sc-node:last-child .sc-id button") + '.textContent.includes("Copied")')
+        await click(tree, "unguard", "Start root")
+        assert.equal(await ui.evaluate(all(".sc-node") + ".length"), 1)
+        await descend()
+        await ui.wait(get(tree) + '.textContent.includes("RecursiveDepthExceeded")')
+        assert.match(await read(ui, tree), /bytes-core.*No child instance created.*MemberDefect.*Settled/su)
+        await capture("refused", tree)
+        await click(tree, "reset", "Start root")
+        assert.deepEqual(chrome.exceptions, [])
+      }
+    }
+    return { samples, exceptions: chrome.exceptions }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

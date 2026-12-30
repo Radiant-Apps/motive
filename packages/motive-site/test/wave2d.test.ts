@@ -31,7 +31,6 @@ import { destinationOf } from "../src/lessons/runtime.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
 import { compile, Identity, Kernel, Snapshot } from "@radiantops/motive/driver"
-import * as lineage from "../src/lessons/wave2d/charts/contract04.js"
 import * as reloaded from "../src/lessons/wave2d/charts/restart02.js"
 import * as jobs from "../src/lessons/wave2d/charts/restart03.js"
 import { resume, retain } from "../src/lessons/wave2d/restart.js"
@@ -113,7 +112,7 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical sixteen lessons and forty-five browser programs in reading order", () => {
+it("publishes the canonical lessons and browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
   expect(resourceOverview.examples).toMatchObject([
     { id: "resource-boundaries-01", filename: "thread.ts", sourceCode: overview01, mode: "browser" },
@@ -146,10 +145,6 @@ it("publishes the canonical sixteen lessons and forty-five browser programs in r
     "expiration-and-acknowledgement-02",
     "expiration-and-acknowledgement-03",
     "expiration-and-acknowledgement-04",
-    "statechart-contract-01",
-    "statechart-contract-02",
-    "statechart-contract-03",
-    "statechart-contract-04",
     "child-lifecycle-and-restart-01",
     "child-lifecycle-and-restart-02",
     "child-lifecycle-and-restart-03",
@@ -255,7 +250,8 @@ it.each(["typescript-ts6", "typescript"])(
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
-    expect(files.size).toBeGreaterThanOrEqual(54)
+    expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
+    expect(files.size).toBeGreaterThanOrEqual(52)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     writeFileSync(
       join(dir, "tsconfig.json"),
@@ -807,34 +803,6 @@ for (const { example, beat } of programs) {
   })
 }
 
-it("checks the early handle and prevents mismatched or repeated closure", () => {
-  expect(inspect("contract01", "close")).toMatchObject({
-    "Before closure": "as, batch, each, events, depth",
-    "After closure": "client, register, at, paths",
-  })
-  expect(inspect("contract02", "name").Closure).toBe("ContractRootNameMustMatch")
-  expect(inspect("contract02", "output").Closure).toBe("ContractOutputMustMatchClosure")
-  expect(inspect("contract02", "twice").Closure).toBe("ContractMayCloseOnce")
-  const r = inspect("contract04", paths.contract04)
-  expect(r["Returned to root"]).toEqual(r["Leaf ancestry"])
-  expect(JSON.parse(r["Returned to root"]!)).toHaveLength(4)
-})
-it("runs the fixed point in memory and delivers the leaf lineage through all three parents", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      yield* lineage.chart.register()
-      const root = (yield* lineage.chart.client)(Statechart.id("live"))
-      yield* root.start()
-      yield* root.send.Begin()
-      const frame = yield* root.awaitTerminal
-      expect(frame._tag).toBe("Done")
-      const ancestry = yield* Schema.decodeUnknownEffect(lineage.Ancestry)(frame.value)
-      expect(ancestry.map((a) => a.chartName)).toEqual(Array(4).fill("WorkNode"))
-      expect(new Set(ancestry.map((a) => a.instanceId)).size).toBe(4)
-      expect(ancestry[0]!.instanceId).toBe("live")
-    }),
-  )
-})
 it("decodes cold wire images with no new birth and resumes child mail at the retained prefix", () => {
   const saved = retain(jobs.chart)
   const a = resume(jobs.chart, saved)

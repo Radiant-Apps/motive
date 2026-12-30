@@ -9,12 +9,11 @@ import { capacity } from "./capacity.js"
 import { settlement } from "./settlement.js"
 import { expiry } from "./expiry.js"
 import { sources } from "./sources.js"
-import { recursion } from "./recursion.js"
+import { statechartContract } from "./statechartContract.js"
 import { restart } from "./restart.js"
 import { placements } from "./placements.js"
 import { factories } from "./factories.js"
 const labs = {
-  ...recursion,
   ...restart,
   ...placements,
   ...factories,
@@ -763,66 +762,7 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  page({
-    id: "recursive-systems/statechart-contract",
-    title: "Statechart.contract",
-    deck: "Declare a forward reference with Statechart.contract so a state machine can spawn instances of itself before its root class is defined.",
-    summary:
-      "Create a Self contract handle, verify single-closure checks, and bubble a four-node ancestry result back to the root.",
-    keywords: ["closure", "ancestry", "lineage", "family"],
-    symbols: ["Statechart.contract", "Self.each", "Self.make", "Query.ancestry", "Children.MemberDone"],
-    diagnostics: ["ContractRootNameMustMatch", "ContractOutputMustMatchClosure", "ContractMayCloseOnce"],
-    proseSections: [
-      {
-        id: "contract-boundary",
-        heading: "How contract closure works",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "`Statechart.contract` fixes a recursive chart's `input`, `output`, `error`, `accepts`, `emits`, and resource contract up front. Calling `Self.make(WorkNode)` verifies those promises once (`ContractMayCloseOnce`) and returns the runnable chart with `client`, `register`, and `toLayer`.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "contract01",
-        title: "Declare the forward handle",
-        body: "Define an `Ancestry` schema of `{ chartName, instanceId }` entries, inspect the child references `Self` can construct before closure, then close `WorkNode` and send `Begin`.",
-        focus: ["Self = Statechart.contract", "Ancestry = Schema.Array"],
-        prompt: "Close `WorkNode` and send `Begin`.",
-        expected: "`State` reaches `Complete` with its own ancestry.",
-        check: shows({ State: "Complete" }),
-      },
-      {
-        program: "contract02",
-        title: "Verify contract closure diagnostics",
-        body: '`Children = Self.each("Children")` exposes member channels before `WorkNode` is closed. Try a mismatched root name, mismatched output schema, or double closure to inspect `ContractRootNameMustMatch`, `ContractOutputMustMatchClosure`, and `ContractMayCloseOnce`.',
-        focus: ["Children = Self.each", "wrongOutput"],
-        prompt: "Attempt to close the valid handle a second time.",
-        expected: "`Closure` reports `ContractMayCloseOnce`.",
-        check: shows({ Closure: "ContractMayCloseOnce" }),
-      },
-      {
-        program: "contract03",
-        title: "Stop recursion with Self.depth",
-        body: "Guard child spawning on `Self.depth < 3`. At depth 3, the family returns `[]` and the leaf completes immediately with `Query.ancestry` while its parent waits.",
-        focus: ["depth < 3", "always(Complete"],
-        prompt: "Spawn down to depth 3 where `Next keys` is empty.",
-        expected: "`Next keys` is `[]` and `Completed` is `1`.",
-        check: shows({ "Next keys": "[]", Completed: "1" }),
-      },
-      {
-        program: "contract04",
-        title: "Propagate the leaf result back to the root",
-        body: "Deliver `Children.MemberDone` one hop at a time from depth 3 back to depth 0 and watch all four instances complete with the same four-entry lineage.",
-        focus: ["Self.make(WorkNode)", "on(Children.MemberDone"],
-        prompt: "Descend three levels and deliver all three replies back up.",
-        expected: "`Completed` is `4` and `Root` is `Done`.",
-        check: shows({ Completed: "4", Root: "Done" }),
-      },
-    ],
-  }),
+  statechartContract,
   depthAndRecursionQueries,
   page({
     id: "recursive-systems/child-lifecycle-and-restart",
