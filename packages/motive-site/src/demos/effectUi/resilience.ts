@@ -187,14 +187,12 @@ function page(
     chart: owner,
     queries: { owner },
     view: (h, send) =>
-      h.button.on("click", send.Assign({ assignee: "Ada" })).children(
-        ChartUI.render(h.queries.owner, {
-          initial: () => "Loading",
-          failure: unavailable,
-          absent: () => "Unassigned",
-          present: (value) => value.who,
-        }),
-      ),
+      ChartUI.render(h.queries.owner, {
+        initial: () => h.p("Loading"),
+        failure: (cause) => h.p(unavailable(cause)),
+        absent: () => h.p("Unassigned"),
+        present: (value) => h.button.on("click", send.Assign({ assignee: "Ada" })).children(value.who),
+      }),
   })
   const Note = ChartUI.mounted({
     name: "LocalScratchpad",
@@ -220,7 +218,7 @@ function page(
 function patched(node: Element, before: string | null) {
   return Effect.callback<void>((resume) => {
     const check = () => {
-      const text = node.querySelector("button")?.textContent
+      const text = node.querySelector("button, p")?.textContent
       if (
         text &&
         text !== before &&
@@ -252,14 +250,16 @@ export function hydrate(scenario: string) {
     })
     let closed = false
     let frames = 0
+    let serverSeq: number | undefined
     const server = page(
       {
         ...engine,
         observeView: (...args) =>
           engine.observeView(...args).pipe(
-            Stream.tap(() =>
+            Stream.tap((frame) =>
               Effect.sync(() => {
                 frames++
+                serverSeq = frame.position.seq
               }),
             ),
             Stream.ensuring(
@@ -286,6 +286,7 @@ export function hydrate(scenario: string) {
     const commit = scenario === "advance" ? yield* client.send.Assign({ assignee: "Ada" }) : undefined
     checks = 0
     if (scenario === "denied") allowed = false
+    let adopted = false
     let opens = 0
     let after: number | undefined
     let seq: number | undefined
@@ -294,6 +295,8 @@ export function hydrate(scenario: string) {
         ...engine,
         observeView: (source, id, name, opts) =>
           Stream.suspend(() => {
+            // Hydrated queries reopen after adoption, before the first browser result.
+            if (opens === 0) adopted = container.querySelector("button") === button
             opens++
             after = opts?.after?.seq
             return scenario === "fail"
@@ -314,19 +317,21 @@ export function hydrate(scenario: string) {
     yield* root.adopted
     yield* patched(container, before)
     yield* TestClock.adjust("10 seconds")
-    const current = container.querySelector("button")
+    const current = container.querySelector("button, p")
     return {
       scenario,
       commit: commit?._tag === "Handled" ? commit.position.seq : undefined,
       checks,
       html,
       frames,
+      serverSeq,
       closed,
       serverBirths,
       clientBirths: births - serverBirths,
       opens,
       after,
       seq,
+      adopted,
       sameNode: current === button,
       text: current?.textContent,
     }

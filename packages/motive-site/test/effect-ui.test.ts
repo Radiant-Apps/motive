@@ -101,9 +101,11 @@ it.each(["advance", "fail", "denied"])(
     const result = await Effect.runPromise(hydrate(action))
     expect(result).toMatchObject({
       after: 2,
-      sameNode: true,
+      adopted: true,
+      sameNode: action === "advance",
       opens: 1,
       frames: 1,
+      serverSeq: 2,
       closed: true,
       serverBirths: 0,
       clientBirths: 1,

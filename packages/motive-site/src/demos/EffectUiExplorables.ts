@@ -80,8 +80,12 @@ const lifetimes = instrument("eui-lifetimes", "Who owns Ticket 42?", opening, (n
                 .attr("role", "status")
                 .children(
                   h.strong("ChartUI.mounted · private"),
-                  badge(h, s.local, s.local === "Running" ? "ok" : "muted"),
-                  s.localSeq !== undefined && h.span("seq #" + s.localSeq),
+                  h.div
+                    .class("eui-bar")
+                    .children(
+                      badge(h, s.local, s.local === "Running" ? "ok" : "muted"),
+                      s.localSeq !== undefined && h.span("seq #" + s.localSeq),
+                    ),
                 ),
               row("C", "Local scratchpad"),
             ),
@@ -94,6 +98,8 @@ const lifetimes = instrument("eui-lifetimes", "Who owns Ticket 42?", opening, (n
 type Live = Effect.Success<ReturnType<Effect.Success<typeof openStream>>>
 type Hydrated = Effect.Success<ReturnType<typeof hydrate>>
 function network(h: UI, s: Live) {
+  const group = (label: string, ...buttons: Content[]) =>
+    h.div.attrs({ role: "group", "aria-label": label }).children(h.strong(label), bar(h, ...buttons))
   const down = s.elapsed !== undefined
   const online = !down && s.allowed
   const tone = (value: string) => (value.includes("failure") ? "error" : down ? "warn" : "ok")
@@ -118,9 +124,9 @@ function network(h: UI, s: Live) {
         !s.allowed
           ? fact(
               h,
-              "Status stream · 10s later",
+              "Status stream",
               badge(h, "Access revoked", "error"),
-              "retries after revoke: " + s.retriesAfterRevoke,
+              "retries after revoke (10s): " + s.retriesAfterRevoke,
             )
           : fact(
               h,
@@ -134,16 +140,18 @@ function network(h: UI, s: Live) {
     h.div
       .class("eui-actions")
       .children(
-        bar(
-          h,
+        !s.allowed &&
+          h.div.attr("role", "status").children("Session revoked. Use Reset to start a fresh session."),
+        group(
+          "Ticket actions",
           button(h, "assign", "Assign Sam", online && !s.paused),
           s.paused
             ? button(h, "resume", "Resume ticket", online)
             : button(h, "pause", "Pause ticket", online),
           button(h, "audit", "Log audit + readAfter", online),
         ),
-        bar(
-          h,
+        group(
+          "Network & access faults",
           button(h, "drop", "Drop connection", online),
           button(h, "15", "+15s", down),
           button(h, "30", "+30s", down),
@@ -170,7 +178,12 @@ function handoff(h: UI, s: Hydrated) {
       .class("eui-handoff")
       .attr("role", "status")
       .children(
-        fact(h, "Server HTML", s.html, "Server frames: " + s.frames + (s.closed ? " (closed)" : " (open)")),
+        fact(
+          h,
+          "Server HTML",
+          s.html,
+          "Server frame: seq #" + s.serverSeq + (s.closed ? " (closed)" : " (open)"),
+        ),
         fact(
           h,
           "In-flight commit",
@@ -191,8 +204,12 @@ function handoff(h: UI, s: Hydrated) {
     h.div
       .class("eui-telemetry")
       .children(
-        h.span("Opens after 10s: " + s.opens + " · retries: " + (s.opens - 1)),
-        h.span("Same DOM button adopted: " + s.sameNode),
+        h.span("Stream opens: " + s.opens + " · retries (10s): " + (s.opens - 1)),
+        h.span(
+          s.adopted && !s.sameNode && !s.seq
+            ? "DOM button: adopted, then replaced by failure"
+            : "Same DOM button adopted: " + s.sameNode,
+        ),
         h.span("Scratchpad births · Server: " + s.serverBirths + " → Client: " + s.clientBirths),
       ),
   )
@@ -210,7 +227,7 @@ const viewsAndSsr = instrument("eui-views", "Projected ticket Views", opening, (
         const draw: Draw = (h) =>
           h.div.children(
             h.div
-              .class("eui-switch")
+              .class("eui-switch", "eui-modes")
               .children(
                 bar(
                   h,
@@ -233,7 +250,7 @@ function testingView(scene: Scene, play: Play, snapshot: string, live: string): 
       return h.dl
         .attr("role", "status")
         .children(
-          fact(h, "Rendered text", result.text),
+          fact(h, "Rendered button text", result.text),
           h.div.children(
             h.dt.children(
               label,

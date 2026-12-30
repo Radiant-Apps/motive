@@ -6911,13 +6911,17 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await click("30", "failure")
             await click("restore", "Ada · present")
             await ui.wait(get(lab) + '.textContent.includes("Last readAfter: seq #3")')
-            await click("revoke", "retries after revoke: 0")
+            await click("revoke", "retries after revoke (10s): 0")
+            await ui.wait(get(lab) + '.textContent.includes("Use Reset to start a fresh session")')
             await capture("revoked")
             await click("server", "Same DOM button adopted: true")
+            await ui.wait(get(lab) + '.textContent.includes("Server frame: seq #2 (closed)")')
             await capture("adopted")
             await click("fail", "RuntimeStopped")
+            await ui.wait(get(lab) + '.textContent.includes("adopted, then replaced by failure")')
             await capture("stopped")
             await click("denied", "AccessDenied")
+            await ui.wait(get(lab) + '.textContent.includes("adopted, then replaced by failure")')
           } else {
             await ui.wait(get(lab) + '.textContent.includes("Forward {")')
             await ui.wait(get(lab) + '.textContent.includes("Closed · Handled")')
@@ -6925,6 +6929,12 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             await click("scene", "Forward {")
             await click("wrong", "Wrong")
             await click("leak", "Pending UI work")
+            assert.equal(
+              await ui.evaluate(
+                `[...${get(lab)}.querySelectorAll("dd[data-failed=true]")].filter(e => e.scrollWidth <= e.clientWidth).length`,
+              ),
+              2,
+            )
           }
           await capture("interacted")
         }

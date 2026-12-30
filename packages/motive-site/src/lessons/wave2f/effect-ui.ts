@@ -60,7 +60,7 @@ export const effectUi = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Under the hood, both builders return an `effect/ui` `Html.component` with a `Schema.Null` model and `restore: false`. Clicking a button queues a `Forward` command so concurrent clicks to the same target run in order while preserving constructor defaults and Schema encoder services in `R`. Pass `onResult` to inspect each `Exit` (including `Refused` or `EventRefused`). Without it, `EventRefused` and `InstanceNotStarted` are ignored, `RequestTooLarge` logs a warning, and unexpected failures die.",
+          text: "Concurrent clicks on the same target queue in order, preserving constructor defaults and Schema encoder services. Pass `onResult` to inspect each `Exit` (including `Refused` or `EventRefused`). Without it, `EventRefused` and `InstanceNotStarted` are ignored, `RequestTooLarge` logs a warning, and unexpected failures die.",
         },
         {
           _tag: "Paragraph",
@@ -108,7 +108,7 @@ export const effectUi = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Provide `AtomRegistry.layer` once at your app root. Even when the two panels call `fromClient(client)` independently, a `WeakMap` maps that same client object to one `Atom.make(client.changes)` with `Atom.setIdleTTL(0)`. The last subscriber closes the stream. Give Panel B a fresh registry with `Layer.fresh(AtomRegistry.layer)` and it opens its own stream. Resource ledgers use a separate `observeLedger` stream because they can change while `seq` stays flat.",
+          text: "Provide `AtomRegistry.layer` once at your app root. Multiple `fromClient(client)` panels pointing at the same client share one `changes` stream until the last subscriber unmounts. Give a subtree `Layer.fresh(AtomRegistry.layer)` when you want an isolated stream. Resource ledgers use a separate `observeLedger` stream because they can change while `seq` stays flat.",
         },
         {
           _tag: "Paragraph",
@@ -149,7 +149,11 @@ export const effectUi = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: 'Inside your `view(h, send)` callback, render `h.reads` and `h.queries` through `ChartUI.render`. The binding sets `dropPrevious: true` and `restore: false` so a new query or browser Back will not restore an old result, and `failure` hides any retained `previousSuccess`. On projected View queries (`h.queries`), both `present(value, waiting)` and `absent(waiting)` receive `waiting: true` while reconnecting because an "Unassigned" screen can be stale too.',
+          text: 'Inside your `view(h, send)` callback, render reads and projected queries through `ChartUI.render`. It drops stale results across query changes and browser navigation, and `failure` hides any retained value. On projected View queries (`h.queries`), `present(value, waiting)` and `absent(waiting)` receive `waiting: true` while reconnecting because an "Unassigned" screen can be stale too.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Try both tabs below to trace disconnects and `readAfter` confirmation, then step through SSR hydration handoff and failure.",
         },
         {
           _tag: "Explorable",
@@ -167,12 +171,12 @@ export const effectUi = defineLesson({
           rows: [
             [
               "Transient disconnect after a frame",
-              "Transient transport, worker, storage, or runtime disconnects such as WebSocket drops, HTTP 408/429/502–504, `GenerationDisconnected`, `RuntimeStopped`, or retryable SQL/routing faults.",
+              "WebSocket drops, HTTP 408/429/502–504, `GenerationDisconnected`, `RuntimeStopped`, or retryable SQL/RPC transport faults.",
               "Shows the last frame with `waiting: true`. Retry delays grow from 500ms by 1.5× up to 5s with jitter, resetting after 10s healthy. After 30s without a confirming frame, `failure` hides the value while retries continue. Refresh won't extend the timer.",
             ],
             [
               "Access refusal or other terminal failure",
-              "`AccessDenied`, any declared View error, HTTP 401/403/500, terminal WebSocket auth/policy closes, `GenerationProtocolFailure`, corrupt JSON, or typed RPC client failures.",
+              "`AccessDenied`, any declared View error, HTTP 401/403/500, terminal WebSocket auth closes, `GenerationProtocolFailure`, or corrupt JSON.",
               "Immediate `failure` with zero retries. A declared View error wins even if its type would normally be retryable.",
             ],
             [
@@ -180,11 +184,12 @@ export const effectUi = defineLesson({
               "Any failure before a live client frame, even `RuntimeStopped`.",
               "Immediate `failure`. The browser hasn't confirmed the value it decoded from the server HTML.",
             ],
+            [
+              "Effect defect (`Stream.die`)",
+              "An uncaught defect inside the View stream rather than a typed failure.",
+              "Crashes the root (`RootCrashed`) without invoking the `failure` branch.",
+            ],
           ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "A typed RPC failure such as `RpcClientDefect` can reach `failure`. An Effect defect from `Stream.die` crashes the root (`RootCrashed`) without calling `failure`.",
         },
         {
           _tag: "Paragraph",
@@ -198,8 +203,20 @@ export const effectUi = defineLesson({
           code: snippets.projected,
         },
         {
-          _tag: "Paragraph",
-          text: "Pair HTTP RPC clients with `HttpClient.filterStatusOk` so non-2xx statuses classify correctly. Use a fresh `session` and renderer for every SSR request. Never rely on the 30-second staleness ceiling for access revocation.",
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "HTTP status classification.",
+              detail:
+                "Pair HTTP RPC clients with `HttpClient.filterStatusOk` so non-2xx statuses classify as retryable or terminal properly.",
+            },
+            {
+              lead: "Per-request SSR isolation.",
+              detail:
+                "Use a fresh `session` and renderer for every SSR request so subscribers and caches never bleed across requests.",
+            },
+          ],
         },
       ],
     },
