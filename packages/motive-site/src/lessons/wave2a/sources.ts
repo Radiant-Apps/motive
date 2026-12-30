@@ -647,6 +647,88 @@ export const OrderChart = Statechart.make(Order, { accepts: OrderEvent })
 export const regions = OrderChart.at(Order).select(Query.substates(Order))
 export const door = OrderChart.at(Door).select(Query.substate(Door))
 export const payment = OrderChart.at(Payment).select(Query.substate(Payment))`,
+  "packing-list": `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const PackingListInput = Schema.Struct({
+  orderId: Schema.String,
+  initialItems: Schema.Array(Schema.String),
+})
+export const AddItem = Schema.TaggedStruct("AddItem", { item: Schema.String })
+export const ClearItems = Schema.TaggedStruct("ClearItems", {})
+export const FinishPacking = Schema.TaggedStruct("FinishPacking", {})
+export const ReopenPacking = Schema.TaggedStruct("ReopenPacking", {
+  items: Schema.Array(Schema.String),
+})
+const rules = Rules.of<typeof PackingList>()
+
+export class PackingList extends State.Compound<PackingList>()("PackingList", {
+  orderId: Schema.String,
+}) {
+  static states = States.make(() => [Collecting, Ready])
+}
+
+export class Collecting extends State.Atomic<Collecting>()("Collecting", {
+  items: Schema.Array(Schema.String),
+}) {
+  static rules = rules(this, ({ on }) => [
+    on(AddItem).update(Collecting, ({ target, event }) => ({
+      items: [...target.items, event.item],
+    })),
+    on(ClearItems).update(Collecting, () => ({ items: [] })),
+    on(FinishPacking, Ready),
+  ])
+}
+
+export class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = rules(this, ({ on }) => [
+    on(ReopenPacking, Collecting, ({ event }) => ({ items: event.items })),
+  ])
+}
+
+export const PackingListChart = Statechart.make(PackingList, {
+  accepts: [AddItem, ClearItems, FinishPacking, ReopenPacking],
+  input: PackingListInput,
+  init: ({ input }) => [
+    new PackingList({ orderId: input.orderId }),
+    new Collecting({ items: input.initialItems }),
+  ],
+})`,
+  "packing-queries": `import * as Motive from "@radiantops/motive"
+import { Option } from "effect"
+import { Collecting, PackingList, PackingListChart } from "./packing-list.js"
+
+const { Guard, Query } = Motive
+const collecting = Query.gen(function* () {
+  return yield* Collecting
+})
+
+const itemCount = Query.map(collecting, (c) => c.items.length)
+
+const summary = Query.gen(function* () {
+  const { orderId } = yield* PackingList
+  const { items } = yield* Collecting
+  return \`\${orderId} · \${items.length} items\`
+})
+
+export const count = PackingListChart.at(Collecting).select(itemCount)
+export const label = PackingListChart.at(Collecting).select(summary)
+
+const first = Query.map(collecting, ({ items }) => Option.fromUndefinedOr(items[0]))
+export const firstItem = PackingListChart.at(Collecting).select(first)
+export const root = PackingListChart.at(PackingList).select()
+
+const hasItems = Query.map(collecting, (c) => c.items.length > 0)
+const collectingWithItems = Guard.and(Guard.active(Collecting), hasItems)
+export const readyToShip = PackingListChart.when(collectingWithItems).select(summary)
+
+export const orderStatus = PackingListChart.at(PackingList).select(
+  Query.gen(function* () {
+    const { orderId } = yield* PackingList
+    const activeItems = Option.map(yield* Query.option(Collecting), ({ items }) => items.length)
+    return { orderId, activeItems }
+  }),
+)`,
   packingList: `import { Query, Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 

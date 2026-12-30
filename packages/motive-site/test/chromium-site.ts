@@ -5974,7 +5974,6 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
       [],
     )
     for (const path of [
-      "/docs/data-and-queries/queries",
       "/docs/understand/macrostep",
       "/docs/supervision/causes-and-defect-channels",
       "/docs/time/timers-and-arm",
@@ -7752,6 +7751,272 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { exceptions: chrome.exceptions }
+  },
+  async queries({ ui, chrome }) {
+    const path = "/docs/data-and-queries/queries"
+    const measurements: Array<{ name: string; state: string; text: number; controls: number }> = []
+    const list = '[data-explorable="packing-list-queries"]'
+    const station = '[data-explorable="station-queries"]'
+    const command = (lab: string, name: string) => press(ui, lab + " [data-command=" + name + "]")
+    const anchor = (name: string) => press(ui, list + " [data-anchor=" + name + "]")
+    const result = (name: string) => read(ui, list + " [data-read=" + name + "]")
+    const answer = () => read(ui, ".qh-panel .qh-answer")
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 700],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        const name = "queries-" + width + "x" + height + "-" + mode
+        const geometry = async () => {
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(
+                ".qh-lab,.qh-lab button,.qh-lab dd,.qh-proof,.qh-station .ms-tabs,.ms-table-scroll,.ms-table-scroll td",
+              ) + ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
+            ),
+            [],
+            name,
+          )
+          assert.ok(
+            await ui.evaluate(`${all("article .ms-code-scroll")}.every(el =>
+              el.scrollWidth <= el.clientWidth + 1 ||
+              (innerWidth < 720 && getComputedStyle(el).overflowX === "auto"))`),
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".qh-lab button,.ms-prose :is(p,li,td) a") +
+                ".filter(el=>el.offsetWidth<24 || el.offsetHeight<24).map(el=>el.textContent)",
+            ),
+            [],
+            name,
+          )
+        }
+        const capture = async (state: string, selector: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+          await ui.evaluate(
+            'scrollBy({top:-document.querySelector(".ms-header").offsetHeight/2,behavior:"instant"})',
+          )
+          await ui.frames()
+          await geometry()
+          assert.equal(await ui.evaluate(all(".qh-station [role=tab]:hover") + ".length"), 0, name)
+          if (mode !== "forced") {
+            const stats = await ui.evaluate(
+              `(${measure.toString()})(${contrastRatio.toString()}, "article")`,
+            )
+            assert(stats.textContrast >= 4.5, JSON.stringify(stats.faint))
+            assert(stats.controlContrast >= 3, JSON.stringify(stats.faintControls))
+            measurements.push({ name, state, text: stats.textContrast, controls: stats.controlContrast })
+          }
+          await ui.capture(name + "-" + state, width, height)
+        }
+        assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 2)
+        assert.equal(await ui.evaluate(all(".ms-lesson-progress,.ms-eyebrow") + ".length"), 0)
+        assert.equal(await ui.evaluate(all(".qh-expression") + ".length"), 4)
+        assert.deepEqual(
+          await ui.evaluate(`${all("article .ms-inline-code")}.filter(code =>
+            (code.textContent.length < 40 && code.querySelector("wbr")) ||
+            (["Query.option(Collecting)", "Guard.active(Collecting)", "Query.compound(PackingList)",
+              "Selection.option(count, snapshot)", "PackingListChart.at(Ready).select()"]
+              .includes(code.textContent) && code.getClientRects().length !== 1) ||
+            [...code.querySelectorAll("wbr")].some(br => !br.nextSibling.textContent.startsWith("."))
+          ).map(code => code.textContent)`),
+          [],
+          name,
+        )
+        if (width === 320)
+          assert.ok(
+            await ui.evaluate(`(() => {
+              const count = ${get(".qh-expression")}
+              return count.getBoundingClientRect().left === count.parentElement.getBoundingClientRect().left
+            })()`),
+          )
+        assert.equal(await ui.evaluate(all("#when-to-use-each-piece td a") + ".length"), 6)
+        const jump = '#query-perspective-selection a[href="#when-to-use-each-piece"]'
+        assert.equal(await ui.evaluate(all(jump) + ".length"), 1)
+        if (width >= 390)
+          assert.ok(
+            await ui.evaluate(
+              get("#query-perspective-selection figure") + ".getBoundingClientRect().bottom <= innerHeight",
+            ),
+          )
+        assert.equal(await result("count"), "Some(2)")
+        assert.equal(await result("firstItem"), 'Some(Some("label"))')
+        await ui.capture(name + "-opening", width, height)
+        if (mode !== "forced") {
+          const full = await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(name + "-full", width, full, screenshots, {
+            x: 0,
+            y: 0,
+            width,
+            height: full,
+            scale: 1,
+          })
+        }
+        await press(ui, jump)
+        await ui.wait('location.hash === "#when-to-use-each-piece"')
+        await capture("guides", "#when-to-use-each-piece")
+        await press(ui, ".ms-source-fold summary")
+        await geometry()
+        if (width < 720)
+          assert.ok(
+            await ui.evaluate(
+              all("article .ms-code-line .ms-source") +
+                ".every(el => getComputedStyle(el).whiteSpace === 'pre')",
+            ),
+          )
+        await press(ui, ".ms-source-fold summary")
+        await capture("default", list)
+        await command(list, "ClearItems")
+        assert.equal(await result("count"), "Some(0)")
+        assert.equal(await result("firstItem"), "Some(None)")
+        assert.equal(await result("orderStatus"), 'Some({ orderId: "order-123", activeItems: Some(0) })')
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 0 items")')
+        await anchor("when")
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), "None")
+        assert.ok(
+          await ui.evaluate(`(() => {
+            const expression = ${get(".qh-proof > code")}
+            return expression.innerHTML.includes("collectingWithItems") &&
+              getComputedStyle(expression).overflowWrap === "normal"
+          })()`),
+        )
+        await capture("empty", list)
+        await command(list, "AddItem")
+        assert.equal(await result("firstItem"), 'Some(Some("tape"))')
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 1 items")')
+        await command(list, "FinishPacking")
+        assert.equal(await result("count"), "None")
+        assert.equal(await result("firstItem"), "None")
+        assert.equal(await result("orderStatus"), 'Some({ orderId: "order-123", activeItems: None })')
+        assert.match(await result("root"), /substate: Ready/u)
+        for (const id of ["PackingList", "Ready"]) {
+          await anchor(id)
+          assert.equal(
+            await read(ui, '.qh-proof[data-valid="false"] code:last-of-type'),
+            'StrictReadMustBeProvablyActive<"Collecting", "perspective">',
+          )
+        }
+        await capture("rejected", list)
+        await command(list, "ReopenPacking")
+        assert.equal(await result("count"), "Some(2)")
+        await command(list, "Reset")
+        assert.equal(await read(ui, ".qh-proof .qh-answer"), 'Some("order-123 · 2 items")')
+        assert.deepEqual(await ui.evaluate(all(".qh-station [role=tab]") + ".map(t=>t.textContent)"), [
+          "at(Atomic)",
+          "at(Compound)",
+          "Query.substate",
+          "at(Parallel)",
+          "Query.substates",
+        ])
+        assert.equal(
+          await ui.evaluate("new Set(" + all(".qh-station [role=tab]") + ".map(t=>t.offsetTop)).size"),
+          width === 1440 ? 1 : 3,
+        )
+        assert.equal(await read(ui, ".qh-panel dl > div:nth-child(2) dt"), "Selection.option return type")
+        assert.ok(
+          await ui.evaluate(`(() => {
+            const labels = ${all(".qh-panel dt")}
+            return labels.length === 3 && labels.every(label => !label.children.length &&
+              getComputedStyle(label).fontFamily === getComputedStyle(labels[0]).fontFamily)
+          })()`),
+          name,
+        )
+        if (width < 640)
+          assert.ok(
+            await ui.evaluate(`${all(".qh-station [role=tab]:nth-child(even)")}.every(tab =>
+              getComputedStyle(tab).borderInlineStartWidth === "1px")`),
+            name,
+          )
+        assert.doesNotMatch(await read(ui, ".qh-station .qh-bar"), /picker/u)
+        await capture("station", station)
+        const regions = await ui.rect(station + " [data-tab=regions]")
+        await ui.mouse("mouseMoved", {
+          x: regions.left + regions.width / 2,
+          y: regions.top + regions.height / 2,
+        })
+        await ui.frames()
+        assert.ok(
+          await ui.evaluate(`(() => {
+            const tabs = ${all(".qh-station [role=tab]")}
+            const hovered = tabs.at(-1)
+            return hovered.matches(":hover") && getComputedStyle(hovered).color === getComputedStyle(tabs[1]).color &&
+              tabs.every(tab => getComputedStyle(tab).textDecorationLine === "none" &&
+                (getComputedStyle(tab, "::after").content !== "none") === (tab.ariaSelected === "true"))
+          })()`),
+          name,
+        )
+        await command(station, "FinishPacking")
+        assert.equal(await answer(), "None")
+        await command(station, "PrintLabel")
+        await press(ui, station + " [data-tab=compound]")
+        assert.match(await answer(), /substate: Ready/u)
+        assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none")
+        await ui.key("ArrowRight")
+        assert.equal(await answer(), "Some(Ready)")
+        await ui.key("ArrowRight")
+        assert.equal(await ui.evaluate("document.activeElement.dataset.tab"), "parallel")
+        assert.equal(await read(ui, ".qh-panel dd"), "StationChart.at(PackingStation).select()")
+        assert.match(await answer(), /substates: \{ Picking: Picking.*Labeling: Labeling/u)
+        assert.doesNotMatch(await answer(), /Ready|Printed/u)
+        assert.match(await answer(), /passes: 1.*prints: 1, voids: 0/u)
+        const focusedTabVisible = async () =>
+          assert.ok(
+            await ui.evaluate(`(() => {
+            const tab = document.activeElement.getBoundingClientRect()
+            const strip = document.activeElement.parentElement.getBoundingClientRect()
+            return tab.left >= strip.left - 1 && tab.right <= strip.right + 1
+          })()`),
+          )
+        await focusedTabVisible()
+        assert.ok(await ui.evaluate("document.activeElement.matches(':focus-visible')"))
+        assert.equal(
+          await ui.evaluate("getComputedStyle(document.activeElement).textDecorationLine"),
+          "none",
+        )
+        assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "solid")
+        // A pointer click on the already keyboard-focused tab can retain :focus-visible.
+        await ui.key("Home")
+        await press(ui, station + " [data-tab=parallel]")
+        assert.equal(await ui.evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none")
+        await capture("parallel", station)
+        await ui.key("End")
+        assert.match(await answer(), /^Some\(\{ Picking:/u)
+        await focusedTabVisible()
+        await command(station, "ReopenPacking")
+        assert.match(await answer(), /passes: 2.*prints: 1, voids: 0/u)
+        await command(station, "VoidLabel")
+        assert.match(await answer(), /passes: 2.*prints: 1, voids: 1/u)
+        await press(ui, station + " [data-tab=parallel]")
+        await command(station, "FinishPacking")
+        assert.match(await answer(), /passes: 3.*prints: 1, voids: 1/u)
+        await command(station, "PrintLabel")
+        assert.match(await answer(), /passes: 3.*prints: 2, voids: 1/u)
+        await command(station, "ReopenPacking")
+        await press(ui, station + " [data-tab=atomic]")
+        assert.match(await answer(), /^Some\(Collecting/u)
+        await geometry()
+      }
+    }
+    return { path, measurements }
   },
   async routing({ ui, chrome }) {
     const path = "/docs/recipes/nested-routing"

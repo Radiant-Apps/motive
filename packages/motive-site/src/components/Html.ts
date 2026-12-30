@@ -126,7 +126,12 @@ export function renderInline<Msg>(
       parts.push(h.em(emphasis))
     } else if (href && label && safeLink(href)) {
       parts.push(
-        h.a.attrs({ href, rel: href.startsWith("/") ? undefined : "noopener noreferrer" }).children(label),
+        h.a
+          .attrs({
+            href,
+            rel: href.startsWith("/") || href.startsWith("#") ? undefined : "noopener noreferrer",
+          })
+          .children(label),
       )
     } else parts.push(raw)
   }
@@ -135,6 +140,7 @@ export function renderInline<Msg>(
 }
 
 function safeLink(href: string) {
+  if (/^#[a-z][a-z0-9-]*$/u.test(href)) return true
   if (/[\p{Cc}\\<>"'`]/u.test(href)) return false
   if (href.startsWith("/") && !href.startsWith("//")) return URL.canParse(href, "https://motive.invalid")
   if (!/^https:\/\/[^/?#]/iu.test(href) || !URL.canParse(href)) return false
