@@ -9247,6 +9247,157 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       minimumTarget: Math.min(...checks.flatMap((s) => s.target)),
     }
   },
+  async contention({ ui, chrome }) {
+    const pool = '[data-explorable="render-studio"]'
+    const books = '[data-explorable="permit-ledger"]'
+    const samples: Array<{ name: string; state: string; stats: ReturnType<typeof measure> }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"] as const) {
+        const name = "contention-" + width + "x" + height + "-" + mode
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/capacity-and-settlement/contention-and-weighted-capacity")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        for (const lab of [pool, books]) await ui.wait(get(lab + ' [aria-busy="false"]') + " != null")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        assert.equal(
+          await ui.evaluate(
+            all("article .ms-eyebrow, article .ms-source-fold, article .ms-lesson-progress") + ".length",
+          ),
+          0,
+        )
+        assert.equal(await ui.evaluate(all("article [data-explorable]") + ".length"), 2)
+        assert.equal(await ui.evaluate(all("#capacity-boundary .cp-book") + ".length"), 4)
+        assert.equal(
+          await ui.evaluate(
+            "new Set(" + all(".cp-book") + ".map(el => el.getBoundingClientRect().top)).size",
+          ),
+          width === 1440 ? 1 : 2,
+        )
+        const check = async (state: string) => {
+          assert.equal(
+            await ui.evaluate(
+              "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+            ),
+            0,
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-table-scroll,.ms-code-scroll,.cp-lab,.cp-book,.cp-row,.cp-lab button,.cp-verdict") +
+                ".filter(el => el.scrollWidth > el.clientWidth + 1).map(el=>el.className)",
+            ),
+            [],
+            name,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-prose :is(p,li) a,.cp-lab button") +
+                ".filter(el => el.offsetWidth < 24 || el.offsetHeight < 24).map(el=>el.textContent)",
+            ),
+            [],
+            name,
+          )
+          if (mode !== "forced" && ["initial", "fence", "tie"].includes(state)) {
+            const stats: ReturnType<typeof measure> = await ui.evaluate(
+              "(" + measure.toString() + ")(" + contrastRatio.toString() + ', ".ms-lesson-article")',
+            )
+            assert(stats.textContrast >= 4.5 && stats.controlContrast >= 3, JSON.stringify(stats))
+            assert.deepEqual(stats.small, [])
+            samples.push({ name, state, stats })
+          }
+        }
+        const capture = async (lab: string, state: string) => {
+          await ui.evaluate(get(lab) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.frames()
+          await check(state)
+          await ui.capture(name + "-" + state, width, height)
+          const rect = await ui.rect(lab)
+          if (rect.bottom > height) {
+            const y = Math.floor(rect.top + (await ui.evaluate("scrollY"))) - 10
+            const extent = Math.ceil(rect.bottom - rect.top) + 20
+            await ui.capture(name + "-" + state + "-full", width, extent, screenshots, {
+              x: 0,
+              y,
+              width,
+              height: extent,
+              scale: 1,
+            })
+          }
+        }
+        const command = async (lab: string, id: string, expected: string) => {
+          await press(ui, lab + ' [data-command="' + id + '"]')
+          await ui.wait(
+            get(lab + ' [aria-busy="false"]') + "?.textContent.includes(" + JSON.stringify(expected) + ")",
+          )
+          await ui.frames()
+        }
+        await ui.capture(name + "-article", width, height)
+        await capture(pool, "initial")
+        await command(pool, "large", "ExceedsCapacity")
+        await capture(pool, "oversized")
+        await command(pool, "grow", "Held 2 of 4")
+        await command(pool, "same", "Busy")
+        await command(pool, "queue", "1 (gpu-a)")
+        await command(pool, "other", "gpu-b · 1p")
+        assert.match(await read(ui, pool), /Busy.*handler runs0.*1 \(gpu-a\)/su)
+        await capture(pool, "blocked")
+        await command(pool, "cancel", "Complete")
+        await capture(pool, "withdrawn")
+        await command(pool, "other", "Granted")
+        await command(pool, "conflict", "ResourceClaimConflict")
+        await capture(pool, "conflict")
+        await command(pool, "distinct", "MultipleWaitingResourceClaims")
+        await capture(pool, "distinct")
+        await command(pool, "matching", "2 paths")
+        await command(pool, "reset", "Pending")
+        await command(pool, "pause", "Held 2 of 0")
+        await command(pool, "queue", "1 (gpu-a)")
+        await command(pool, "other", "Busy")
+        await capture(pool, "paused")
+        await capture(books, "queue")
+        await command(books, "pause", "2 of 0 held")
+        assert.equal(await ui.evaluate(all('.cp-row[data-state="Waiting"]') + ".length"), 16)
+        await capture(books, "preserved")
+        await command(books, "grow", "1/1 fence")
+        await capture(books, "fence")
+        await command(books, "transcode", "10/3")
+        assert.equal(await ui.evaluate(all(".cp-row[data-fence]") + ".length"), 0)
+        await capture(books, "overtake")
+        await command(books, "preview", "Complete")
+        const history = (policy: string) =>
+          ui.evaluate(
+            all(books + ' [data-policy="' + policy + '"] .cp-history li') + ".map(el=>el.textContent)",
+          )
+        assert.deepEqual(await history("weightedFair"), [
+          "transcode-01",
+          "preview-cut",
+          "scrub-grade",
+          "export-4k",
+        ])
+        assert.deepEqual(await history("strictPriority"), [
+          "transcode-01",
+          "preview-cut",
+          "scrub-grade",
+          "playback-qc",
+        ])
+        await capture(books, "tie")
+        await command(books, "reset", "Capacity 2")
+        assert.equal(await ui.evaluate(all(".cp-row") + ".length"), 20)
+      }
+    }
+    return { samples }
+  },
   async childDefect({ ui, chrome }) {
     const tree = '[data-explorable="escalation"]'
     const lab = '[data-explorable="precedence"]'

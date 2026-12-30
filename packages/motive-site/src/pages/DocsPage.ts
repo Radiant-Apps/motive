@@ -65,6 +65,7 @@ function blockView<Msg>(
       lessonId === "state-modeling/atomic-states" ||
       lessonId === "lint/overview" ||
       lessonId === "understand/testing-simulation-and-conformance" ||
+      lessonId === "capacity-and-settlement/contention-and-weighted-capacity" ||
       lessonId === "observability/committed-inspection-and-provenance" ||
       lessonId === "observability/explorer" ||
       lessonId === "recipes/overview" ||

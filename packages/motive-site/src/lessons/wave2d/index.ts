@@ -6,7 +6,7 @@ import { valueOf } from "../runtime.js"
 import { inputs } from "./inputs.js"
 import { outputs } from "./outputs.js"
 import { authority } from "./authority.js"
-import { capacity } from "./capacity.js"
+import { contention } from "./contention.js"
 import { settlement } from "./settlement.js"
 import { expiry } from "./expiry.js"
 import { sources } from "./sources.js"
@@ -21,7 +21,6 @@ const labs = {
   ...inputs,
   ...outputs,
   ...authority,
-  ...capacity,
   ...settlement,
   ...expiry,
 }
@@ -378,102 +377,7 @@ export type Local = Activity.ActivityInputOf<typeof Read>`,
       },
     ],
   }),
-  page({
-    id: "capacity-and-settlement/contention-and-weighted-capacity",
-    title: "Contention and Weighted Capacity",
-    deck: "Enforce per-key exclusivity, weighted permit pools, and durable wait queues across four scheduling disciplines.",
-    summary:
-      "Compare exclusive keys, permit limits, fail-fast vs. queued claims, and FIFO, strict priority, bounded priority, and weighted fair scheduling.",
-    keywords: ["wait", "FailFast", "weighted permits", "priority", "fairness", "GPU"],
-    symbols: [
-      "Resource.Capacity",
-      "Resource.wait",
-      "Resource.ServiceClass.make",
-      "Resource.Discipline",
-      "ResourceScheduling.acquire",
-    ],
-    diagnostics: ["ResourceClaimConflict", "MultipleWaitingResourceClaims"],
-    proseSections: [
-      {
-        id: "capacity-boundary",
-        heading: "Scheduling disciplines on a shared provider ledger",
-        blocks: [
-          {
-            _tag: "Table",
-            headers: ["Discipline", "Selection rule", "Trade-off"],
-            rows: [
-              [
-                "`fifo`",
-                "Lowest arrival `order` first",
-                "Prevents starvation. Every request waits for the ones that came before it.",
-              ],
-              [
-                "`strictPriority`",
-                "Highest declared service class, then arrival order",
-                "Active holders keep their grants; lower-priority classes can starve under sustained high-priority load.",
-              ],
-              [
-                "`boundedPriority`",
-                "Priority ordering up to `maximumOvertakes` per waiter",
-                "Limits priority inversion by preventing a waiter from being overtaken indefinitely.",
-              ],
-              [
-                "`weightedFair`",
-                "Earliest virtual finish, then arrival order",
-                "Classes with work waiting share the permits by weight. How long a job holds its permits does not count.",
-              ],
-            ],
-          },
-          {
-            _tag: "Paragraph",
-            text: "Every discipline preserves head-of-line ordering: a waiter blocked on permits or an `exclusive: true` key holds back requests behind it. If small jobs should never wait behind large ones, split them onto independent pools, or drop `Resource.wait` and retry `Busy` failures with `.retry(...)`.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Each request gets a virtual finish when it arrives. Start at the latest live finish in its class. For a new class, use the earliest finish across all live requests, including holders. An empty pool starts at zero. Add `permits / weight`. The earliest finish wins, with ties in arrival order.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "The `background` holder finishes at 2. The two permits for `interactive` job `preview` add 2/3, giving 8/3. Compare the finishes when you grow capacity to 4. Releasing a holder or cancelling a waiter leaves every surviving finish unchanged.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Every claimant of a provider (including descendants and cross-root consumers) shares one ledger observable via `client.observe(Chart.resource(Provider).ledger)`. It shows the settings of the pool, and the key, permits, status and claimant of each request. Setting capacity to `0` pauses new grants while letting active holders finish.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "capacity01",
-        title: "Permit capacity vs. exclusive keys",
-        body: "The current holder uses both permits on `gpu`. Probing 3 permits returns `ExceedsCapacity`; raising capacity to 4 still returns `Busy` for `gpu` because `exclusive: true` blocks concurrent claims on the same key.",
-        focus: ["Resource.Capacity.make", "exclusive: true"],
-        prompt: "Raise capacity to 4 and probe the `gpu` key again.",
-        expected: "`Held` is `2 of 4` and `Probe` is `Busy`.",
-        check: shows({ Held: "2 of 4", Probe: "Busy" }),
-      },
-      {
-        program: "capacity02",
-        title: "Compare all four disciplines on the same queue",
-        body: "The holder and `export` are `background`; `preview` and `scrub` are `interactive`. Pause capacity at `0`, grow to `4`, and release the holder to compare `fifo`, `strictPriority`, `boundedPriority`, and `weightedFair` side by side.",
-        focus: ["Resource.wait", "boundedPriority", "weightedFair"],
-        prompt: "Pause capacity at `0`, then raise it to `4`.",
-        expected: "`Capacity` is `4` and `FIFO permits held` is `4`.",
-        check: shows({ Capacity: "4", "FIFO permits held": "4" }),
-      },
-      {
-        program: "capacity03",
-        title: "Fail fast vs. queue and withdraw",
-        body: "Run `FailFast` while the pool is busy to see immediate `Busy` with zero handler runs. Then queue with `Resource.wait` and cancel out of `Queued` to withdraw cleanly without releasing a grant.",
-        focus: ["on(FailFast.Error", "on(Cancel"],
-        prompt: "Run `FailFast`, queue a waiting claim, and exit `Queued`.",
-        expected:
-          "`FailFast` is `Busy`, `Waiting` is `0`, `Withdrawn` is `Yes`, and `Grants released` is `0`.",
-        check: shows({ FailFast: "Busy", Waiting: "0", Withdrawn: "Yes", "Grants released": "0" }),
-      },
-    ],
-  }),
+  contention,
   page({
     id: "capacity-and-settlement/resource-settlement-and-retention",
     title: "Resource Settlement and Retention",
