@@ -22,7 +22,6 @@ const labs = {
   ...inputs,
   ...outputs,
   ...authority,
-  ...settlement,
   ...expiry,
 }
 type Step = {
@@ -293,84 +292,7 @@ export const wave2dLessons: readonly PublishedLesson[] = [
     ],
   }),
   contention,
-  page({
-    id: "capacity-and-settlement/resource-settlement-and-retention",
-    title: "Resource Settlement and Retention",
-    deck: "Separate releasing a grant from consuming the underlying resource key with Resource.retain and Resource.consumeOnSuccess.",
-    summary:
-      "Compare retaining a voucher by default, consuming it on Activity success before Done, and keeping it intact on error or cancellation.",
-    keywords: ["voucher", "retention", "consumption", "receipt", "cancellation"],
-    symbols: ["Resource.retain", "Resource.consumeOnSuccess", "releaseGrant", "settle"],
-    diagnostics: [],
-    applicationsHeading: "Settlement ordering",
-    applications: [
-      {
-        eyebrow: "Late deliveries",
-        title: "Ordering out-of-order settlements",
-        body: "Single-use vouchers are never re-created, so delete-only stores need no version check. Stores that overwrite values or re-create deleted keys should gate writes with `order`.",
-        href: "/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order",
-      },
-    ],
-    proseSections: [
-      {
-        id: "voucher-boundary",
-        heading: "Grant release vs. key consumption",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: 'Providers only consume a resource on a committed `Consume` settlement (`{ _tag: "Consume", key, grant, commit, path }`). `Resource.retain` is the default and skips retention settlement. Providers with concurrent external readers still enforce single-use externally while deduplicating retries by commit ID.',
-          },
-          {
-            _tag: "Callout",
-            tone: "warning",
-            title: "Closing a grant does not delete the resource",
-            text: "Local `release` and durable `releaseGrant` end an attempt's access to the handle. Only `Resource.consumeOnSuccess` issues a committed `Consume` disposition, and only when the Activity succeeds.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "voucher01",
-        title: "Retain on success (default)",
-        body: 'Redeem `voucher-1` for 25 credits under `Resource.retain`. `release` and `releaseGrant("Succeeded")` run with zero `Consume` commits, leaving the voucher intact.',
-        focus: ["Resource.retain", "releaseGrant:"],
-        prompt: "Redeem the voucher under `Resource.retain`.",
-        expected:
-          "`Credit` is `25`, `Voucher` is `Intact`, `releaseGrant` is `Succeeded`, and `Consume commits` is `0`.",
-        check: shows({
-          Credit: "25",
-          Voucher: "Intact",
-          releaseGrant: "Succeeded",
-          "Consume commits": "0",
-        }),
-      },
-      {
-        program: "voucher02",
-        title: "Consume on success before Done delivers",
-        body: "Adding `Receipt.Output` holds the attempt in `Publishing`. Redeem the voucher, replay `Consume` under the same commit ID to verify deduplication, and confirm the receipt to deliver `Done`.",
-        focus: ["Resource.consumeOnSuccess", "receipt: Receipt.Output"],
-        prompt: "Redeem and replay `Consume` while the receipt is still in `Publishing`.",
-        expected:
-          "`Voucher` is `Consumed`, `Activity` is `Publishing`, `Consume commits` is `1`, and `Replays` is `1`.",
-        check: shows({ Voucher: "Consumed", Activity: "Publishing", "Consume commits": "1", Replays: "1" }),
-      },
-      {
-        program: "voucher03",
-        title: "Keep the voucher on failure or cancellation",
-        body: "Reject with `RedemptionFailed` or cancel the attempt. Both run `releaseGrant` (`Failed` or `Cancelled`) without issuing `Consume`, so the voucher stays intact.",
-        focus: ["on(Redeem.Error)", "on(Cancel"],
-        prompt: "Reject the redemption with `RedemptionFailed`.",
-        expected: "`releaseGrant` is `Failed`, `Voucher` stays `Intact`, and `Consume commits` is `0`.",
-        check: shows({
-          releaseGrant: "Failed",
-          Failure: "RedemptionFailed",
-          Voucher: "Intact",
-          "Consume commits": "0",
-        }),
-      },
-    ],
-  }),
+  settlement,
   page({
     id: "capacity-and-settlement/expiration-and-acknowledgement",
     title: "Expiration and Acknowledgement",

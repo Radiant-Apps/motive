@@ -25,7 +25,9 @@ import * as evidence from "../src/lessons/wave2d/charts/output03.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
 import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
-import * as redeem from "../src/lessons/wave2d/charts/voucher02.js"
+import { CheckoutChart, Receipt } from "../src/demos/settlement/checkout.js"
+import { Voucher } from "../src/demos/settlement/voucher.js"
+import { wallet as makeWallet } from "../src/demos/settlement/wallet.js"
 import { serialize } from "../src/lessons/wave2d/inputs.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
@@ -181,9 +183,6 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "delegating-resource-authority-with-attenuation-01",
     "delegating-resource-authority-with-attenuation-02",
     "delegating-resource-authority-with-attenuation-03",
-    "resource-settlement-and-retention-01",
-    "resource-settlement-and-retention-02",
-    "resource-settlement-and-retention-03",
     "expiration-and-acknowledgement-01",
     "expiration-and-acknowledgement-02",
     "expiration-and-acknowledgement-03",
@@ -400,32 +399,6 @@ it("guards every narrowing dimension at birth and models invalid claims as error
       "Reader result": "Unauthorized",
     })
 })
-it("replays the original Consume only for success and retains on failure and cancellation", () => {
-  expect(inspect("voucher01", "redeem")).toMatchObject({
-    "Local releases": "1",
-    releaseGrant: "Succeeded",
-    "Consume commits": "0",
-  })
-  const owed = inspect("voucher02", "redeem")
-  expect(JSON.parse(owed.Consume!)).toMatchObject({
-    _tag: "Consume",
-    key: "voucher-1",
-    path: ["voucher"],
-    grant: { attempt: 1 },
-    commit: { seq: 2 },
-  })
-  expect(owed).toMatchObject({ Activity: "Publishing", Receipt: "receipt-1", Credit: "Pending" })
-  const delivered = inspect("voucher02", "redeem replay publish")
-  expect(delivered.Consume).toBe(owed.Consume)
-  expect(delivered.Credit).toBe("25")
-  for (const mode of ["fail", "cancel"])
-    expect(inspect("voucher03", mode)).toMatchObject({
-      "Local releases": "1",
-      releaseGrant: mode === "fail" ? "Failed" : "Cancelled",
-      Voucher: "Intact",
-      "Consume commits": "0",
-    })
-})
 it("keeps the first deadline through republication, detaches alarms and protects granted readers", () => {
   const first = inspect("expiry02", "publish")
   expect(inspect("expiry02", "publish tick publish")).toMatchObject({
@@ -481,11 +454,18 @@ it("lets a late Expire remove a republished code only from the store that skips 
 it("links each lesson that teaches settle to the section on late calls", () => {
   const target = "capacity-and-settlement/expiration-and-acknowledgement"
   const pages = [resources, ...wave2dLessons]
-  const linked = pages.filter(({ lesson }) =>
-    lesson.applications?.some(({ href }) => href === "/docs/" + target + "#settlement-order"),
+  const linked = pages.filter(
+    ({ lesson }) =>
+      lesson.applications?.some(({ href }) => href === "/docs/" + target + "#settlement-order") ||
+      lesson.proseSections.some(({ blocks }) =>
+        blocks.some(
+          (b) => b._tag === "Paragraph" && b.text.includes("/docs/" + target + "#settlement-order"),
+        ),
+      ),
   )
   expect(linked.map(({ lesson }) => lesson.id)).toEqual([
     "resource-boundaries/scoped-acquisition-and-release",
+    "resource-boundaries/overview",
     "resource-boundaries/durable-publication-with-resource-output",
     "capacity-and-settlement/resource-settlement-and-retention",
   ])
@@ -585,30 +565,28 @@ it("commits consumption alongside a live receipt and withholds Done until settle
   await inMemory(
     Effect.gen(function* () {
       const engine = yield* StatechartEngine.StatechartEngine
-      const wallet = redeem.wallet()
+      const wallet = makeWallet()
       const entered = yield* Deferred.make<void>()
       const resume = yield* Deferred.make<void>()
-      const receipts = redeem.Receipt.toLayer({
+      const receipts = Receipt.toLayer({
         prepare: () => Effect.succeed("receipt-1"),
         abandon: () => Effect.void,
         settle: () => Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(resume)),
       })
-      yield* redeem.chart
-        .register({
-          activities: { Redeem: ({ input }) => Effect.succeed({ ...input.voucher, receipt: "proof" }) },
-        })
-        .pipe(Effect.provide(Layer.merge(receipts, redeem.Voucher.toLayer(wallet.hooks))))
-      const c = (yield* redeem.chart.client)(Statechart.id("live"))
+      yield* CheckoutChart.register({
+        activities: { Redeem: ({ input }) => Effect.succeed({ ...input.voucher, receipt: "proof" }) },
+      }).pipe(Effect.provide(Layer.merge(receipts, Voucher.toLayer(wallet.hooks))))
+      const c = (yield* CheckoutChart.client)(Statechart.id("live"))
       yield* c.start()
       yield* Deferred.await(entered)
       const blocked = yield* c.snapshot
       expect(blocked.activities[0]?.status).toBe("Publishing")
-      expect(Option.getOrThrow(blocked.at(redeem.Redeeming)).credit).toBeUndefined()
+      expect(blocked.configuration).toContain("Redeeming")
       expect(wallet.credits.size).toBe(0)
       yield* Deferred.succeed(resume, undefined)
-      const done = yield* waitFor(engine, redeem.chart.name, (f) => !f.activities.length)
-      expect(Option.getOrThrow(done.at(redeem.Redeeming)).credit).toBe(25)
-      expect(wallet.calls).toEqual(["release", "Succeeded", expect.stringContaining("Settlement/v1")])
+      const done = yield* waitFor(engine, CheckoutChart.name, (f) => !f.activities.length)
+      expect(done.value).toEqual({ credit: 25, receiptKey: "receipt-1" })
+      expect(wallet.calls).toEqual({ releases: 1, grants: ["Succeeded"], callbacks: 1, mutations: 1 })
     }),
   )
 })

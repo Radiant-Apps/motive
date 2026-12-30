@@ -107,7 +107,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["resource-boundaries/providers-and-requirement-closure", 0],
   ["resource-boundaries/delegating-resource-authority-with-attenuation", 3],
   ["capacity-and-settlement/contention-and-weighted-capacity", 0],
-  ["capacity-and-settlement/resource-settlement-and-retention", 3],
+  ["capacity-and-settlement/resource-settlement-and-retention", 0],
   ["capacity-and-settlement/expiration-and-acknowledgement", 4],
   ["recursive-systems/overview", 0],
   ["recursive-systems/statechart-contract", 0],
@@ -244,7 +244,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(186)
+  expect(programIds).toHaveLength(183)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(createBrowserCatalog().catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)

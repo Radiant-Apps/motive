@@ -343,7 +343,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       JSON.stringify({
         extends: "../tsconfig.base.json",
         compilerOptions,
-        include: ["*.ts", "migrations/*.ts"],
+        include: ["*.ts", "migrations/*.ts", "settlement/*.ts"],
         exclude: stackFiles,
       }),
     )
@@ -370,6 +370,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       }),
     )
     mkdirSync(join(dir, "migrations"))
+    mkdirSync(join(dir, "settlement"))
     const files = new Map<string, string>()
     const ui = new Map<string, string>()
     write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
@@ -423,6 +424,10 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             continue
           }
           // Keep relative imports confined to the files readers can copy from this lesson.
+          if (lesson.id === "capacity-and-settlement/resource-settlement-and-retention") {
+            write("settlement/" + filename, code)
+            continue
+          }
           if (lesson.id === "versioning-and-migrations/migrations") {
             write("migrations/" + filename, code)
             continue
