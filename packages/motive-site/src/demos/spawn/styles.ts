@@ -1,10 +1,17 @@
 export const styles = `
 @layer site-components {
   @scope ([data-lesson="child-charts/child-charts-and-spawn"]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
-    .ms-lesson-article { --ms-measure: 64ch; }
-    .ms-lesson-prose .ms-prose > section > :is(.ms-source-fold, .sp-instrument) { max-inline-size: 68rem; }
+    .ms-lesson-article > * { max-inline-size: 68rem; }
+    .ms-lesson-prose .ms-prose :is(figure, .ms-source-fold) { max-inline-size: none; }
+    .ms-lesson-prose figure .ms-code-scroll pre { inline-size: max-content; }
+    .ms-lesson-prose figure .ms-source {
+      white-space: pre; overflow-wrap: normal; padding-inline-start: 0; text-indent: 0;
+    }
     #when-to-spawn td:first-child code { white-space: nowrap; }
-    #when-to-spawn figure { max-inline-size: 64ch; }
+    @media (width >= 560px) {
+      #when-to-spawn figure { margin-block: 1em; }
+      #when-to-spawn td { padding-block: 7px; line-height: 1.4; }
+    }
     @media (width < 560px) {
       #when-to-spawn tbody tr + tr { border-block-start: 2px solid color-mix(in srgb, var(--ms-border), var(--ms-ink-muted) 25%); }
     }
@@ -24,11 +31,12 @@ export const styles = `
     .sp-heading h3 { font-size: 18px; margin: 0; }
     .sp-gate { padding: 0 var(--pad) var(--pad); }
     .sp-gate .sp-fact { justify-content: start; }
-    .sp-gate > :is(button, .sp-complete) { inline-size: 16em; }
+    .sp-gate > :is(button, .sp-complete) { inline-size: 16em; min-block-size: 38px; font-size: 13px; }
     .sp-gate + .sp-grid .sp-card { min-block-size: 13em; }
     .sp-gate + .sp-grid .sp-empty + .sp-fact { margin-block-start: auto; }
     .sp-complete {
-      min-block-size: 38px; align-content: center; text-align: end; color: var(--ms-ink-muted);
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      font-weight: 650; color: var(--ms-ok);
     }
     .sp-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding-inline: var(--pad); }
     .sp-card {
@@ -58,7 +66,7 @@ export const styles = `
       border: 1px solid var(--ms-ink-muted); background: var(--ms-surface-raised);
     }
     .sp-actions button { flex: 1 1 auto; padding-inline: 6px; }
-    .sp-instrument :is(.sp-gate button, [data-command="Begin"]) {
+    .sp-instrument :is(.sp-gate button, [data-command="Begin"], [data-command="Approve"]) {
       background: var(--ms-accent); color: var(--ms-on-accent); border-color: var(--ms-accent);
     }
     .sp-instrument button:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -74,7 +82,8 @@ export const styles = `
       .sp-gate + .sp-grid .sp-card { min-block-size: 10.25em; }
       .sp-actions button { flex-basis: 100%; }
       .sp-gate > :is(button, .sp-complete) { inline-size: 100%; }
-      .sp-complete { text-align: start; }
+      .sp-fields { display: grid; gap: 5px; }
+      .sp-fields .sp-fact strong { justify-self: end; max-inline-size: 28ch; }
     }
     @container spawn (width < 420px) {
       .sp-gate ~ .sp-receipt { min-block-size: calc(2lh + 2 * var(--pad)); align-content: center; }
@@ -88,8 +97,8 @@ export const styles = `
         forced-color-adjust: none; color: HighlightText; background: Highlight;
         border-inline-start-color: HighlightText; text-decoration: underline;
       }
-      .sp-instrument .sp-badge { color: CanvasText; }
-      .sp-instrument :is(button, .sp-gate button, [data-command="Begin"]) {
+      .sp-instrument :is(.sp-badge, .sp-complete) { color: CanvasText; }
+      .sp-instrument :is(button, .sp-gate button, [data-command="Begin"], [data-command="Approve"]) {
         background: ButtonFace; color: ButtonText; border: 1px solid ButtonText;
       }
       .sp-instrument button:focus-visible { outline-color: Highlight; }

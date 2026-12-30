@@ -58,6 +58,7 @@ function run(mode: Mode, ...commands: string[]) {
 it("boots the mounted child and joins automatic clearance across independent commits", async () => {
   const [submitted, active, approved] = await run("lifecycle", "Begin", "Clear")
   expect(submitted!.parent?.configuration).toContain("Submitted")
+  expect(submitted!.parent?.instanceId).toBe("onb-42")
   expect(submitted!.child).toBeUndefined()
   expect(active!.parent?.seq).toBe(2)
   expect(active!.child?.instanceId).toBe(Identity.child(active!.parent!.children[0]!))

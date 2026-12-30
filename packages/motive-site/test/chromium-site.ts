@@ -7947,7 +7947,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         const tableBottom = await ui.evaluate(
           get("#when-to-spawn table") + ".getBoundingClientRect().bottom",
         )
-        if (width === 1440) assert.ok(tableBottom <= height, String(tableBottom))
+        if (width === 1440) {
+          assert.ok(tableBottom <= height, String(tableBottom))
+          const edges = await ui.evaluate(
+            `[...document.querySelectorAll("#when-to-spawn figure, #when-to-spawn table, .sp-instrument, #ownership, .ms-pagination")]
+              .map(e => Math.round(e.getBoundingClientRect().right))`,
+          )
+          assert.equal(new Set(edges).size, 1, JSON.stringify(edges))
+        } else {
+          assert.equal(
+            await ui.evaluate(`(() => {
+              const code = ${get("#when-to-spawn .ms-code-scroll")}
+              return code.scrollWidth > code.clientWidth && getComputedStyle(code).overflowX === "auto"
+            })()`),
+            true,
+          )
+        }
         await capture("default")
         const full = await ui.evaluate("document.documentElement.scrollHeight")
         await ui.capture(prefix + "-full", width, full, screenshots, {
@@ -8022,7 +8037,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
               const lab = ${get(gate)}
               const { top, height } = lab.getBoundingClientRect()
               const cards = [...lab.querySelectorAll(".sp-card")].map(c => c.getBoundingClientRect().top - top)
-              return { height, cards }
+              const control = lab.querySelector(".sp-gate > :is(button, .sp-complete)").getBoundingClientRect()
+              return { height, cards, control: [control.top - top, control.width, control.height] }
             })()`,
           )
         const initial = await layout()
@@ -8050,6 +8066,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate("getComputedStyle(" + get(gate + " .sp-complete") + ").borderTopWidth"),
           "0px",
         )
+        await activeAudit(ui, gate)
         await capture("retry", gate)
         await capture("links", ".ms-pagination")
         await click(gate, "Reset", "Start Onboarding")

@@ -4,7 +4,7 @@ import type { Explorable } from "../../contracts.js"
 import { button, instruments, type UI, type Draw, type Content } from "../scopedInstrument.js"
 import { AwaitingOfficerReview, Declined, Screening, Verified } from "./identityCheck.js"
 import { Approved, Onboarding, Rejected, Withdrawn } from "./onboarding.js"
-import { openLab, type Lab, type Mode } from "./runtime.js"
+import { onboardingId, openLab, type Lab, type Mode } from "./runtime.js"
 import { styles } from "./styles.js"
 
 const panel = instruments("Spawn", "sp", "spawn-lifecycle", styles)
@@ -92,7 +92,7 @@ function decision(h: UI, child: Frame) {
 }
 
 function gate(h: UI, lab: Lab) {
-  if (!lab.parent) return button(h, "Start", 'Start Onboarding ("app-42")')
+  if (!lab.parent) return button(h, "Start", `Start Onboarding ("${onboardingId}")`)
   if (lab.child)
     return h.span
       .class("sp-complete")

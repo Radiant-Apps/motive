@@ -31,6 +31,7 @@ export interface Lab {
   readonly receipt: Receipt | undefined
   readonly submitted: boolean
 }
+export const onboardingId = "onb-42"
 const applicantId = "app-42"
 
 export const openLab = Effect.fnUntraced(function* (mode: Mode) {
@@ -52,7 +53,7 @@ export const openLab = Effect.fnUntraced(function* (mode: Mode) {
     mode === "lifecycle" ? Layer.mergeAll(parentLayer, IdentityCheckChart.toLayer(bindings)) : parentLayer
   const context = yield* Layer.build(charts.pipe(Layer.provideMerge(StatechartEngine.layerMemory)))
   const make = yield* OnboardingChart.client.pipe(Effect.provideContext(context))
-  const onboarding = make(Statechart.id(applicantId))
+  const onboarding = make(Statechart.id(onboardingId))
   let registered = mode === "lifecycle"
   let started = false
   let receipt: Receipt | undefined

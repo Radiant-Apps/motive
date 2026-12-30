@@ -162,10 +162,6 @@ export const VerifyingChart = Statechart.make(Verifying)`,
             ],
           ],
         },
-        {
-          _tag: "Paragraph",
-          text: "Use `invoke(Activity)` for one effectful call, a `Component` for a subtree that commits in the host's macrostep, and `spawn(Child)` for a workflow with its own durable instance and mailbox. Component placements can each keep a history bookmark, or a bookmark on an ancestor can restore them together.",
-        },
       ],
     },
     {
@@ -444,7 +440,7 @@ export const program = Effect.gen(function* () {
             {
               lead: "Registration order does not matter, as long as the child is registered before a step tries to spawn it.",
               detail:
-                "Both `StatechartEngine.layerMemory` and Cluster check immediate child registration before committing a step that arms a child. If `IdentityCheckChart` is not registered yet, `BeginVerification` fails with `ChartNotRegistered` before committing, leaving `Onboarding` in `Submitted` at `#1` with an unchanged timeline; register it and retry to proceed. If a parent's initial state spawns a child immediately, `start()` fails with `ChartNotRegistered` the same way.",
+                "Both `StatechartEngine.layerMemory` and Cluster check child registration before committing the spawn. Without `IdentityCheckChart`, `BeginVerification` fails with `ChartNotRegistered`. `Onboarding` stays in `Submitted` at `#1` with an unchanged timeline. You can merge both `toLayer(...)` registrations up front with `Layer.mergeAll`, or run `IdentityCheckChart.register(bindings)` on the running memory engine and retry `BeginVerification` on the same `Onboarding` instance. If the initial state spawns an unregistered child, `start()` itself fails with `ChartNotRegistered` before committing.",
             },
             {
               lead: "Each spawn is a fresh incarnation.",
