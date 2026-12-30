@@ -4,7 +4,7 @@ import type { LessonBeatTraceEntry } from "../../contracts.js"
 import { action, experiment, readout } from "../runtime.js"
 import * as T from "./charts/ticket.js"
 
-type Task = "birth" | "changes" | "timeline" | "proof" | "options" | "terminal"
+type Task = "birth" | "changes" | "timeline"
 
 function start(task: Task) {
   const scope = Scope.makeUnsafe()
@@ -13,8 +13,7 @@ function start(task: Task) {
   const { client } = handles
   const unborn = task === "birth"
   if (!unborn) Effect.runSync(client.start())
-  if (task === "changes" || task === "timeline" || task === "terminal")
-    Effect.runSync(client.send.Assign({ assignee: "Mina" }))
+  if (task === "changes" || task === "timeline") Effect.runSync(client.send.Assign({ assignee: "Mina" }))
   const frame = unborn ? undefined : Effect.runSync(client.snapshot)
   const trace: LessonBeatTraceEntry[] = [
     {
@@ -35,7 +34,6 @@ function start(task: Task) {
     delivery: "—",
     page: "—",
     confirmed: "—",
-    waited: "—",
     floor: 0,
     next: 1,
   }
@@ -88,42 +86,6 @@ export function tickets(task: Task) {
             readout("Positioned read", s.confirmed),
           )
         }
-        if (task === "proof") {
-          const exact = T.assignment.isPresent(frame) ? T.owner(frame) : "Outside perspective"
-          readouts.push(
-            readout("Strict owner", exact),
-            readout(
-              "Ticket.substate",
-              Option.getOrThrow(Selection.option(T.structure, frame)).substate._tag,
-            ),
-          )
-        }
-        if (task === "options") {
-          const nested = Selection.option(T.optionalAssignment, frame)
-          readouts.push(
-            readout("Assigned → note", describe(Selection.option(T.note, frame))),
-            readout(
-              "Ticket → optional Assigned",
-              describe(Option.map(nested, (a) => Option.map(a, (v) => v.assignee))),
-            ),
-            readout(
-              "Guard proof",
-              Option.getOrElse(Selection.option(T.onDuty, frame), () => "None"),
-            ),
-          )
-        }
-        if (task === "terminal") {
-          actions.push(
-            action("Wait", "Await Assigned", "preset"),
-            action("Retry", "Send after end", "send", !active),
-          )
-          const terminal = Effect.runSync(s.client.read(T.closedBy))
-          readouts.push(
-            readout("Resolved.value", Option.isSome(terminal) ? terminal.value.value : "—"),
-            readout("awaitPresent", s.waited),
-            readout("Command", s.result),
-          )
-        }
       }
       return {
         seq: frame?.seq ?? 0,
@@ -158,14 +120,6 @@ export function tickets(task: Task) {
           ...s,
           confirmed: "#" + confirmed.position.seq + " · " + Option.getOrElse(confirmed.value, () => "None"),
         }
-      }
-      if (id === "Wait") {
-        const proof = Effect.runSync(Effect.result(client.awaitPresent(T.assignment)))
-        return { ...s, waited: Result.isFailure(proof) ? proof.failure._tag : T.owner(proof.success) }
-      }
-      if (id === "Retry") {
-        const retry = Effect.runSync(Effect.result(client.send.Resolve()))
-        return { ...s, result: Result.isFailure(retry) ? retry.failure._tag : retry.success.outcome }
       }
       const ack =
         id === "Start"

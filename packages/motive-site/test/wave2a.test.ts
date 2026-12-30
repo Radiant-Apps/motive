@@ -19,6 +19,7 @@ import { facetDiagnostics } from "./facetDiagnostics.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
+import { perspectives } from "../src/lessons/wave2e/perspectives.js"
 import { persistence } from "../src/lessons/persistence.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
@@ -580,7 +581,30 @@ it.each([
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
-    expect(witnesses).toHaveLength(7)
+    // Exercise the same two strict reads in the reference lesson. The
+    // Queries module already owns ticket.ts in this consumer.
+    const perspective = perspectives.lesson
+    const modules = perspective.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
+    const module = (name: string) => modules.find((b) => b.filename === name)!.code
+    write("selection-ticket.ts", module("ticket.ts"))
+    const name = "perspective-proofs.ts"
+    const source = module(name).replaceAll("./ticket.js", "./selection-ticket.js")
+    write(name, source)
+    const code = source
+      .replaceAll("@ts-expect-error StrictRead", "StrictRead")
+      .replaceAll("@ts-expect-error GuardMust", "GuardMust")
+    for (const [index, line] of source.split("\n").entries()) {
+      const diagnostic = line.split("@ts-expect-error ")[1]
+      if (diagnostic && !diagnostic.startsWith("SnapshotAt"))
+        witnesses.push({
+          name,
+          line: index + 2,
+          state: diagnostic.split('"')[1] ?? "Resolved",
+          diagnostic: diagnostic.split("<")[0]!,
+          code,
+        })
+    }
+    expect(witnesses).toHaveLength(10)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)
     const facets = Object.entries(facetDiagnostics(files))

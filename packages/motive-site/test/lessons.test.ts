@@ -579,6 +579,32 @@ it("keeps the payment experiments and their Playground source together without a
   )
 })
 
+it("hydrates both Ticket readers and maps each legacy beat to the right reference section", async () => {
+  const item = lesson("run-and-observe/selections-and-perspectives")
+  expect(item).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
+  const { host, get, click } = await mount(item)
+  expect(host.querySelector(".ms-lesson-stage,.ms-lesson-intro .ms-eyebrow")).toBeNull()
+  for (const [index, id] of ["proof", "nested-options", "terminal"].entries()) {
+    expect(get("#" + id + " #beat-" + (index + 1))).toBeTruthy()
+    expect(catalog.getPlaygroundExample(item.slug + "-0" + (index + 1))?.lessonAnchor).toBe(id)
+  }
+  const lens = "#proof [data-explorable=perspective] "
+  const display = "#display [data-explorable=delivery] "
+  click(lens + "[data-command=assign]")
+  await expect.poll(() => get(lens + ".sp-result strong").textContent).toBe("Some(None)")
+  click(lens + "[data-command=impossible]")
+  await expect.poll(() => get(lens + ".sp-verdict").textContent).toContain("ImpossiblePerspective")
+  expect(get(display + ".sp-card").textContent).toContain("absent")
+  click(display + "[data-command=await]")
+  await expect.poll(() => get(display + ".sp-reads").textContent).toContain("Waiting for Assigned")
+  click(display + "[data-command=Reset]")
+  await expect.poll(() => get(display + ".sp-reads").textContent).toContain("Not called")
+  click(display + "[data-command=assign]")
+  await expect.poll(() => get(display + ".sp-card").textContent).toContain("No note yet")
+  click(display + "[data-command=refused]")
+  await expect.poll(() => get(display + ".sp-card").textContent).toContain("previousSuccess hidden")
+})
+
 it("keeps the approval anchors, live panels and standalone programs on the recovery reference", async () => {
   expect(persistence).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
   const { host, click, close } = await mount(persistence)

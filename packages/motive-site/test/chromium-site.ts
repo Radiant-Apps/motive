@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled, .sp-instrument button:enabled"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -11367,6 +11368,122 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { exceptions: chrome.exceptions }
+  },
+  async perspectives({ ui, chrome }) {
+    const path = "/docs/run-and-observe/selections-and-perspectives"
+    const lens = "[data-explorable=perspective]"
+    const display = "[data-explorable=delivery]"
+    const audits: Array<{ name: string; text: number; controls: number; minTarget: number[] }> = []
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const mode of ["forced", "dark", "light"]) {
+        const theme = mode === "forced" ? "light" : mode
+        const name = "perspectives-" + width + "x" + height + "-" + mode + "-"
+        await ui.viewport(width, height, theme)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-color-scheme", value: theme },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.wait(get(display + " [aria-busy=false]") + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), mode === "forced")
+        assert.equal(await ui.evaluate("document.documentElement.dataset.motiveTheme"), theme)
+        assert.equal(await ui.evaluate(all("article .ms-lesson-stage,article .ms-eyebrow") + ".length"), 0)
+        const shot = async (state: string, selector?: string) => {
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          if (!selector) await ui.capture(name + state, width, height)
+          else {
+            const rect = await ui.rect(selector)
+            const y = Math.max(0, Math.floor(rect.top) - 12)
+            const extent = Math.ceil(rect.bottom) - y + 12
+            await ui.capture(name + state, width, extent, screenshots, {
+              x: 0,
+              y,
+              width,
+              height: extent,
+              scale: 1,
+            })
+          }
+          const target = selector === lens || selector === display ? selector : "article"
+          const stats = await activeAudit(ui, target)
+          audits.push({
+            name: name + state,
+            text: stats.textContrast,
+            controls: stats.controlContrast,
+            minTarget: stats.minTarget,
+          })
+          assert.deepEqual(
+            await ui.evaluate(
+              all(
+                ".sp-instrument, .sp-instrument button, .sp-reads dd, .ms-table-scroll, article .ms-code-scroll",
+              ) + ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
+            ),
+            [],
+            name + state,
+          )
+        }
+        const change = async (lab: string, command: string, expected: string, label = command) => {
+          await press(ui, lab + " [data-command=" + command + "]")
+          await ui.wait(
+            get(lab + " [aria-busy=false]") + "?.innerText.includes(" + JSON.stringify(expected) + ")",
+          )
+          await shot((lab === lens ? "lens-" : "delivery-") + label, lab)
+        }
+        await shot("opening")
+        await shot("full", "html")
+        for (const id of ["proof", "calling", "nested-options", "terminal", "display", "diagnostics"])
+          await shot("section-" + id, "#" + id)
+        await press(ui, ".ms-source-fold summary")
+        await shot("expanded", ".ms-source-fold[open]")
+        await press(ui, ".ms-source-fold summary")
+        await shot("lens-start", lens)
+        await change(lens, "guarded", "onDuty", "off-duty")
+        await change(lens, "root", "Some(None)", "root-empty")
+        await change(lens, "assigned", "isPresent(frame) → false", "absent")
+        await change(lens, "assign", "Some(None)")
+        await change(lens, "root", "Some(Some(Assigned))")
+        await change(lens, "guarded", "onDuty")
+        await change(lens, "sibling", "StrictReadMustBeProvablyActive")
+        await change(lens, "impossible", "ImpossiblePerspective")
+        await change(lens, "closed", "at(Resolved).select()", "before-close")
+        await change(lens, "assigned", "owner(frame) →", "direct")
+        await change(lens, "note", "Call after lunch")
+        await change(lens, "closed", "at(Resolved).select()", "closing")
+        await change(lens, "resolve", "Done #4")
+        await change(lens, "Reset", "Running #1")
+        await shot("delivery-start", display)
+        await change(display, "initial", "Loading ticket")
+        await change(display, "live", "No active assignment")
+        await change(display, "send", "Refused", "refused-send")
+        await change(display, "await", "Waiting for Assigned", "pending")
+        await change(display, "assign", "owner(proof)")
+        await change(display, "await", "SnapshotAt", "proof")
+        await change(display, "note", "Call after lunch")
+        await change(display, "retry", "(reconnecting)")
+        await change(display, "lost", "Ticket unavailable")
+        await change(display, "refused", "previousSuccess hidden")
+        assert(!String(await read(ui, display + " .sp-card")).includes("Call after lunch"))
+        await change(display, "live", "Call after lunch", "restored")
+        await change(display, "retry", "(reconnecting)", "disconnect")
+        await change(display, "resolve", "Handled")
+        assert(String(await read(ui, display + " .sp-card")).includes("Call after lunch (reconnecting)"))
+        await change(display, "live", "No active assignment", "resynced")
+        await change(display, "await", "EndedBeforePresence", "ended")
+        await change(display, "send", "InstanceEnded", "ended-send")
+        await change(display, "Reset", "Running #1")
+      }
+    }
+    return { path, audits }
   },
   async queries({ ui, chrome }) {
     const path = "/docs/data-and-queries/queries"

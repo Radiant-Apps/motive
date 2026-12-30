@@ -39,6 +39,24 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each(["01", "02", "03"])(
+    "runs standalone selection program %s with its original Ticket source",
+    (number) => {
+      const id = "selections-and-perspectives-" + number
+      const item = catalog.getPlaygroundExample(id)!
+      expect(item.beatId).toBeUndefined()
+      expect(item).toMatchObject({
+        filename: id + ".ts",
+        lessonId: "run-and-observe/selections-and-perspectives",
+        mode: "browser",
+      })
+      expect(item.sourceCode).toBe(source("client-reads-and-timeline-01"))
+      const { send } = session(item.sourceCode)
+      send("Assign", { assignee: "Mina" })
+      send("AddNote", { text: "Call after lunch" })
+      expect(send("Resolve")).toMatchObject({ status: "Done", seq: 4 })
+    },
+  )
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

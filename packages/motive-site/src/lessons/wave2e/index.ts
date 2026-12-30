@@ -11,6 +11,7 @@ import { engines } from "./engines.js"
 import { readiness } from "./hostPrograms.js"
 import { doors, outcomes, windows } from "./simulations.js"
 import { sources } from "./sources.js"
+import { perspectives } from "./perspectives.js"
 import { tickets } from "./tickets.js"
 import { migrationCommit } from "./durable.js"
 import { page, shows, paragraph, snippet } from "./page.js"
@@ -415,105 +416,7 @@ export const resubscribe = (driver: Engine.Driver, chart: string, id: string) =>
       },
     ],
   }),
-  page({
-    slug: "selections-and-perspectives",
-    title: "Selections & Perspectives",
-    chart: TicketChart,
-    deck: "Keep selection absence separate from optional field absence, and handle terminal instances cleanly in awaitPresent and ChartUI.render.",
-    summary:
-      "Read Ticket.at(Assigned) strictly, inspect Option<Option<string>> for optional notes, and test awaitPresent and send after resolution.",
-    keywords: ["owner", "proof", "optional", "terminal", "authorization"],
-    symbols: [
-      "Selection.option",
-      "Query.option",
-      "chart.when",
-      "Guard.active",
-      "client.awaitPresent",
-      "ChartUI.render",
-    ],
-    diagnostics: ["StrictReadMustBeProvablyActive", "EndedBeforePresence", "InstanceEnded"],
-    steps: [
-      {
-        ...ticket,
-        createRuntime: tickets("proof"),
-        title: "Strict reads anchored at Assigned",
-        body: "Assign Mina so `TicketChart.at(Assigned)` becomes present and allows a strict `yield* Assigned` read, while the compound `Ticket` selection tracks whichever child is active.",
-        focus: ["TicketChart.at(Assigned).select", "yield* Assigned", "assignment.select()"],
-        prompt: "Assign Mina so the strict `Assigned` selection is present.",
-        expected: "`Ticket.substate` is `Assigned` and `Strict owner` is `Mina`.",
-        check: shows({ "Ticket.substate": "Assigned", "Strict owner": "Mina" }),
-      },
-      {
-        ...ticket,
-        createRuntime: tickets("options"),
-        title: "Nested Options distinguish inactive state from missing field",
-        body: "While unassigned, the note selection returns `None`. Assign Mina without adding a note: the result is `Some(None)` (assigned, no note yet). Add a note, then resolve to return to `None`.",
-        focus: ["Query.option(Assigned)", "TicketChart.when", "(yield* Assigned).note"],
-        prompt: "Assign Mina while leaving the note empty.",
-        expected: "`Assigned → note` is `Some(None)` and `Guard proof` is `Mina`.",
-        check: shows({ "Assigned → note": "Some(None)", "Guard proof": "Mina" }),
-      },
-      {
-        ...ticket,
-        createRuntime: tickets("terminal"),
-        title: "Terminal snapshots, awaitPresent, and post-end sends",
-        body: "Await `Assigned` while Mina is working, then resolve and call `awaitPresent(Assigned)` again (`EndedBeforePresence`) and send another command (`InstanceEnded`), while `Resolved.value` remains readable.",
-        focus: ["client.awaitPresent", "client.read(note)", "client.observe(note)"],
-        prompt: "Resolve the ticket, await `Assigned`, and send a command after termination.",
-        expected:
-          "`Resolved.value` is `Mina`, `awaitPresent` is `EndedBeforePresence`, and `Command` is `InstanceEnded`.",
-        check: shows({
-          "Resolved.value": "Mina",
-          awaitPresent: "EndedBeforePresence",
-          Command: "InstanceEnded",
-        }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "proof",
-        heading: "How perspectives guarantee strict reads",
-        blocks: [
-          paragraph(
-            "`TicketChart.at(Assigned).select(query)` guarantees `Assigned` and its ancestor `Ticket` are active whenever the query runs, so strict `yield* Assigned` reads succeed without checks. Reading a sibling such as `Resolved` strictly is rejected; use `Query.option(Resolved)` when presence is not guaranteed.",
-          ),
-          paragraph(
-            "Calling `.select()` with no query returns `State.DataOf<S>` for a leaf, `{ state, substate }` for a compound state, and `{ state, substates }` for a parallel state. Use `Selection.option(selection, snapshot)` or check `isPresent` first.",
-          ),
-          paragraph(
-            "The outer `Option` indicates whether the selection's anchor state or guard matched; an inner `Option` reflects an optional query or field. Keep both layers separate rather than flattening `Option<Option<A>>`.",
-          ),
-          paragraph(
-            "`chart.when(guard)` anchors a selection on compound boolean guards (`Guard.active`, `Guard.inactive`, `Guard.done`, combined with `Guard.and`, `Guard.or`, `Guard.not`). Strict reads are allowed only for states active in every configuration satisfying the guard.",
-          ),
-        ],
-      },
-      {
-        id: "display",
-        heading: "Rendering presence, absence, and errors in UI",
-        blocks: [
-          paragraph(
-            "`client.read` fetches one `Option`, `client.observe` streams updates, and `client.awaitPresent` waits until the selection holds (or fails with `EndedBeforePresence` if the chart terminates first).",
-          ),
-          paragraph(
-            "In `ChartUI.render`, `absent` means the read succeeded while the selection's state was inactive, while `failure` hides any earlier value. A refused authorization goes to `failure` at once. With `fromView`, a lost connection keeps the last value with `waiting: true`, and goes to `failure` if no new value arrives within 30 seconds.",
-          ),
-          snippet(
-            "render-owner",
-            `const reconnecting = (waiting: boolean) => (waiting ? " (reconnecting)" : "")
-
-// Pass these cases to ChartUI.render(result, ownerCases).
-export const ownerCases = {
-  initial: () => "Checking assignment",
-  failure: () => "Assignment unavailable",
-  absent: (waiting: boolean) => "No active assignment" + reconnecting(waiting),
-  present: (name: string, waiting: boolean) => name + reconnecting(waiting),
-}`,
-          ),
-        ],
-      },
-    ],
-  }),
+  perspectives,
   page({
     slug: "simulation-and-trace",
     title: "Simulation & Trace",

@@ -341,7 +341,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       JSON.stringify({
         extends: "../tsconfig.base.json",
         compilerOptions,
-        include: ["*.ts", "migrations/*.ts", "settlement/*.ts"],
+        include: ["*.ts", "migrations/*.ts", "settlement/*.ts", "perspectives/*.ts"],
         exclude: stackFiles,
       }),
     )
@@ -369,6 +369,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     )
     mkdirSync(join(dir, "migrations"))
     mkdirSync(join(dir, "settlement"))
+    mkdirSync(join(dir, "perspectives"))
     const files = new Map<string, string>()
     const ui = new Map<string, string>()
     write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
@@ -421,6 +422,16 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             catalog.playgroundExamples.some((e) => e.lessonId === lesson.id && e.sourceCode.includes(code))
           )
             continue
+          if (lesson.id === "run-and-observe/selections-and-perspectives") {
+            // This lesson and Queries each supply their own ticket.ts.
+            if (!filename || !/^[\w.-]+\.ts$/u.test(filename))
+              throw new Error("Missing perspective filename")
+            const name = "perspectives/" + filename
+            if (files.has(name)) throw new Error("Duplicate perspective module " + name)
+            files.set(name, code)
+            write(name, code)
+            continue
+          }
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
@@ -494,6 +505,9 @@ if (p.isPresent(snapshot)) {
       "export-mail.ts",
       "entry-newborn-send.ts",
       "family-mail.ts",
+      "perspectives/ticket.ts",
+      "perspectives/perspective-proofs.ts",
+      "perspectives/render-note.ts",
       "render-emissions.ts",
       "separate-channels.ts",
       "family-emissions.ts",

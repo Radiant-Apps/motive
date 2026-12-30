@@ -66,6 +66,7 @@ function blockView<Msg>(
       lessonId === "operations/overview" ||
       lessonId === "versioning-and-migrations/overview" ||
       lessonId === "views-and-rpc/overview" ||
+      lessonId === "run-and-observe/selections-and-perspectives" ||
       lessonId === "run-and-observe/engines" ||
       lessonId === "run-and-observe/persistence-and-recovery" ||
       lessonId === "state-modeling/chart-and-instance" ||

@@ -53,12 +53,16 @@ it("covers the remaining Wave 2E pages in curriculum order", () => {
       ),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0])
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 3, 0, 3, 3, 3, 0, 0, 0, 0, 0])
   expect(examples.map((e) => e.id)).toEqual([
     "engines-01",
     "engines-02",
     "engines-03",
-    ...Object.keys(paths),
+    ...Object.keys(paths).slice(0, 3),
+    "selections-and-perspectives-01",
+    "selections-and-perspectives-02",
+    "selections-and-perspectives-03",
+    ...Object.keys(paths).slice(3),
     "provenance-causation-and-tracing-01",
     "provenance-causation-and-tracing-02",
     "provenance-causation-and-tracing-03",

@@ -124,7 +124,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["run-and-observe/choose-an-engine", 0],
   ["run-and-observe/persistence-and-recovery", 0],
   ["run-and-observe/client-reads-and-timeline", 3],
-  ["run-and-observe/selections-and-perspectives", 3],
+  ["run-and-observe/selections-and-perspectives", 0],
   ["run-and-observe/simulation-and-trace", 3],
   ["run-and-observe/virtual-time", 3],
   ["run-and-observe/activity-and-child-outcomes", 3],
@@ -219,7 +219,14 @@ const programIds = [
   "recipes-01",
   ...published.flatMap(([id, count, prefix = id.split("/")[1]]) =>
     Array.from(
-      { length: id === "data-and-queries/data-and-facets" || id === "time/timers-and-arm" ? 3 : count },
+      {
+        length:
+          id === "data-and-queries/data-and-facets" ||
+          id === "time/timers-and-arm" ||
+          id === "run-and-observe/selections-and-perspectives"
+            ? 3
+            : count,
+      },
       (_, i) => prefix + "-" + String(i + 1).padStart(2, "0"),
     ),
   ),
