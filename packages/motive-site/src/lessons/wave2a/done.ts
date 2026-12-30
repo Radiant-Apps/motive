@@ -12,7 +12,7 @@ const { lesson } = defineLesson({
   examplePrefix: "done",
   deck: "If you name an atomic state `Completed`, nothing actually stops. Motive just sees a regular leaf with no outgoing transitions. Your `Report` stays `Running`, `client.awaitTerminal` waits forever, and another `Finish` event comes back `Refused`.",
   opening: [
-    "When you want a state machine or a nested phase to actually finish with a typed output, reach for `State.Done`. The whole mechanism comes down to where that `State.Done` leaf sits in the tree. Put it directly under the root, and entering it ends the whole instance. Put it inside a nested compound state like `Publishing`, and only `Publishing` settles, handing its result to `State.done(this)` in the exact same commit so the parent can decide what happens next.",
+    "Use `State.Done` to finish with a typed result. As a direct child of a `Compound` root, it ends the instance. Inside a nested compound state like `Publishing`, it finishes that phase instead. A rule on `State.done(this)` can use the result in the same commit.",
   ],
   summary: "Naming a state `Completed` vs ending with `State.Done`",
   keywords: ["Report", "Publishing", "Completed", "Archived", "Finish", "terminal value"],
@@ -30,6 +30,7 @@ const { lesson } = defineLesson({
     "AlreadyTerminal",
     "SendTargetMustBeRunning",
     "CompletionNeedsMountedNonRootState",
+    "RootCompletionBelongsToChart",
     "ListenerNeedsProducer",
     "StateCannotComplete",
     "InertStateCannotDeclareRules",
@@ -43,7 +44,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Start with a tiny `Report` state machine that starts in `Drafting` and transitions on `Finish` to `Completed`.",
+          text: "Start with a `Report` state machine with a `Compound` root. It starts in `Drafting` and transitions on `Finish` to `Completed`.",
         },
         {
           _tag: "Paragraph",
@@ -97,11 +98,7 @@ export class Completed extends State.Done<Completed>()("Completed", Schema.Strin
         { _tag: "Subheading", text: "What happens if someone sends `Finish` again?" },
         {
           _tag: "Paragraph",
-          text: "This is where `State.Done` visibly diverges from an ordinary `State.Atomic` leaf, and it is worth watching both runtimes side by side.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Try hitting `Finish` a second time in the lab above after `Report` reaches `Done`:",
+          text: "Send `Finish` twice with **Root State.Done** selected. The second send leaves the snapshot unchanged, but each runtime reports the result differently.",
         },
         {
           _tag: "List",
@@ -152,62 +149,13 @@ export class Completed extends State.Done<Completed>()("Completed", Schema.Strin
         { _tag: "Subheading", text: "Inside the single commit" },
         {
           _tag: "Paragraph",
-          text: "Send `Finish` once and watch `seq` in the lab below. It goes from `1` to `2`, not `1` to `3`. Inside that single commit:",
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              detail:
-                'Microstep 1 (`Finish`) exits `Publishing.Drafting`, enters `Publishing.Completed` with `"Q4 summary"`, and queues `State.done(Publishing)`.',
-            },
-            {
-              detail:
-                'Microstep 2 (`Publishing.Done`) runs `on(State.done(this), Archived, ...)`, exits `Publishing.Completed` and `Publishing`, and enters `Archived` with `{ summary: "Q4 summary" }`.',
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "External subscribers, `client.observe(...)`, and `client.changes` never see the intermediate `Publishing.Completed` configuration. From the outside, `Report` moves atomically from `Publishing.Drafting` at `seq: 1` to `Archived` at `seq: 2`.",
-        },
-        {
-          _tag: "Subheading",
-          text: "Reacting to `State.done(this)`: archive, stay in place, or end the root",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Toggle the disposition switch in the lab below and watch both the synced code and commit `#2` change together:",
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              detail:
-                "**Transition to a running sibling (`Archived` as `State.Atomic`)**: `Publishing` exits, `Archived` stores `event.value` in `Archived.summary`, and `Report` stays `Running`. A later `Finish` is `Refused` (no rule on `Archived`).",
-            },
-            {
-              detail:
-                '**Consume completion in place (`on(State.done(this))`)**: A targetless handler acknowledges `Publishing`\'s completion without exiting anything. `Publishing.Completed` stays active holding `"Q4 summary"`, while `Report` stays `Running` with `Report.value: None`. Only an immediate terminal child of the root ends the root; a settled grandchild consumed in place leaves the outer state machine alive.',
-            },
-            {
-              detail:
-                '**Cascade into a root `State.Done` (`Archived` as `State.Done`)**: If `Archived` itself extends `State.Done<Archived>()("Archived", Schema.String)` and the `State.done(this)` rule returns `event.value`, then one `Finish` command settles `Publishing`, enters `Archived`, runs terminal exits, and ends `Report` with `Status: Done` and `Report.value: "Q4 summary"` in that same `seq: 1 -> 2` commit. Try sending `Finish` again in this mode and you are right back to `AlreadyTerminal` / `InstanceEnded`.',
-            },
-          ],
+          text: "Send `Finish` once with **Archive sibling** selected and follow the two microsteps from `seq: 1` → `2`. The trace labels the internal `State.done(Publishing)` signal `Publishing.Done`.",
         },
         nestedLab,
-      ],
-    },
-    {
-      id: "completion-checks",
-      heading: "Guardrails, multiple outcomes, and parallel joins",
-      blocks: [
+        { _tag: "Subheading", text: "Reacting to `State.done(this)`" },
         {
           _tag: "Paragraph",
-          text: "Compile-time and assembly checks catch completion wiring mistakes early:",
+          text: "Switch handlers to see which configuration reaches `client.observe(...)` and `client.changes`. Subscribers see only the committed snapshot, even when the trace shows two microsteps.",
         },
         {
           _tag: "List",
@@ -215,25 +163,51 @@ export class Completed extends State.Done<Completed>()("Completed", Schema.Strin
           items: [
             {
               detail:
-                "**Every completable nested state needs an unconditional handler (`StateCompletionNeedsHandler`)**: If you delete `on(State.done(this))` from `Publishing` (or leave only a guarded `.when(...)` edge with no fallback), both TypeScript and `Statechart.make` reject the state machine with `StateCompletionNeedsHandler`. Toggle **Omit handler** in the lab above to see the live assembly violation.",
+                "**Archive sibling.** The handler copies `event.value` to `Archived.summary`. Subscribers see `Publishing.Drafting` → `Archived` and never see the intermediate `Publishing.Completed`. The atomic sibling keeps `Report` running.",
             },
             {
               detail:
-                "**No listening to the root (`CompletionNeedsMountedNonRootState`)**: The root consumes its own terminal child directly, so `on(State.done(Report))` is rejected by TypeScript with `CompletionNeedsMountedNonRootState` (and `ListenerNeedsProducer` at assembly).",
+                "**Consume in place.** With no target, `on(State.done(this))` leaves `Publishing.Completed` active. A `Compound` root settles only when its immediate child is terminal, so this grandchild can retain the result while `Report` keeps running.",
             },
             {
               detail:
-                "**No listening to a state that cannot finish (`StateCannotComplete`)**: Passing a state with no `State.Done` child (or a `Parallel` with an open, incompletable region) to `State.done(X)` fails immediately with `StateCannotComplete`.",
-            },
-            {
-              detail:
-                "**Multiple `State.Done` children**: A nested `Compound` can have more than one `State.Done` leaf (for example `Published` with a URL and `Skipped` with a reason). Use `on(State.done(this), ({ match }) => match.when(Published, ...).orElse(...))` to branch by which leaf settled and narrow `event.value` in each arm. You can also test whether a nested state is currently settled inside a guard with `Guard.done(Publishing)`.",
-            },
-            {
-              detail:
-                "**Inside a completable `Parallel` state**: When every region of a `Parallel` can settle, you do **not** have to write individual `State.done(Region)` handlers on each region. The `Parallel` collects its regions' outcomes structurally and fires a single `State.done(Parallel)` once all regions have settled (even if one region ended in `State.Error`), delivering a record of `{ [regionTag]: Exit.Exit<Success, Failure> }` on `event.value`.",
+                "**Cascade to root Done.** Make `Archived` a `State.Done` and return `event.value` from the handler. The same commit now ends `Report` with that result. Send `Finish` again to compare `AlreadyTerminal` with `InstanceEnded`.",
             },
           ],
+        },
+      ],
+    },
+    {
+      id: "completion-checks",
+      heading: "Completion rules",
+      blocks: [
+        { _tag: "Subheading", text: "Guardrails" },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              detail:
+                "**Missing handler** (`StateCompletionNeedsHandler`). Select **Omit handler** to see why TypeScript and `Statechart.make` reject `Publishing`. A nested state that can finish needs an unconditional handler on itself or a guaranteed active ancestor. A guarded rule alone leaves a gap. Regions whose parent `Parallel` can collect all outcomes are exempt.",
+            },
+            {
+              detail:
+                "**Root listener.** The root settles the instance directly. TypeScript rejects `on(State.done(Report))` with `CompletionNeedsMountedNonRootState`. At assembly, `Statechart.make` throws `RootCompletionBelongsToChart`.",
+            },
+            {
+              detail:
+                "**Impossible completion.** TypeScript reports `StateCannotComplete` for `State.done(X)` when `X` cannot succeed, as with an atomic state or a `Parallel` with a region that cannot settle. At runtime, `State.done(X)` still creates a descriptor for a genuine state class. A listener for that impossible completion on a mounted non-root state fails at assembly with `ListenerNeedsProducer`.",
+            },
+          ],
+        },
+        { _tag: "Subheading", text: "Multiple outcomes and parallel joins" },
+        {
+          _tag: "Paragraph",
+          text: "Suppose `Publishing` has two `State.Done` children, `Published` with a URL and `Skipped` with a reason. In a `State.done(this)` handler, `match.when(Published, ...)` narrows `event.value` to the URL in that arm. The `.orElse(...)` arm keeps the original union. Add `.when(Skipped, ...)` to narrow the reason too. Use `Guard.done(Publishing)` to test whether the phase is currently complete.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "A `Parallel` waits for every region to settle. It collects one `Exit.Exit<Success, Failure>` per region tag, so a region ending in `State.Error` contributes a failed exit to the record. A nested `Parallel` delivers the record on `event.value` through its `State.done(...)` signal. A root `Parallel` ends the instance as `Done` with the record in `snapshot.value`.",
         },
         {
           _tag: "Paragraph",

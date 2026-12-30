@@ -92,12 +92,17 @@ function start(mode: Mode) {
       if (failure._tag !== "InstanceEnded") return yield* failure
       return { outcome: failure._tag, failure }
     })
+    let sends = 0
     let last: Effect.Success<ReturnType<typeof send>> | undefined
     return Effect.fnUntraced(function* (finish: boolean) {
-      if (finish) last = yield* send()
+      if (finish) {
+        last = yield* send()
+        sends++
+      }
       const { snapshot } = sim
       return {
         mode,
+        sends,
         initial,
         seq: snapshot.seq,
         status: snapshot._tag,

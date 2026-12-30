@@ -370,6 +370,27 @@ it("keeps the nested microsteps inside a single commit in all three dispositions
   )
 })
 
+it("distinguishes a root listener from a listener with no completion producer", () => {
+  class Drafting extends State.Atomic<Drafting>()("Drafting") {}
+  class Completed extends State.Done<Completed>()("Completed") {}
+  const rootRules = Rules.of<typeof Report>()
+  class Report extends State.Compound<Report>()("Report") {
+    static states = States.make(() => [Drafting, Completed])
+    static rules = rootRules(this, ({ on }) => [on(State.done(this))])
+  }
+  // @ts-expect-error CompletionNeedsMountedNonRootState
+  expect(() => Statechart.make(Report)).toThrow(/RootCompletionBelongsToChart/u)
+
+  // @ts-expect-error StateCannotComplete. The descriptor itself still exists at runtime.
+  const impossible = State.done(Drafting)
+  const nestedRules = Rules.of<typeof Review>()
+  class Review extends State.Compound<Review>()("Review") {
+    static states = States.make(() => [Drafting])
+    static rules = nestedRules(this, ({ on }) => [on(impossible)])
+  }
+  expect(() => Statechart.make(Review)).toThrow(/ListenerNeedsProducer/u)
+})
+
 it("reports uncovered nested success and failure even when their owner has no other rules", () => {
   class Report extends State.Compound<Report>()("Report") {
     static states = States.make(() => [Publishing])

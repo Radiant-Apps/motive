@@ -8842,30 +8842,51 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
         assert.equal(await ui.evaluate(get("article") + ".textContent.includes('\\u2014')"), false)
         assert.equal(await read(ui, boundary + " .dn-send code"), "seq: 1")
-        const capture = async (lab: string, state: string) => {
-          await ui.evaluate(get(lab) + '.scrollIntoView({block:"start",behavior:"instant"})')
+        const checkSource = async (lab: string, owner: string) => {
+          const pane = get(lab + " .ms-code-scroll")
+          const layout = await ui.evaluate(`((pane) => {
+            const rows = [...pane.querySelectorAll(".ms-code-line")]
+            const visible = rows.filter(row => row.offsetTop >= pane.scrollTop &&
+              row.offsetTop + row.offsetHeight <= pane.scrollTop + pane.clientHeight)
+            return {
+              source: visible.map(row => row.textContent).join(" "),
+              highlighted: rows.filter(row => row.hasAttribute("data-highlight")).every(row => visible.includes(row)),
+              complete: visible.length * rows[0].offsetHeight === pane.clientHeight,
+              horizontal: getComputedStyle(pane).overflowX === "auto" && pane.scrollLeft === 0
+            }
+          })(${pane})`)
+          assert(layout.source.includes("export class " + owner), layout.source)
+          assert(layout.highlighted && layout.complete && layout.horizontal, JSON.stringify(layout))
+        }
+        const scrollTo = async (selector: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
           await ui.evaluate(
             'window.scrollBy({top:-document.querySelector("header").getBoundingClientRect().height-12,behavior:"instant"})',
           )
           await ui.frames()
+        }
+        const capture = async (lab: string, state: string) => {
+          await scrollTo(lab)
           const stats = await activeAudit(ui, "article")
           assert.deepEqual(
             await ui.evaluate(
               all(".dn-lab, .dn-lab *, article .ms-code-scroll") +
-                ".filter(el=>el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
+                ".filter(el=>!el.matches('.dn-source .ms-code-scroll') && el.checkVisibility() && el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,40)])",
             ),
             [],
           )
+          await checkSource(lab, lab === boundary ? "Drafting" : "Publishing")
           const file = name + "-" + state
           await ui.capture(file, width, height)
           samples.push({ file, theme, state, ...stats, evidence: await read(ui, lab + " [role=status]") })
         }
+        await checkSource(boundary, "Drafting")
         await click(boundary, "finish", "Handled")
         await click(boundary, "finish", "Refused")
         assert.match(await read(ui, boundary + " .dn-verdict"), /Refused.*Unhandled.*Refused/u)
         assert.match(await code(boundary), /State.Atomic<Completed>/u)
         await click(boundary, "terminal", "AlreadyTerminal")
-        await click(boundary, "finish", "AlreadyTerminal")
+        assert.equal(await read(ui, boundary + " .dn-result"), "Second Finish")
         assert.match(await code(boundary), /Q4 summary.*State.Done<Completed>/u)
         assert.match(
           await read(ui, boundary + " .dn-verdict"),
@@ -8881,6 +8902,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         )
         assert.match(await code(nested), /summary: event.value/u)
         await capture(nested, "archive")
+        const entry = await ui.rect(nested + " .dn-entry code")
+        const label = await ui.rect(nested + " .dn-entry em")
+        assert(Math.abs(entry.top - label.top) < 4, "Transient should sit beside the state name")
         // Keep the sticky header at the top of the full-page capture.
         await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
         await ui.frames()
@@ -8892,10 +8916,23 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           height: full,
           scale: 1,
         })
+        for (const [section, selector] of [
+          ["inside", "#consume-completion > h3:first-of-type"],
+          ["reacting", "#consume-completion > h3:last-of-type"],
+          ["guardrails", "#completion-checks"],
+          ["outcomes", "#completion-checks > h3:last-of-type"],
+        ] as const) {
+          await scrollTo(selector)
+          await ui.capture(name + "-" + section, width, height)
+        }
+        await click(boundary, "finish", "Finish #3")
+        assert.match(await read(ui, boundary + " .dn-verdict"), /AlreadyTerminal.*InstanceEnded/u)
         await click(nested, "keep", "Retained")
+        await checkSource(nested, "Publishing")
         assert.match(await code(nested), /on\(State.done\(this\)\)\]/u)
         await click(nested, "finish", "Refused")
         await click(nested, "cascade", "InstanceEnded")
+        await checkSource(nested, "Publishing")
         assert.match(await read(ui, nested + " .dn-trace"), /Transient.*Publishing.Done.*terminal/u)
         assert.match(await code(nested), /State.Done<Archived>/u)
         await activeAudit(ui, nested)
