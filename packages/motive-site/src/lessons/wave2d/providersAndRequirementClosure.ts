@@ -130,14 +130,14 @@ export const providersAndRequirementClosure = defineLesson({
             ],
           ],
         },
+        placementLab,
         {
           _tag: "Paragraph",
-          text: "Here `Service` provides `Primary` whenever `Working` runs. Move `provide(Fallback)` from `Standby` to `Service` alongside `provide(Primary)` and remove the empty `static rules` declaration from `Standby`. Both providers are now guaranteed. `Statechart.make` throws `AmbiguousResourceProvider` before a parent can supply a different provider.",
+          text: "Inspect the full chart behind the `Exclusive sibling` and `Two providers` cases below. Mounting `provide(Fallback)` beside `provide(Primary)` on `Service` turns both into guaranteed candidates and fails `Statechart.make` with `AmbiguousResourceProvider`.",
         },
         {
           _tag: "Code",
           filename: "provider-service.ts",
-          expand: true,
           language: "ts",
           code: `import { Activity, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -169,7 +169,6 @@ class Standby extends State.Atomic<Standby>()("Standby") {
 export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
 // ServiceChart.resourceRequirements is []`,
         },
-        placementLab,
       ],
     },
     {
@@ -204,7 +203,7 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
         },
         {
           _tag: "Paragraph",
-          text: 'There is one subtle case with inputless roots: sending an event to an unstarted inputless root triggers implicit birth in the memory engine, so that send also fails with `ResourceRequirementsNotClosed`. If the root declares an `input` schema, an awaited send before `start()` still answers `{ outcome: "NotStarted" }` because birth never begins.',
+          text: 'For an unstarted inputless root, an implicit send on the memory engine triggers birth and fails with `ResourceRequirementsNotClosed` too (while a root with a declared `input` schema answers `{ outcome: "NotStarted" }` because birth never begins).',
         },
         {
           _tag: "Paragraph",
@@ -263,14 +262,13 @@ export const ServiceChart = Statechart.make(Service, { accepts: [Suspend] })
             },
             {
               detail:
-                "**Forward the slot upward through a relay:** pass another `Resource.slot(...)` as the second argument instead of a provider site. The relay exposes that new slot on its own public surface, and the host above it closes the chain.",
+                "**Forward the slot upward through a relay:** pass another `ModelPool.slot(...)` as the second argument instead of a provider site. The relay exposes that new slot on its own public surface, and the host above it closes the chain.",
             },
           ],
         },
         {
           _tag: "Code",
           filename: "provider-relay.ts",
-          expand: true,
           language: "ts",
           code: `${worker}
 
@@ -317,7 +315,7 @@ export const HostChart = Statechart.make(Host)
         },
         {
           _tag: "Paragraph",
-          text: "To connect two independent roots, first get a handle to the provider mount with `const Pools = PoolChart.resource(ModelPools)`. That handle gives you two registration tools (plus `Pools.ledger` for observing live grants and waiters):",
+          text: 'To connect two independent roots, name a provider mount on the pool root (for example, `const ModelPools = ModelPool.as("ModelPools")`) and grab its handle with `const Pools = PoolChart.resource(ModelPools)`. That handle gives you two registration tools (plus `Pools.ledger` for observing live grants and waiters):',
         },
         {
           _tag: "List",
@@ -428,11 +426,11 @@ export const JobLive = JobChart.toLayer(jobHandlers, {
           items: [
             {
               detail:
-                "**Omitted directions deny by default.** Passing `{ input }` alone denies cross-root `Output` publication. Put both `input` and `output` in the same `Pools.authorize(...)` entry (registering two `access` entries for the same mount fails with `DuplicateResourceAccess`). Adding `input` or `output` in `access` also pulls the matching `ModelPool` hooks into `PoolChart`'s Layer requirements, even if `PoolChart` has no local Activities of its own.",
+                "**Omitted directions deny by default.** Passing `{ input }` alone denies cross-root `Output` publication; put both `input` and `output` in one `Pools.authorize(...)` entry (two entries for one mount fail with `DuplicateResourceAccess`). Declaring `input` or `output` in `access` also adds the matching `ModelPool` hooks to `PoolChart`'s Layer requirements.",
             },
             {
               detail:
-                '**`Unauthorized` always beats `Closed`.** When a cross-root request arrives, Motive runs `Pools.authorize` *before* checking whether the provider mount is currently open. An unauthorized caller (like `Sandbox`) receives `ResourceUnavailable` (`reason: "Unauthorized"`) for inputs or `ResourcePublicationRefused` (`reason: "Unauthorized"`) for outputs even if the provider state has exited or the pool root is closed. An authorized caller (like `Job`) hitting an inactive or ended provider mount gets `reason: "Closed"`. Both arrive as modeled failures on `Activity.Error`, never as defects. Once a grant or publication has committed, cleanup and settlement never re-check authorization if the policy later changes.',
+                '**`Unauthorized` always beats `Closed`.** Motive runs `Pools.authorize` before checking whether the provider mount is open. An unauthorized caller gets `reason: "Unauthorized"` (`ResourceUnavailable` for inputs, `ResourcePublicationRefused` for outputs) even when the pool is closed; an authorized caller hitting an inactive or ended mount gets `reason: "Closed"`. Both arrive as modeled failures on `Activity.Error`, and committed cleanup never re-checks authorization.',
             },
           ],
         },

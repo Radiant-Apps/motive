@@ -362,8 +362,8 @@ export function claim(options: typeof ClaimOptions.Type) {
     const mount = Result.isFailure(snapshot)
       ? "Not started"
       : Option.isSome(snapshot.success.at(Open))
-        ? "Pool.Open (open)"
-        : "Pool.Draining (closed)"
+        ? "Pool.Open"
+        : "Pool.Draining"
     const job = (yield* JobChart.client)(Statechart.id("job"))
     yield* job.start()
     if (options.claimant === "Sandbox") {

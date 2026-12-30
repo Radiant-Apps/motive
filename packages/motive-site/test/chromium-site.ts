@@ -8898,13 +8898,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate(
             `[...document.querySelectorAll('.ms-source-fold summary code')].map(el=>el.textContent)`,
           ),
-          ["pool-access.ts"],
+          ["provider-service.ts", "provider-relay.ts", "pool-access.ts"],
         )
-        await ui.evaluate("document.querySelector('.ms-source-fold').open = true")
+        await ui.evaluate("document.querySelectorAll('.ms-source-fold').forEach(el => el.open = true)")
         await choose(placement, "Same state", primary)
         await choose(placement, "No provider", "ResourceRequirementsNotClosed")
         await choose(placement, "Parallel peer", primary)
         await choose(placement, "Exclusive sibling", "ResourceRequirementsNotClosed")
+        assert.equal(await read(ui, placement + " .pc-select:last-child strong"), "Ancestor provider")
         await choose(placement, "run", "ResourceRequirementsNotClosed")
         const summary = placement + ' [data-field="chart.resourceRequirements"] code'
         assert.equal(await read(ui, summary), "1 open · Working.CompletePrompt (Unresolved)")
@@ -8914,7 +8915,9 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         assert.match(await read(ui, placement + " .pc-winner"), /Primary/u)
         await capture(placement, "placement-closed")
         await choose(placement, "Two providers", "AmbiguousResourceProvider")
-        assert.match(await read(ui, placement), /Primary, Fallback/u)
+        assert.equal(await read(ui, placement + " .pc-field dt"), "Working · candidates")
+        assert.equal(await read(ui, placement + " .pc-field dd"), "Primary, Fallback")
+        assert(await ui.evaluate(get(placement + " [data-command=run]") + ".disabled"))
         assert.match(await read(ui, placement + " .pc-consumer"), /Ambiguous/u)
         await capture(placement, "placement-ambiguous")
         await choose(placement, "Explicit binding", primary)
@@ -8933,13 +8936,15 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await choose(claim, "Job", closed)
         assert.match(
           await read(ui, claim),
-          /Policy returnedtrueGate 2Provider mountPool.Draining \(closed\)/u,
+          /Policy returnedtrueGate 2Provider mountMount statePool.DrainingResultClosed/u,
         )
         await capture(claim, "claim-closed")
         await choose(claim, "Open", success)
+        assert.match(await read(ui, claim), /Mount statePool.OpenResultOpen/u)
         await choose(claim, "Sandbox", denied)
         await choose(claim, "Allow both", success)
         await choose(claim, "Not started", closed)
+        assert.match(await read(ui, claim), /Mount stateNot startedResultClosed/u)
         await choose(claim, "Omit input policy", denied)
         assert.match(await read(ui, claim), /CalledNoPolicy returnedOmitted → deny/u)
         await choose(placement, "Primary", primary)

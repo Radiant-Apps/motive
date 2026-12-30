@@ -44,7 +44,7 @@ export const styles = `
   .pc-lab button:focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
   .pc-read { background:var(--ms-well); border-block:1px solid var(--ms-hairline); padding-block: var(--pad); }
   .pc-tree { display: grid; justify-items:center; margin-block-end:16px; }
-  .pc-branches { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); width:100%; }
+  .pc-branches { display:grid; position:relative; grid-template-columns: repeat(2,minmax(0,1fr)); width:100%; padding-block-start:24px; }
   .pc-node { display:grid; position:relative; justify-items:center; text-align:center; padding-inline: 4px; gap:4px; }
   .pc-tree > .pc-node { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap: 5px 8px; padding-block-end:4px; }
   .pc-tree > .pc-node strong { flex-basis:100%; }
@@ -60,31 +60,32 @@ export const styles = `
   .pc-node [data-issue] { color:var(--ms-error); background:var(--ms-error-soft); border-color:currentColor; }
   .pc-node [data-issue="Ambiguous"] { color:var(--ms-warn); background:var(--ms-warn-soft); }
   .pc-node [data-issue] span { font-weight:650; }
-  .pc-branches .pc-node { padding-block-start: 24px; align-content: start; }
-  .pc-branches .pc-node::before, .pc-branches .pc-node::after {
-    content: ""; position:absolute; inset-block-start: 0; inset-inline-start: 50%;
-    width: 50%; height: 10px; border-block-end:1px solid var(--ms-ink-muted); border-inline-end:1px solid var(--ms-ink-muted);
+  .pc-branches .pc-node { align-content: start; }
+  .pc-branches::before, .pc-branches::after {
+    content: ""; position:absolute; inset-block-start:0; inset-inline-start:50%;
+    height:10px; border-inline-start:1px solid var(--ms-ink-muted);
   }
-  .pc-branches .pc-node + .pc-node::before { inset-inline-start:0; border-inline-end:0; }
-  .pc-branches .pc-node::after { inset-block-start:11px; width:0; border-block-end:0; }
+  .pc-branches::after {
+    inset-block-start:10px; inset-inline:25%; border-block-start:1px solid var(--ms-ink-muted); border-inline-end:1px solid var(--ms-ink-muted);
+  }
   .pc-read > dl { border-block-start:1px solid var(--ms-border); padding-block-start:12px; }
   .pc-gates { display:grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap:var(--pad); }
-  .pc-gate h4 { display:flex; align-items:baseline; gap:10px; margin:0 0 10px; font-size:14px; }
+  .pc-gate h4 { display:flex; align-items:baseline; gap:10px; margin:0 0 10px; font-size:14px; letter-spacing:normal; word-spacing:.08em; }
   .pc-gate h4 code { font-weight:650; }
-  .pc-gate h4 span { font-size:12px; color:var(--ms-ink-muted); }
+  .pc-gate h4 span { font-size:12px; letter-spacing:.025em; color:var(--ms-ink-muted); }
   .pc-gate + .pc-gate { border-inline-start:1px solid var(--ms-border); padding-inline-start:var(--pad); }
   .pc-gate[data-skipped] { color:var(--ms-ink-muted); }
-  .pc-gate > code { white-space:nowrap; }
   .pc-gate .pc-field { grid-template-columns: 106px minmax(0,1fr); }
-  .pc-gate .pc-field[data-field="Policy returned"] code { color:var(--ms-ok); font-weight:650; }
-  .pc-gates:has([data-skipped]) [data-field="Policy returned"] code { color:var(--ms-error); }
+  .pc-gate :is([data-field="Policy returned"],[data-field="Result"]) code { color:var(--ms-ok); font-weight:650; }
+  .pc-gates:has([data-skipped]) [data-field="Policy returned"] code,
+  .pc-gate [data-open="false"] [data-field="Result"] code { color:var(--ms-error); }
   .pc-read dl { margin:0; display:grid; gap:6px; }
   .pc-field { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); align-items:baseline; gap: 2px 12px; }
   .pc-field dd { margin:0; }
   .pc-field[data-field="register"] code { color:var(--ms-ok); }
   .pc-action { display:flex; align-items:center; gap:12px 20px; flex-wrap:wrap; padding-block:var(--pad); }
   .pc-action button { transition: none; background:var(--ms-accent); color:var(--ms-on-accent); border-color:transparent; flex:0 1 auto; padding: 12px 16px; }
-  .pc-action button:disabled { background:var(--ms-well); color:var(--ms-ink); border:1px dashed; cursor:default; }
+  .pc-action button:disabled { background:var(--ms-well); color:var(--ms-ink-muted); border:1px dashed currentColor; cursor:default; }
   .pc-action div { display:grid; flex:1 1 16rem; }
   .pc-action [data-tone=ok] strong { color:var(--ms-ok); }
   .pc-action [data-tone=error] strong { color:var(--ms-error); }
@@ -94,9 +95,10 @@ export const styles = `
     .pc-select[aria-label="Placement"] > div { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pc-select button { flex: 1 1 auto; max-inline-size:100%; }
     .pc-field { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-    [data-explorable="provider-placement"] .pc-field { display:flex; flex-wrap:wrap; justify-content:space-between; }
+    .pc-read > dl .pc-field { display:flex; flex-wrap:wrap; justify-content:space-between; row-gap:0; }
+    .pc-read > dl { gap:8px; }
     .pc-field[data-field="chart.resourceRequirements"] code { white-space:normal; font-size:12px; }
-    .pc-read dl { gap: 4px; }
+    .pc-gate dl { gap:4px; }
     .pc-tree { margin-block-end: 10px; }
     .pc-select[aria-label="Placement"] button { min-block-size: 36px; padding: 6px; }
     .pc-controls { gap: 8px; padding-block: 10px; }
@@ -117,7 +119,7 @@ export const styles = `
     :scope:is([data-polarity]) .pc-lab button[aria-pressed="true"] {
       color:HighlightText; background:Highlight; border-color:Highlight; text-decoration:underline; box-shadow:none;
     }
-    .pc-lab button:disabled { color:ButtonText; background:ButtonFace; border-color:GrayText; }
+    :scope .pc-lab button:disabled { color:GrayText; background:Canvas; border-color:GrayText; }
     :scope :is(button,a):focus-visible { outline:3px solid Highlight; outline-offset:2px; }
     .pc-node :is(.pc-winner,[data-issue]) { border:2px solid CanvasText; }
   }

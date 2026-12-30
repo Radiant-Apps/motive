@@ -70,11 +70,7 @@ for (const pool of pools)
         const allowed =
           policy === "Allow both" || (policy === "Allow Job, deny Sandbox" && claimant === "Job")
         expect(run.mount).toBe(
-          pool === "Open"
-            ? "Pool.Open (open)"
-            : pool === "Draining"
-              ? "Pool.Draining (closed)"
-              : "Not started",
+          pool === "Open" ? "Pool.Open" : pool === "Draining" ? "Pool.Draining" : "Not started",
         )
         expect(run.calls).toEqual(
           policy === "Omit input policy"

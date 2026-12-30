@@ -44,7 +44,11 @@ function execute(options: typeof Options.Type): Effect.Effect<Report> {
       if (!lab.run)
         return {
           rows: (yield* Schema.decodeUnknownEffect(Issues)(lab.context)).map(
-            ({ path, detail }) => [path, detail] as const,
+            ({ path, detail }) =>
+              [
+                lab.assembly === "AmbiguousResourceProvider" ? path + " · candidates" : path,
+                detail,
+              ] as const,
           ),
           outcome: lab.assembly,
           invalid: true,
@@ -180,7 +184,8 @@ function tree(
       )
   }
 }
-function gates(h: UI, report: Report): View.Content<typeof Message.Type> {
+function gates(h: UI, report: Report, mount: string): View.Content<typeof Message.Type> {
+  const open = mount === "Pool.Open"
   return h.div.class("pc-gates").children(
     h.div
       .class("pc-gate")
@@ -193,7 +198,11 @@ function gates(h: UI, report: Report): View.Content<typeof Message.Type> {
       .attr("data-skipped", report.denied ? "true" : undefined)
       .children(
         h.h4(h.span("Gate 2"), "Provider mount"),
-        report.denied ? h.span("Not reached (denied at Gate 1)") : h.code(report.mount),
+        report.denied
+          ? h.span("Not reached (denied at Gate 1)")
+          : h.dl
+              .attr("data-open", String(open))
+              .children(field(h, "Mount state", mount), field(h, "Result", open ? "Open" : "Closed")),
       ),
   )
 }
@@ -284,7 +293,7 @@ function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: s
                       options.placement === "Exclusive sibling" &&
                         select(
                           h,
-                          "Standby",
+                          "Ancestor provider",
                           ["Sibling only", "Also provide Primary on Service"],
                           options.ancestor ? "Also provide Primary on Service" : "Sibling only",
                         ),
@@ -304,7 +313,7 @@ function panel(id: keyof typeof titles, initial: typeof Options.Type, outcome: s
                       tree(h, options, report),
                       h.dl.children(report?.rows.map(([label, value]) => field(h, label, value))),
                     ]
-                  : report?.mount && gates(h, report),
+                  : report?.mount && gates(h, report, report.mount),
               ),
             h.div.class("pc-action").children(
               h.button
