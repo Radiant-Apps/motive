@@ -76,8 +76,7 @@ const Split = Html.component({
   head: () => [HtmlHead.style(styles)],
   view(h, { pair: { runs }, paths }): View.Content<string> {
     const { inline, remote, child, pending } = runs
-    const step = inline.trace.at(-1)!.step!
-    const outgoing = step.plan.filter((item) => item._tag === "Send")
+    const id = child.snapshot.instanceId
     return h.section
       .class("plc-lab")
       .attrs({
@@ -90,6 +89,7 @@ const Split = Html.component({
           .children(
             button(h, "send", "Send Toggle to both", !!pending),
             button(h, "deliver", "Deliver child mail", !pending),
+            button(h, "paths", "Compiled paths", false, paths),
             button(h, "restart", "Reset"),
           ),
         h.div
@@ -99,37 +99,42 @@ const Split = Html.component({
             h.div
               .class("plc-lane")
               .children(
-                h.h3("Component placement"),
-                instance(h, inline),
                 h.div
-                  .class("plc-wire")
-                  .children(outgoing.length ? outgoing.map((item) => item.address) : "Outbox empty"),
-                h.span("Playback commits with " + inline.snapshot.chartName + "."),
+                  .class("plc-run")
+                  .children(
+                    h.h3("Component placement"),
+                    instance(h, inline),
+                    h.span("Playback commits with " + inline.snapshot.chartName + "."),
+                  ),
                 inventory(h, [inline], paths),
               ),
             h.div.class("plc-lane").children(
-              h.h3("Spawned child"),
-              instance(h, remote),
-              h.div
-                .class("plc-wire")
-                .attr("data-pending", pending ? "" : undefined)
-                .children(
-                  pending
-                    ? [
-                        h.span.attr("aria-hidden", "true").class("plc-envelope").children(),
-                        h.code(pending.address + " queued ↓"),
-                      ]
-                    : "Mailbox empty",
-                ),
-              instance(h, child),
+              h.div.class("plc-run").children(
+                h.h3("Spawned child"),
+                instance(h, remote),
+                h.div
+                  .class("plc-wire")
+                  .attr("data-pending", pending ? "" : undefined)
+                  .children(
+                    pending
+                      ? [
+                          h.span.attr("aria-hidden", "true").class("plc-envelope").children(),
+                          h.code(pending.address + " queued ↓"),
+                        ]
+                      : "Mailbox empty",
+                  ),
+                instance(h, child),
+                h.div
+                  .class("plc-id")
+                  .children(
+                    "Child instance ID ",
+                    h.code
+                      .attrs({ title: id, "aria-label": id })
+                      .children(id.slice(0, 12) + "…" + id.slice(-6)),
+                  ),
+              ),
               inventory(h, [remote, child], paths),
             ),
-          ),
-        h.div
-          .class("plc-foot")
-          .children(
-            button(h, "paths", "Compiled paths", false, paths),
-            h.div.children("Child instance ID ", h.code(child.snapshot.instanceId)),
           ),
       )
   },
@@ -147,12 +152,14 @@ function stack(h: UI, rules: RulesRun) {
     h.div
       .class("plc-row")
       .attrs({
+        role: "listitem",
         "data-tier": id,
         "data-result": failure && id !== "leaf" ? "collision" : tier === id ? "winner" : undefined,
       })
       .children(h.strong(label), h.div.children(code.map((text) => h.code(text))), h.span(verdict))
   return h.div
     .class("plc-stack")
+    .attr("role", "list")
     .children(
       row(
         "leaf",
@@ -243,7 +250,7 @@ const Rules = Html.component({
           .children(
             button(h, "toggle", "Send Toggle", !run),
             button(h, "reset-player", "Send Reset", !run),
-            button(h, "lock", reading?.locked ? "Unlock MediaApp" : "Lock MediaApp", mode !== "guarded"),
+            mode === "guarded" && button(h, "lock", reading?.locked ? "Unlock MediaApp" : "Lock MediaApp"),
             button(h, "restart", "Reset run", !run),
           ),
         h.div.attrs({ role: "status", "aria-atomic": "true" }).children(
@@ -256,15 +263,20 @@ const Rules = Html.component({
                 : [h.strong("Assembled"), h.code(run!.paths.map((path) => path || '""').join(", "))],
             ),
           stack(h, rules),
-          reading &&
-            h.div
-              .class("plc-reading")
-              .children(
-                h.strong(h.code(reading.path + " · #" + reading.seq)),
-                h.code("MediaApp.locked = " + reading.locked),
-                h.code("MediaApp.blocked = " + reading.blocked),
-                h.code("chart.at(Player.Playing).select() → " + reading.selection),
-              ),
+          h.div
+            .class("plc-reading")
+            .children(
+              reading
+                ? [
+                    h.strong(h.code(reading.path + " · #" + reading.seq)),
+                    mode === "guarded" && h.code("MediaApp.locked = " + reading.locked),
+                    mode === "guarded" && h.code("MediaApp.blocked = " + reading.blocked),
+                    h.code
+                      .class("plc-selection")
+                      .children("Selection.option(playing, snapshot) → " + reading.selection),
+                  ]
+                : "No runtime instance · fix shadowing to assemble",
+            ),
         ),
       )
   },

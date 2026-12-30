@@ -133,6 +133,7 @@ function blockView<Msg>(
         h.figure.key(excerptKey).children(
           CodeFrame(h, {
             key: excerptKey,
+            filename: block.filename,
             language: block.language,
             code: block.excerpt,
           }),

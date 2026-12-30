@@ -47,13 +47,13 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Start with the [inline version](/playground?example=component-definitions-and-placements-01). Its rules are tied to `Rules.of<typeof MediaApp>()`, and each state class can only mount once in that tree.",
+          text: "Open the [inline version in the Playground](/playground?example=component-definitions-and-placements-01). Its rules are tied to `Rules.of<typeof MediaApp>()`, and each state class can only mount once in that tree.",
         },
         {
           _tag: "Code",
           filename: "inline-playback.ts",
           language: "ts",
-          code: sources.playback01,
+          code: sources.playback01.trimEnd(),
           expand: false,
           foldLabel: "Before extraction",
         },
@@ -109,7 +109,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Send `Toggle` to both hosts. The lab holds the child’s mail so you can compare the sequence numbers, outbox and compiled paths before you deliver it.",
+          text: "Send `Toggle` to both hosts. The lab holds the child’s mail so you can compare the sequence numbers, mailbox and compiled paths before you deliver it.",
         },
         boundaryLab,
         {
@@ -120,7 +120,7 @@ const { lesson } = defineLesson({
           _tag: "Code",
           filename: "playback-boundary.ts",
           language: "ts",
-          code: sources.playback02,
+          code: sources.playback02.trimEnd(),
           foldLabel: "Both hosts and the child",
         },
         {
@@ -163,9 +163,9 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Code",
-          filename: "playback03.ts",
+          filename: "playback-extensions.ts",
           language: "ts",
-          code: sources.playback03,
+          code: sources.playback03.trimEnd(),
           excerpt: excerpt(sources.playback03, "export const Playback", "const host"),
           foldLabel: "Reset and the shadowing example",
         },

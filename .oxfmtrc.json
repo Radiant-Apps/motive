@@ -3,6 +3,10 @@
   "printWidth": 108,
   "overrides": [
     {
+      "files": ["packages/motive-site/src/demos/placements/host.ts"],
+      "options": { "printWidth": 72 }
+    },
+    {
       "files": ["packages/motive-site/src/demos/mail/{export-mail,entry-newborn-send,family-mail}.ts"],
       "options": { "printWidth": 84 }
     },

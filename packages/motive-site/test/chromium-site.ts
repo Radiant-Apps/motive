@@ -7464,31 +7464,52 @@ async function checkPlacements(ui: UI, chrome: Chrome) {
       }
       await capture("opening")
       await capture("boundary", split)
+      const childId = split + " .plc-lane:last-child .plc-id code"
+      const id = await ui.evaluate(get(childId) + ".title")
+      assert.match(id, /^child-[0-9a-f]{64}$/u)
+      assert.equal(await ui.evaluate(get(childId) + ".ariaLabel"), id)
+      assert.equal(await read(ui, childId), id.slice(0, 12) + "…" + id.slice(-6))
+      assert.equal(await ui.evaluate(all(split + " .plc-wire") + ".length"), 1)
       await exercise(split, "send", "queued", "Toggle queued")
       assert.equal(await ui.evaluate(get(control(split, "send")) + ".disabled"), true)
       assert.match(await read(ui, split), /MediaApp#2Player.Playing.*RemoteApp#2.*Transport#1Track.Paused/u)
       await exercise(split, "paths", "paths", "MediaApp paths")
+      if (width === 1440)
+        assert.equal(
+          (await ui.rect(split + " .plc-lane:first-child .plc-inventory span")).top,
+          (await ui.rect(split + " .plc-lane:last-child .plc-inventory span")).top,
+        )
       await exercise(split, "deliver", "delivered", "Transport#2Track.Playing")
       await exercise(split, "paths", "instances", "Mailbox empty")
       await exercise(split, "send", "pause-queued", "Player.Paused")
       await exercise(split, "deliver", "paused", "Transport#3Track.Paused")
       await exercise(split, "restart", "reset", "MediaApp#1")
       await capture("rules", rules)
+      const selection = rules + " .plc-selection"
+      assert.equal(await read(ui, selection), "Selection.option(playing, snapshot) → None")
+      const assembledHeight = (await ui.rect(rules)).height
       await exercise(rules, "lock", "locked", "locked = true")
       await exercise(rules, "toggle", "intercept", "Guard true")
       assert.match(await read(ui, rules), /Player.Paused · #3.*blocked = 1/u)
       await exercise(rules, "lock", "unlocked", "locked = false")
       await exercise(rules, "toggle", "fallthrough", "Guard false")
       assert.match(await read(ui, rules), /Started playback.*Player.Playing · #5.*Some/u)
+      assert.equal(await read(ui, selection), "Selection.option(playing, snapshot) → Some")
       await exercise(rules, "lock", "playing-locked", "locked = true")
       await exercise(rules, "toggle", "leaf", "Handled first")
       assert.match(await read(ui, rules), /Player.Paused · #7.*blocked = 1.*None/u)
       await exercise(rules, "reset-player", "guarded-reset", "Handled Reset")
       await exercise(rules, "reset", "reset-only", "Player.Paused · #1")
+      assert.equal(await ui.evaluate(get(control(rules, "lock"))), null)
+      assert.doesNotMatch(await read(ui, rules), /MediaApp[.](locked|blocked)/u)
+      assert.equal((await ui.rect(rules)).height, assembledHeight)
       await exercise(rules, "toggle", "reset-only-playing", "No Toggle rule")
       await exercise(rules, "reset-player", "host-reset", "Handled Reset")
       await exercise(rules, "unguarded", "shadow", "HostArmMustNotShadowDefinitionArm (Player)")
       assert.equal(await ui.evaluate(all(rules + " .plc-actions button:enabled") + ".length"), 0)
+      assert.match(await read(ui, rules + " .plc-reading"), /No runtime instance/u)
+      assert((await ui.rect(rules + " .plc-stack")).bottom < (await ui.rect(rules)).bottom - 24)
+      assert.equal((await ui.rect(rules)).height, assembledHeight)
       await exercise(rules, "guarded", "reassembled", "Player.Paused · #1")
       await exercise(rules, "toggle", "playing", "Player.Playing · #2")
       await exercise(rules, "restart", "rules-reset", "Player.Paused · #1")
@@ -7499,6 +7520,8 @@ async function checkPlacements(ui: UI, chrome: Chrome) {
         "placement-boundaries",
       ])
         await capture(section, "#" + section)
+      const header = "#host-extensions-and-shadowing .ms-code-head .ms-file"
+      assert.match(await read(ui, header), /playback-extensions[.]ts/u)
       const folds = "article details.ms-source-fold"
       assert.equal(await ui.evaluate(all(folds) + ".length"), 4)
       for (let i = 0; i < 4; i++) {

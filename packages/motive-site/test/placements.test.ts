@@ -102,6 +102,6 @@ it("keeps the displayed host module in sync and links each original program to i
   expect(blocks.filter((b) => b._tag === "Explorable")).toHaveLength(2)
   const source = readFileSync(join(import.meta.dirname, "../src/demos/placements/host.ts"), "utf8")
   expect(blocks.find((b) => b._tag === "Code" && b.filename === "playback-host.ts")).toMatchObject({
-    code: source.replace("../../lessons/wave2d/charts/playback03.js", "./playback03.js"),
+    code: source.trimEnd().replace("../../lessons/wave2d/charts/playback03.js", "./playback-extensions.js"),
   })
 })
