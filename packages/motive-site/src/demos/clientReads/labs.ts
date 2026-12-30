@@ -9,37 +9,52 @@ function line(h: UI, name: string, value: string) {
 }
 
 type Readers = Effect.Success<ReturnType<Effect.Success<typeof openReaders>>>
+function nextRead(s: Readers, mismatch: boolean) {
+  if (s.seq === undefined) return "start"
+  if (s.closed) return mismatch ? "confirm" : "mismatch"
+  if (s.state === "Unassigned") return "assign"
+  if (!s.note) return "note"
+  return !s.confirmation || mismatch ? "confirm" : "resolve"
+}
+
 function readers(s: Readers): Draw {
   const unborn = s.seq === undefined
   const rows = s.rows.slice(-visibleRows)
+  const mismatch = s.confirmation?.endsWith("PositionMismatch") ?? false
+  const primary = nextRead(s, mismatch)
+  const latest = s.timeline.at(-1)
+  const changes = rows.at(-1)?.seq
+  const positions =
+    latest === s.seq && changes === s.seq
+      ? s.snapshot
+      : [s.snapshot, "#" + changes, "#" + latest].join(" · ")
+  const warning = s.outcome === "NotStarted" || s.outcome === "Refused"
+  const error = ["InstanceNotStarted", "EventRefused", "InstanceEnded"].includes(s.outcome)
   return (h) =>
     h.div.children(
       h.div
         .class("cr-actions")
         .children(
-          button(h, "read", "Read snapshot"),
-          button(h, "start", "Start", { active: unborn }),
-          button(h, "assign", "Assign Mina", { active: s.state === "Unassigned" }),
-          button(h, "note", "View send AddNote", { active: s.state === "Assigned" && !s.note }),
-          button(h, "resolve", "Resolve"),
-          button(h, "discard", "Discard Assign", { disabled: !unborn }),
+          button(h, "start", "Start", { active: primary === "start" }),
+          button(h, "assign", "Assign Mina", { active: primary === "assign" }),
+          button(h, "note", "Add private note", { active: primary === "note" }),
+          button(h, "resolve", "Resolve", { active: primary === "resolve" }),
         ),
       h.div
         .class("cr-summary")
         .attr("role", "status")
-        .children(h.strong("Ticket/42 · " + s.status + (s.seq ? " #" + s.seq : "")), h.code(s.outcome)),
+        .children(
+          h.strong("Ticket/42 · " + s.status),
+          h.code
+            .attrs({ "data-tone": warning ? "warning" : error ? "error" : undefined })
+            .children(s.outcome),
+        ),
       h.div.class("cr-readings").children(
         h.dl
           .class("cr-instance")
           .children(
             line(h, "Active state", s.state ?? "No instance"),
-            s.seq !== undefined && line(h, "client.changes", "#" + s.rows.at(-1)?.seq),
             line(h, "Private note", s.note ?? "None"),
-            line(
-              h,
-              "client.timeline()",
-              s.timeline.length ? "Latest #" + s.timeline.at(-1) : "{ entries: [] }",
-            ),
           ),
         h.div.class("cr-streams").children(
           h.div
@@ -58,8 +73,8 @@ function readers(s: Readers): Draw {
             h.div
               .class("cr-pair")
               .children(
-                h.code.children(breakIdentifier(h, s.before.trusted, true)),
-                h.code.children(breakIdentifier(h, s.before.view, true)),
+                h.code.attr("data-tone", "error").children(breakIdentifier(h, s.before.trusted, true)),
+                h.code.attr("data-tone", "error").children(breakIdentifier(h, s.before.view, true)),
               ),
           s.rows.length > rows.length && h.div("Latest commits"),
           rows.map(({ seq, client, view }) =>
@@ -79,14 +94,28 @@ function readers(s: Readers): Draw {
       ),
       h.dl
         .class("cr-wire")
-        .children(line(h, "client.snapshot", s.snapshot), s.wire && line(h, "Encoded owner", s.wire)),
+        .children(
+          unborn
+            ? [
+                h.div.children(
+                  h.dt("client.snapshot"),
+                  h.dd.attr("data-tone", "error").children(s.snapshot),
+                ),
+                line(h, "client.timeline()", "{ entries: [] }"),
+              ]
+            : [
+                line(h, "snapshot · changes · timeline", positions),
+                s.wire && line(h, "Encoded owner", s.wire),
+              ],
+        ),
       h.div.class("cr-actions").children(
         button(h, "confirm", "Confirm after last receipt", {
           disabled: !s.receipt,
-          active: !!s.note && !s.confirmation,
+          active: primary === "confirm",
         }),
         button(h, "mismatch", s.closed ? "Read past terminal" : "Try ticket 43’s position", {
           disabled: unborn,
+          active: primary === "mismatch",
         }),
       ),
       h.div
@@ -94,9 +123,11 @@ function readers(s: Readers): Draw {
         .attr("role", "status")
         .children(
           h.code("view.read"),
-          h.span(
-            s.confirmation ?? (s.receipt ? "Last receipt #" + s.receipt.seq : "No command receipt yet"),
-          ),
+          h.span
+            .attrs({ "data-tone": mismatch ? "error" : undefined })
+            .children(
+              s.confirmation ?? (s.receipt ? "Last receipt #" + s.receipt.seq : "No command receipt yet"),
+            ),
         ),
     )
 }
@@ -117,6 +148,8 @@ function history(s: History): Draw {
   const tag =
     event && typeof event === "object" && "_tag" in event ? String(event._tag) : JSON.stringify(event)
   const first = s.retained[0]!
+  const resume = s.after === undefined || first > s.saved + 1
+  const primary = s.gap ? "recover" : resume ? "resume" : s.done ? "page" : "note"
   const strip = Array.from(
     { length: Math.min(visibleRows, s.head) },
     (_, i) => s.head - Math.min(visibleRows, s.head) + 1 + i,
@@ -126,7 +159,7 @@ function history(s: History): Draw {
       h.div
         .class("cr-actions")
         .children(
-          button(h, "note", "Add private note", { disabled: s.done, active: !s.done }),
+          button(h, "note", "Add private note", { disabled: s.done, active: primary === "note" }),
           button(h, "resolve", "Resolve", { disabled: s.done }),
         ),
       h.div
@@ -155,9 +188,9 @@ function history(s: History): Draw {
           h.div
             .class("cr-options")
             .children(
-              button(h, "resume", "Resume from saved cursor"),
+              button(h, "resume", "Resume from saved cursor", { active: primary === "resume" }),
               button(h, "future", "Try future cursor"),
-              button(h, "recover", "Recover", { active: !!s.gap }),
+              button(h, "recover", "Recover", { active: primary === "recover" }),
             ),
           h.div
             .class("cr-output")
@@ -195,9 +228,11 @@ function history(s: History): Draw {
         ),
         h.div.children(
           h.strong("client.timeline"),
-          h.div
-            .class("cr-options")
-            .children(button(h, "page", (next ? "Next page from #" : "Page from #") + (next ?? 1))),
+          h.div.class("cr-options").children(
+            button(h, "page", (next ? "Next page from #" : "Page from #") + (next ?? 1), {
+              active: primary === "page",
+            }),
+          ),
           h.div
             .class("cr-output")
             .attr("role", "status")

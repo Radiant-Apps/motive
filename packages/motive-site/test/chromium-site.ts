@@ -9092,6 +9092,13 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.evaluate(all("article :is(.ms-eyebrow,.ms-lesson,.ms-exercises)") + ".length"),
           0,
         )
+        const primary = async (panel: string) => {
+          const actions = await ui.evaluate(
+            all(panel + " button[data-active=true]:enabled") + ".map(el=>el.dataset.command)",
+          )
+          assert.equal(actions.length, 1, name + " " + panel)
+          return actions[0]
+        }
         const capture = async (state: string, selector?: string) => {
           await ui.mouse("mouseMoved", { x: 1, y: 1 })
           await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
@@ -9137,43 +9144,56 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           const output = await read(
             ui,
             panel +
-              (panel === readers &&
-              ["read", "assign", "discard", "note"].includes(action) &&
-              state !== "private"
+              (panel === readers && ["assign", "note"].includes(action) && state !== "private"
                 ? " .cr-summary"
                 : ""),
           )
           assert.ok(output.includes(result), name + " " + action + " " + output)
+          await primary(panel)
           await capture(state, panel)
         }
+        assert.equal(await primary(readers), "start")
+        assert.equal(await primary(history), "resume")
         await capture("full")
         await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=true)")
         assert.equal(await ui.evaluate(all(".ms-source-fold[open]") + ".length"), 2)
         await capture("expanded")
         await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=false)")
         assert.match(await read(ui, readers), /entries: \[\]/)
-        await step(readers, "read", "InstanceNotStarted", "unborn")
+        assert.match(await read(ui, readers + " .cr-wire"), /InstanceNotStarted/)
+        assert.equal(
+          await ui.evaluate(all(readers + " :is([data-command=read],[data-command=discard])") + ".length"),
+          0,
+        )
+        await capture("unborn", readers)
         await step(readers, "assign", "NotStarted", "early")
-        await step(readers, "discard", "InstanceNotStarted", "discard")
         await step(readers, "note", "InstanceNotStarted", "early-view")
         await step(readers, "start", "Started #1", "start")
+        assert.equal(await primary(readers), "assign")
         await step(readers, "resolve", "Refused", "refused")
         await step(readers, "note", "EventRefused", "view-refused")
         await step(readers, "assign", "Handled #2", "assigned")
+        assert.equal(await primary(readers), "note")
         await step(readers, "note", "Quiet · same owner", "private")
+        assert.equal(await primary(readers), "confirm")
         assert.match(await read(ui, readers + " .cr-wire"), /"value":"Mina"/)
         assert.doesNotMatch(await read(ui, readers + " .cr-wire"), /note|lunch/i)
         await step(readers, "confirm", '#3 · Some("Mina")', "confirmed")
+        assert.equal(await primary(readers), "resolve")
         await step(readers, "mismatch", "Ticket/43 #1 → PositionMismatch", "wrong-ticket")
         await step(readers, "resolve", "Stream closed", "done")
         await step(readers, "mismatch", "Ticket/42 #5 → PositionMismatch", "terminal-floor")
         await step(readers, "assign", "InstanceEnded", "ended")
         await step(history, "resume", "Received #2", "exclusive")
+        assert.equal(await primary(history), "note")
         await step(history, "note", "Received #2, #3", "pruned-cursor")
         await step(history, "note", "Received #2, #3, #4", "pruned-successor")
+        assert.equal(await primary(history), "resume")
         await step(history, "resume", "expected: 2, observed: 3", "gap")
+        assert.equal(await primary(history), "recover")
         await step(history, "future", "expected: 7, observed: 3", "future")
         await step(history, "recover", "Listening after #4", "snapshot")
+        assert.equal(await primary(history), "note")
         await step(history, "note", "Received #5", "tail")
         await step(history, "page", "next: 5", "clamped")
         await step(history, "page", "next: 6", "inclusive")

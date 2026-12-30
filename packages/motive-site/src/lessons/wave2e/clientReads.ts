@@ -57,8 +57,6 @@ const { lesson } = defineLesson({
     "View.client",
     "view.read",
     "view.observe",
-    "resourceLedger",
-    "observeLedger",
   ],
   diagnostics: [
     "InstanceNotStarted",
@@ -102,7 +100,7 @@ const { lesson } = defineLesson({
           ],
         },
         paragraph(
-          'Sending a command depends on whether you declared `input` in `Statechart.make`. Ticket declares `input` even though its only field, `subject`, is optional. An awaited `client.send.Assign` returns `{ outcome: "NotStarted" }`. A discarded send (`{ discard: true }`) or a View send fails with `InstanceNotStarted`. Nothing commits.',
+          'Sending a command depends on whether you declared `input` in `Statechart.make`. Ticket declares `input` even though its only field, `subject`, is optional. An awaited `client.send.Assign` returns `{ outcome: "NotStarted" }`. A View send fails with `InstanceNotStarted`. A discarded send (`{ discard: true }`) also fails with `InstanceNotStarted` on the memory engine, while Cluster can durably accept it and drop it later as `NotStarted`. Nothing commits.',
         ),
         paragraph(
           "Leave `input` out altogether and the first command can start the instance at `#1` and run at `#2`. On Ticket, call `client.start()` explicitly. You get `Started` at `#1`. Start again with the same encoded input and you get `AlreadyStarted`. Different input fails with `InputMismatch`.",
@@ -132,7 +130,7 @@ ${birth}`,
       heading: "Trusted client reads and scoped Views",
       blocks: [
         paragraph(
-          "Try Assign before Start. Then start the ticket and try Resolve while it’s unassigned. Assign Mina, send AddNote through the agent’s View and compare the streams at `#3`. Confirm the receipt before you resolve the ticket.",
+          "Follow the highlighted step below, or try sending before Start, to watch the trusted client and the customer View diverge at `#3`.",
         ),
         readersLab,
         paragraph(
@@ -169,10 +167,7 @@ ${birth}`,
           "Use `client.awaitPresent(TicketChart.at(Assigned))` when you need a frame where `Assigned` is active. See [Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives) for what that proves. To wait for the final frame, use `client.awaitTerminal`.",
         ),
         paragraph(
-          "After `Done`, `Error`, `Escalated`, `Interrupted` or `Cancelled`, `client.snapshot` still returns the final frame. A fresh `client.changes` emits it and ends. A fresh send fails with `InstanceEnded`.",
-        ),
-        paragraph(
-          "Resource grants and queues can change between commits without advancing `seq`. Pass `Chart.resource(site).ledger` to `client.read` or `client.observe` and Motive uses `driver.resourceLedger` or `driver.observeLedger` automatically. Adapters can share a subscription with `observeLedger(client)` from `@radiantops/motive/driver`.",
+          "After `Done`, `Error`, `Escalated`, `Interrupted` or `Cancelled`, `client.snapshot` still returns the final frame. A fresh `client.changes` emits it and ends. A fresh awaited send fails with `InstanceEnded`.",
         ),
         { _tag: "Subheading", text: "How do you confirm a private write?" },
         paragraph(
@@ -261,7 +256,7 @@ ${confirm}
           "Use `Engine.Driver.changes` from `@radiantops/motive/driver` to resume. If retention has removed the history you need, you get `ChangesHistoryGap` with `expected` and `observed`. A future or invalid cursor can give the same error. So can overflowing a slow in-memory subscriber’s 128-frame live queue.",
         ),
         paragraph(
-          "Try a future cursor, then choose Recover. Rebuild from `driver.snapshot` and subscribe strictly after its `seq`. Add another note to see the first new commit arrive. If history moves past you again while you’re rebuilding, repeat the recovery.",
+          "Try a future cursor, then choose Recover. Rebuild from `driver.snapshot` and subscribe strictly after its `seq`. When storage retains zero history rows, durable drivers need the cursor row itself to resume after `seq`, so reopen `changes` without `after` and rebuild from the first current frame instead. If history moves past you again while you’re rebuilding, repeat the recovery.",
         ),
         {
           _tag: "Code",
@@ -289,9 +284,7 @@ export function resubscribe(driver: Engine.Driver, chart: string, id: string) {
         paragraph(
           "By default, `fromSeq` is `1` and `limit` is `100` (maximum `1,000`). Each row includes `seq`, `occurredAt`, the event, provenance, an encoded snapshot and a microstep trace. The optional `rules` digest identifies the rules behind the trace. Even when live reads fail with `InstanceParked`, `client.timeline()` stays readable.",
         ),
-        paragraph(
-          "[Open the positioned read and timeline request in the Playground](/playground?example=client-reads-and-timeline-03).",
-        ),
+        paragraph("[Open Ticket in the Playground](/playground?example=client-reads-and-timeline-03)."),
       ],
     },
     {
@@ -313,11 +306,11 @@ export function resubscribe(driver: Engine.Driver, chart: string, id: string) {
             ],
             [
               "`ChangesHistoryGap`",
-              "The driver can’t resume continuously. Take a snapshot and reopen `changes` after its `seq`.",
+              "The driver can’t resume continuously. Take a snapshot and reopen `changes` after its `seq`, or reopen without `after` when zero history rows are retained.",
             ],
             [
               "`PositionMismatch`",
-              "Check the chart, instance and sequence passed to the View. A floor beyond termination fails, as does a unary read that exceeds `readAfterTimeoutMillis` (30 seconds by default).",
+              "Check the chart, instance and sequence passed to the View. A floor beyond termination fails, as does waiting past `readAfterTimeoutMillis` (30 seconds by default) for the requested position to arrive.",
             ],
             [
               "`EndedBeforePresence`",
@@ -346,14 +339,17 @@ export const clientReads: PublishedLesson = {
   lesson,
   examples: (
     [
-      ["Reads and commands before start()", "Read the ticket before starting it, then assign Mina."],
+      [
+        "Reads and commands before start()",
+        "Inspect TicketChart and birth reads in Code, or send Assign, AddNote, and Resolve in the Simulator.",
+      ],
       [
         "Private updates and deduplicated View streams",
-        "Watch the owner while an agent adds a private note.",
+        "Inspect the owner selection in Code, then send Assign and AddNote in the Simulator to compare state fields.",
       ],
       [
         "Timeline paging and positioned View reads",
-        "Confirm a private write and page through the ticket’s history.",
+        "Inspect TicketChart in Code and step through Assign, AddNote, and Resolve in the Simulator to watch seq advance.",
       ],
     ] as const
   ).map(([title, summary], index) => {
