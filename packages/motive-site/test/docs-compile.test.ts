@@ -1,4 +1,5 @@
 import { entrySnippet, entrySource } from "./entrySnippet.js"
+import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { application } from "@radiantops/motive-lint/config"
 import { execFileSync, spawnSync } from "node:child_process"
 import {
@@ -322,8 +323,6 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
             ui.set(filename, code)
             continue
           }
-          // The Ports examples extend the first declaration in the same module.
-          if (lesson.id === "child-charts/ports") continue
           // Keep relative imports confined to the files readers can copy from this lesson.
           if (lesson.id === "versioning-and-migrations/migrations") {
             write("migrations/" + filename, code)
@@ -360,13 +359,11 @@ if (p.isPresent(snapshot)) {
 }
 `,
     )
-    const gateway = files.get("payment-gateway.ts")!
-    const split = files.get("split-order.ts")!
-    const live = files.get("live-gateway.ts")!
-    expect(gateway).toContain("export const OrderLive")
-    expect(split).toContain("export class SplitOrder")
-    expect(live).toContain("export const LiveGateway")
-    write("payment-gateway.ts", [gateway, split, live.replace("Context, Effect", "Context")].join("\n"))
+    for (const name of ["payment-gateway.ts", "split-order.ts", "live-gateway.ts"]) {
+      const source = files.get(name)!
+      expect(readFileSync(join(dir, name), "utf8")).toBe(source)
+      expect(analyzeChartStyleSource(name, source)).toEqual([])
+    }
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
     const programs = new Set<string>()
@@ -727,7 +724,8 @@ Statechart.make(Interlocking)`,
         i + 5,
         new RegExp(code, "u"),
       )
-      expect(diagnostic).toContain(check)
+      // Both compilers print the interface name without its public namespace.
+      expect(diagnostic).toContain(check.replace("Port.Service<", "Service<"))
     }
     expectFailure(invalid.diagnostics, "composed-query.ts", invalidLine, /No overload matches this call/u)
     const badAuthLines = invalidAuth

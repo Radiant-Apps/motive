@@ -4,13 +4,13 @@ export const styles = `
   .ms-lesson-article .ms-deck, .ms-prose > section > :is(p,ul) {
     max-inline-size: var(--ms-measure); line-height: 1.62; text-wrap: pretty;
   }
+  .ms-lesson-prose .ms-prose, .ms-pagination { max-inline-size: 59rem; }
   .ms-prose h2 { line-height: 1.24; text-wrap: balance; max-inline-size: 48ch; }
   .ms-prose li + li { margin-block-start: .8em; }
   .ms-prose .ms-inline-code { overflow-wrap: anywhere; white-space: normal; box-decoration-break: slice; }
-  .ms-lesson-prose .ms-prose :is(.ms-table-scroll,figure,.ms-source-fold,.pt-lab) { max-inline-size: 59rem; }
+  .ms-lesson-prose .ms-prose :is(.ms-table-scroll,figure) { max-inline-size: 100%; }
   .ms-prose .ms-code-line { grid-template-columns: auto minmax(0,1fr); }
   .ms-prose .ms-code-line .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .ms-prose .ms-source-fold summary { padding-block: 10px; }
   .ms-table-scroll table { table-layout: fixed; }
   .ms-table-scroll :is(th,td):nth-child(n) { min-inline-size: 0; line-height: 1.5; overflow-wrap: anywhere; }
   .ms-table-scroll th { background: var(--ms-well); color: var(--ms-ink); }
@@ -46,32 +46,34 @@ export const styles = `
     color: var(--ms-accent); background: var(--ms-accent-subtle); border-color: currentColor;
     box-shadow: inset 0 0 0 1px currentColor; font-weight: 680;
   }
-  .pt-lab button:disabled { background: var(--ms-well); color: var(--ms-ink-muted); border-style: dashed; cursor: default; }
+  .pt-lab button:disabled { background: var(--ms-well); color: var(--ms-ink-muted); border-color: var(--ms-border); cursor: default; }
   .pt-lab :focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 3px; }
   .pt-layers { flex-wrap: wrap; padding: 0 var(--pad) 12px; }
   .pt-layers strong { margin-inline-end: 8px; }
   .pt-orders, .pt-probes, .pt-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
   .pt-orders, .pt-probes { padding: 0 var(--pad) var(--pad); }
   .pt-probes { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .pt-stats, .pt-result > code {
+  .pt-stats, .pt-result .pt-example {
     padding: 14px var(--pad); background: var(--ms-well); border-block: 1px solid var(--ms-hairline);
   }
   .pt-stats { grid-template-columns: 1fr 1.3fr 1fr; }
   .pt-lab dt, .pt-caption span, .pt-row span { font-size: 13px; color: var(--ms-ink-muted); }
   .pt-stats dd { margin-block-start: 4px; }
   .pt-stats > div:first-child dd { font-weight: 680; color: var(--ms-accent); }
-  .pt-log, .pt-result dl { padding: 6px var(--pad) 12px; }
+  .pt-log, .pt-result dl:not(.pt-example) { padding: 6px var(--pad) 12px; }
   .pt-caption { padding-block: 10px; }
   .pt-row, .pt-result dl > div { display: grid; align-items: baseline; gap: 12px; padding-block: 8px; }
   .pt-row { grid-template-columns: 3ch 1fr 1fr 2fr; border-block-start: 1px solid var(--ms-hairline); }
   .pt-row strong { color: var(--ms-accent); }
   .pt-row[data-stage=accepted] strong { color: var(--ms-ok); }
-  .pt-result > code { display: block; white-space: normal; }
+  .pt-result .pt-example > div { padding-block: 0; }
+  .pt-example code { white-space: normal; word-break: normal; overflow-wrap: normal; }
+  .pt-note { padding: 0 var(--pad) 16px; color: var(--ms-ink-muted); font-size: 13px; }
   .pt-result dl > div { grid-template-columns: 10rem 1fr; }
   .pt-result dl > div + div { border-block-start: 1px solid var(--ms-hairline); }
   .pt-result dl > div:nth-child(3) dd { color: var(--ms-error); font-weight: 650; }
   @container ports (width < 640px) {
-    .pt-layers { display: grid; grid-template-columns: auto 1fr; }
+    .pt-layers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pt-layers strong, .pt-orders button:last-child { grid-column: 1 / -1; }
     .pt-orders { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pt-lab button { font-size: 13px; padding-inline: 8px; }
@@ -84,9 +86,10 @@ export const styles = `
     .pt-row code { grid-column: 2 / -1; }
   }
   @media (forced-colors:active) {
-    .pt-lab button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -4px; }
+    .pt-lab { --ms-accent: CanvasText; --ms-error: CanvasText; --ms-ok: CanvasText; }
+    .pt-lab button[aria-pressed=true] { text-decoration: underline; outline: 2px solid Highlight; outline-offset: -4px; }
     .pt-lab button:focus-visible { outline: 3px solid ButtonText; outline-offset: 2px; }
-    .pt-lab button:disabled { color: GrayText; }
+    .pt-lab button:disabled { color: ButtonText; border-color: GrayText; }
   }
   @media (prefers-reduced-motion:reduce) {
     .pt-lab * { animation: none; transition: none; }

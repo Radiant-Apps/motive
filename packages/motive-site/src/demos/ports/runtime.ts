@@ -1,4 +1,4 @@
-import { Port, Statechart, StatechartEngine, Violation, type PortService } from "@radiantops/motive"
+import { Port, Statechart, StatechartEngine, Violation } from "@radiantops/motive"
 import { activation } from "@radiantops/motive/driver"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Queue, Scope } from "effect"
 import { handlers, Gateway, OrderChart, SplitOrderChart } from "./charts.js"
@@ -72,13 +72,13 @@ function openOrders(parent: Scope.Scope, mode: Mode) {
 
 export const openGateway = Effect.gen(function* () {
   const parent = yield* Effect.scope
-  let session = yield* openOrders(parent, "Sandbox")
+  let session = yield* openOrders(parent, "Per-Instance")
   return Effect.fnUntraced(function* (action: string) {
     if ((action === "Sandbox" || action === "Per-Instance") && action !== session.mode) {
       yield* Scope.close(session.scope, Exit.void)
       session = yield* openOrders(parent, action)
     }
-    return yield* session.run(action).pipe(Effect.timeout("5 seconds"))
+    return yield* session.run(action === "Start" ? orders[0] : action).pipe(Effect.timeout("5 seconds"))
   })
 })
 
@@ -102,7 +102,7 @@ export const probes = {
     label: "Omit Gateway Layer at activation",
     stage: "Activation",
     code: "TS2379",
-    check: `Type 'Service<"Gateway">' is not assignable to type 'never'.`,
+    check: `Type 'Port.Service<"Gateway">' is not assignable to type 'never'.`,
     call: "Effect.runPromise(OrderChart.register().pipe(Effect.provide(StatechartEngine.layerMemory)))",
   },
   reserved: {
@@ -128,7 +128,7 @@ export function probe(key: keyof typeof probes) {
             Effect.provide(SandboxGateway),
           )
         : OrderChart.registration().pipe(
-            Effect.provideContext(Context.makeUnsafe<PortService<"Gateway">>(new Map())),
+            Effect.provideContext(Context.makeUnsafe<Port.Service<"Gateway">>(new Map())),
           )
     const reg = yield* registration
     const scope = yield* Scope.fork(yield* Effect.scope)

@@ -29,6 +29,7 @@ const { lesson } = defineLesson({
     "DuplicatePortBinding",
     "ReservedPortMember",
     "PortNeedsName",
+    "EventAddressConflict",
     "PortDefinitionConflict",
     "InvalidOccurrence",
     "InvalidPortMember",
@@ -42,16 +43,17 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Here is the whole boundary in one piece: declaring the Port, using it in a state machine, implementing it with `Port.toLayer(Port.of(...))`, and wiring the Layers together.",
+          text: "Here is the whole boundary in one piece: declaring the Port, using it in a state machine, implementing it with `Gateway.toLayer(Gateway.of(...))`, and wiring the Layers together.",
         },
         {
           _tag: "Code",
           filename: "payment-gateway.ts",
           language: "ts",
+          expand: true,
           code: `import { Port, Rules, State, Statechart, StatechartEngine } from "@radiantops/motive"
 import { Effect, Layer, Schema } from "effect"
 
-const PaymentDeclined = Schema.TaggedStruct("PaymentDeclined", {
+export const PaymentDeclined = Schema.TaggedStruct("PaymentDeclined", {
   reason: Schema.String,
 })
 
@@ -110,7 +112,7 @@ export const OrderLive = OrderChart.toLayer().pipe(
         },
         {
           _tag: "Paragraph",
-          text: 'Notice two things right away. First, `OrderChart.toLayer()` takes no handlers at all, because every piece of work and every outbound event in `Order` belongs to `Gateway`. Its Layer requirement automatically carries `PortService<"Gateway">`, so you cannot finish wiring `OrderLive` until you provide a `Gateway` Layer. Second, inside `authorize`, `yield* emit(Gateway.audit, ...)` works out of the box without listing `audit` in `Port.activity({ emits: [...] })`. Every Activity on a Port automatically inherits all of that Port\'s `Port.emit` facts as allowed outbound emissions.',
+          text: 'Two things follow immediately. First, `OrderChart.toLayer()` takes no handlers because every Activity and outbound emit belongs to `Gateway`; the Layer carries the `Port.Service<"Gateway">` requirement so you cannot finish wiring `OrderLive` without providing a `Gateway` Layer. Second, every Activity on a Port automatically inherits that Port\'s `Port.emit` facts, so `authorize` can call `emit(Gateway.audit, ...)` without listing `audit` in its own `emits` array. Use `Gateway.of(...)` for contextual parameter inference (passing a plain object directly to `Gateway.toLayer(...)` runs the same checks).',
         },
         {
           _tag: "Paragraph",
@@ -136,7 +138,7 @@ export const OrderLive = OrderChart.toLayer().pipe(
             {
               lead: "Port emits are mandatory.",
               detail:
-                "Regular `.emit()` handlers on `chart.toLayer({ emits })` are optional. You can omit them and the state machine still commits and records the emit. With a Port, every `Port.emit` member is required in `Port.of(...)` alongside every `Port.activity` member. Even a Port that only declares `Port.emit` facts still owns its Layer requirement and forces an implementation.",
+                "Regular `.emit()` handlers on `chart.toLayer({ emits })` are optional. You can omit them and the state machine still commits and records the emit. With a Port, every `Port.emit` member is required in `Gateway.of(...)` alongside every `Port.activity` member. Even a Port that only declares `Port.emit` facts still owns its Layer requirement and forces an implementation.",
             },
             {
               lead: "No split ownership across `toLayer` and the Port.",
@@ -169,7 +171,12 @@ export const OrderLive = OrderChart.toLayer().pipe(
           _tag: "Code",
           filename: "split-order.ts",
           language: "ts",
-          code: `export const Deposit = Gateway.authorize.as("Deposit")
+          expand: true,
+          code: `import { Rules, State } from "@radiantops/motive"
+import { Schema } from "effect"
+import { Gateway } from "./payment-gateway.js"
+
+export const Deposit = Gateway.authorize.as("Deposit")
 export const Balance = Gateway.authorize.as("Balance")
 
 const splitRules = Rules.of<typeof SplitOrder>()
@@ -233,7 +240,10 @@ export class SplitOrder extends State.Atomic<SplitOrder>()("SplitOrder", {
           _tag: "Code",
           filename: "live-gateway.ts",
           language: "ts",
-          code: `import { Context, Effect } from "effect"
+          expand: true,
+          code: `import { Statechart } from "@radiantops/motive"
+import { Context, Effect } from "effect"
+import { Gateway, type PaymentDeclined } from "./payment-gateway.js"
 
 class StripeClient extends Context.Service<
   StripeClient,
@@ -293,11 +303,11 @@ export const LiveGateway = Gateway.toLayer(
             },
             {
               detail:
-                'Ordinary Effect services you yield, like `StripeClient`, remain in `LiveGateway`\'s `R` channel (`Layer.Layer<PortService<"Gateway">, never, StripeClient>`).',
+                'Ordinary Effect services you yield, like `StripeClient`, remain in `LiveGateway`\'s `R` channel (`Layer.Layer<Port.Service<"Gateway">, never, StripeClient>`).',
             },
             {
               detail:
-                'Interrupting or ending instance `"order-1"` closes its `Scope` and runs its finalizers independently without disturbing `"order-2"`.',
+                'Interrupting or ending instance `"order-101"` closes its `Scope` and runs its finalizers independently without disturbing `"order-102"`.',
             },
           ],
         },
@@ -321,24 +331,19 @@ export const LiveGateway = Gateway.toLayer(
           headers: ["Mistake", "TypeScript check", "Runtime check (if types are bypassed)"],
           rows: [
             [
-              "Omitting a `Port.activity` or `Port.emit` handler in `Gateway.of(...)` or `Gateway.toLayer(...)`",
-              "Missing property error on the handler object",
-              "`PortRequiresEveryHandler`",
-            ],
-            [
-              "Adding an unknown key in `Gateway.of(...)` or `Gateway.toLayer(...)`",
-              "Excess key constrained to `never`",
+              "Missing or extra handler key in `Gateway.of(...)` / `Gateway.toLayer(...)`",
+              "Missing property or excess key constrained to `never`",
               "`PortRequiresEveryHandler`",
             ],
             [
               "Forgetting to provide `Gateway.toLayer(...)` to `OrderChart.toLayer()` or `OrderChart.register()`",
-              'Unsatisfied `PortService<"Gateway">` requirement on the Layer or Effect',
-              "`PortBindingRequired` at activation",
+              'Unsatisfied `Port.Service<"Gateway">` requirement on the Layer or Effect',
+              "`PortBindingRequired` (surfaced inside `ActivationFailed` / `InvalidRegistrable` at the engine boundary)",
             ],
             [
               "Binding `Gateway.authorize` or `Gateway.audit` directly inside `OrderChart.toLayer({ activities, emits })`",
               "Disallowed key (Port members are stripped from `chart.toLayer`'s handler map)",
-              "`DuplicatePortBinding` at activation",
+              "`DuplicatePortBinding` (surfaced inside `ActivationFailed` / `InvalidRegistrable` at the engine boundary)",
             ],
             [
               "Naming a member `_tag`, `name`, `members`, `of`, or `toLayer` in `Port.make(...)`",
@@ -346,41 +351,18 @@ export const LiveGateway = Gateway.toLayer(
               "`ReservedPortMember` at `Port.make`",
             ],
             [
-              "Using an empty string as the Port name",
-              "Allowed by `string` type unless literal-checked",
-              "`PortNeedsName` at `Port.make`",
+              'Defining two separate `Port.make("Gateway", ...)` objects and mixing them or providing the other Layer',
+              "Both produce the same named Port service type",
+              "`EventAddressConflict` when mixed in one chart; `PortDefinitionConflict` when supplying the other Layer",
             ],
             [
-              'Defining two separate `Port.make("Gateway", ...)` objects and mixing them or providing the other one\'s Layer',
-              'Both produce `PortService<"Gateway">`, so types match by name',
-              "`PortDefinitionConflict` at registration or activation",
-            ],
-            [
-              "Copying a Port member with object spread (`{ ...Gateway.authorize }`) to fake membership",
-              "Fails occurrence branding if typed narrowly",
-              "`InvalidOccurrence` when mounting, or `InvalidPortMember` at registration",
+              'Empty Port name (`Port.make("", ...)`) or object-spread member copy (`{ ...Gateway.authorize }`)',
+              "Accepted by TypeScript (non-literal string / structural copy)",
+              "`PortNeedsName` at `Port.make`; `InvalidOccurrence` on mount or `InvalidPortMember` at registration",
             ],
           ],
         },
         bindingProbe,
-        { _tag: "Paragraph", text: "A couple of practical details worth knowing up front:" },
-        {
-          _tag: "List",
-          items: [
-            {
-              detail:
-                "Use `Gateway.of(...)` whenever you extract handlers into a helper function or return them from `Effect.gen(...)` inside `Gateway.toLayer(...)`. It gives contextual parameter inference (`input`, `address`, `emit`, `event`) so you do not need manual `Activity.Arguments<...>` annotations, and it validates the handler keys eagerly.",
-            },
-            {
-              detail:
-                "Passing a plain object directly to `Gateway.toLayer({ authorize, audit })` works too and runs the same compile-time and runtime checks.",
-            },
-            {
-              detail:
-                'Every Port is frozen by `Port.make`, and membership is tracked by object identity in an internal registry rather than by string tag alone. Copying fields or hand-crafting an object with `{ port: "Gateway" }` cannot impersonate a real Port member.',
-            },
-          ],
-        },
       ],
     },
   ],

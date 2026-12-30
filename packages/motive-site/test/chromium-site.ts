@@ -6853,8 +6853,16 @@ async function checkPorts(ui: UI, chrome: Chrome) {
     [1440, 900],
     [390, 844],
   ] as const) {
-    for (const theme of themes) {
-      await ui.viewport(width, height, theme)
+    for (const theme of [...themes, "forced"]) {
+      await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+      if (theme === "forced")
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
       // Enter from a separate document so repeat hash visits also exercise initial scrolling.
       await chrome.navigate("/docs")
       await chrome.navigate(path + "#beat-1")
@@ -6866,6 +6874,16 @@ async function checkPorts(ui: UI, chrome: Chrome) {
         assert(top >= (await ui.rect(".ms-header")).bottom && top < height / 2)
       })
       assert.equal(await read(ui, "#handlers h2"), "Complete Port bindings")
+      assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+      assert.equal(await ui.evaluate(all("#handlers tbody tr") + ".length"), 6)
+      for (const selector of ["#handlers", "#when-to-use-a-port", ".ms-pagination"])
+        assert.equal((await ui.rect(selector)).right, (await ui.rect(lab)).right)
+      assert.equal(await ui.evaluate(all("article figure") + ".filter(el=>el.checkVisibility()).length"), 3)
+      if (width === 390)
+        assert.equal(
+          (await ui.rect(".pt-layers button")).width,
+          (await ui.rect(".pt-layers button:last-child")).width,
+        )
       const audits: ReturnType<typeof measure>[] = []
       async function capture(state: string, panel?: string) {
         await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
@@ -6907,16 +6925,11 @@ async function checkPorts(ui: UI, chrome: Chrome) {
           )
       }
       await capture("page")
-      await capture("default", lab)
-      await choose(lab, "order-101")
-      pair(await receipts(), "sandbox")
-      assert.deepEqual(await stats(), ["0", "None", "None"])
-      await capture("sandbox", lab)
-      await choose(lab, "Per-Instance")
-      assert.deepEqual(await receipts(), [])
-      await choose(lab, "order-101")
+      const status = () => read(ui, lab + ' [data-command="order-101"]')
       pair(await receipts(), "order-101")
       assert.deepEqual(await stats(), ["1", "order-101", "None"])
+      assert.equal(await status(), "order-101 running")
+      await capture("default", lab)
       await choose(lab, "order-102")
       const both = await receipts()
       pair(both.slice(4), "order-102")
@@ -6925,7 +6938,16 @@ async function checkPorts(ui: UI, chrome: Chrome) {
       await choose(lab, "interrupt")
       assert.deepEqual(await stats(), ["2", "order-102", "Closed order-101"])
       assert.deepEqual(await receipts(), both)
+      assert.equal(await status(), "order-101 closed")
       await capture("interrupt", lab)
+      await choose(lab, "Sandbox")
+      assert.deepEqual(await receipts(), [])
+      await choose(lab, "order-101")
+      pair(await receipts(), "sandbox")
+      assert.deepEqual(await stats(), ["Static (shared record)", "None", "None"])
+      await capture("sandbox", lab)
+      await choose(lab, "Per-Instance")
+      assert.deepEqual(await receipts(), [])
       for (const [key, tag, detail, code] of [
         ["direct", "DuplicatePortBinding", "authorize", "TS2345"],
         ["missing", "PortBindingRequired", "Gateway", "TS2379"],
@@ -6934,13 +6956,15 @@ async function checkPorts(ui: UI, chrome: Chrome) {
       ] as const) {
         await choose(probe, key)
         const values = await ui.evaluate(all(probe + " dd") + ".map(el=>el.textContent)")
-        assert.deepEqual(values.slice(-2), [tag, tag + " (" + detail + ")"])
-        assert(values[0].startsWith(code))
+        assert.equal(values.length, 4)
+        assert.equal(values[3], tag + " (" + detail + ")")
+        assert(values[1].startsWith(code))
+        if (key === "missing") assert(values[1].includes('Port.Service<"Gateway">'))
         await capture("probe-" + key, probe)
       }
       await choose(lab, "reset")
-      assert.deepEqual(await stats(), ["0", "None", "None"])
-      assert.deepEqual(await receipts(), [])
+      assert.deepEqual(await stats(), ["1", "order-101", "None"])
+      pair(await receipts(), "order-101")
       assert.deepEqual(chrome.exceptions, [])
       results.push({ width, height, theme, audits })
     }

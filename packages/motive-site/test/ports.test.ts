@@ -34,12 +34,8 @@ it("uses the same two aliases across Layer swaps and closes only the interrupted
               audit.filter((row) => row.detail === prefix + "-" + suffix).map((row) => row.stage),
             ).toEqual(["issued", "accepted"])
         }
-        const sandbox = yield* run(orders[0])
-        expect(sandbox).toMatchObject({ mode: "Sandbox", activations: 0, open: [], closed: [] })
-        check(sandbox.audit, "sandbox")
-        expect(yield* run("Per-Instance")).toMatchObject({ audit: [], started: [], activations: 0 })
-        const first = yield* run(orders[0])
-        expect(first).toMatchObject({ activations: 1, open: [orders[0]] })
+        const first = yield* run("Start")
+        expect(first).toMatchObject({ mode: "Per-Instance", activations: 1, open: [orders[0]], closed: [] })
         check(first.audit, orders[0])
         expect(yield* run(orders[0])).toEqual(first)
         const both = yield* run(orders[1])
@@ -60,7 +56,10 @@ it("uses the same two aliases across Layer swaps and closes only the interrupted
           audit: [],
           activations: 0,
         })
-        check((yield* run(orders[1])).audit, "sandbox")
+        const sandbox = yield* run(orders[0])
+        expect(sandbox).toMatchObject({ activations: 0, open: [], closed: [] })
+        check(sandbox.audit, "sandbox")
+        expect(yield* run("Per-Instance")).toMatchObject({ audit: [], started: [], activations: 0 })
       }),
     ),
   )
