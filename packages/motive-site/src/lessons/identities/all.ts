@@ -4,17 +4,16 @@ import section1 from "./state-modeling.js"
 import section2 from "./completion-and-history.js"
 import section3 from "./events-and-transitions.js"
 import section4 from "./actions.js"
-import section5 from "./side-effects.js"
-import section6 from "./time.js"
-import section7 from "./child-charts.js"
-import section8 from "./supervision.js"
-import section9 from "./multiplicity.js"
-import section10 from "./resource-boundaries.js"
-import section11 from "./capacity-and-settlement.js"
-import section12 from "./recursive-systems.js"
-import section13 from "./components.js"
-import section14 from "./run-and-observe.js"
-import section15 from "./understand.js"
+import section5 from "./time.js"
+import section6 from "./child-charts.js"
+import section7 from "./supervision.js"
+import section8 from "./multiplicity.js"
+import section9 from "./resource-boundaries.js"
+import section10 from "./capacity-and-settlement.js"
+import section11 from "./recursive-systems.js"
+import section12 from "./components.js"
+import section13 from "./run-and-observe.js"
+import section14 from "./understand.js"
 
 export const identities: Record<string, string> = {
   ...section0,
@@ -32,5 +31,4 @@ export const identities: Record<string, string> = {
   ...section12,
   ...section13,
   ...section14,
-  ...section15,
 }

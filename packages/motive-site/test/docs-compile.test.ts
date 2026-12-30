@@ -484,6 +484,8 @@ if (p.isPresent(snapshot)) {
       "payment-gateway.ts",
       "split-order.ts",
       "live-gateway.ts",
+      "emit-receipt.ts",
+      "emit-or-raise.ts",
       "update-explicit.ts",
       "update-timer.ts",
       "update-order.ts",

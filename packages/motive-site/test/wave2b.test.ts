@@ -46,12 +46,13 @@ const references = [
   "entry",
   "exit",
   "update",
+  "emit",
   "activity-done",
   "activity-error",
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["exit", "update", "event-schemas", "timers-and-arm"]
+const standalone = ["exit", "update", "emit", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -312,45 +313,6 @@ it("drains raised events in order against the new configuration", () => {
   expect(valueOf(discarded, "Checkout.recordedIds")).toBe("[]")
   expect(valueOf(discarded, "Last send · microsteps")).toBe("1")
   expect(valueOf(queue.dispatch("original"), "Last send · microsteps")).toBe("3")
-})
-
-it("separates approval, planned intent, live delivery and receipt deduplication", () => {
-  const plain = play("emit-01", "Approve")
-  expect(plain.activePaths).toContain("Approved")
-  expect(valueOf(plain, "Emit intents")).toBe("0")
-  expect(valueOf(plain, "Handler calls")).toBe("0")
-
-  const run = runtime("emit-02")
-  const unbound = run.dispatch("unbound")
-  const bound = run.dispatch("bound")
-  for (const approved of [unbound, bound]) {
-    expect(approved.activePaths).toContain("Approved")
-    expect(valueOf(approved, "Live order")).toBe("Approved")
-    expect(valueOf(approved, "Emit intents")).toBe("1")
-    expect(JSON.parse(valueOf(approved, "decision.plan")!)).toMatchObject([
-      {
-        _tag: "Emit",
-        event: { _tag: "ReceiptRequested", orderId: "order-42" },
-        origin: { phase: "transition" },
-      },
-    ])
-  }
-  expect(valueOf(unbound, "Handler calls")).toBe("0")
-  expect(valueOf(unbound, "Delivered order ID")).toBe("None")
-  expect(valueOf(bound, "Delivered order ID")).toBe("order-42")
-  expect(valueOf(unbound, "Receipts issued")).toBe("0")
-  expect(valueOf(bound, "Handler calls")).toBe("1")
-  expect(valueOf(bound, "Receipts issued")).toBe("1")
-  expect(valueOf(bound, "redelivery")).toBe("fresh")
-  const key = valueOf(bound, "idempotencyKey")
-  expect(key).toMatch(/^[0-9a-f]{64}$/)
-  const replay = run.dispatch("redeliver")
-  expect(valueOf(replay, "redelivery")).toBe("redriven")
-  expect(valueOf(replay, "idempotencyKey")).toBe(key)
-  expect(valueOf(replay, "Handler calls")).toBe("2")
-  expect(valueOf(replay, "Receipts issued")).toBe("1")
-  expect(replay.trace).toEqual(bound.trace)
-  expect(valueOf(run.reset(), "Handler calls")).toBe("0")
 })
 
 it("publishes Activity.Done as an explorable reference without Playground steps", () => {
