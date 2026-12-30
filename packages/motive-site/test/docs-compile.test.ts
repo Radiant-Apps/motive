@@ -439,6 +439,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         }
       }
     }
+    expect(files.get("editorDeep.ts")).toBe(catalog.getPlaygroundExample("deep-history-02")!.sourceCode)
     const tracing = catalog.getLesson("observability/provenance-causation-and-tracing")!
     const listings = tracing.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
     expect(listings).toHaveLength(12)

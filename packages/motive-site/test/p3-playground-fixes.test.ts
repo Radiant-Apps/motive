@@ -39,6 +39,28 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each([
+    ["deep-history-01", "beat-1", "Title"],
+    ["deep-history-02", "beat-2", "Body"],
+  ])("runs the standalone %s editor with a return link to its comparison", (id, lessonAnchor, leaf) => {
+    const item = catalog.getPlaygroundExample(id)!
+    expect(item).toMatchObject({
+      lessonId: "completion-and-history/deep-history",
+      lessonAnchor,
+      filename: "deep-history.ts",
+      mode: "browser",
+    })
+    expect(item.beatId).toBeUndefined()
+    expect(item.summary).toContain("Resume")
+    const { send } = session(item.sourceCode)
+    send("Resume")
+    send("BeginEditing")
+    send("EditBody")
+    send("WriteBody", { text: "Last crossing at nine." })
+    expect(send("Pause").runningTimers).toEqual([])
+    expect(send("Resume").activePaths.at(-1)).toBe("Workspace.Editing." + leaf)
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

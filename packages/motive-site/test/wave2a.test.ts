@@ -16,6 +16,8 @@ import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
 import { facetDiagnostics } from "./facetDiagnostics.js"
+import { compare, initial, preview } from "../src/demos/deepHistory/model.js"
+import { inspectReview, sendReview, startReview } from "../src/demos/deepHistory/review.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
@@ -77,7 +79,14 @@ it("uses exactly the 19 reserved IDs in reading order", () => {
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from(
-        { length: id === "data-and-queries/data-and-facets" ? 3 : count },
+        {
+          length:
+            id === "completion-and-history/deep-history"
+              ? 2
+              : id === "data-and-queries/data-and-facets"
+                ? 3
+                : count,
+        },
         (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
       ),
     ),
@@ -126,7 +135,8 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
     expect(solutions.length === 0).toBe(
-      id === "state-modeling/chart-and-instance" ||
+      id === "completion-and-history/deep-history" ||
+        id === "state-modeling/chart-and-instance" ||
         id === "state-modeling/atomic-states" ||
         id === "data-and-queries/data-and-facets" ||
         id === "data-and-queries/queries" ||
@@ -370,15 +380,6 @@ it.each([
     "Night ferry",
     "None",
   ],
-  ["deep-history-01", "Workspace → Editing", "Workspace.Editing.Title", "Newsroom", "Night ferry", "None"],
-  [
-    "deep-history-02",
-    "Workspace → Editing → Body",
-    "Workspace.Editing.Body",
-    "Newsroom",
-    "Night ferry",
-    "Last crossing at nine.",
-  ],
 ])(
   "tests first use, recorded depth and restored fields in %s",
   (id, record, path, workspace, draft, body) => {
@@ -402,30 +403,107 @@ it.each([
     expect(valueOf(after, "Workspace.workspaceLabel")).toBe(workspace)
     expect(valueOf(after, "Editing.draftTitle")).toBe(draft)
     expect(valueOf(after, "Body.bodyText")).toBe(body)
-    if (!id.startsWith("deep-")) return
-    expect(valueOf(before, "Editing entries")).toBe("1")
-    expect(valueOf(paused, "Autosave.ref")).toBe("None")
-    expect(valueOf(after, "Editing entries")).toBe("2")
-    expect(valueOf(after, "Autosave.ref")).not.toBe(valueOf(before, "Autosave.ref"))
-    expect(valueOf(after, "Checkpoint ref")).toBe(valueOf(before, "Autosave.ref"))
-    if (id !== "deep-history-02") return
-    const fork = run.dispatch("fork")
-    expect(fork.trace).toEqual([])
-    expect(fork.seq).toBe(before.seq)
-    expect(fork.activePaths).toEqual(before.activePaths)
-    for (const key of [
-      "Editing entries",
-      "Autosave.ref",
-      "Workspace.workspaceLabel",
-      "Editing.draftTitle",
-      "Body.bodyText",
-    ]) {
-      expect(valueOf(fork, key)).toBe(valueOf(before, key))
-    }
-    expect(valueOf(fork, "Entries since checkpoint")).toBe("0")
-    expect(run.dispatch("Pause").seq).toBe(before.seq + 1)
   },
 )
+
+it("branches the same draft at the paused frame and the pre-pause checkpoint", () => {
+  const { short, full, saved, fork, recovered } = compare({
+    ...initial,
+    restart: true,
+    bodyText: 'A "quoted" line.',
+  })
+  expect(saved?.seq).toBe(7)
+  for (const { paused, result } of [short, full]) {
+    expect(paused.seq).toBe(8)
+    expect(paused.configuration).toEqual(["", "Paused"])
+    expect(paused.timers).toEqual([])
+    expect(result).toMatchObject({
+      workspace: "Newsroom",
+      title: "Night ferry",
+      entries: 2,
+      delta: 1,
+      seq: 9,
+      left: 30,
+    })
+    expect(result.ref).not.toBe(saved?.timers[0]?.ref)
+  }
+  expect(short.result).toMatchObject({
+    tree: ["Editor", "Workspace", "Editing", "Title"],
+    body: undefined,
+    history: ["Workspace", "Editing"],
+  })
+  expect(full.result).toMatchObject({
+    tree: ["Editor", "Workspace", "Editing", "Body"],
+    body: 'A "quoted" line.',
+    history: ["Workspace", "Editing", "Body"],
+  })
+  expect(fork).toMatchObject({
+    seq: 7,
+    tree: full.result.tree,
+    body: full.result.body,
+    history: [],
+    entries: 1,
+    delta: 0,
+    ref: saved?.timers[0]?.ref,
+    left: 30,
+  })
+  expect(recovered).toBe(18)
+  expect(JSON.parse(preview(full.paused, full.history, true))).toEqual(full.history)
+  expect(
+    JSON.parse(preview(full.paused, full.history, false))["Workspace.Recent"]["Workspace.Editing.Body"]
+      .bodyText,
+  ).toBe(full.result.body)
+})
+
+it("runs both missing-record defaults and never invents a fork", () => {
+  const { short, full, fork } = compare({ ...initial, first: true })
+  for (const { result } of [short, full])
+    expect(result).toMatchObject({
+      tree: ["Editor", "Workspace", "Browsing"],
+      workspace: "Personal",
+      entries: 0,
+      history: [],
+      ref: undefined,
+      seq: 2,
+    })
+  expect(fork).toBeUndefined()
+})
+
+it.each([0, 12, 25])("distinguishes recovery after %i seconds from a full-duration fork", (elapsed) => {
+  const state = { ...initial, elapsed, seconds: 18 }
+  const { short, full, fork, due } = compare(state)
+  expect(due).toBe(Math.max(0, 12 - elapsed))
+  for (const lane of [short.result, full.result, fork]) expect(lane?.left).toBe(12)
+  for (const choice of [{ fire: true }, { seconds: 36 }]) {
+    const sent = compare({ ...state, ...choice })
+    expect([sent.short.result, sent.full.result, sent.fork].map((l) => [l?.left, l?.seq])).toEqual([
+      [0, 10],
+      [0, 10],
+      [0, 8],
+    ])
+  }
+})
+
+it("raises Legal completion again only on the deep branch of a paused review", () => {
+  const approved = sendReview(startReview(), "Approve")
+  const paused = sendReview(sendReview(approved, "Read"), "Pause")
+  expect(inspectReview(paused)).toMatchObject({ paused: true, completions: 1 })
+  expect(inspectReview(sendReview(paused, "ResumeDeep"))).toMatchObject({
+    legal: "Approved",
+    editorial: "InReview",
+    completions: 2,
+  })
+  expect(inspectReview(sendReview(paused, "ResumeShallow"))).toMatchObject({
+    legal: "Waiting",
+    editorial: "Waiting",
+    completions: 1,
+  })
+  expect(inspectReview(sendReview(sendReview(approved, "Pause"), "ResumeDeep"))).toMatchObject({
+    legal: "Approved",
+    editorial: "Waiting",
+    completions: 2,
+  })
+})
 
 it("changes only the history depth and contrasts fresh mounted work with an exact checkpoint fork", () => {
   expect(
@@ -568,7 +646,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(29)
+    expect(files.size).toBe(30)
     for (const code of files.values()) expect(code).toMatch(/^export /mu)
     for (const name of ["packing-list.ts", "packing-queries.ts"])
       expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())

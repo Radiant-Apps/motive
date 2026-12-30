@@ -33,7 +33,7 @@ export const inventory = [
   ["I012", "completion-and-history/done", "Done", 3, [["Finish"], ["Finish"], ["Finish", "keep"]]],
   ["I013", "completion-and-history/error", "Error", 3, [["FailJob"], ["FailJob"], ["FailJob", "escalate"]]],
   ["I014", "completion-and-history/shallow-history", "Shallow History", 2, [resume, ["Resume"], resume]],
-  ["I015", "completion-and-history/deep-history", "Deep History", 2, [resume, resume, [...resume, "fork"]]],
+  ["I015", "completion-and-history/deep-history", "Deep History", 0, []],
 ] as const
 
 export const proofs: Record<string, readonly string[]> = {

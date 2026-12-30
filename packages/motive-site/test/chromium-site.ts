@@ -3613,20 +3613,6 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
     ["state-modeling/compound-states", 3, ["Connect", "DropNetwork", "inside"]],
     ["state-modeling/parallel-states", 3, ["OpenDoor", "Pay", "Reset"]],
     [
-      "completion-and-history/deep-history",
-      2,
-      [
-        "Resume",
-        "EditWorkspace",
-        "BeginEditing",
-        "RenameDraft",
-        "EditBody",
-        "WriteBody",
-        "Pause",
-        "Resume",
-      ],
-    ],
-    [
       "time/restart-and-cancel",
       2,
       ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
@@ -3640,18 +3626,7 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
     })
     if (beat > 1) await ui.click('[data-select-beat="beat-' + beat + '"]')
     await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-' + beat + '"')
-    if (id === "completion-and-history/deep-history") {
-      await ui.wait(`Math.abs(${get("#beat-2")}.getBoundingClientRect().top - ${revealOffset}) < 2`)
-      await ui.settleLesson()
-      await ui.soon(async () => {
-        assert.equal(await read(ui, ".ms-lesson-progress [aria-live]"), "2 of 2")
-        const headerBottom = (await ui.rect(".ms-header")).bottom
-        const stageTop = (await ui.rect(".ms-lesson-stage-head")).top
-        assert(stageTop >= headerBottom, `Stage at ${stageTop} clipped by header at ${headerBottom}`)
-      })
-    } else {
-      await ui.settleLesson()
-    }
+    await ui.settleLesson()
     const exercise = get('[data-exercise-beat="beat-' + beat + '"]')
     await ui.soon(async () => {
       assert.equal(await ui.evaluate(exercise + ".dataset.passed"), "false")
@@ -7050,6 +7025,207 @@ async function checkEventSchemas(ui: UI, chrome: Chrome) {
     })
   }
   return { path, results }
+}
+
+async function checkDeepHistory(ui: UI, chrome: Chrome) {
+  const path = "/docs/completion-and-history/deep-history"
+  const bench = "[data-explorable=resume-bench]"
+  const regions = "[data-explorable=review-regions]"
+  const samples: Array<
+    ReturnType<typeof measure> & { mode: string; state: string; keyboard?: ReturnType<typeof focusProof> }
+  > = []
+  const anchors = ["#recorded-descendants", "#beat-1", "#fresh-lifetime", "#beat-2"]
+  const values = (key: string) =>
+    ui.evaluate(all(bench + ' [data-row="' + key + '"] td') + ".map(el=>el.textContent)")
+  const send = (command: string, lab = bench) => ui.click(lab + ' [data-command="' + command + '"]')
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [320, 800],
+  ] as const) {
+    for (const mode of ["dark", "light", "forced"] as const) {
+      const forced = mode === "forced"
+      const name = width + "x" + height + "-" + mode + "-"
+      await ui.viewport(width, height, forced ? "light" : mode)
+      if (forced)
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: "light" },
+            { name: "forced-colors", value: "active" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+      await chrome.navigate("/docs")
+      await chrome.navigate(path)
+      await ui.wait(get(bench + " table") + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      await ui.frames()
+      assert.equal(
+        await ui.evaluate(get("main[data-lesson]") + ".dataset.polarity"),
+        forced ? "light" : mode,
+      )
+      assert.equal(await ui.evaluate(all(anchors.join(",")) + ".length"), 4)
+      assert.equal(await ui.evaluate(all("article .ms-lesson-stage,article .ms-eyebrow") + ".length"), 0)
+      assert.deepEqual(
+        await ui.evaluate(all('article a[href^="/playground?"]') + ".map(el=>el.getAttribute('href'))"),
+        ["/playground?example=deep-history-01", "/playground?example=deep-history-02"],
+      )
+      const capture = async (state: string, selector?: string) => {
+        if (state === "comparison") {
+          const top = (await ui.rect(bench + " table")).top - (await ui.rect(".ms-header")).bottom - 8
+          await ui.evaluate("window.scrollBy({top:" + top + ',behavior:"instant"})')
+        } else if (selector)
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"center",behavior:"instant"})')
+        await ui.mouse("mouseMoved", { x: 1, y: 1 })
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), forced)
+        assert.equal(
+          await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+          0,
+        )
+        assert.deepEqual(
+          await ui.evaluate(
+            all("article .dh-lab *,article .ms-code-scroll") +
+              '.filter(el=>el.clientWidth && el.checkVisibility() && !el.matches("input") && el.scrollWidth>el.clientWidth+1).map(el=>[el.localName,el.className,el.textContent.slice(0,25)])',
+          ),
+          [],
+          name + state,
+        )
+        await ui.capture(name + state, width, height)
+        if (!state.startsWith("page-")) {
+          const stats = await activeAudit(ui, ".ms-lesson-article")
+          const keyboard: ReturnType<typeof focusProof> | undefined =
+            state === "focus"
+              ? await ui.evaluate("(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")")
+              : undefined
+          if (keyboard) assert(keyboard.visible && keyboard.contrast >= 3, JSON.stringify(keyboard))
+          samples.push({ mode, state, ...stats, ...(keyboard && { keyboard }) })
+        }
+      }
+      await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+      assert.deepEqual(await values("seq"), ["9", "9", "7"])
+      assert.deepEqual(await values("Editor.entries"), ["2 (+1)", "2 (+1)", "1 (+0)"])
+      assert.deepEqual(await values("Autosave.ref"), ["New · #9", "New · #9", "Same · #4"])
+      assert.deepEqual(await values("Body.bodyText"), [
+        "None",
+        '"Last crossing at nine."',
+        '"Last crossing at nine."',
+      ])
+      await capture("opening")
+      if (forced) {
+        assert.equal(
+          await ui.evaluate(
+            all("article code,.dh-lab [role=status] *") +
+              '.some(el=>getComputedStyle(el).textDecorationLine.includes("underline"))',
+          ),
+          false,
+        )
+        assert.equal(
+          await ui.evaluate(
+            get(bench + " [aria-pressed=true]") +
+              ".matches(':enabled') && getComputedStyle(" +
+              get(bench + " [aria-pressed=true]") +
+              ").borderStyle",
+          ),
+          "double",
+        )
+        assert.equal(
+          await ui.evaluate(
+            "getComputedStyle(" + get(bench + " [aria-pressed=true]") + ").forcedColorAdjust",
+          ),
+          "none",
+        )
+      }
+      await ui.evaluate(get(bench + " [data-command=recorded]") + ".focus()")
+      await ui.key("Tab")
+      assert.equal(
+        await ui.evaluate(get(bench + " [data-command=first]") + ".matches(':focus-visible')"),
+        true,
+      )
+      await capture("focus", bench + " .dh-fields")
+      await capture("comparison")
+      await ui.click(bench + " .dh-json summary")
+      assert.match(await read(ui, bench + " pre"), /Workspace\.Editing\.Body/u)
+      await capture("record", bench + " pre")
+      await send("short")
+      assert.doesNotMatch(await read(ui, bench + " pre"), /Workspace\.Editing\.Body/u)
+      await capture("shallow", bench + " pre")
+      await send("full")
+      await send("ids")
+      assert.match(await read(ui, bench + " pre"), /state:Editor\/Workspace\.Editing\.Body/u)
+      await capture("wire", bench + " pre")
+      await ui.click(bench + " .dh-json summary")
+      await send("first")
+      assert.deepEqual(await values("seq"), ["2", "2", "N/A"])
+      await capture("fallback", bench + " [data-row='Active tree']")
+      await send("recorded")
+      await ui.evaluate(get(bench + " input[name=bodyText]") + ".select()")
+      await ui.send("Input.insertText", { text: "Return by noon." })
+      await ui.wait(get(bench + " table") + '.textContent.includes("Return by noon.")')
+      await send("elapsed:25")
+      await send("restart")
+      assert.deepEqual(await values("Body.bodyText"), ["None", '"Return by noon."', '"Return by noon."'])
+      assert.match(await read(ui, bench + " .dh-restart"), /wire.history intact/u)
+      await capture("restart", bench + " .dh-note")
+      await send("10")
+      assert.match(await read(ui, bench + " .dh-note"), /Simulator 20 s · Server fired/u)
+      await send("18")
+      assert.match(await read(ui, bench + " .dh-note"), /Simulator 2 s/u)
+      await capture("elapsed", bench + " .dh-time")
+      await send("fire")
+      assert.deepEqual(await values("seq"), ["10", "10", "8"])
+      await capture("fired", bench + " .dh-time")
+      await send("reset")
+      await ui.click(".ms-source-fold summary")
+      await capture("source", ".ms-source-fold figure")
+      await ui.click(".ms-source-fold summary")
+      for (const command of ["Approve", "Read", "Pause", "ResumeDeep", "ResumeShallow"]) {
+        await send(command, regions)
+        if (command === "Approve" || command === "Read") continue
+        const active = await ui.evaluate(all(regions + " .dh-regions strong") + ".map(el=>el.textContent)")
+        assert.deepEqual(
+          active,
+          command === "Pause"
+            ? ["Paused", "Paused", "1 time"]
+            : command === "ResumeDeep"
+              ? ["Approved", "InReview", "2 times"]
+              : ["Waiting", "Waiting", "1 time"],
+        )
+        await capture(command, regions)
+      }
+      await send("reset", regions)
+      await capture("defaults", "#before-first-exit")
+      await capture("lifetime", "#beat-2")
+      await capture("durable", "#durable-history")
+      // Use overlapping viewport slices in forced colors. Chromium can change
+      // the system palette when capturing beyond the emulated viewport.
+      await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+      const full = await ui.evaluate("document.documentElement.scrollHeight")
+      if (forced) {
+        for (let y = height - 140; y < full - 140; y += height - 140) {
+          await ui.evaluate("window.scrollTo({top:" + y + ',behavior:"instant"})')
+          await capture("page-" + y)
+        }
+      } else
+        await ui.capture(name + "full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+    }
+    for (const anchor of anchors) {
+      await chrome.navigate("/docs")
+      await chrome.navigate(path + anchor)
+      await ui.wait(get(anchor) + "?.checkVisibility()")
+      await ui.soon(async () => {
+        const top = (await ui.rect(anchor)).top
+        assert(top >= (await ui.rect(".ms-header")).bottom && top < height, path + anchor + " at " + top)
+      })
+    }
+  }
+  return { path, anchors, samples, accessibility: accessibility(samples) }
 }
 
 async function checkDataAndFacets(ui: UI, chrome: Chrome) {
@@ -11423,6 +11599,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     return { path }
   },
   eventSchemas: ({ ui, chrome }) => checkEventSchemas(ui, chrome),
+  deepHistory: ({ ui, chrome }) => checkDeepHistory(ui, chrome),
   dataAndFacets: ({ ui, chrome }) => checkDataAndFacets(ui, chrome),
   ports: ({ ui, chrome }) => checkPorts(ui, chrome),
   factories: ({ ui, chrome }) => checkApprovalFactories(ui, chrome),

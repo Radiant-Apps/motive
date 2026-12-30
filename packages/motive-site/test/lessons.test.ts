@@ -26,6 +26,9 @@ import {
   wave2ePaths,
   wave2fPaths,
 } from "./exercisePaths.js"
+import * as deepEditor from "../src/lessons/wave2a/charts/editorDeep.js"
+import * as timed from "../src/lessons/wave2a/charts/editorTimed.js"
+import { evidence } from "../src/lessons/runtime.js"
 import * as gates from "../src/demos/deployGate/runtime.js"
 import { DoorChart, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import { InboxChart, Select } from "../src/lessons/wave2f/charts/cohort.js"
@@ -465,17 +468,16 @@ it("keeps both sides of a same-configuration reentry and transient microstep vis
 })
 
 it("distinguishes shallow initial descent from deep restoration of the same editor tab", () => {
-  const page = lesson("completion-and-history/deep-history")
-  function resume(number: number) {
-    const run = runtime(page, number)
-    const signals = diagramFor(beat(page, number))
-    run.dispatch("Resume")
-    run.dispatch("BeginEditing")
-    run.dispatch("Pause")
-    return signals(run.dispatch("Resume"))
+  function resume(model: typeof timed | typeof deepEditor) {
+    const signals = diagramFor({ chart: model.EditorChart })
+    let run = Effect.runSync(model.start)
+    const { Resume, BeginEditing, Pause } = model.EditorEvent.cases
+    for (const event of [Resume, BeginEditing, Pause, Resume])
+      run = Result.getOrThrow(run.send(event.make({})))
+    return signals(evidence(run, [], []))
   }
-  const shallow = resume(1)
-  const deep = resume(2)
+  const shallow = resume(timed)
+  const deep = resume(deepEditor)
   expect(shallow.entered).toContain("state:Workspace.Editing.Title")
   expect(deep.entered).toEqual(shallow.entered)
   expect(shallow.executed).toContain("start:Workspace.Editing")
@@ -1752,19 +1754,21 @@ it("keeps parallel-region wire data in Evidence and separates Reset from Reset d
   )
 })
 
-it("shows the timer generation in Topology and keeps the complete occurrence in Evidence", async () => {
-  const { get, click, selected, panel, seq } = await mount(lesson("completion-and-history/deep-history"))
-  click("[data-next]")
-  await expect.poll(selected).toBe("beat-2")
-  for (const action of ["Resume", "EditWorkspace", "BeginEditing"]) {
-    const last = seq()
-    click('[data-action="' + action + '"]')
-    await expect.poll(seq).not.toBe(last)
-  }
-  expect(get(".ms-lesson-readouts").textContent).toContain("Autosave · gen 4")
-  click(".ms-lesson-tabs button:last-child")
-  await expect.poll(panel).toBe("Evidence")
-  expect(get(".ms-lesson-readouts").textContent).toContain('["Ref/v1","Editor"')
+it("hydrates the live resume bench and retains both Playground return anchors", async () => {
+  const { host, get, click } = await mount(lesson("completion-and-history/deep-history"))
+  expect(host.querySelector(".ms-lesson-stage")).toBeNull()
+  for (const id of ["beat-1", "beat-2", "recorded-descendants", "fresh-lifetime"])
+    expect(host.querySelectorAll("#" + id)).toHaveLength(1)
+  const row = (key: string) =>
+    Array.from(host.querySelectorAll('[data-row="' + key + '"] td'), (el) => el.textContent)
+  expect(row("Autosave.ref")).toEqual(["New · #9", "New · #9", "Same · #4"])
+  expect(get(".dh-json dl").textContent).toContain('["Ref/v1","Editor"')
+  click("[data-command=first]")
+  await expect.poll(() => row("seq")).toEqual(["2", "2", "N/A"])
+  click("[data-command=recorded]")
+  await expect.poll(() => row("seq")).toEqual(["9", "9", "7"])
+  click("[data-command=restart]")
+  await expect.poll(() => get(".dh-restart").textContent).toContain("wire.history intact")
 })
 
 it("labels complete checkout runs separately from individual sends and names timer occurrences", async () => {
