@@ -152,13 +152,7 @@ export function received(meta: StepMeta) {
         paragraph("Trace `Capture/42` step by step."),
         {
           _tag: "Table",
-          headers: [
-            "Step",
-            "Trigger",
-            "State after commit",
-            "Durable `provenance`",
-            "What `plan` scheduled",
-          ],
+          headers: ["Seq", "Trigger", "State", "Provenance", "Plan"],
           rows: [
             ["`#1`", "`Start`", "`Open`", "`ExternalAdmission`", "None"],
             [
@@ -228,7 +222,7 @@ export function received(meta: StepMeta) {
             {
               lead: "",
               detail:
-                "Both validate that the encoded result is a plain JSON record (`Schema.Record(Schema.String, Schema.Json)`). Passing a primitive, array, `Date`, `Map`, `undefined` field, `Infinity`, `BigInt`, symbol key, or cycle fails with `Schema.SchemaError` **before** the wrapped `Effect` runs.",
+                "Both require the **encoded result** to be a plain JSON record. A field with `Schema.BigIntFromString` encodes a bigint as a string. With `Schema.Unknown`, the same field stays a bigint and fails validation before the wrapped `Effect` runs.",
             },
             {
               lead: "",
@@ -267,9 +261,9 @@ export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
                 "During step folding, `CurrentCorrelation` is explicitly bound to `Option.none()`. Domain decisions stay deterministic functions of state and events.",
             },
             {
-              lead: "Activities, timers, retries, and emits inherit the admission's correlation, not registration's.",
+              lead: "In `layerMemory`, handlers inherit the admission’s correlation.",
               detail:
-                "In `layerMemory`, Motive captures `CurrentCorrelation` at admission (`start`, `send`, `interrupt`) and binds it to the step's provenance object in a module-private `WeakMap`. Follow-up `CommittedIntent` objects inherit that entry, and `ActivityHost` overwrites any registration-time `CurrentCorrelation` with `Provenance.correlationOf(provenance)` (even clearing it to `Option.none()` when an admission had no correlation). Later unrelated commands sent to the same instance do not overwrite the earlier admission's correlation.",
+                "Activities, timers, retries, and emits see the envelope attached to that admission, even after another command arrives. An uncorrelated admission clears registration correlation. Cluster timer and emit handlers can retain it from their activation context.",
             },
             {
               lead: "Ambient correlation never crosses serialization.",
@@ -278,6 +272,9 @@ export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
             },
           ],
         },
+        paragraph(
+          "One more field disappears in a JSON copy. The memory timeline makes `row.seq` non-enumerable, so a spread or `JSON.stringify(row)` omits it. Copy `seq: row.seq` explicitly before serializing, as the example does below.",
+        ),
         paragraph(
           "Here is the complete `Capture` example running on `StatechartEngine.layerMemory`. It shortens the hold to 20 milliseconds. The [Playground](/playground?example=provenance-causation-and-tracing-01) uses a virtual clock so you can advance the full ten seconds yourself.",
         ),
@@ -305,17 +302,22 @@ export const inspectCapture = Effect.gen(function* () {
       heading: "Reconstructing the chain when spans drop or clocks skew",
       blocks: [
         paragraph(
-          "Now drop everything volatile. Offset the worker log clock by +15 seconds, turn off OpenTelemetry sampling, and push the timeline rows through `JSON.parse(JSON.stringify(...))` to simulate a restart or a cold read from `StatechartInspect`.",
+          "Start at `Hold.Done` (#4). Index retained steps by `(chartName, instanceId, seq)` and follow each `CommittedIntent` back to its owner until you reach an `ExternalAdmission`. Use `client.timeline()` for a running instance or read stored steps through the inspection service.",
         ),
-        paragraph(
-          "`Provenance.correlationOf` now returns `Option.none()` on every row. The spans are gone. The timestamps disagree with the caller's access logs.",
-        ),
-        paragraph(
-          "None of that breaks causation. Index your retained rows (from `client.timeline()` or `StatechartInspect.steps(...)`, across one instance or across parent and child instances) by the tuple `(chartName, instanceId, seq)`, start at the leaf row (`Capture/42 #4`, `Hold.Done`), and follow `CommittedIntent` backwards until you reach `ExternalAdmission`.",
+        listing(
+          "inspect-capture.ts",
+          `import { StatechartInspect } from "@radiantops/motive-storage"
+import { Effect } from "effect"
+
+export const storedSteps = Effect.gen(function* () {
+  const inspect = yield* StatechartInspect
+  const target = { chartName: "Capture", instanceId: "42" }
+  return yield* inspect.steps(target)
+})`,
         ),
         captureTrace,
         paragraph(
-          "The lab keeps a JSON copy of the rows to simulate a restart. The memory engine itself loses its timeline when the process exits. Copy `seq: row.seq` explicitly when you serialize memory timeline rows. The property is non-enumerable, so a spread or a bare `JSON.stringify(row)` will leave it out.",
+          "Dropping context reads a JSON copy. A real restart clears the memory engine’s timeline.",
         ),
         listing("reconstruct-causation-chain.ts", sources.reconstruct),
         listing(
@@ -330,29 +332,6 @@ export const readCapture = Effect.gen(function* () {
   return reconstructChain(saved, saved[3]!)
 })`,
         ),
-        paragraph(
-          "Starting at `Capture/42 #4` after a JSON round-trip, `reconstructChain` returns three links.",
-        ),
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "",
-              detail:
-                "`Capture/42 #4` (`CommittedIntent` → `Capture/42 #3 · actionIndex 1`, `hasCorrelation: false`)",
-            },
-            {
-              lead: "",
-              detail:
-                "`Capture/42 #3` (`CommittedIntent` → `Capture/42 #2 · actionIndex 0`, `hasCorrelation: false`)",
-            },
-            {
-              lead: "",
-              detail: "`Capture/42 #2` (`ExternalAdmission`, `admissionId`, `hasCorrelation: false`)",
-            },
-          ],
-        },
         paragraph(
           "If step retention pruned `#2` on a long-lived state machine, the walk stops cleanly with `PrunedAncestor` naming the exact `(owner, seq, actionIndex)` rather than guessing by timestamp.",
         ),
@@ -380,8 +359,8 @@ export const readCapture = Effect.gen(function* () {
             ],
             [
               "`Statechart.activity`",
-              "Every engine (Memory, Cluster, Browser)",
-              "`motive.chart.name`, `motive.instance.id`, `motive.activity.tag`, `motive.activity.occurrence`, `motive.activity.state`, `motive.activity.attempt`",
+              "Every engine (Memory, Cluster, and Browser)",
+              "`motive.chart.name`, `motive.instance.id`, `motive.activity.tag`, `motive.activity.occurrence`, `motive.activity.state`, and `motive.activity.attempt`",
             ],
           ],
         },
@@ -428,11 +407,11 @@ export const projected: StatechartEngine.Evidence = reasons
           "`Engine.Incident.cause` and `Engine.Duty.failure` allow one extra optional `operation` field for engine size refusals, never application text.",
         ),
         paragraph(
-          "Exception messages, stack traces, vendor SDK payloads, and tracing IDs are stripped completely while preserving the ordered reason kinds and indices. `Incident.redact(record)` goes one step further on an `Incident.Record`: it hashes `admissionId` and `messageId`, strips any extra or WeakMap-attached correlation from `provenance`, and replaces the native `cause` with `evidence(cause)`.",
+          "Exception messages, stack traces, vendor SDK payloads, and tracing IDs are stripped completely while preserving the ordered reason kinds and indices. `Incident.redact(record)` goes one step further on an `Incident.Record`. It hashes `admissionId` and `messageId`, strips any extra or WeakMap-attached correlation from `provenance`, and replaces the native `cause` with `evidence(cause)`.",
         ),
         captureBench,
         paragraph(
-          "Here is how to verify span attributes, `Engine.Evidence`, and `Incident.redact` directly in a test.",
+          "The lab pairs the Reserve admission with the caught error. Compare live and copied provenance in the [redaction example](/playground?example=provenance-causation-and-tracing-03).",
         ),
         listing(
           "otel-spans-and-evidence.ts",
@@ -469,10 +448,11 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
     correlation: Provenance.correlationOf(redacted.provenance),
   }
 })`,
+          false,
         ),
         { _tag: "Subheading", text: "Sanitize raw exceptions at the Activity boundary" },
         paragraph(
-          "Payload-free `Engine.Evidence` protects structured faults (`StepDefect`, `ChildArmingDefect`, `Engine.Incident.cause`, `Engine.Duty.failure`), and in `v0.1.3` Cluster parking logs emit only coordinates by default (`logParkedCauses` defaults to `false`).",
+          "Payload-free `Engine.Evidence` protects structured faults (`StepDefect`, `ChildArmingDefect`, `Engine.Incident.cause`, and `Engine.Duty.failure`), and in `v0.1.3` Cluster parking logs emit only coordinates by default (`logParkedCauses` defaults to `false`).",
         ),
         paragraph(
           "Do not treat that as a blanket license to throw raw vendor SDK errors containing bearer tokens or request bodies.",
@@ -506,7 +486,8 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
         paragraph(
           "Sanitize at the Activity boundary before failing or calling `Effect.die`, just like in [Incidents & Parking](/docs/operations/incidents-and-parking#sanitizing-boundaries). Map expected declines to a modeled `Schema.TaggedError`, replace unexpected vendor exceptions with a safe tagged defect carrying only a code and status, and never attach the raw vendor error as a nested `cause`.",
         ),
-        listing("sanitized-risk-activity.ts", sources.risk),
+        listing("sanitize.ts", sources.sanitize),
+        listing("sanitized-risk-activity.ts", sources.risk, false),
       ],
     },
     {
@@ -518,7 +499,7 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
           headers: ["Condition or call", "What happens in Motive 0.1.3"],
           rows: [
             [
-              "Non-record or non-JSON value passed to `Provenance.withCorrelation` or `annotateCorrelation` (including `Date`, `Map`, `undefined` field, `Infinity`, `BigInt`, array, symbol key, cycle)",
+              "The result encoded by `Provenance.withCorrelation` or `annotateCorrelation` is not a plain JSON record (for example, an array or a record that still contains a bigint)",
               "Fails with `Schema.SchemaError` before the wrapped `Effect` runs.",
             ],
             [
@@ -526,7 +507,7 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
               "Always `Option.none()`. Motive strips ambient correlation during step folding.",
             ],
             [
-              "Sending an uncorrelated command after registering a state machine inside `withCorrelation`",
+              "Sending an uncorrelated command in `layerMemory` after registering inside `withCorrelation`",
               "Activity, timer, retry, and emit handlers see `Option.none()`. Admission correlation overwrites registration correlation even when absent.",
             ],
             [
@@ -548,7 +529,32 @@ export const verifySpansAndRedaction = Effect.gen(function* () {
   ],
 })
 
-// The former beats now share the complete chart and its simulator bindings.
+const redaction = `
+import { Incident } from "@radiantops/motive"
+import { Cause } from "effect"
+
+export function redact(record: Incident.Record) {
+  const { provenance } = record
+  const incident = Incident.redact(record)
+  return {
+    live: Provenance.correlationOf(provenance),
+    copied: Provenance.correlationOf({ ...provenance }),
+    incident,
+    safe: !JSON.stringify(incident).includes("tok-live-secret"),
+  }
+}
+
+export const compareRedaction = Effect.gen(function* () {
+  const { rows } = yield* runCaptureTrace
+  const { chartName, instanceId, seq, occurredAt, provenance } = rows[1]!
+  const target = { chartName, instanceId }
+  return redact(Incident.make({
+    origin: "Activity", target, ancestry: [target],
+    seq, occurredAt, provenance,
+    cause: Cause.die(new Error("Bearer tok-live-secret")),
+  }))
+})`
+
 export const provenance: PublishedLesson = {
   lesson,
   examples: [
@@ -564,8 +570,10 @@ export const provenance: PublishedLesson = {
       filename: id + ".ts",
       mode: "browser",
       summary:
-        "Send Reserve with amountCents 4900, resolve CheckRisk with approved true and advance ten seconds to fire Hold.",
-      sourceCode: sources.capture,
+        index === 2
+          ? "Run compareRedaction with Effect.runPromise to inspect the live envelope, its copy, and the redacted incident."
+          : "Send Reserve with amountCents 4900, resolve CheckRisk with approved true, and advance ten seconds to fire Hold.",
+      sourceCode: index === 2 ? sources.capture + redaction : sources.capture,
       chart: CaptureChart,
     }
   }),

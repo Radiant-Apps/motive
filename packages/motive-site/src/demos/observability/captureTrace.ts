@@ -3,7 +3,8 @@ import { Inspection, evidence } from "@radiantops/motive/driver"
 import { Cause, Effect, Exit, Layer, Option, Schema, Tracer } from "effect"
 import { CaptureChart, runCaptureTrace } from "../../lessons/wave2e/charts/capture.js"
 import { reconstructChain } from "../../lessons/wave2e/charts/reconstruct.js"
-import { scoreHold, RiskGateway, SafeRiskDefect } from "../../lessons/wave2e/charts/risk.js"
+import { scoreHold, RiskGateway } from "../../lessons/wave2e/charts/risk.js"
+import { SafeRiskDefect } from "../../lessons/wave2e/charts/sanitize.js"
 
 export const Rows = Schema.Array(
   Schema.Struct({
@@ -37,10 +38,11 @@ export function inspect(rows: Rows, seq: number, restart: boolean) {
 
 export const Bench = Schema.Struct({
   spans: Schema.Array(Schema.Struct({ name: Schema.String, attributes: Schema.JsonObject })),
-  chain: Schema.String,
+  chain: Schema.Array(Schema.String),
   boundary: Schema.String,
   evidence: StatechartEngine.Evidence,
   incident: Schema.String,
+  excerpt: Schema.String,
   noCorrelation: Schema.Boolean,
   cleanAttributes: Schema.Boolean,
   cleanProvenance: Schema.Boolean,
@@ -50,8 +52,7 @@ export const Bench = Schema.Struct({
 const token = "tok-live-secret"
 const header = "Bearer " + token
 const gateway = RiskGateway.of({
-  scoreHold: () => Promise.reject(new Error(header)),
-  classifyFailure: () => ({ kind: "defect", code: "UPSTREAM_502", status: 502 }),
+  scoreHold: () => Promise.reject(Object.assign(new Error(header), { status: 502 })),
 })
 
 export function runBench(safe: boolean) {
@@ -122,17 +123,17 @@ export function runBench(safe: boolean) {
         attributes: Schema.decodeUnknownSync(Schema.JsonObject)(Object.fromEntries(s.attributes)),
       }))
     const rows = entries.map((row) => ({ ...target, seq: row.seq, provenance: row.provenance }))
-    const chain = reconstructChain(rows, rows.at(-1)!)
-      .map((link) =>
-        link.kind === "Step" ? "#" + link.row.seq + " " + link.row.provenance._tag : link.kind,
-      )
-      .join(" → ")
+    const chain = reconstructChain(rows, rows.at(-1)!).map((link) =>
+      link.kind === "Step" ? "#" + link.row.seq + " " + link.row.provenance._tag : link.kind,
+    )
+
     return {
       spans: captured,
       chain,
       boundary,
       evidence: projected,
-      incident: JSON.stringify(incident),
+      incident: JSON.stringify(incident, null, 2),
+      excerpt: JSON.stringify({ provenance: incident.provenance, cause: incident.cause }, null, 2),
       noCorrelation: Option.isNone(Provenance.correlationOf(incident.provenance)),
       cleanAttributes:
         captured.length > 0 &&

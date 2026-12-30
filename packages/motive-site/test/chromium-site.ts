@@ -8043,6 +8043,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
+      [320, 844],
     ] as const) {
       for (const mode of ["light", "dark", "forced"]) {
         const name = "capture-" + width + "x" + height + "-" + mode
@@ -8064,23 +8065,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         for (const anchor of ["cause", "beat-1", "beat-2", "reconstruct", "telemetry", "beat-3"])
           assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
         assert.equal(await ui.evaluate(all(".ms-lesson-stage,.ms-exercises,.ms-eyebrow") + ".length"), 0)
-        const dimensions = () => ui.evaluate(all(".pt-lab") + ".map(el=>el.getBoundingClientRect().height)")
-        const initial = await dimensions()
-        await ui.evaluate(`(() => {
-          const changes = []
-          const labs = Array.from(document.querySelectorAll(".pt-lab"))
-          const sizes = new Map(labs.map(el => [el, el.getBoundingClientRect()]))
-          const observer = new ResizeObserver(entries => {
-            for (const { target } of entries) {
-              const { width, height } = target.getBoundingClientRect()
-              // CDP temporarily resizes the page during captureBeyondViewport.
-              const before = sizes.get(target)
-              if (width === before.width && height !== before.height) changes.push([target.dataset.explorable, height])
-            }
-          })
-          labs.forEach(el => observer.observe(el))
-          window.traceSizes = changes
-        })()`)
+        const reveal = async (selector: string) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.frames()
+          assert((await ui.rect(selector)).top >= (await ui.rect(".ms-header")).bottom, selector)
+        }
         const capture = async (panel: string, state: string) => {
           await ui.mouse("mouseMoved", { x: 1, y: 1 })
           await ui.frames()
@@ -8098,7 +8087,16 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             [],
             label,
           )
-          assert.deepEqual(await dimensions(), initial, label)
+          if (mode === "forced")
+            assert.deepEqual(
+              await ui.evaluate(
+                all(panel + " button") +
+                  ".filter(el => getComputedStyle(el).textDecorationLine !== 'none').map(el => el.textContent)",
+              ),
+              [],
+              label,
+            )
+          await reveal(panel)
           if (mode !== "forced") {
             const stats = await activeAudit(ui, panel)
             measurements.push({ label, text: stats.textContrast, controls: stats.controlContrast })
@@ -8111,17 +8109,44 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await ui.capture(label, undefined, undefined, screenshots, clip)
         }
         const act = async (panel: string, command: string, proof: string) => {
-          await press(ui, panel + ' [data-command="' + command + '"]')
+          await reveal(panel)
+          await ui.click(panel + ' [data-command="' + command + '"]')
           await ui.wait(get(panel) + "?.textContent.includes(" + JSON.stringify(proof) + ")")
+          if (command === "4") {
+            await reveal(panel + ' [data-command="4"]')
+            assert((await ui.rect(panel + " h3")).top >= (await ui.rect(".ms-header")).bottom)
+          }
         }
-        const full = await ui.evaluate("document.documentElement.scrollHeight")
-        await ui.capture(name + "-full", width, full, screenshots, {
-          x: 0,
-          y: 0,
-          width,
-          height: full,
-          scale: 1,
-        })
+        // Mobile pages can exceed Chromium's full-page texture height. Capture
+        // real viewports so the bottom of the article cannot wrap back to the top.
+        if (width === 1440) {
+          const full = await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(name + "-full", width, full, screenshots, {
+            x: 0,
+            y: 0,
+            width,
+            height: full,
+            scale: 1,
+          })
+        } else {
+          await ui.capture(name + "-top", width, height)
+          for (const [part, selector] of [
+            ["commits", "#cause .ms-table-scroll"],
+            ["trace", chain],
+            ["bench", bench],
+            ["sanitize", "#telemetry > h3:last-of-type"],
+            ["boundary-code", "#telemetry > figure:last-of-type"],
+            ["diagnostics", "#diagnostics"],
+            ["footer", ".ms-footer"],
+          ] as const) {
+            await reveal(selector)
+            const rect = await ui.rect(selector)
+            assert(rect.top < height, part)
+            if (part === "sanitize") assert.match(await read(ui, selector), /Sanitize raw exceptions/u)
+            if (part === "footer") assert(rect.bottom <= height + 1)
+            await ui.capture(name + "-" + part, width, height)
+          }
+        }
         if (mode !== "forced") await activeAudit(ui, ".ms-prose")
         assert.match(await read(ui, chain), /C7/u)
         assert.match(await read(ui, chain), /#3 · actionIndex 1/u)
@@ -8152,7 +8177,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
             all(chain + " .pt-steps code") + ".map(el=>Date.parse('2026-01-01T'+el.textContent+'Z'))",
           )
         const before: number[] = await times()
-        await act(chain, "Offset", "C7")
+        await act(chain, "Offset", "Clock skewed +15s · chain intact")
+        assert.equal(await ui.evaluate(all(chain + " [data-offset=true]") + ".length"), 2)
         assert.deepEqual(
           (await times()).map((t: number, i: number) => (t - before[i]! + 86400000) % 86400000),
           [0, 0, 15000, 15000],
@@ -8165,27 +8191,37 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           /#4 → #3 · actionIndex 1 → #2 · actionIndex 0 → ExternalAdmission/u,
         )
         await capture(chain, "restart")
-        await act(chain, "Reset", "Ready to run")
+        await act(chain, "Offset", "JSON copy")
+        await capture(chain, "context")
+        await act(chain, "Reset", "Awaiting run")
         await capture(chain, "reset")
         await act(chain, "Run", "C7")
         assert.match(await read(ui, bench), /Bearer tok-live-secret/u)
         const retained = await read(ui, bench + " .pt-foot")
         await capture(bench, "raw")
-        await act(bench, "Drop", "Dropped by sampler")
+        const expanded = await ui.rect(bench + " .pt-spans")
+        await act(bench, "Drop", "no spans sent")
+        assert((await ui.rect(bench + " .pt-spans")).height < expanded.height / 2)
+        assert.doesNotMatch(await read(ui, bench), /No header/u)
         assert.doesNotMatch(await read(ui, bench), /motive.chart.name/u)
         assert.equal(await read(ui, bench + " .pt-foot"), retained)
         await capture(bench, "dropped")
-        await act(bench, "Safe", "UPSTREAM_502")
+        await act(bench, "Safe", "Token stripped at the boundary")
+        assert.match(await read(ui, bench), /UPSTREAM_502/u)
         assert.doesNotMatch(await read(ui, bench), /tok-live-secret/u)
         await capture(bench, "safe-dropped")
-        await act(bench, "Drop", "motive.activity.tag")
+        await act(bench, "Export", "motive.activity.tag")
         assert.match(await read(ui, bench), /No token or correlation/u)
         await capture(bench, "safe")
+        await ui.click(bench + " summary")
+        assert.match(await read(ui, bench + " details code"), /"incidentId"/u)
+        await capture(bench, "incident")
+        await ui.click(bench + " summary")
         await act(bench, "Raw", "Bearer tok-live-secret")
-        await act(bench, "Collect", "No token or correlation")
+        assert.match(await read(ui, bench), /A raw logger or transport sees the bearer token/u)
         await ui.wait(get(bench) + ".dataset.phase==='Live'")
         await ui.frames()
-        assert.deepEqual(await ui.evaluate("window.traceSizes"), [], name)
+        assert.equal(await ui.evaluate(all(bench + " .pt-segment [aria-pressed=true]") + ".length"), 2)
       }
     }
     await ui.viewport(1440, 900, "dark")
@@ -8194,6 +8230,11 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       await chrome.navigate("/playground?example=" + id)
       await editorReady(ui, id)
       assert.match(await read(ui, ".pg-topology"), /Authorizing/u)
+      assert.equal(
+        await read(ui, ".pg-diagnostics .pg-count"),
+        "0",
+        id + " " + (await read(ui, ".pg-diagnostics")),
+      )
     }
     return { path, measurements }
   },

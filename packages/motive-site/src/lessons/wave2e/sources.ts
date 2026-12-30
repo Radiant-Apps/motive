@@ -293,23 +293,9 @@ export function reconstructChain(rows: readonly IndexedStep[], start: Position) 
   return chain
 }
 `,
-  risk: `import { Activity } from "@radiantops/motive"
-import { Context, Effect, Schema } from "effect"
-
-export class RiskDeclined extends Schema.TaggedError<RiskDeclined, { readonly brand: unique symbol }>()(
-  "RiskDeclined",
-  {
-    code: Schema.NonEmptyString,
-  },
-) {}
-
-export class SafeRiskDefect extends Schema.TaggedError<SafeRiskDefect, { readonly brand: unique symbol }>()(
-  "SafeRiskDefect",
-  {
-    code: Schema.NonEmptyString,
-    status: Schema.optionalKey(Schema.Int),
-  },
-) {}
+  risk: `import { Activity, Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
+import { Context, Effect, Layer, Schema } from "effect"
+import { RiskDeclined, sanitize } from "./sanitize.js"
 
 export class RiskGateway extends Context.Service<
   RiskGateway,
@@ -318,11 +304,6 @@ export class RiskGateway extends Context.Service<
       readonly amountCents: number
       readonly idempotencyKey: string
     }) => Promise<{ readonly approved: boolean }>
-    readonly classifyFailure: (raw: unknown) => {
-      readonly kind: "declined" | "defect"
-      readonly code: string
-      readonly status?: number
-    }
   }
 >()("RiskGateway") {}
 
@@ -341,25 +322,69 @@ export const scoreHold = ({
 }) =>
   Effect.gen(function* () {
     const gateway = yield* RiskGateway
-    return yield* Effect.tryPromise({
-      try: () => gateway.scoreHold({ amountCents: input.amountCents, idempotencyKey }),
-      // Drop headers, tokens, bodies, and raw SDK error objects right at the boundary.
-      catch: (raw) => gateway.classifyFailure(raw),
-    }).pipe(
-      Effect.catch((classified) =>
-        classified.kind === "declined"
-          ? Effect.fail(new RiskDeclined({ code: classified.code }))
-          : Effect.die(
-              new SafeRiskDefect({
-                code: classified.code,
-                ...(classified.status !== undefined ? { status: classified.status } : {}),
-              }),
-            ),
-      ),
-    )
+    const result = yield* Effect.tryPromise({
+      try: () => gateway.scoreHold({ ...input, idempotencyKey }),
+      catch: sanitize,
+    }).pipe(Effect.orDie)
+    if (!result.approved) return yield* new RiskDeclined({ code: "DECLINED" })
+    return result
   })
 
-export const checkRiskHandler = CheckRiskSafe.of(scoreHold)
+const rules = Rules.of<typeof RiskReview>()
+class RiskReview extends State.Compound<RiskReview>()("RiskReview") {
+  static states = States.make(() => [Checking, Accepted, Declined, Unavailable])
+}
+class Checking extends State.Atomic<Checking>()("Checking") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(CheckRiskSafe, () => ({ amountCents: 4900 })),
+    on(CheckRiskSafe.Done, Accepted),
+    on(CheckRiskSafe.Error, Declined),
+    on(CheckRiskSafe.Defect, Unavailable),
+  ])
+}
+class Accepted extends State.Done<Accepted>()("Accepted") {}
+class Declined extends State.Done<Declined>()("Declined") {}
+class Unavailable extends State.Done<Unavailable>()("Unavailable") {}
+
+const review = Statechart.make(RiskReview)
+const live = review.toLayer({ activities: { CheckRisk: CheckRiskSafe.of(scoreHold) } }).pipe(
+  Layer.provideMerge(StatechartEngine.layerMemory),
+  Layer.provide(
+    Layer.succeed(RiskGateway, {
+      scoreHold: () => Promise.reject(Object.assign(new Error("Synthetic failure"), { status: 502 })),
+    }),
+  ),
+)
+
+export const runReview = Effect.gen(function* () {
+  const client = (yield* review.client)(Statechart.id("42"))
+  yield* client.start()
+  return (yield* client.awaitTerminal).configuration
+}).pipe(Effect.provide(live), Effect.scoped)
+`,
+  sanitize: `import { Schema } from "effect"
+
+export class RiskDeclined extends Schema.TaggedError<RiskDeclined, { readonly brand: unique symbol }>()(
+  "RiskDeclined",
+  {
+    code: Schema.Literal("DECLINED"),
+  },
+) {}
+
+export class SafeRiskDefect extends Schema.TaggedError<SafeRiskDefect, { readonly brand: unique symbol }>()(
+  "SafeRiskDefect",
+  {
+    code: Schema.Literals(["UPSTREAM_502", "UNKNOWN"]),
+    status: Schema.optionalKey(Schema.Int),
+  },
+) {}
+
+export function sanitize(raw: unknown) {
+  if (raw instanceof Error && "status" in raw && raw.status === 502) {
+    return new SafeRiskDefect({ code: "UPSTREAM_502", status: 502 })
+  }
+  return new SafeRiskDefect({ code: "UNKNOWN" })
+}
 `,
   serviceWindow: `import { Rules, Simulator, State, Statechart, States, Timer } from "@radiantops/motive"
 import { DateTime, Effect, Result, Schema } from "effect"

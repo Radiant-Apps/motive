@@ -31,13 +31,14 @@ function command<M>(h: SiteView<M>, message: M, label: string, pressed?: boolean
     .on("click", message)
     .children(label)
 }
-function status(phase: typeof Phase.Type) {
-  return {
-    Ready: "Ready to run",
-    Running: "Running…",
-    Live: "Memory engine",
-    Failed: "Run failed. Try again.",
-  }[phase]
+function hops<M>(h: SiteView<M>, steps: readonly string[]) {
+  return h.code
+    .class("pt-hops")
+    .children(
+      steps.map((step, index) =>
+        h.span.children(index > 0 && h.span.class("pt-arrow").children(" → "), step),
+      ),
+    )
 }
 const Chain = Component.provide(
   Html.component({
@@ -91,31 +92,44 @@ const Chain = Component.provide(
         .children(
           h.div
             .class("pt-head")
-            .children(h.h3(chainTitle), h.span.attr("role", "status").children(status(phase))),
+            .children(
+              h.h3(chainTitle),
+              h.span
+                .attr("role", "status")
+                .children(
+                  phase === "Failed"
+                    ? "Run failed. Try again."
+                    : [skew && "Clock +15s", restart && "Context dropped"].filter(Boolean).join(" · "),
+                ),
+            ),
           h.div
             .class("pt-note")
             .children(
-              "Run the four commits, then pick a row. The lab shortens Hold to 20 ms and offsets only the worker log times.",
+              "Pick a commit to trace its cause. Hold runs for 20 ms. Only worker log times shift.",
             ),
-          h.div
-            .class("pt-tools")
-            .children(
-              command(h, "Run", "Run full chain", undefined, phase === "Running"),
-              command(h, "Reset", "Reset", undefined, phase === "Running"),
-              command(h, "Offset", "Offset log clock (+15s)", skew, !live),
-              command(h, "Restart", "Drop process context (JSON)", restart, !live),
-            ),
+          h.div.class("pt-tools").children(
+            h.div
+              .class("pt-actions")
+              .children(
+                command(h, "Run", phase === "Running" ? "Running…" : "Run", undefined, phase === "Running"),
+                command(h, "Reset", "Reset", undefined, phase === "Running"),
+              ),
+            h.div
+              .class("pt-faults")
+              .attrs({ role: "group", "aria-label": "Simulated faults" })
+              .children(
+                command(h, "Offset", "Offset log clock (+15s)", skew, !live),
+                command(h, "Restart", "Drop process context", restart, !live),
+              ),
+          ),
           h.div.class("pt-grid").children(
             h.div.class("pt-steps").children(
               h.div.class("pt-line").children(h.strong("Commit"), h.span("Log time · UTC")),
               ["Start", "Reserve", "CheckRisk.Done", "Hold.Done"].map((name, i) => {
                 const row = rows[i]
+                const offset = skew && row?.provenance._tag === "CommittedIntent"
                 const time = row
-                  ? new Date(
-                      row.occurredAt + (skew && row.provenance._tag === "CommittedIntent" ? 15000 : 0),
-                    )
-                      .toISOString()
-                      .slice(11, 23)
+                  ? new Date(row.occurredAt + (offset ? 15000 : 0)).toISOString().slice(11, 23)
                   : "··:··:··.···"
                 const linked = links.some((link) => link.kind === "Step" && link.row.seq === row?.seq)
                 return h.button
@@ -133,8 +147,18 @@ const Chain = Component.provide(
                     h.span.children(
                       h.strong(row ? (triggers[row.event._tag] ?? row.event._tag) : name),
                       h.span(row?.state.at(-1) ?? "Awaiting run"),
+                      linked &&
+                        row?.provenance._tag === "ExternalAdmission" &&
+                        h.span.class("pt-role").children(" · Root"),
+                      linked &&
+                        row?.seq !== seq &&
+                        row?.provenance._tag === "CommittedIntent" &&
+                        h.span.class("pt-role").children(" · Ancestor"),
                     ),
-                    h.code(time),
+                    h.span
+                      .class("pt-stamp")
+                      .attr("data-offset", String(offset))
+                      .children(h.code(time), offset && h.strong("+15s")),
                   )
               }),
             ),
@@ -161,20 +185,19 @@ const Chain = Component.provide(
                 ),
                 h.div.children(
                   h.strong("Causal chain"),
-                  h.code(
-                    selected
-                      ? [
-                          "#" + selected.row.seq,
-                          ...links.map((link) => {
-                            if (link.kind === "PrunedAncestor") return link.kind
-                            const p = link.row.provenance
-                            return p._tag === "ExternalAdmission"
-                              ? p._tag
-                              : "#" + p.seq + " · actionIndex " + p.actionIndex
-                          }),
-                        ].join(" → ")
-                      : "Follow each action back to its admission.",
-                  ),
+                  selected
+                    ? hops(h, [
+                        "#" + selected.row.seq,
+                        ...links.map((link) => {
+                          if (link.kind === "PrunedAncestor") return link.kind
+                          const p = link.row.provenance
+                          return p._tag === "ExternalAdmission"
+                            ? p._tag
+                            : "#" + p.seq + " · actionIndex " + p.actionIndex
+                        }),
+                      ])
+                    : h.code("Run to see the chain."),
+                  skew && h.span.class("pt-skew").children("Clock skewed +15s · chain intact"),
                 ),
                 h.div.children(
                   h.strong("Process-local correlation"),
@@ -210,7 +233,7 @@ class Collect extends Command.Service<Collect>()("@radiantops/motive-site/Captur
   success: BenchResult,
   mode: "switch",
 }) {}
-const benchTitle = "Compare spans, evidence and the original error"
+const benchTitle = "Compare spans, evidence, and the original error"
 const Redaction = Component.provide(
   Html.component({
     name: "CaptureBench",
@@ -222,7 +245,7 @@ const Redaction = Component.provide(
       safe: Schema.Boolean,
       drop: Schema.Boolean,
     }),
-    message: Schema.Union([BenchResult, Schema.Literals(["Collect", "Raw", "Safe", "Drop"])]),
+    message: Schema.Union([BenchResult, Schema.Literals(["Export", "Raw", "Safe", "Drop"])]),
   }).make({
     init: ($) =>
       $.set({ phase: "Running", result: null, safe: false, drop: false }).run(
@@ -232,8 +255,9 @@ const Redaction = Component.provide(
       const m = $.model
       if (typeof message !== "string") return { ...m, phase: "Live", result: message }
       if (message === "Failed") return { ...m, phase: "Failed", result: null }
-      if (message === "Drop") return { ...m, drop: !m.drop }
-      const safe = message === "Collect" ? m.safe : message === "Safe"
+      if (message === "Drop" || message === "Export") return { ...m, drop: message === "Drop" }
+      const safe = message === "Safe"
+      if (safe === m.safe && m.result) return m
       return $.set({ ...m, phase: "Running", safe }).run(Collect.make({ safe }))
     },
     view(h, { phase, safe, drop, result }) {
@@ -253,92 +277,110 @@ const Redaction = Component.provide(
           "data-phase": phase,
         })
         .children(
-          h.div
-            .class("pt-head")
-            .children(h.h3(benchTitle), h.span.attr("role", "status").children(status(phase))),
+          h.div.class("pt-head").children(h.h3(benchTitle)),
           h.div
             .class("pt-note")
             .children(
-              "The lab catches a synthetic gateway failure inside CheckRisk and continues with an approval. It builds the incident from the Reserve admission and the caught cause. Drop spans simulates 0% export after collection.",
+              "CheckRisk catches a simulated error and approves. Dropped simulates 0% export after collection.",
             ),
-          h.div
-            .class("pt-tools")
-            .children(
-              command(h, "Collect", "Capture spans", undefined, busy),
-              command(h, "Drop", "Drop spans", drop, !result),
-              h.div
-                .attrs({ role: "group", "aria-label": "Activity error mode" })
-                .children(
-                  command(h, "Raw", "Raw vendor Error", !safe, busy),
-                  command(h, "Safe", "Sanitized boundary", safe, busy),
-                ),
-            ),
+          h.div.class("pt-tools").children(
+            h.div
+              .class("pt-segment")
+              .attrs({ role: "group", "aria-label": "Spans" })
+              .children(
+                h.strong("Spans"),
+                command(h, "Export", "Exported", !drop, !result),
+                command(h, "Drop", "Dropped", drop, !result),
+              ),
+            h.div
+              .class("pt-segment")
+              .attrs({ role: "group", "aria-label": "Activity boundary" })
+              .children(
+                h.strong("Activity boundary"),
+                command(h, "Raw", "Raw vendor Error", !safe, busy),
+                command(h, "Safe", "Sanitized", safe, busy),
+              ),
+          ),
           h.div
             .class("pt-results")
-            .attrs({ "aria-live": "polite", "aria-busy": busy ? "true" : "false" })
+            .attrs({
+              "data-dropped": String(drop),
+              "aria-live": "polite",
+              "aria-busy": busy ? "true" : "false",
+            })
             .children(
               h.div.class("pt-spans").children(
                 h.strong("Span attributes"),
-                h.span(
-                  drop
-                    ? "Dropped by sampler"
-                    : result
-                      ? spans.length + " spans · showing Reserve and CheckRisk"
-                      : "Capture a run to inspect its attributes.",
-                ),
-                ["Statechart.execute", "Statechart.activity"].map((name) => {
-                  const span = spans.find(
-                    (s) =>
-                      s.name === name &&
-                      (name === "Statechart.activity" || s.attributes["motive.step.seq"] === 2),
-                  )
-                  return h.div.key(name).children(
-                    h.strong(name),
-                    h.code(
-                      drop
-                        ? "No export"
-                        : span
-                          ? Object.entries(span.attributes)
-                              .map(
-                                ([key, value]) =>
-                                  key + " = " + (typeof value === "string" ? value : JSON.stringify(value)),
-                              )
-                              .join("\n")
-                          : "",
-                    ),
-                  )
-                }),
-                check(result?.cleanAttributes ?? false, "No header, token or amount in attributes"),
-                check(result?.cleanProvenance ?? false, "No traceId or spanId in provenance"),
+                !result
+                  ? h.span(phase === "Failed" ? "Run failed. Select a boundary to retry." : "Collecting…")
+                  : drop
+                    ? [
+                        h.span("0% export · no spans sent"),
+                        check(
+                          result.cleanProvenance && result.cleanEvidence && result.noCorrelation,
+                          "Durable provenance and the redacted incident stayed intact.",
+                        ),
+                      ]
+                    : [
+                        h.span(spans.length + " spans · showing Reserve and CheckRisk"),
+                        ...["Statechart.execute", "Statechart.activity"].map((name) => {
+                          const span = spans.find(
+                            (s) =>
+                              s.name === name &&
+                              (name === "Statechart.activity" || s.attributes["motive.step.seq"] === 2),
+                          )
+                          return h.div.key(name).children(
+                            h.strong(name),
+                            h.code(
+                              Object.entries(span?.attributes ?? {})
+                                .map(
+                                  ([key, value]) =>
+                                    key +
+                                    " = " +
+                                    (typeof value === "string" ? value : JSON.stringify(value)),
+                                )
+                                .join("\n"),
+                            ),
+                          )
+                        }),
+                        check(result.cleanAttributes, "No header, token, or amount in attributes"),
+                        check(result.cleanProvenance, "No traceId or spanId in provenance"),
+                      ],
               ),
-              h.div.class("pt-output").children(
-                h.div.children(
+              h.div.class("pt-boundary").children(
+                h.strong("Activity boundary"),
+                h.code
+                  .class("pt-check")
+                  .attr("data-warn", String(!!result?.boundary.includes("Bearer")))
+                  .children(result?.boundary.replaceAll(",", ", ") ?? ""),
+                result &&
+                  h.span(
+                    result.boundary.includes("Bearer")
+                      ? "A raw logger or transport sees the bearer token."
+                      : "Token stripped at the boundary; safe for loggers and transports.",
+                  ),
+              ),
+              h.div
+                .class("pt-evidence")
+                .children(
                   h.strong("Engine.Evidence"),
                   h.code(result ? JSON.stringify(result.evidence) : "Ordered reasons"),
-                  h.strong("Incident.redact"),
-                  h.code(
-                    result?.incident.replaceAll(",", ", ") ??
-                      "The lab builds an incident from the Reserve admission and the caught cause.",
-                  ),
+                ),
+              h.div
+                .class("pt-output")
+                .children(
+                  h.strong("Incident.redact · provenance and cause"),
+                  h.code(result?.excerpt ?? ""),
+                  result &&
+                    h.details.children(h.summary("Full redacted incident"), h.code(result.incident)),
                   check(!!result?.cleanEvidence && result.noCorrelation, "No token or correlation"),
                 ),
-                h.div.children(
-                  h.strong("Activity boundary"),
-                  h.code
-                    .class("pt-check")
-                    .attr("data-warn", String(!!result?.boundary.includes("Bearer")))
-                    .children(
-                      result?.boundary.replaceAll(",", ", ") ?? "Inspect the error before redaction.",
-                    ),
-                  h.span("A raw logger or transport could see this value."),
-                ),
-              ),
             ),
           h.div
             .class("pt-foot")
             .children(
               h.strong("Durable chain"),
-              h.code(result?.chain ?? "Run to follow Hold.Done back to Reserve."),
+              result ? hops(h, result.chain) : h.code("Waiting for Hold.Done"),
             ),
         )
     },

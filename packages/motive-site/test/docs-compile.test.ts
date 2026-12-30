@@ -436,7 +436,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     }
     const tracing = catalog.getLesson("observability/provenance-causation-and-tracing")!
     const listings = tracing.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
-    expect(listings).toHaveLength(10)
+    expect(listings).toHaveLength(12)
     for (const block of listings) {
       expect(block.language).toBe("ts")
       expect(readFileSync(join(dir, block.filename!), "utf8")).toBe(block.code)

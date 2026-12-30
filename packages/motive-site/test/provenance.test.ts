@@ -1,10 +1,14 @@
 import { Provenance } from "@radiantops/motive"
-import { Effect, Option, Result } from "effect"
+import { Effect, Logger, Option, Result } from "effect"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import ts from "typescript-ts6"
-import { expect, it } from "vitest"
+import { expect, it, onTestFinished } from "vitest"
 import { inspect, runBench, runChain } from "../src/demos/observability/captureTrace.js"
 import { runCaptureTrace, CheckRisk, Reserve, simulation } from "../src/lessons/wave2e/charts/capture.js"
 import { reconstructChain } from "../src/lessons/wave2e/charts/reconstruct.js"
+import { runReview } from "../src/lessons/wave2e/charts/risk.js"
 import { provenance } from "../src/lessons/wave2e/provenance.js"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { checkProgram } from "./checkLessonSource.js"
@@ -131,5 +135,29 @@ it.each(provenance.examples)("runs $id to expiration in the Playground", (exampl
     seq: 4,
     status: "Done",
     activePaths: ["", "Expired"],
+  })
+})
+
+it("runs the sanitized Activity to a handled defect", async () => {
+  expect(await Effect.runPromise(runReview.pipe(Effect.provide(Logger.layer([]))))).toEqual([
+    "",
+    "Unavailable",
+  ])
+})
+
+it("compares live and copied provenance in the third Playground file", async () => {
+  const example = provenance.examples[2]!
+  const dir = mkdtempSync(join(tmpdir(), "capture-redaction-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  const file = join(dir, example.filename)
+  writeFileSync(file, example.sourceCode)
+  const program = await import(file)
+  const result = await Effect.runPromise(program.compareRedaction)
+  expect(result).toMatchObject({
+    live: envelope,
+    copied: Option.none(),
+    safe: true,
+    incident: { cause: [{ kind: "Die", index: 0 }] },
   })
 })
