@@ -155,7 +155,11 @@ export const EditorChart = Statechart.make(Editor, {
         },
         {
           _tag: "Paragraph",
-          text: "One nuance trips people up when they introduce `State.Parallel`: a parallel state is **never** chosen as a least common compound ancestor, and a parallel state targeting one of its own descendants (rather than itself) is **not** internal to the parallel state. Suppose a `Reviewing` parallel state has a `Left` region containing `Left.Idle`. Putting `on(ResetLeft, Left.Idle)` on `Reviewing` climbs past `Reviewing` to the nearest enclosing `State.Compound` ancestor, exiting every sibling region and re-entering the whole parallel state. To reset only one region without disturbing its peers, put the rule inside that region. A bare self-target on the parallel state itself (`on(ResetAll, Reviewing)`) does keep `Reviewing` active while exiting and re-entering all of its regions.",
+          text: "Motive skips `State.Parallel` when looking for the least common compound ancestor. A rule on a parallel state that targets one of its descendants therefore exits the parallel state. A self-target such as `on(ResetAll, Reviewing)` keeps the parallel state active and re-enters all its regions.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Suppose the parallel state `Reviewing` has a `Left` region containing `Left.Idle`. Put `on(ResetLeft, Left.Idle)` on `Reviewing` and the domain is the nearest enclosing `State.Compound`. Every region exits and re-enters. To reset only `Left`, put the rule inside that region.",
         },
       ],
     },
@@ -169,7 +173,7 @@ export const EditorChart = Statechart.make(Editor, {
         },
         {
           _tag: "Paragraph",
-          text: 'With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, Motive skips the internal-domain shortcut and walks up from `Workspace`\'s parent (`Editor`) to find the nearest strict `State.Compound` ancestor. Here that ancestor is `Editor` (if `Workspace` were the root state itself, the domain sits above the root, so the root exits and re-enters). Because `Workspace` is strictly below `Editor`, Motive exits `Overview` or `Profile`, then exits `Workspace`, then re-enters `Workspace` and `Profile` outside in. You see Workspace entries (`Editor.workspaceEntries`) climb from `1` to `2`, `Workspace.draft` reset to `""`, and both `DraftTimer` and `AutosaveSync` get brand-new occurrence refs.',
+          text: 'With `on(ResetWorkspace, Profile).reenter()` on `Workspace`, Motive skips the internal-domain shortcut. The nearest strict `State.Compound` ancestor is `Editor`, the parent of `Workspace`. If `Workspace` were the root, the domain would sit above it and the root would exit and re-enter. Because `Workspace` is strictly below `Editor`, Motive exits `Overview` or `Profile`, then exits `Workspace`, then re-enters `Workspace` and `Profile` outside in. You see Workspace entries (`Editor.workspaceEntries`) climb from `1` to `2`, `Workspace.draft` reset to `""`, and both `DraftTimer` and `AutosaveSync` get brand-new occurrence refs.',
         },
         {
           _tag: "Paragraph",
@@ -196,19 +200,18 @@ export const EditorChart = Statechart.make(Editor, {
             {
               lead: "Sibling rule on `Overview` (`on(SelectProfile, Profile)`):",
               detail:
-                "`Overview` is the winning source, and `Profile` is outside `Overview`. Motive walks up from `Overview`'s parent to the nearest strict `State.Compound` containing both: `Workspace`. `Overview` exits, `Profile` enters, and `Workspace` stays active. Once you are in `Profile`, sending `SelectProfile` again returns `Refused` because `Overview` is no longer active and nothing above `Profile` handles it.",
+                "`Overview` is the winning source, and `Profile` is outside `Overview`. The nearest strict `State.Compound` ancestor of both states is `Workspace`. `Overview` exits, `Profile` enters, and `Workspace` stays active. Once you are in `Profile`, sending `SelectProfile` again returns `Refused` because `Overview` is no longer active and nothing above `Profile` handles it.",
             },
             {
               lead: "Ancestor rule on `Workspace` (`on(SelectProfile, Profile)`):",
               detail:
                 "`Overview` has no rule, so lookup climbs to `Workspace`. `Workspace` is a `State.Compound` targeting its own descendant `Profile`, so the domain is again `Workspace`. From `Overview`, the exit set is identical (`Overview` exits, `Workspace` stays active). The difference shows up from `Profile`: sending `SelectProfile` again is `Handled` by `Workspace`, exiting and re-entering `Profile` while still keeping `Workspace` alive.",
             },
-            {
-              lead: "Leaf override in front of an ancestor fallback:",
-              detail:
-                "Suppose `Overview` declares a guarded rule `on(SelectProfile, Profile).when(({ state }) => !state.locked)` and `Workspace` declares `on(SelectProfile, Profile).reenter()`. When `Overview` is unlocked, `Overview`'s rule wins and lookup stops before reaching `Workspace`. The domain is `Workspace`, so `Workspace`'s draft, timer, and activity survive. When `Overview` is locked, `Overview`'s guard returns `false`, lookup climbs to `Workspace`, and `Workspace`'s `.reenter()` rule wins. Now the domain jumps to `Editor`, so `Workspace` exits and re-enters fresh.",
-            },
           ],
+        },
+        {
+          _tag: "Paragraph",
+          text: "With the lock off, the guarded rule on `Overview` wins and `Workspace` keeps its draft, timer, and activity. With the lock on, the guard fails and the fallback on `Workspace` wins, so `Workspace` re-enters under `Editor` and clears the draft.",
         },
         priority,
         {

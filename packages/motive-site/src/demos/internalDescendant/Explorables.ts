@@ -37,8 +37,31 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
         return h.span
           .class("ed-ref")
           .attr("title", ref)
-          .children(h.code("gen " + revision), h.strong.attr("data-life", lifetime).children(lifetime))
+          .children(h.code("ref #" + revision), h.strong.attr("data-life", lifetime).children(lifetime))
       }
+      function path(states: string[]) {
+        return h.span(
+          states.flatMap((state, index) =>
+            index === states.length - 1 ? state : [h.span.class("ed-arrow").children(state + " →"), " "],
+          ),
+        )
+      }
+      function candidate(owner: string, rule: string, status: string) {
+        return h.div
+          .class("ed-candidate")
+          .attr("data-status", status)
+          .children(
+            h.code(owner + ": ", h.wbr, "on(SelectProfile, Profile)", h.wbr, rule),
+            h.strong(status),
+          )
+      }
+      const selected = first.event === "SelectProfile"
+      function priorityStatus(): [string, string] {
+        if (!selected) return lock ? ["Blocked", "Eligible"] : ["Eligible", "Fallback"]
+        if (first.owner === "Overview") return ["Won", "Skipped"]
+        return [lock === undefined ? "Inactive" : "Blocked", "Won"]
+      }
+      const [leaf, ancestor] = priorityStatus()
       function row(label: string, cell: (frame: Frame) => ReturnType<typeof work> | string) {
         return h.tr
           .key(label)
@@ -68,28 +91,26 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
             h.button
               .attrs({ type: "button", "data-command": "SelectProfile" })
               .on("click", "SelectProfile")
-              .children(
-                compare && first.event === "SelectProfile"
-                  ? "Send SelectProfile again"
-                  : "Send SelectProfile",
-              ),
+              .children(compare && selected ? "Send SelectProfile again" : "Send SelectProfile"),
             h.button
               .attrs({ type: "button", "data-command": "Reset" })
+              .disabled(compare && first.event === "SaveDraft")
               .on("click", "Reset")
               .children(compare ? "Reset to saved draft" : "Reset"),
           ),
           h.div.attrs({ role: "status", "aria-atomic": "true" }).children(
+            !compare &&
+              h.div
+                .class("ed-candidates")
+                .children(
+                  candidate("Overview", ".when(({ state }) => !state.locked)", leaf),
+                  candidate("Workspace", ".reenter()", ancestor),
+                ),
             h.div
               .class("ed-path")
               .children(
-                h.code(first.active.join(" → ")),
-                h.span
-                  .class("ed-event")
-                  .children(
-                    "Event: ",
-                    h.code(first.event),
-                    !compare && first.owner && [" · Rule: ", h.code(first.owner)],
-                  ),
+                h.code(path(first.active)),
+                h.span.class("ed-event").children("Event: ", h.code(first.event)),
               ),
             h.table.attr("aria-label", title).children(
               compare &&
@@ -103,7 +124,14 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
                           h.span(name),
                           h.code
                             .class("ed-rule")
-                            .children(owner + ": on(", h.wbr, "SelectProfile, Profile)", h.wbr, suffix),
+                            .children(
+                              h.span.class("ed-owner").children(owner + ": "),
+                              "on(",
+                              h.wbr,
+                              "SelectProfile, Profile)",
+                              h.wbr,
+                              suffix,
+                            ),
                         ),
                     ),
                   ),
@@ -114,8 +142,8 @@ function instrument(lab: "comparison" | "priority", title: string, outcome: stri
                 row("Retained domain", (f) =>
                   h.span.attr("data-domain", f.domain ?? "none").children(f.domain ?? "none"),
                 ),
-                row("Exited", (f) => f.exits.join(" → ") || "none"),
-                row("Entered", (f) => f.entries.join(" → ") || "none"),
+                row("Exited", (f) => (f.exits.length ? path(f.exits) : "none")),
+                row("Entered", (f) => (f.entries.length ? path(f.entries) : "none")),
                 row("Workspace.draft", (f) =>
                   h.span.attr("data-changed", String(f.draftChanged)).children(JSON.stringify(f.draft)),
                 ),
@@ -141,5 +169,5 @@ export const comparison = instrument(
 export const priority = instrument(
   "priority",
   "Leaf Rule vs. Ancestor Rule Priority Lab",
-  "When Overview is unlocked, Overview's rule wins and lookup stops before reaching Workspace.",
+  "When Overview is unlocked, its rule wins and lookup stops before reaching Workspace.",
 )
