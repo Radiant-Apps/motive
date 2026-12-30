@@ -143,7 +143,7 @@ function workbenchLink<Msg>(h: SiteView<Msg>, scenario: WorkbenchScenarioId) {
 const lessonUrl = ({ sectionId, slug }: LessonDefinition) => lessonHref(sectionId, slug)
 
 export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Content<Msg> {
-  const { catalog, lesson, section, sidebar, mobileSidebar } = props
+  const { catalog, lesson, sidebar, mobileSidebar } = props
   const layout = lesson.pageLayout ?? "story"
   const { lessons } = catalog
   const { ApplicationsGrid, BoundaryDiagramCards, InteractiveLesson, TerminologyCard } = catalog.lessonView
@@ -202,29 +202,6 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
             .class("ms-lesson-intro")
             .children(
               h.header.children(
-                !lesson.opening &&
-                  lesson.id !== "events-and-transitions/match" &&
-                  lesson.id !== "state-modeling/chart-and-instance" &&
-                  lesson.id !== "time/timer-done" &&
-                  lesson.id !== "multiplicity/fixed-families" &&
-                  lesson.id !== "operations/incidents-and-parking" &&
-                  lesson.id !== "recipes/build-a-machine" &&
-                  lesson.id !== "observability/inspect-an-instance" &&
-                  lesson.id !== "observability/explorer" &&
-                  lesson.id !== "recursive-systems/mutually-recursive-groups" &&
-                  lesson.id !== "recursive-systems/recursive-resource-propagation" &&
-                  lesson.id !== "data-and-queries/query-option" &&
-                  lesson.id !== "side-effects/activity-done" &&
-                  lesson.id !== "side-effects/activity-error" &&
-                  lesson.id !== "supervision/child-defect" &&
-                  lesson.id !== "supervision/required-and-optional-defect-dispositions" &&
-                  lesson.id !== "events-and-transitions/on" &&
-                  lesson.id !== "understand/events-selection-and-refusal" &&
-                  lesson.id !== "understand/determinism-canonical-ir-and-identity" &&
-                  lesson.id !== "understand/scxml-conformance" &&
-                  !isAtlas &&
-                  (layout !== "hub" || section.title !== lesson.title) &&
-                  h.div.class("ms-eyebrow").children(section.title),
                 h.h1(lesson.title),
                 h.p.class("ms-deck").children(renderInline(h, lesson.deck)),
               ),

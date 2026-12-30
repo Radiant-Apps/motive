@@ -678,34 +678,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
       expect(get(nav + " [aria-current]").getAttribute("href")).toBe(href)
       expect(get(nav + ' .ms-outline a[href="#reads"]').textContent).toBe("Compare the reads")
     }
-    const sectionTitle = catalog.curriculum.find((s) => s.id === lesson.sectionId)!.title
-    expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")?.textContent).toBe(
-      lesson.opening ||
-        lesson.id === "events-and-transitions/match" ||
-        lesson.id === "state-modeling/chart-and-instance" ||
-        lesson.id === "time/timer-done" ||
-        lesson.id === "multiplicity/fixed-families" ||
-        lesson.id === "operations/incidents-and-parking" ||
-        lesson.id === "observability/overview" ||
-        lesson.id === "observability/inspect-an-instance" ||
-        lesson.id === "observability/explorer" ||
-        lesson.id === "recursive-systems/mutually-recursive-groups" ||
-        lesson.id === "recursive-systems/recursive-resource-propagation" ||
-        lesson.id === "data-and-queries/query-option" ||
-        lesson.id === "side-effects/activity-done" ||
-        lesson.id === "side-effects/activity-error" ||
-        lesson.id === "supervision/child-defect" ||
-        lesson.id === "supervision/required-and-optional-defect-dispositions" ||
-        lesson.id === "events-and-transitions/on" ||
-        lesson.id === "understand/events-selection-and-refusal" ||
-        lesson.id === "understand/determinism-canonical-ir-and-identity" ||
-        lesson.id === "understand/scxml-conformance" ||
-        lesson.id === "understand/laws" ||
-        lesson.id === "recipes/build-a-machine" ||
-        (lesson.pageLayout === "hub" && sectionTitle === lesson.title)
-        ? undefined
-        : sectionTitle,
-    )
+    expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")).toBeNull()
     expect(text("#perspective p")).toContain("unassigned")
     expect(text(".ms-prose figure figcaption")).toContain("perspective")
     expect(host.querySelectorAll(".ms-prose .ms-copy")).toHaveLength(4)
