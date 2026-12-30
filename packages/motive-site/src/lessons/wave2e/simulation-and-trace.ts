@@ -158,7 +158,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "A tag outside `chart.accepts` fails with `EventTagMustBelongToChartAlphabet`. Missing timer bindings and thrown guards surface as `SimulatorDefect`. One `advance` caps cascading timers at 256 firings (`CascadeLimitExceeded`), and a macrostep caps counted microsteps at 256 (`MicrostepLimitExceeded`; ordinary `MemberAdded` and `MemberRemoved` handling is exempt).",
+          text: "A tag outside `chart.accepts` fails with `EventTagMustBelongToChartAlphabet`. Missing timer bindings and thrown guards can surface as `SimulatorDefect`. One `advance` caps cascading timers at 256 firings (`CascadeLimitExceeded`), and a macrostep caps counted microsteps at 256 (`MicrostepLimitExceeded`; ordinary `MemberAdded` and `MemberRemoved` handling is exempt).",
         },
       ],
     },
