@@ -81,6 +81,7 @@ it("waits through assignment, hides stale notes and distinguishes terminal reads
         expect((yield* run("lost")).rendered).toMatchObject({
           branch: "failure",
           text: "Ticket unavailable",
+          hidden: true,
         })
         expect((yield* run("refused")).rendered).toMatchObject({
           branch: "failure",

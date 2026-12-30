@@ -11,6 +11,7 @@ export const styles = `
  .ms-prose > section + section { padding-block-start:28px; border-block-start:1px solid var(--ms-hairline); }
  .ms-prose :is([id], summary, button) { scroll-margin-block:calc(var(--ms-header) + 16px) 16px; }
  .ms-prose .ms-inline-code { overflow-wrap:anywhere; }
+ #diagnostics td:last-child .ms-inline-code { display:inline-block; max-inline-size:100%; }
  .ms-table-scroll table { table-layout:fixed; }
  .ms-table-scroll :is(th,td) { min-inline-size:0; overflow-wrap:anywhere; padding:12px; }
  .ms-table-scroll th:last-child { width:38%; }
@@ -32,7 +33,7 @@ export const styles = `
  .sp-instrument button:disabled {
    background:var(--ms-well); color:var(--ms-ink-muted); border-color:transparent; cursor:not-allowed;
    @media (forced-colors:active) {
-     forced-color-adjust:none; background:Canvas; color:CanvasText;
+     forced-color-adjust:none; background:Canvas; color:GrayText; border:1px dashed GrayText;
    }
  }
  .sp-instrument button:enabled:hover { color:var(--ms-accent); border-color:var(--ms-accent); }
@@ -100,6 +101,9 @@ export const styles = `
    .sp-panel { padding-block:12px; gap:10px; }
  }
  @container perspectives (width < 760px) {
+   .ms-lesson-prose figure .ms-code-scroll { overflow-x:auto; }
+   .ms-lesson-prose figure .ms-code-scroll pre { inline-size:max-content; }
+   .ms-lesson-prose figure .ms-code-scroll .ms-source { white-space:pre; overflow-wrap:normal; }
    .ms-table-scroll :is(table,tbody,tr,td) { display:block; }
    .ms-table-scroll thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
    .ms-table-scroll tbody tr { padding-block:12px; border-block-start:1px solid var(--ms-hairline); }

@@ -115,7 +115,8 @@ export function renderNote(mode: Delivery, value: Note, frame: Frame) {
     ...ChartUI.render(result, noteCases),
     mode,
     waiting: result.waiting,
-    hidden: result._tag === "Failure" && Option.isSome(result.previousSuccess),
+    // Lost replaces the last success. A refusal can still carry it on the failure.
+    hidden: mode === "lost" || (result._tag === "Failure" && Option.isSome(result.previousSuccess)),
   }
 }
 

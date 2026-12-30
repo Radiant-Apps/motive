@@ -111,7 +111,7 @@ const { lesson } = defineLesson({
         ),
         perspective,
         paragraph(
-          "The ticket owns its subject. Only `Assigned` owns an assignee and a note. `Resolved.value` keeps the name of the assignee at resolution. The `Resolve` event carries no information about who sent it.",
+          "The ticket owns its subject. Only `Assigned` owns an assignee and a note. `Resolved.value` keeps the name of the assignee at resolution.",
         ),
         {
           _tag: "Code",
@@ -171,7 +171,7 @@ const { lesson } = defineLesson({
       heading: "What does Some(None) mean?",
       blocks: [
         paragraph(
-          "Look at `Selection.option(note, frame)` again. The outer `Option` answers “Is Assigned active?” The inner one answers “Did the assignee leave a note?”",
+          "Look at `Selection.option(note, frame)` again. The outer `Option` answers “Is Assigned active?” The inner one answers “Is there a note?”",
         ),
         {
           _tag: "Table",
@@ -214,7 +214,7 @@ const { lesson } = defineLesson({
           "After `Resolve`, the final snapshot still contains `Resolved`. The note selection returns `None`. A new wait for `Assigned` fails with `EndedBeforePresence`. A fresh send fails with `InstanceEnded`.",
         ),
         paragraph(
-          "Click **Await Assigned**, then **Assign Mina** and **Add note**. Click **Resolve** to end the ticket. Now try **Await Assigned** and **Resolve** again.",
+          "Click **Await Assigned**, then **Assign Mina** and **Add note**. Try **Reconnecting**, **Lost** and **ViewRefused** while the ticket is still open. Switch back to **Live** and click **Resolve**. Now try **Await Assigned** and **Resolve** again.",
         ),
         delivery,
       ],
@@ -227,7 +227,7 @@ const { lesson } = defineLesson({
           "The ticket runs in memory. The delivery controls above simulate a connection and pass each result to the real `ChartUI.render`. While reconnecting, you can still see the last note. A refusal hides it immediately.",
         ),
         paragraph(
-          "For a local or worker client, create a source with `ChartUI.fromClient(client)`. Register the shared observation provider from `source.observe(note)` in `reads`. The badge and editor can observe different selections on the same client and share one `client.changes` subscription within a registry.",
+          "For a local or worker client, create a source with `ChartUI.fromClient(client)`. Register the shared observation provider from `source.observe(note)` in `reads`. An owner label and the note editor can observe different selections on the same client and share one `client.changes` subscription within a registry.",
         ),
         paragraph(
           "Pass `h.reads.note` to `ChartUI.render`. Loading has its own branch. Outside `Assigned`, a successful read calls `absent`. An empty note calls `present` with `Option.none()`. A failure hides the note even if `previousSuccess` still holds it.",

@@ -196,7 +196,7 @@ function display(h: UI, s: Reading) {
     ),
     h.div.class("sp-panel").children(
       h.h4("Simulate delivery to the note editor"),
-      h.small("With a note on screen, try Reconnecting and then ViewRefused."),
+      h.small("Switch back to Live to see the current ticket."),
       choices(h, "Delivery condition", deliveries, rendered.mode),
       h.div
         .class("sp-card")
@@ -206,7 +206,11 @@ function display(h: UI, s: Reading) {
           h.strong(rendered.text),
           h.div.children(
             h.b(rendered.branch),
-            h.span("waiting: " + String(rendered.waiting)),
+            rendered.mode === "lost"
+              ? h.span("Connection lost · retrying")
+              : rendered.mode === "refused"
+                ? h.span("Access refused · no retry")
+                : h.span("waiting: " + String(rendered.waiting)),
             rendered.hidden && h.span("previousSuccess hidden"),
           ),
         ),
@@ -250,6 +254,6 @@ export const perspective = panel(
 export const delivery = panel(
   "delivery",
   "Wait for an assignment",
-  "Resolve the ticket and compare the last snapshot with a new wait and a fresh send. Switch delivery conditions to test the note editor.",
+  "Test delivery with a note on screen. Then resolve the ticket and compare the last snapshot with a new wait and a fresh send.",
   display,
 )

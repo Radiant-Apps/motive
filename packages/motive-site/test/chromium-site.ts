@@ -1257,6 +1257,9 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     .filter(pageElement)
     .filter(
       (el) =>
+        // The system supplies GrayText for disabled buttons. Its contrast is measured
+        // with the controls below, separately from the active text threshold.
+        !(el.matches(".sp-instrument button:disabled") && matchMedia("(forced-colors: active)").matches) &&
         !el.matches("style,script,option,.ms-source-rows :is(.ms-source,.ms-brush-token)") &&
         ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) ||
           el.matches("input,select,textarea")),
@@ -11432,7 +11435,7 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.deepEqual(
             await ui.evaluate(
               all(
-                ".sp-instrument, .sp-instrument button, .sp-reads dd, .ms-table-scroll, article .ms-code-scroll",
+                ".sp-instrument, .sp-instrument button, .sp-reads dd, .ms-table-scroll, article .ms-code-frame",
               ) + ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,100))",
             ),
             [],
@@ -11457,18 +11460,48 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           await shot("section-" + id, "#" + id)
         await press(ui, ".ms-source-fold summary")
         await shot("expanded", ".ms-source-fold[open]")
+        if (width === 320) {
+          assert.equal(
+            await ui.evaluate(
+              all("article .ms-code-scroll") +
+                `.filter(el => {
+                el.scrollLeft = 100
+                return el.scrollLeft > 0 && getComputedStyle(el).overflowX === "auto" &&
+                  [...el.querySelectorAll(".ms-source")].every(line => getComputedStyle(line).whiteSpace === "pre")
+              }).length`,
+            ),
+            3,
+          )
+          await shot("code-scrolled", "#calling figure")
+          await ui.evaluate(all("article .ms-code-scroll") + ".forEach(el => el.scrollLeft = 0)")
+        }
+        assert.equal(
+          await ui.evaluate(
+            all("#diagnostics td code") +
+              `.find(el => el.textContent === "InactiveGuardIsImpossible")
+              .getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(document.querySelector("#diagnostics td")).lineHeight)`,
+          ),
+          true,
+        )
         await press(ui, ".ms-source-fold summary")
         await press(ui, "#diagnostics summary")
         await shot("runtime-checks", "#diagnostics details[open]")
         await press(ui, "#diagnostics summary")
         await shot("lens-start", lens)
         if (width === 1440) assert((await ui.rect(lens)).bottom <= height)
-        assert.deepEqual(
-          await ui.evaluate(
-            all(lens + " button:disabled") + ".map(el=>getComputedStyle(el).borderTopColor)",
-          ),
-          ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"],
-        )
+        if (mode === "forced") {
+          assert.equal(
+            await ui.evaluate(
+              all(".sp-actions button:disabled") +
+                `.filter(el => {
+                const css = getComputedStyle(el)
+                return css.borderTopStyle === "dashed" && css.borderTopWidth === "1px" &&
+                  css.borderTopColor === css.color && css.color !== css.backgroundColor
+              }).length`,
+            ),
+            3,
+          )
+        }
         await change(lens, "guarded", "onDuty", "off-duty")
         await change(lens, "root", "Some(None)", "root-empty")
         await change(lens, "assigned", "isPresent(frame) → false", "absent")
@@ -11506,9 +11539,14 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await change(display, "await", "SnapshotAt", "proof")
         await change(display, "note", "Call after lunch")
         await change(display, "retry", "(reconnecting)")
-        await change(display, "lost", "Ticket unavailable")
-        await change(display, "refused", "previousSuccess hidden")
-        assert(!String(await read(ui, display + " .sp-card")).includes("Call after lunch"))
+        for (const [command, status] of [
+          ["lost", "Connection lost · retrying"],
+          ["refused", "Access refused · no retry"],
+        ] as const) {
+          await change(display, command, status)
+          const card = String(await read(ui, display + " .sp-card"))
+          assert(card.includes("previousSuccess hidden") && !card.includes("Call after lunch"))
+        }
         await change(display, "live", "Call after lunch", "restored")
         await change(display, "retry", "(reconnecting)", "disconnect")
         await change(display, "resolve", "Handled")
