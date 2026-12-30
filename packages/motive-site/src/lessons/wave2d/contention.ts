@@ -303,11 +303,11 @@ export const RenderStudioChart = Statechart.make(RenderStudio, {
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Every claimant bound to the same provider shares one ledger, whether it is a local Activity on the providing state, a descendant child state machine, or a separate root state machine wired through a slot binding (`ProviderChart.resource(RenderPool).instance(targetId)`).",
+          text: "Every claimant bound to the same provider shares one ledger, whether it is a local Activity on the providing state, a descendant child state machine, or a separate root state machine wired through a slot binding such as `ProviderChart.resource(RenderPool).instance(targetId)`.",
         },
         {
           _tag: "Paragraph",
-          text: "Unclassified resources always schedule in `fifo` order (and passing `discipline` on `provide(...)` is disallowed). To prioritize or weight traffic, declare ordered service classes from highest priority (`index 0`) to lowest priority (`last index`) with `Resource.ServiceClass.make`, then attach them with `.classify(...)`:",
+          text: "Unclassified resources always schedule in `fifo` order (and passing `discipline` on `provide(...)` is disallowed). To prioritize or weight traffic, declare ordered service classes from highest priority (index 0) to lowest priority (last index) with `Resource.ServiceClass.make`, then attach them with `.classify(...)`:",
         },
         {
           _tag: "Code",
@@ -353,7 +353,7 @@ export const discipline = Resource.Discipline.weightedFair({
             [
               "`Resource.Discipline.boundedPriority({ maximumOvertakes })`",
               "Same class order as `strictPriority`, until a waiter has been passed `maximumOvertakes` times.",
-              "Caps priority inversion. Any waiter with `overtakes >= maximumOvertakes` becomes a hard fence: no younger request may pass it, even if it is blocked.",
+              "Any waiter with `overtakes >= maximumOvertakes` becomes a hard fence: no younger request may pass it, even if it is blocked.",
             ],
             [
               "`Resource.Discipline.weightedFair({ weights })`",

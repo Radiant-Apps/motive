@@ -72,13 +72,13 @@ it("routes actual refusals while keeping the waiter alive across the second prob
         })
         expect(blocked.book.requests).toEqual(queued.book.requests)
         expect(yield* step("cancel")).toMatchObject({
-          outcome: "Waiter withdrawn: no releaseGrant",
+          outcome: "Waiter withdrawn: never granted, so no release hook runs",
           waiter: undefined,
           released: 0,
           runs: 0,
         })
         expect(yield* step("other")).toMatchObject({
-          outcome: "Granted: gpu-b was free, permits released",
+          outcome: "Granted: probe acquired and immediately released gpu-b",
           runs: 1,
           released: 1,
         })

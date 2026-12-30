@@ -11,9 +11,13 @@ function resize(h: UI, capacity: number, labeled = false) {
     .attrs({ role: "group", "aria-label": "Capacity" })
     .children(
       labeled && h.strong("Capacity"),
-      button(h, "pause", "Pause at 0", { disabled: capacity === 0 }),
-      button(h, "shrink", "Resize to 2", { disabled: capacity === 2 }),
-      button(h, "grow", "Grow to 4", { disabled: capacity === 4 }),
+      h.div
+        .class("cp-segments")
+        .children(
+          button(h, "pause", "Pause at 0", { pressed: capacity === 0 }),
+          button(h, "shrink", "Resize to 2", { pressed: capacity === 2 }),
+          button(h, "grow", "Grow to 4", { pressed: capacity === 4 }),
+        ),
     )
 }
 
@@ -34,7 +38,8 @@ function ledger(h: UI, { group, requests, held, history }: Book) {
       h.div.class("cp-held").children(held + " of " + group.capacity + " held"),
       h.div.class("cp-requests").children(
         requests.map((row) => {
-          const fence = limit !== undefined && row.status === "Waiting" && row.overtakes >= limit
+          const waiting = row.status === "Waiting" && row.serviceClass === "background"
+          const fence = limit !== undefined && waiting && row.overtakes >= limit
           const finish = row.finish && (row.finish[1] === 1n ? String(row.finish[0]) : row.finish.join("/"))
           return h.div
             .key(row.key)
@@ -46,13 +51,13 @@ function ledger(h: UI, { group, requests, held, history }: Book) {
                 .children(
                   h.span.attr("aria-label", "Arrival " + row.arrival).children("#" + row.arrival),
                   h.code(row.key),
-                  h.span(row.permits + "p"),
                 ),
               h.div.class("cp-state").children(h.strong(row.status), h.span(row.serviceClass)),
               h.div
                 .class("cp-counts")
                 .children(
                   limit !== undefined &&
+                    (waiting || row.overtakes > 0) &&
                     h.span
                       .class(row.overtakes ? "cp-overtaken" : "")
                       .children(
@@ -68,7 +73,17 @@ function ledger(h: UI, { group, requests, held, history }: Book) {
 }
 
 const comparisonPrompt =
-  "Pause at 0, grow to 4, then release transcode-01 and preview-cut to watch all four disciplines diverge."
+  "Five jobs, 2p each. Pause at 0, grow to 4, then release transcode-01 and preview-cut."
+
+function narrate(books: readonly Book[], tieWon: boolean) {
+  const bounded = books[2]!
+  if (bounded.group.capacity === 0) return "Paused at 0. Existing grants stay in force."
+  if (tieWon) return "At finish 4, export-4k wins by arrival order."
+  if (bounded.history.includes("export-4k")) return "Bounded grants export-4k. Strict skips it."
+  if (bounded.history.includes("preview-cut")) return "One overtake puts a fence at export-4k."
+  return "transcode-01 holds both permits."
+}
+
 export const comparison = commandPanel(
   "permit-ledger",
   "Four scheduling disciplines",
@@ -79,29 +94,28 @@ export const comparison = commandPanel(
       Effect.sync(() => {
         const { books, capacity, tieWon, transcode, preview } = step(action)
         return (h: UI) =>
-          h.div.class("cp-body").children(
-            h.div.class("cp-prompt").children(comparisonPrompt),
-            h.div
-              .class("cp-toolbar")
-              .children(
-                resize(h, capacity),
-                h.div
-                  .class("cp-actions")
-                  .children(
-                    button(h, "transcode", "Release transcode-01", { disabled: !transcode }),
-                    button(h, "preview", "Release preview-cut", { disabled: !preview }),
-                  ),
-              ),
-            h.div
-              .class("cp-notice")
-              .attr("role", "status")
-              .children(
-                capacity === 0
-                  ? "Capacity 0: active grants preserved"
-                  : tieWon && "export-4k wins the Finish 4 tie on arrival order",
-              ),
-            h.div.class("cp-books").children(books.map((book) => ledger(h, book))),
-          )
+          h.div
+            .class("cp-body")
+            .children(
+              h.div.class("cp-prompt").children(comparisonPrompt),
+              h.div
+                .class("cp-console")
+                .children(
+                  h.div
+                    .class("cp-toolbar")
+                    .children(
+                      resize(h, capacity),
+                      h.div
+                        .class("cp-actions")
+                        .children(
+                          button(h, "transcode", "Release transcode-01", { disabled: !transcode }),
+                          button(h, "preview", "Release preview-cut", { disabled: !preview }),
+                        ),
+                    ),
+                  h.div.class("cp-notice").attr("role", "status").children(narrate(books, tieWon)),
+                ),
+              h.div.class("cp-books").children(books.map((book) => ledger(h, book))),
+            )
       }),
   ),
   { prefix: "cp", loading: "Starting four RenderStudio instances…", styles },
@@ -114,7 +128,7 @@ export const pool = commandPanel(
   Effect.map(
     openPool,
     (step) => (action) =>
-      Effect.map(step(action), ({ book, holder, waiter, probe, outcome }) => (h: UI) => {
+      Effect.map(step(action), ({ book, holder, waiter, probe, decision, outcome }) => (h: UI) => {
         const { capacity } = book.group
         return h.div.class("cp-body").children(
           h.div
@@ -146,10 +160,17 @@ export const pool = commandPanel(
             .children(
               h.div.class("cp-pool").children(
                 h.div.class("cp-budget").children(
-                  h.strong(capacity ? holder.permits + " of " + capacity + " held" : "Paused at 0"),
+                  h.strong(
+                    capacity
+                      ? holder.permits + " of " + capacity + " held"
+                      : holder.permits + " held · paused at 0",
+                  ),
                   h.div
                     .class("cp-meter")
-                    .attr("aria-hidden", "true")
+                    .attrs({
+                      "aria-hidden": "true",
+                      "data-draining": holder.permits > capacity ? "true" : undefined,
+                    })
                     .children(
                       Array.from({ length: Math.max(capacity, holder.permits) }, (_, i) =>
                         h.span.attrs({ "data-held": i < holder.permits ? "true" : undefined }).children(),
@@ -169,7 +190,18 @@ export const pool = commandPanel(
                     waiter ? h.code(waiter.key + " · " + waiter.permits + "p waiting") : "Queue empty",
                   ),
               ),
-              outcome && h.div.class("cp-outcome").children(probe && h.code(probe), h.strong(outcome)),
+              h.div
+                .class("cp-outcome")
+                .attrs({ "data-decision": decision })
+                .children(
+                  probe && h.code(probe),
+                  h.strong(
+                    outcome ||
+                      (waiter
+                        ? "Waiting for gpu-a. Later requests must wait too."
+                        : "Try a probe to see whether it can run."),
+                  ),
+                ),
             ),
         )
       }),

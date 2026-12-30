@@ -92,7 +92,7 @@ function claim({ key, permits }: ResourceLedger.Projection["requests"][number]) 
 function explain(result: string, key: string, permits: number, book: ResourceLedger.Projection) {
   const { capacity, exclusive } = book.group
   if (result === "ExceedsCapacity") return "ExceedsCapacity: " + permits + "p > cap " + capacity
-  if (result === "Granted") return "Granted: " + key + " was free, permits released"
+  if (result === "Granted") return "Granted: probe acquired and immediately released " + key
   if (result !== "Busy") return result
   if (capacity === 0) return "Busy: pool paused at 0"
   const head = book.requests.find((r) => r.status === "Waiting")
@@ -136,6 +136,7 @@ export const openPool = Effect.gen(function* () {
     const before = book.requests.find((r) => r.status === "Waiting")
     const capacity = resizeTo(action)
     let outcome = ""
+    let decision: string | undefined
     let probe = ""
     if (capacity !== undefined) yield* client.send.Resize({ capacity })
     if (action === "queue" && !before) yield* client.send.Queue()
@@ -150,12 +151,23 @@ export const openPool = Effect.gen(function* () {
       else yield* client.awaitPresent(chart.at(Idle))
       if (starts !== runs) yield* Queue.take(cleanup)
       const { result } = Option.getOrThrow((yield* client.snapshot).at(RenderStudio))
+      decision = result
       outcome = explain(result, key, permits, book)
     }
     book = yield* read
     const waiter = book.requests.find((r) => r.status === "Waiting")
     const holder = book.requests.find((r) => r.status === "Granted")!
-    if (action === "cancel" && before && !waiter) outcome = "Waiter withdrawn: no releaseGrant"
-    return { book, waiter: waiter && claim(waiter), holder: claim(holder), outcome, probe, runs, released }
+    if (action === "cancel" && before && !waiter)
+      outcome = "Waiter withdrawn: never granted, so no release hook runs"
+    return {
+      book,
+      waiter: waiter && claim(waiter),
+      holder: claim(holder),
+      decision,
+      outcome,
+      probe,
+      runs,
+      released,
+    }
   })
 })
