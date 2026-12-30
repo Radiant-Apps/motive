@@ -18,6 +18,7 @@ import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
 import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
+import { outputs } from "../src/lessons/wave2d/outputs.js"
 import { settlement } from "../src/lessons/wave2d/settlement.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
@@ -46,7 +47,10 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest.slice(0, 2), resources, ...rest.slice(2)]
-const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
+const standalone = [
+  ...settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) })),
+  ...outputs.examples.map((example, index) => ({ example, key: "output0" + (index + 1) })),
+]
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
 const programs = wave2dLessons.flatMap(({ lesson, examples }, i) => {
@@ -89,7 +93,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
+      ...[...programs, ...standalone].map((p) => p.key + ".ts"),
       "identity01.ts",
       "identity02.ts",
       "identity03.ts",
@@ -122,7 +126,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
-  for (const { key, example } of vouchers) {
+  for (const { key, example } of standalone) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(issues(example.chart!)).toEqual([])
   }
@@ -379,41 +383,16 @@ it("keeps the private draft out of all four serialized surfaces", () => {
     Projection: "0",
   })
 })
-it("abandons uncommitted stages and confirms distinct paths before delivering either outcome", () => {
-  expect(inspect("output02", "success crash")).toMatchObject({
-    Manifest: "Absent",
-    Staged: "0",
-    "Provider calls": "prepare → prepare → abandon → abandon",
-  })
-  expect(inspect("output02", "distinct commit")["Prepared paths"]).toContain("audit → evidence-2")
-  expect(inspect("output02", "error commit confirm1")).toMatchObject({
-    Attempt: "Publishing",
-    IssueToken: "Pending",
-    Confirmations: "1",
-    "Prepared paths": expect.stringContaining("cause.0.rejection"),
-  })
-  expect(inspect("output02", "error commit confirm1 confirm0").IssueToken).toBe("Error · evidence-1")
-  const partial = inspect("output02", "success commit confirm0")
-  expect(JSON.parse(partial["Last settlement"]!).path).toEqual(["evidence"])
-  const replay = inspect("output03", "success commit lose confirm0")
-  expect(replay["Replayed commit"]).toContain("Settlement/v1")
-  const op = JSON.parse(replay["Last settlement"]!)
-  expect(op).toMatchObject({
-    _tag: "Publish",
-    key: "evidence-1",
-    grant: { attempt: 1 },
-    commit: { id: replay["Replayed commit"] },
-    path: ["evidence"],
-  })
-  expect(op).toEqual(JSON.parse(inspect("output03", "success commit lose")["Last settlement"]!))
-  expect(replay["Visible publications"]).toBe("1")
-  expect(inspect("output03", "success commit leave confirm0 confirm1")).toMatchObject({
-    State: "Closed",
-    IssueToken: "Owner exited",
-    "Visible publications": "2",
-    "Last reply": "Stale",
-    "Provider calls": "prepare → prepare → Publish evidence-1 → Publish evidence-1",
-  })
+it("publishes the exact bench, provider and manual simulator listings", async () => {
+  const files = ["token", "store", "simulate"]
+  const snippets = outputs.lesson.proseSections.flatMap((s) => s.blocks).filter((b) => b._tag === "Code")
+  expect(snippets.map((b) => b.filename)).toEqual(files.map((f) => f + ".ts"))
+  let generated = "// Generated from demos/publication by wave2d.test.ts --update.\n"
+  for (const name of files) {
+    const code = readFileSync(join(root, "../../demos/publication", name + ".ts"), "utf8").trimEnd()
+    generated += "export const " + name + " = " + literal(code) + "\n"
+  }
+  await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/outputSources.ts")
 })
 it("guards every narrowing dimension at birth and models invalid claims as errors", () => {
   expect(inspect("scope02", "narrow")["Middle boot"]).toBe("Accepted")

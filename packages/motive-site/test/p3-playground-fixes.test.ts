@@ -39,6 +39,23 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each([1, 2, 3])("retains the standalone token publication program %i", (index) => {
+    const slug = "durable-publication-with-resource-output"
+    const id = slug + "-0" + index
+    const item = catalog.getPlaygroundExample(id)!
+    expect(item.beatId).toBeUndefined()
+    expect(item).toMatchObject({
+      lessonId: "resource-boundaries/" + slug,
+      lessonAnchor: "beat-" + index,
+      mode: "browser",
+      filename: slug + ".ts",
+    })
+    const { initial, send } = session(source(id))
+    expect(initial.activePaths).toContain(index === 3 ? "Issuing" : "")
+    const after = index === 3 ? send("Leave") : initial
+    expect(after.activePaths).toContain(index === 3 ? "Closed" : "")
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

@@ -8025,6 +8025,155 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async publication({ ui, chrome }) {
+    const path = "/docs/resource-boundaries/durable-publication-with-resource-output"
+    const lab = '[data-explorable="publication"]'
+    const samples: Array<{ label: string; extent: number }> = []
+    const sections = [
+      "material-and-keys",
+      "publish-token",
+      "output-boundary",
+      "beat-2",
+      "beat-1",
+      "beat-3",
+      "manual-publication",
+    ]
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const mode of ["dark", "light", "forced"]) {
+        const name = "publication-" + width + "x" + height + "-" + mode + "-"
+        await ui.viewport(width, height, mode === "forced" ? "light" : mode)
+        if (mode === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.wait(get(lab + " [data-command=prepare]") + " != null")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors:active)').matches"), mode === "forced")
+        if (mode !== "forced")
+          assert.equal(await ui.evaluate(get("[data-lesson]") + ".dataset.polarity"), mode)
+        for (const id of sections) assert.equal(await ui.evaluate(all("#" + id) + ".length"), 1)
+        assert.equal(
+          await ui.evaluate(all("article .ms-eyebrow, .ms-lesson-stage, .ms-exercises") + ".length"),
+          0,
+        )
+        const capture = async (state: string, selector = lab) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate('window.scrollTo({top:0,behavior:"instant"})')
+          await ui.frames()
+          const label = name + state
+          const box = await ui.evaluate(get(selector) + ".getBoundingClientRect().toJSON()")
+          const y = selector === "body" ? 0 : Math.floor(box.top) - 8
+          const extent =
+            selector === "body"
+              ? await ui.evaluate("document.documentElement.scrollHeight")
+              : Math.ceil(box.height) + 16
+          assert(y + extent < 16384, label)
+          await ui.capture(label, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+          assert.equal(
+            await ui.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth"),
+            0,
+            label,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".pub-lab,.pub-lab *:not(.pub-sr),.ms-table-scroll,.ms-code-scroll") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)",
+            ),
+            [],
+            label,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article :is(button,summary,a)") +
+                ".filter(el=>el.checkVisibility()).filter(el=>{const r=el.getBoundingClientRect();return r.width<24||r.height<24}).map(el=>el.textContent)",
+            ),
+            [],
+            label,
+          )
+          if (selector === lab || selector === "body") {
+            const stats = await activeAudit(ui, selector === "body" ? "article" : lab)
+            samples.push({ label, extent, ...stats })
+          }
+        }
+        await ui.capture(name + "opening", width, height)
+        await capture("full", "body")
+        for (const id of sections) await capture(id, "#" + id)
+        for (const id of ["material-and-keys", "beat-2"]) {
+          const fold = "#" + id + " .ms-source-fold"
+          await press(ui, fold + " summary")
+          await capture(id + "-expanded", fold)
+          await press(ui, fold + " summary")
+        }
+        let revision = 0
+        const act = async (id: string, state: string, proof: string) => {
+          await press(ui, lab + ' [data-command="' + id + '"]')
+          await ui.wait(get(lab) + ".dataset.revision===" + JSON.stringify(String(++revision)))
+          assert((await read(ui, lab)).includes(proof), state + " " + (await read(ui, lab)))
+          assert.equal(await read(ui, ".pub-scan"), "rawToken in checkpoint: 0")
+          await capture(state)
+        }
+        await capture("ready")
+        await act("prepare", "staged", "signed-payload")
+        await act("commit", "committed", "Publishing")
+        await press(ui, lab + " summary")
+        await capture("identities")
+        await press(ui, lab + " summary")
+        await act("settle", "partial", "Confirmed")
+        await act("duplicate", "duplicate", "Duplicate")
+        await act("settle", "done", "Done · evidence-1")
+        await act("reset", "reset", "Running")
+        await act("keys", "distinct", "Distinct keys")
+        await act("prepare", "distinct-staged", "signed-audit")
+        await act("commit", "distinct-commit", "evidence-2")
+        await act("settle", "distinct-partial", "Publishing")
+        await act("settle", "distinct-done", "Done · evidence-1")
+        await act("failure", "failure", "Prepare audit")
+        await act("prepare", "audit", "signed-payload")
+        await act("fail", "abandon", "Error · PreparationFailed")
+        await act("reset", "failure-reset", "Running")
+        await act("prepare", "before-crash", "signed-payload")
+        await act("crash", "crash", "abandon(path: [])")
+        await act("error", "error", "Throw defect")
+        await act("prepare", "rejection", "cause.0.rejection")
+        await act("commit", "error-commit", "Publishing")
+        await act("settle", "error-partial", "Publishing")
+        await act("settle", "error-delivered", "Error · evidence-1")
+        await act("reset", "error-reset", "Running")
+        await act("die", "defect", "ActivityHandlerDefect")
+        await act("lost", "lost", "Running")
+        await act("prepare", "lost-staged", "signed-payload")
+        await act("commit", "lost-commit", "Publishing")
+        await act("drop", "dropped", "Reply lost")
+        await act("replay", "redriven", "deduplicated by commit.id")
+        await act("settle", "recovered", "Done · evidence-1")
+        await act("leave", "owner", "Running")
+        await act("prepare", "owner-commit", "Publishing")
+        await act("settle", "owner-partial", "Publishing")
+        await act("exit", "closed", "Retired")
+        await act("settle", "stale", "Stale")
+      }
+    }
+    await ui.viewport(1440, 900, "dark")
+    for (const index of [1, 2, 3]) {
+      const id = "durable-publication-with-resource-output-0" + index
+      assert(await ui.evaluate(get('a[href="/playground?example=' + id + '"]') + " !== null"))
+      await chrome.navigate("/playground?example=" + id)
+      await editorReady(ui, id)
+      await ui.wait(get('a[href="' + path + "#beat-" + index + '"]') + " !== null")
+      await chrome.navigate(path)
+      await ui.wait(get(lab) + " != null")
+    }
+    return { path, samples }
+  },
   async parameterization({ ui, chrome }) {
     const path = "/docs/components/parameterization-safety-and-identity"
     const deployment = '[data-explorable="deployment"]'

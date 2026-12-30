@@ -1,0 +1,200 @@
+import { Effect, Schema } from "effect"
+import { Mount } from "effect/ui"
+import { Html, HtmlHead } from "effect/ui/html"
+import type { SiteView } from "../../components/Html.js"
+import type { Explorable } from "../../contracts.js"
+import { Bench, scenarios, type Scenario } from "./runner.js"
+import { styles } from "./styles.js"
+
+class SessionCursor extends Schema.Class<SessionCursor, { readonly brand: unique symbol }>("SessionCursor")(
+  {},
+) {
+  current = new Bench()
+}
+
+const Lifetime = Mount.make(
+  "PublicationLifetime",
+  { args: { cursor: SessionCursor } },
+  (_node: HTMLElement, { cursor }) =>
+    Effect.callback<never>(() => Effect.sync(() => cursor.current.dispose())),
+)
+
+function rule(b: Bench) {
+  if (!b.open)
+    return b.duties.length
+      ? b.actions.length
+        ? "Issuing has exited. The store still owes audit."
+        : "The store published audit. Closed ignored the late reply."
+      : "Leave retired the attempt. One keyless abandon cleared staging."
+  if (b.issuing?.result === "Defect")
+    return "The host redacted the defect before preparation. No keys committed."
+  if (!b.duties.length && b.store.staged.size)
+    return "The bytes are private. If the attempt ends here, abandon clears the whole grant."
+  if (!b.duties.length)
+    return b.issuing?.result
+      ? "Preparation failed. One keyless abandon cleared the grant before Error."
+      : "Prepare stages the bytes. Before commit, abandon can clear them. After commit, settle publishes them."
+  if (b.duties.some((d) => d.status === "Reply lost"))
+    return "The store has evidence. Recovery replays settle with the same commit.id and order."
+  if (!b.actions.length) return "Both paths confirmed. Issuing received the key."
+  return b.run.member?.confirmed?.length
+    ? "One path confirmed. IssueToken still needs the reply for audit."
+    : "After commit, recovery replays settle for each unconfirmed path."
+}
+
+type UI = SiteView<string>
+function button(h: UI, id: string, label: string, pressed?: boolean) {
+  return h.button
+    .attrs({ type: "button", "data-command": id })
+    .attr("aria-pressed", pressed === undefined ? undefined : pressed ? "true" : "false")
+    .on("click", id)
+    .children(label)
+}
+function stamp(seq: number, index: number, order: number) {
+  return "#" + seq + "." + index + " · order " + order
+}
+function storeView(h: UI, b: Bench) {
+  const { staged, visible } = b.store
+  return h.div.class("pub-store").children(
+    h.div.children(
+      h.h4("Private staging"),
+      staged.size
+        ? Array.from(staged, ([grant, rows]) =>
+            h.div.children(
+              h.span("grant.id ", h.code(grant.slice(0, 8) + "…")),
+              Array.from(rows.values(), (row) =>
+                h.div
+                  .class("pub-row")
+                  .children(h.code(row.path), h.span("rawToken ", h.code(row.rawToken))),
+              ),
+            ),
+          )
+        : h.span("No staged material"),
+    ),
+    h.div.children(
+      h.h4("Visible store"),
+      visible.size
+        ? Array.from(visible.values(), ({ key, path, commit, order }) =>
+            h.div
+              .class("pub-row")
+              .children(
+                h.code(path.join(".") + " → " + key),
+                h.span(stamp(commit.seq, commit.actionIndex, order)),
+              ),
+          )
+        : h.span("No publications"),
+      b.scenario === "lost" &&
+        h.div
+          .class("pub-replay")
+          .children("Deduplicated replays ", h.strong(String(b.store.replays.length))),
+    ),
+  )
+}
+function manifest(h: UI, b: Bench) {
+  return h.div.class("pub-manifest").children(
+    h.h4("Manifest", b.duties.length > 0 && " #" + b.duties[0]!.op.commit.seq),
+    b.duties.length
+      ? b.duties.map(({ op, status }) =>
+          h.div
+            .class("pub-row")
+            .children(
+              h.strong.attr("data-reply", status).children(status),
+              h.code(op.path.join(".") + " → " + op.key),
+              h.span(stamp(op.commit.seq, op.commit.actionIndex, op.order)),
+            ),
+        )
+      : h.span("No committed keys"),
+    h.div
+      .class("pub-scan")
+      .attr("data-clean", String(!b.leaks))
+      .children(h.code("rawToken"), " in checkpoint: " + b.leaks),
+  )
+}
+function machine(h: UI, b: Bench) {
+  const frame = b.run.snapshot
+  return h.div.class("pub-machine").children(
+    h.h4(frame.chartName),
+    h.dl(
+      [
+        ["State", frame.program.nodes[frame.active.at(-1)!]!.tag],
+        ["EvidenceStore", b.open ? "Open" : "Closed"],
+        ["IssueToken", b.status],
+        ["Issuing.result", b.issuing ? (b.issuing.result ?? "Pending") : "Absent"],
+      ].map(([label, value]) => h.div.children(h.dt(label), h.dd(value))),
+    ),
+  )
+}
+
+const Panel = Html.component({
+  name: "PublicationBench",
+  props: Schema.Struct({}),
+  model: Schema.Struct({ cursor: SessionCursor, revision: Schema.Int }),
+  message: Schema.String,
+  restore: false,
+}).make({
+  init: () => ({ cursor: new SessionCursor(), revision: 0 }),
+  update: ({ model: { cursor, revision } }, id) => {
+    if (id === "reset" || Object.hasOwn(scenarios, id)) {
+      cursor.current.dispose()
+      cursor.current = new Bench(id === "reset" ? cursor.current.scenario : (id as Scenario))
+    } else cursor.current.dispatch(id)
+    return { cursor, revision: revision + 1 }
+  },
+  head: () => [HtmlHead.style(styles)],
+  view(h, { cursor, revision }) {
+    const b = cursor.current
+    const actions = b.actions
+    const keyChoice = b.scenario === "success" && actions[0]?.[0] === "prepare"
+    const grant = b.store.grants.values().next().value
+    return h.section
+      .class("pub-lab")
+      .attrs({
+        "data-explorable": "publication",
+        "aria-label": "Publish token evidence",
+        "data-revision": String(revision),
+      })
+      .onMount(Lifetime({ cursor }))
+      .children(
+        h.div
+          .class("pub-tabs")
+          .attrs({ role: "group", "aria-label": "Publication scenario" })
+          .children(
+            Object.entries(scenarios).map(([id, label]) => button(h, id, label, id === b.scenario)),
+          ),
+        h.div.class("pub-actions").children(
+          actions.map(([id, label]) => button(h, id, label)),
+          keyChoice && button(h, "keys", b.distinct ? "Distinct keys" : "Same key", b.distinct),
+          button(h, "reset", "Reset"),
+        ),
+        h.div
+          .class("pub-rule")
+          .attr("role", "status")
+          .children(
+            rule(b),
+            h.span.class("pub-sr").children(" " + (b.store.log.at(-1) ?? "") + " " + b.status),
+          ),
+        h.div.class("pub-zones").children(storeView(h, b), manifest(h, b), machine(h, b)),
+        h.div.class("pub-log").children(
+          h.h4("Provider calls and decisions"),
+          b.store.log.length
+            ? h.ol(b.store.log.map((line) => h.li(line)))
+            : h.span("Issuing has invoked IssueToken."),
+          grant &&
+            h.details.children(
+              h.summary(b.duties.length ? "Full grant and commit IDs" : "Full grant ID"),
+              h.code("grant.id = " + grant),
+              b.duties.map(({ op }) =>
+                h.code("#" + op.commit.seq + "." + op.commit.actionIndex + " = " + op.commit.id),
+              ),
+            ),
+        ),
+      )
+  },
+})
+export const bench: Explorable = {
+  _tag: "Explorable",
+  title: "Publish token evidence",
+  outcome:
+    "The store stages material until the manifest commits. Each path must confirm separately, even when both keys match. Leave retires the Activity while the store finishes publication.",
+  render: (h, key) => Panel(h, { key, props: {} }),
+}

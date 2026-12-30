@@ -1,0 +1,63 @@
+import type { Resource } from "@radiantops/motive"
+import { Effect } from "effect"
+import { PreparationFailed, TokenEvidence } from "./token.js"
+
+type Stage = {
+  path: string
+  rawToken: string
+  key: string
+}
+type Publish = Resource.Settlement<Resource.ResourceOf<typeof TokenEvidence.Output>>
+
+export function makeStore(failEvidence = false) {
+  // One store per provider. Each grant has its own set of paths.
+  const staged = new Map<string, Map<string, Stage>>()
+  const visible = new Map<string, Publish & { rawToken: string }>()
+  const grants = new Set<string>()
+  const log: string[] = []
+  const replays: string[] = []
+  const hooks = TokenEvidence.of({
+    prepare: ({ grant, path, material }) =>
+      Effect.gen(function* () {
+        grants.add(grant.id)
+        const field = path.join(".")
+        if (failEvidence && field === "evidence") {
+          log.push("prepare(evidence) → PreparationFailed")
+          return yield* Effect.fail(PreparationFailed.make({}))
+        }
+        const key = material.rawToken === "signed-audit" ? "evidence-2" : "evidence-1"
+        const rows = staged.get(grant.id) ?? new Map<string, Stage>()
+        rows.set(field, { path: field, rawToken: material.rawToken, key })
+        staged.set(grant.id, rows)
+        log.push("prepare(" + field + ") → " + key)
+        return key
+      }),
+    abandon: ({ grant, path }) =>
+      Effect.sync(() => {
+        const cleared = staged.get(grant.id)?.size ?? 0
+        staged.delete(grant.id)
+        log.push("abandon(path: " + JSON.stringify(path) + ") → cleared " + cleared)
+      }),
+    settle: (op) =>
+      Effect.sync(() => {
+        if (op._tag !== "Publish") return
+        const { grant, commit, path, order } = op
+        const field = path.join(".")
+        const call =
+          "settle(Publish, " + field + ") · #" + commit.seq + "." + commit.actionIndex + " · order " + order
+        if (visible.has(commit.id)) {
+          replays.push(commit.id)
+          log.push(call + " · deduplicated by commit.id")
+          return
+        }
+        const rows = staged.get(grant.id)
+        const row = rows?.get(field)
+        if (!row || row.key !== op.key) throw new Error("Missing staged output")
+        visible.set(commit.id, { ...op, rawToken: row.rawToken })
+        rows?.delete(field)
+        if (!rows?.size) staged.delete(grant.id)
+        log.push(call + " → " + op.key)
+      }),
+  })
+  return { hooks, staged, visible, grants, log, replays }
+}

@@ -82,6 +82,7 @@ function blockView<Msg>(
     )
       return renderInline(h, text, "identifiers")
     if (
+      lessonId === "resource-boundaries/durable-publication-with-resource-output" ||
       lessonId === "resource-boundaries/durable-keys-and-resource-input" ||
       lessonId === "versioning-and-migrations/migrations" ||
       lessonId === "events-and-transitions/on" ||

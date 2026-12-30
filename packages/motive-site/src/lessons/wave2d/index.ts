@@ -19,7 +19,6 @@ const labs = {
   ...restart,
   ...placements,
   ...inputs,
-  ...outputs,
   ...authority,
   ...expiry,
 }
@@ -129,99 +128,7 @@ export const wave2dLessons: readonly PublishedLesson[] = [
     ],
   }),
   durableKeys,
-  page({
-    id: "resource-boundaries/durable-publication-with-resource-output",
-    title: "Durable Publication with Resource.Output",
-    deck: "Stage external outputs with prepare(), commit keys in a publication manifest, and confirm settle() before delivering Done or Error.",
-    summary:
-      "Compare abandoning staged work before manifest commit against replaying idempotent settle() calls after commit.",
-    keywords: ["publication", "manifest", "token evidence", "settlement", "recovery"],
-    symbols: ["TokenEvidence.Output", "prepare", "abandon", "settle", "Publication.manifest"],
-    diagnostics: ["BoundOutputAuthorityConflict", "PublicationRequired"],
-    boundaryCards: [
-      {
-        title: "Before vs. after manifest commit",
-        columns: [
-          {
-            title: "Before manifest commit",
-            items: [
-              "`prepare` stages output out of band",
-              "Crash or failure calls `abandon` with the original grant and path",
-            ],
-          },
-          {
-            title: "After manifest commit",
-            items: [
-              "Attempt enters `Publishing` with committed output keys",
-              "Recovery replays `settle` under the same commit ID without abandoning or re-preparing",
-            ],
-          },
-        ],
-        caption: "`Done` or modeled `Error` reaches the chart only after every output path confirms.",
-      },
-    ],
-    applicationsHeading: "Settlement ordering",
-    applications: [
-      {
-        eyebrow: "Late deliveries",
-        title: "Ordering out-of-order settlements",
-        body: "A commit ID deduplicates retries, not out-of-order deliveries. Append-only evidence stores only need commit IDs; stores that overwrite or re-create keys should gate writes with `order`.",
-        href: "/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order",
-      },
-    ],
-    proseSections: [
-      {
-        id: "output-boundary",
-        heading: "Abandon vs. settle across the manifest commit",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: 'Before the publication manifest commits, failures discard staged material via `abandon` using the original `grant` and `path`. After the manifest commits, recovery always replays `settle` (`{ _tag: "Publish", key, commit, grant, path }`) under the same commit identity, even if the mounting state exits or the runner crashes.',
-          },
-          {
-            _tag: "Callout",
-            tone: "warning",
-            title: "Independent providers do not publish atomically together",
-            text: "The chart waits for every output path to confirm before delivering the outcome, even when two paths share a key. If multiple outputs must become visible atomically, model them as one composite `Resource`.",
-          },
-        ],
-      },
-    ],
-    steps: [
-      {
-        program: "output01",
-        title: "Publish a Resource.Output on a modeled error",
-        body: "`TokenEvidence.Output` works in both `success` and modeled `error` schemas. Prepare a rejection, inspect its `Cause`-relative path, and confirm settlement to deliver `evidence-1` to `IssueToken.Error`.",
-        focus: ["error: Schema.Struct", "success: Schema.Struct"],
-        prompt: "Prepare and confirm a rejection.",
-        expected: "`IssueToken` delivers `Error · evidence-1`.",
-        check: shows({ IssueToken: "Error · evidence-1" }),
-      },
-      {
-        program: "output02",
-        title: "Abandon before commit vs. confirm each path after commit",
-        body: "Simulate a crash before manifest commit to invoke `abandon` on both staged outputs. Then prepare success, commit the manifest, and confirm only `evidence`: the attempt stays in `Publishing` until `audit` also confirms.",
-        focus: ["provide(EvidenceStore)", "abandon:"],
-        prompt: "Prepare success, commit the manifest, and confirm only `evidence`.",
-        expected: "`Attempt` stays `Publishing` with `Confirmations: 1` and `Staged: 1`.",
-        check: shows({ Attempt: "Publishing", Confirmations: "1", Staged: "1" }),
-      },
-      {
-        program: "output03",
-        title: "Deduplicate a replayed settle() after a lost reply",
-        body: "Drop a `settle` reply after the provider accepts it, replay the same committed operation, and check deduplication. Exiting `Issuing` before the second path confirms still requires completing settlement for the committed manifest.",
-        focus: ["settle:", "on(Leave"],
-        prompt: "Commit success, drop a reply, replay it, and confirm the second path.",
-        expected:
-          "`IssueToken` delivers `Done · evidence-1` with `Visible publications: 2` and `Replay deduplicated: Yes`.",
-        check: shows({
-          IssueToken: "Done · evidence-1",
-          "Visible publications": "2",
-          "Replay deduplicated": "Yes",
-        }),
-      },
-    ],
-  }),
+  outputs,
   providersAndRequirementClosure,
   page({
     id: "resource-boundaries/delegating-resource-authority-with-attenuation",

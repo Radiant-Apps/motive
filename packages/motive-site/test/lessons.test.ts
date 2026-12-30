@@ -926,6 +926,29 @@ it("keeps the published draft links and highlights the hooks behind each publica
   }
 })
 
+it("adopts one publication lab and resets staged work when switching scenarios", async () => {
+  const page = lesson("resource-boundaries/durable-publication-with-resource-output")
+  const { host, get, click } = await mount(page)
+  const lab = '[data-explorable="publication"]'
+  expect(host.querySelectorAll(lab)).toHaveLength(1)
+  for (const anchor of ["output-boundary", "beat-1", "beat-2", "beat-3"])
+    expect(host.querySelectorAll("article #" + anchor)).toHaveLength(1)
+  const prose = get(".ms-prose").cloneNode(true) as HTMLElement
+  for (const node of prose.querySelectorAll("pre,code")) node.remove()
+  expect(prose.textContent).not.toMatch(/statechart|\u2014/iu)
+  const act = (id: string) => click(lab + ' [data-command="' + id + '"]')
+  const log = () => get(lab + " .pub-log").textContent
+  act("prepare")
+  await expect.poll(log).toContain("prepare(evidence)")
+  act("failure")
+  await expect.poll(log).not.toContain("prepare(evidence)")
+  act("prepare")
+  await expect.poll(log).toContain("prepare(audit)")
+  act("fail")
+  await expect.poll(log).toContain("abandon(path: []) → cleared 1")
+  expect(get(lab + " .pub-machine").textContent).toContain("Error · PreparationFailed")
+})
+
 it("closes an acquired draft once on reset or unmount", async () => {
   const dispose = vi.spyOn(Grants.prototype, "dispose")
   const disposed = () =>
