@@ -10,13 +10,16 @@ export const styles = `@layer site-components {
   .ms-lesson-article .ms-inline-code {white-space:normal;overflow-wrap:anywhere}
   .ms-lesson-prose .ms-table-scroll table {table-layout:fixed}
   .ms-lesson-prose .ms-table-scroll :is(td,th):nth-child(n) {overflow-wrap:anywhere;min-inline-size:0}
-  .ms-table-scroll th {background:var(--ms-well);color:var(--ms-ink)}
+  .ms-prose .ms-table-scroll thead th {background:var(--ms-well);color:var(--ms-ink);font-weight:640}
+  .ms-lesson-prose .ms-source-fold summary span {color:var(--ms-ink)}
   .ms-table-scroll td .ms-inline-code {padding:0;background:none;font-size:.94em}
   .ms-table-scroll td:first-child {font-weight:620}
   #input-boundary th:first-child {width:16%}
-  #input-boundary th:last-child {width:29%}
-  #authoring-diagnostics-and-error-channels th:first-child {width:30%}
-  #authoring-diagnostics-and-error-channels th:nth-child(2) {width:21%}
+  #input-boundary th:last-child {width:36%}
+  #input-boundary td:nth-child(2) .ms-inline-code {display:block;overflow-wrap:normal}
+  #input-boundary td:nth-child(2) code+code {margin-block-start:5px}
+  #authoring-diagnostics-and-error-channels th:first-child {width:34%}
+  #authoring-diagnostics-and-error-channels th:nth-child(2) {width:19%}
   .ms-lesson-prose .ms-source-fold {max-inline-size:100%}
   @media (width < 560px) {
     .ms-lesson-intro h1 {font-size:clamp(25px,8vw,34px)}
@@ -31,7 +34,7 @@ export const styles = `@layer site-components {
   .ri-lab * {min-inline-size:0}
   .ri-lab :is(code,pre) {font:500 13px/1.55 var(--ms-mono);font-variant-numeric:tabular-nums lining-nums;white-space:pre-wrap;overflow-wrap:anywhere}
   .ri-lab strong {font-weight:660}
-  .ri-head,.ri-tools,.ri-presets,.ri-row,.ri-notice,.ri-path,.ri-order,.ri-option,.ri-switch,.ri-step,.ri-key {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .ri-head,.ri-tools,.ri-presets,.ri-notice,.ri-path,.ri-order,.ri-option,.ri-switch,.ri-step,.ri-key {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
   .ri-head,.ri-option,.ri-order {justify-content:space-between}
   .ri-head {padding:var(--pad) var(--pad) 0}
   .ri-head h3 {font-size:20px;line-height:1.3;text-wrap:balance;margin:0}
@@ -57,7 +60,8 @@ export const styles = `@layer site-components {
   .ri-step {gap:0}
   .ri-step strong {text-align:center;min-inline-size:3ch;font:600 15px/1 var(--ms-mono)}
   .ri-step button {font-size:18px;line-height:1}
-  .ri-switch {gap:0}
+  .ri-switch {gap:0;flex-wrap:nowrap}
+  .ri-switch button:not(:first-child):not(:last-child) {border-radius:0;margin-inline-start:-1px}
   .ri-switch button:first-child {border-start-end-radius:0;border-end-end-radius:0}
   .ri-switch button:last-child {border-start-start-radius:0;border-end-start-radius:0;margin-inline-start:-1px}
   .ri-action {margin-inline-start:auto}
@@ -65,9 +69,12 @@ export const styles = `@layer site-components {
   .ri-action button:enabled {background:var(--ms-accent);color:var(--ms-on-accent);border-color:var(--ms-accent)}
   .ri-notice {gap:6px 16px;align-items:baseline;padding:13px var(--pad);background:var(--ms-ok-soft);border-block:1px solid var(--ms-border)}
   .ri-notice strong {color:var(--ms-ok)}
-  .ri-notice[data-error=true] {background:var(--ms-well)}
+  .ri-notice[data-error=true] {background:var(--ms-error-soft)}
   .ri-notice[data-error=true] strong {color:var(--ms-error);font-family:var(--ms-mono)}
   .ri-panels,.ri-editors,.ri-results {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-explorable="manuscript-projections"] .ri-notice {display:grid;align-items:center;grid-template-columns:1.1fr 1fr 1.3fr}
+  .ri-panels[data-stale=true] {background:var(--ms-well)}
+  .ri-panels[data-stale=true] pre {color:var(--ms-ink-muted)}
   .ri-panels {grid-template-columns:repeat(3,minmax(0,1fr))}
   .ri-panel,.ri-editor,.ri-results>div {padding:var(--pad)}
   .ri-panel+.ri-panel,.ri-editor+.ri-editor,.ri-results>div+div {border-inline-start:1px solid var(--ms-border)}
@@ -75,6 +82,7 @@ export const styles = `@layer site-components {
   .ri-panel>code,.ri-wait,.ri-editor>span,.ri-results span,.ri-results dt {color:var(--ms-ink-muted)}
   .ri-panel>code {font-size:12.5px}
   .ri-panel pre,.ri-wait,.ri-results pre {margin:16px 0 0}
+  .ri-panel pre span {display:block;padding-inline-start:6ch;text-indent:-6ch}
   .ri-panel [data-mark] {color:var(--ms-accent);background:var(--ms-accent-subtle);font-weight:650}
   .ri-presets button {border-radius:2em;font-size:13px}
   .ri-editors {border-block-start:1px solid var(--ms-border);background:var(--ms-well)}
@@ -82,6 +90,8 @@ export const styles = `@layer site-components {
   .ri-editor strong code {font-size:15px;font-weight:630}
   .ri-editor>strong {margin-block-end:5px}
   .ri-editor button {min-inline-size:46px}
+  .ri-option[data-conflict] > span {color:var(--ms-error);font-weight:680;text-decoration:underline;text-underline-offset:3px}
+  .ri-option[data-conflict] button[aria-pressed=true] {background:var(--ms-error-soft);color:var(--ms-error);border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
   .ri-order {min-block-size:36px;margin-block-start:5px;padding-block-start:12px;border-block-start:1px solid var(--ms-border);box-sizing:content-box}
   .ri-id {color:var(--ms-accent)}
   .ri-results dl {margin:12px 0 0;display:grid;gap:4px}
@@ -92,11 +102,16 @@ export const styles = `@layer site-components {
   .ri-path button {font:500 13px/1.5 var(--ms-mono)}
   .ri-results pre {margin-block:12px}
   @container claims (width < 760px) {
+    [data-explorable="manuscript-projections"] .ri-notice {grid-template-columns:1fr;gap:2px}
     .ri-panels {grid-template-columns:1fr}
     .ri-panel+.ri-panel {border-inline-start:none;border-block-start:1px solid var(--ms-border)}
   }
   @container claims (width < 680px) {
-    .ri-editors,.ri-results {grid-template-columns:1fr}
+    .ri-comparison {display:flex;flex-direction:column}
+    .ri-comparison .ri-notice {order:1;padding-block:10px;gap:4px 12px;font-size:13px}
+    .ri-comparison .ri-notice strong {order:-1}
+    .ri-editors,.ri-results {grid-template-columns:1fr;order:2}
+    .ri-results {border-block-start:1px solid var(--ms-border)}
     .ri-editor+.ri-editor,.ri-results>div+div {border-inline-start:none;border-block-start:1px solid var(--ms-border)}
     .ri-field:first-child {flex-basis:100%}
   }
@@ -129,6 +144,8 @@ export const styles = `@layer site-components {
     .ri-lab button[aria-pressed=true] {outline:2px solid Highlight;outline-offset:-4px}
     .ri-lab button:focus-visible {outline:2px solid CanvasText;outline-offset:2px}
     .ri-panel [data-mark] {text-decoration:underline}
+    .ri-option[data-conflict] button[aria-pressed=true] {border-style:dashed;outline-style:double}
+    .ri-notice[data-error=true] {border-block-style:dashed}
   }
  }
 }`

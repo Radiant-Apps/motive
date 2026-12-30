@@ -9,6 +9,7 @@ import {
   openComparison,
   preset,
   presets,
+  project,
   type Comparison,
   type Field,
   type Review,
@@ -16,33 +17,39 @@ import {
 import { styles } from "./styles.js"
 
 type Inspector = SiteView<string>
-type Projection = Exclude<ReturnType<typeof inspect>, string>
+type Projection = ReturnType<typeof project>
 
 class ReviewCursor extends Schema.Class<ReviewCursor, { readonly brand: unique symbol }>("ReviewCursor")(
   {},
 ) {
   options: Review = initial
-  view = inspect(initial)
+  view = project(initial)
+  error?: string
   live?: ReturnType<Projection["acquire"]>
 
   change(command: string) {
-    if (command === "acquire" && typeof this.view !== "string" && !this.live) {
+    if (command === "acquire" && !this.error && !this.live) {
       this.live = this.view.acquire()
+      return
+    }
+    const o = this.options
+    if (command === "reset") this.options = initial
+    else if (command.startsWith("key:")) this.options = { ...o, key: command.slice(4) }
+    else if (command === "None") this.options = { ...o, classified: false }
+    else if (command === "breaking" || command === "standard")
+      this.options = { ...o, classified: true, serviceClass: command }
+    else if (command === "FailFast" || command === "Wait") this.options = { ...o, contention: command }
+    else if (command === "plus") this.options = { ...o, permits: Math.min(3, o.permits + 1) }
+    else if (command === "minus") this.options = { ...o, permits: Math.max(0, o.permits - 1) }
+    const next = inspect(this.options)
+    if (typeof next === "string") {
+      this.error = next
       return
     }
     this.live?.release()
     delete this.live
-    const o = this.options
-    if (command === "reset") this.options = initial
-    else if (command.startsWith("key:")) this.options = { ...o, key: command.slice(4) }
-    else if (command === "classify") this.options = { ...o, classified: !o.classified }
-    else if (command === "breaking" || command === "standard")
-      this.options = { ...o, serviceClass: command }
-    else if (command === "FailFast" || command === "Wait") this.options = { ...o, contention: command }
-    else if (command === "plus") this.options = { ...o, permits: Math.min(3, o.permits + 1) }
-    else if (command === "minus") this.options = { ...o, permits: Math.max(1, o.permits - 1) }
-    else if (command === "zero") this.options = { ...o, permits: 0 }
-    this.view = inspect(this.options)
+    delete this.error
+    this.view = next
   }
 }
 
@@ -103,8 +110,8 @@ const ProjectionPanel = Html.component({
     return { cursor, revision: revision + 1 }
   },
   head: () => [HtmlHead.style(styles)],
-  view(h, { cursor: { options: o, view, live } }) {
-    const invalid = typeof view === "string"
+  view(h, { cursor: { options: o, view, live, error } }) {
+    const invalid = error !== undefined
     const matches = invalid ? 0 : view.matches()
     const choices = (name: string, values: readonly string[], selected: string) =>
       h.div
@@ -131,7 +138,7 @@ const ProjectionPanel = Html.component({
                   type: "text",
                   autocomplete: "off",
                   spellcheck: "false",
-                  "aria-invalid": invalid && view !== "PositivePermitsRequired" ? "true" : undefined,
+                  "aria-invalid": invalid && error !== "PositivePermitsRequired" ? "true" : undefined,
                 })
                 .value(o.key)
                 .on("input", ({ value }) => "key:" + value),
@@ -145,37 +152,19 @@ const ProjectionPanel = Html.component({
             .children(
               h.span("Permits"),
               h.div
-                .class("ri-row")
+                .class("ri-step")
                 .children(
-                  h.div
-                    .class("ri-step")
-                    .children(
-                      control(h, "minus", "−", undefined, o.permits <= 1),
-                      h.strong(String(o.permits)),
-                      control(h, "plus", "+", undefined, o.permits >= 3),
-                    ),
-                  control(h, "zero", "Test 0", o.permits === 0),
+                  control(h, "minus", "−", undefined, o.permits === 0),
+                  h.strong(String(o.permits)),
+                  control(h, "plus", "+", undefined, o.permits >= 3),
                 ),
             ),
           choices("Contention", ["FailFast", "Wait"], o.contention),
-          h.div
-            .class("ri-field")
-            .children(
-              h.span("Service class"),
-              h.div
-                .class("ri-row")
-                .children(
-                  control(h, "classify", "Classified", o.classified),
-                  o.classified &&
-                    h.div
-                      .class("ri-switch")
-                      .children(
-                        ["breaking", "standard"].map((value) =>
-                          control(h, value, value, o.serviceClass === value),
-                        ),
-                      ),
-                ),
-            ),
+          choices(
+            "Service class",
+            ["None", "breaking", "standard"],
+            o.classified ? o.serviceClass : "None",
+          ),
           h.div
             .class("ri-action")
             .children(
@@ -188,33 +177,36 @@ const ProjectionPanel = Html.component({
           .children(
             invalid
               ? [
-                  h.strong(view),
-                  view === "PositivePermitsRequired"
-                    ? "Increase permits to at least 1."
-                    : view === "KeyTooLong"
-                      ? "Use a shorter key."
-                      : "Enter a non-empty key.",
+                  h.strong(error),
+                  h.span("Last valid projection"),
+                  h.span(
+                    error === "PositivePermitsRequired"
+                      ? "Increase permits to at least 1."
+                      : error === "KeyTooLong"
+                        ? "Direct keyId check · shorten the key."
+                        : "Direct keyId check · enter a key.",
+                  ),
                 ]
               : [
-                  h.strong(matches + (matches === 1 ? " sentinel match" : " sentinel matches")),
+                  h.strong(matches ? "Body found in checkpoint" : "Body absent from checkpoint"),
                   h.span(view.bytes + " bytes of durable input"),
                   h.span(
                     matches
                       ? "The key contains the sample body."
                       : live
-                        ? "Body acquired · checkpoint unchanged"
+                        ? "Acquired · checkpoint unchanged"
                         : "Waiting for acquisition",
                   ),
                 ],
           ),
-        !invalid &&
-          h.div
-            .class("ri-panels")
-            .children(
-              panel(h, "Rule producer", "Producer", view.producer, ["_tag", "resource"]),
-              panel(h, "Durable checkpoint", "Durable", view.durable, ["contention"]),
-              panel(h, "Activity handler", "Handler", live?.handler, ["body"]),
-            ),
+        h.div
+          .class("ri-panels")
+          .attr("data-stale", String(invalid))
+          .children(
+            panel(h, "Rule producer", "Producer", view.producer, ["_tag", "resource"]),
+            panel(h, "Durable checkpoint", "Durable", view.durable, ["contention"]),
+            panel(h, "Activity handler", "Handler", live?.handler, ["body"]),
+          ),
       )
   },
 })
@@ -231,10 +223,18 @@ function editor(h: UI, which: "primary" | "source", config: Comparison, reading:
   const name = ref ? "references[0].source" : "primary"
   const field = config[which]
   const { key, keyId } = ref ? reading.b : reading.a
-  function choices(label: string, values: readonly (number | string)[], current: number | string) {
+  function choices(label: string, values: readonly (number | string)[], property: keyof Field) {
+    const current = field[property]
+    const conflict =
+      reading.error === "ResourceClaimConflict" && config.primary[property] !== config.source[property]
+    const waiting = reading.error === "MultipleWaitingResourceClaims" && property === "contention"
     return h.div
       .class("ri-option")
-      .attrs({ role: "group", "aria-label": name + " " + label })
+      .attrs({
+        role: "group",
+        "aria-label": name + " " + label,
+        "data-conflict": conflict ? "pair" : waiting ? "wait" : undefined,
+      })
       .children(
         h.span(label),
         h.div
@@ -251,16 +251,14 @@ function editor(h: UI, which: "primary" | "source", config: Comparison, reading:
     .attrs({ role: "group", "aria-label": name })
     .children(
       h.strong(h.code(name)),
-      choices("Slug", ["embargo-42", "embargo-99"], field.slug),
-      choices("Revision", [3, 4], field.revision),
-      choices("Permits", [1, 2], field.permits),
-      choices("Contention", ["FailFast", "Wait"], field.contention),
-      choices("Class", ["breaking", "standard"], field.serviceClass),
-      h.div
-        .class("ri-order")
-        .children(h.span("JSON key"), ref && button(h, "swap", "Swap order", { pressed: config.reversed })),
+      choices("Slug", ["embargo-42", "embargo-99"], "slug"),
+      choices("Revision", [3, 4], "revision"),
+      choices("Permits", [1, 2], "permits"),
+      choices("Contention", ["FailFast", "Wait"], "contention"),
+      choices("Class", ["breaking", "standard"], "serviceClass"),
+      h.div.class("ri-order").children(h.span("JSON key"), ref && button(h, "swap", "Swap order")),
       h.code(JSON.stringify(key)),
-      h.span("Canonical keyId"),
+      h.span("Canonical keyId · $ prefixes the JSON"),
       h.code.class("ri-id").children(keyId),
     )
 }
@@ -291,7 +289,7 @@ function draw(config: Comparison, reading: Reading, reference: boolean): Draw {
     (k) => config.primary[k] !== config.source[k],
   )
   return (h) =>
-    h.div.children(
+    h.div.class("ri-comparison").children(
       h.div
         .class("ri-presets")
         .attrs({ role: "group", "aria-label": "Claim presets" })
@@ -322,7 +320,7 @@ function draw(config: Comparison, reading: Reading, reference: boolean): Draw {
           claims.map((c) =>
             h.dl.key(c.id).children(
               [
-                ["id", c.id],
+                ["id", c.id.slice(0, 8) + "…" + c.id.slice(-8)],
                 ["path", JSON.stringify(c.path)],
                 ["aliases", JSON.stringify(c.aliases ?? [])],
                 ["permits", String(c.permits)],

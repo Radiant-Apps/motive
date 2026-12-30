@@ -3,8 +3,20 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect } from "effect"
 import { expect, it, onTestFinished } from "vitest"
+import { SiteRoute } from "../src/contracts.js"
+import { createBrowserCatalog } from "../src/data/browserCatalog.js"
+import { createSiteCatalog } from "../src/data/catalog.js"
+import { generateLlmsTxt } from "../src/llms/generate.js"
+import { buildSearchIndex } from "../src/search/index.js"
 import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
-import { initial, inspect, openComparison, preset, presets } from "../src/demos/resourceInput/model.js"
+import {
+  initial,
+  inspect,
+  openComparison,
+  preset,
+  presets,
+  project,
+} from "../src/demos/resourceInput/model.js"
 
 it("reads the projected claim, committed input and acquired manuscript independently", () => {
   for (const classified of [false, true]) {
@@ -31,6 +43,7 @@ it("reads the projected claim, committed input and acquired manuscript independe
   if (typeof collision === "string") throw new Error(collision)
   expect(collision.matches()).toBeGreaterThan(0)
   expect(inspect({ ...initial, key: "" })).toBe("InvalidResourceKey")
+  expect(() => project({ ...initial, key: "" })).toThrow("Schema validation failed")
   expect(inspect({ ...initial, permits: 0 })).toBe("PositivePermitsRequired")
   expect(inspect({ ...initial, key: "é".repeat(550) })).toBe("KeyTooLong")
 })
@@ -75,12 +88,32 @@ it("runs the real handler with each admitted grant and preserves the prior invoc
   )
 })
 
-it("assembles all four copied listings and reproduces the two documented starts", () => {
+it("keeps the published example routes in the browser, search and llms-full.txt", async () => {
+  const site = createSiteCatalog()
+  const index = buildSearchIndex(site)
+  const { full } = generateLlmsTxt(site)
+  const anchors = durableKeys.lesson.proseSections.flatMap(({ id, blocks }) => [
+    id,
+    ...blocks.flatMap((b) => (b._tag === "Subheading" ? [b.id] : [])),
+  ])
+  expect(anchors).toEqual(expect.arrayContaining(["beat-1", "beat-2", "input-boundary"]))
+  for (const example of durableKeys.examples) {
+    const browser = createBrowserCatalog()
+    const search = { example: example.id }
+    const href = SiteRoute.Playground.href({ search })
+    await browser.loader(SiteRoute.Playground({ search }))?.()
+    expect(browser.catalog.getPlaygroundExample(example.id)?.sourceCode).toBe(example.sourceCode)
+    expect(index.records.some((r) => r.href === href)).toBe(true)
+    expect(full).toContain(href)
+  }
+})
+
+it("assembles all four copied listings and exercises matching and conflicting permits", () => {
   const dir = mkdtempSync(join(import.meta.dirname, "../.manuscript-"))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   for (const { blocks } of durableKeys.lesson.proseSections) {
     for (const block of blocks) {
-      if (block._tag === "Code") writeFileSync(join(dir, block.filename!), block.code)
+      if (block._tag === "Code" && block.filename) writeFileSync(join(dir, block.filename), block.code)
     }
   }
   expect(readdirSync(dir)).toHaveLength(4)
@@ -92,11 +125,32 @@ it("assembles all four copied listings and reproduces the two documented starts"
       `
     import assert from "node:assert/strict"
     import { Effect, Result } from "effect"
-    import { Simulator } from "@radiantops/motive"
-    import "./manuscript-input.ts"
+    import { Rules, Simulator, State, Statechart } from "@radiantops/motive"
+    import { Manuscript, ReviewManuscript } from "./manuscript-input.ts"
     import "./review-brief.ts"
     import "./review-failure.ts"
     import { CompareChart } from "./compare-revisions.ts"
+
+    // Use a plain literal to check the structural rule during normal arming.
+    const arm = key => {
+      const rules = Rules.of()
+      class Reviewing extends State.Atomic()("Reviewing") {
+        static rules = rules(this, ({ provide, invoke, on }) => [
+          provide(Manuscript),
+          invoke(ReviewManuscript, () => ({
+            manuscript: { _tag: "ResourceClaim", resource: "Manuscript", key, permits: 1 },
+            rubricVersion: 2,
+          })),
+          on(ReviewManuscript.Done),
+          on(ReviewManuscript.Error),
+        ])
+      }
+      return Effect.runSync(Effect.result(Simulator.make(Statechart.make(Reviewing))))
+    }
+    assert.equal(Result.getOrThrow(arm("doc-42")).snapshot.activities[0].claims.length, 1)
+    const invalid = arm("").failure
+    assert.equal(invalid._tag, "SimulatorDefect")
+    assert.match(invalid.detail, /Schema validation failed/u)
 
     const start = referencePermits => Effect.runSync(Effect.result(Simulator.make(CompareChart, {
       input: { slug: "embargo-42", revision: 3, referencePermits },

@@ -50,9 +50,7 @@ export const initial: Review = {
   serviceClass: "breaking",
 }
 
-function project({ key, permits, contention, classified, serviceClass }: Review) {
-  // Validate the key before the producer codec so the reader sees the admission diagnostic.
-  ResourceProtocol.keyId({}, Manuscript.source, key)
+export function project({ key, permits, contention, classified, serviceClass }: Review) {
   const marker = classified ? Classified.Input : Manuscript.Input
   const input = Schema.Struct({
     manuscript: contention === "Wait" ? marker.pipe(Resource.wait) : marker,
@@ -124,6 +122,9 @@ function project({ key, permits, contention, classified, serviceClass }: Review)
 
 export function inspect(options: Review) {
   try {
+    // A direct driver probe, separate from Activity arming. Workset constructs
+    // the producer schema first and would reject an empty slug there.
+    ResourceProtocol.keyId({}, Manuscript.source, options.key)
     return project(options)
   } catch (e) {
     if (Predicate.hasProperty(e, "_tag") && typeof e._tag === "string") return e._tag

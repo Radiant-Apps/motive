@@ -1,12 +1,55 @@
 import { aliasLab, projectionLab } from "../../demos/resourceInput/labs.js"
-import { defineLesson } from "../authoring.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { chart as indexDocument } from "./charts/input01.js"
+import { chart as indexDocuments } from "./charts/input02.js"
+import { input01, input02 } from "./inputSources.js"
 
-export const durableKeys = defineLesson({
+const reviewInput = `const ManuscriptMissing = Schema.TaggedStruct("ManuscriptMissing", {
+  key: Schema.NonEmptyString,
+})
+
+export const Manuscript = Resource.make("Manuscript", {
+  key: Schema.NonEmptyString,
+  resource: Schema.Struct({
+    title: Schema.NonEmptyString,
+    body: Schema.String,
+    embargoed: Schema.Boolean,
+  }),
+  acquisitionError: ManuscriptMissing,
+})
+
+export const ReviewInput = Schema.Struct({
+  manuscript: Manuscript.Input,
+  rubricVersion: Schema.Int,
+})`
+
+const reviewFailure = `const ReviewManuscript = Activity.make("ReviewManuscript", {
+  input: Schema.Struct({ manuscript: Manuscript.Input }),
+  success: Schema.Int,
+})
+
+const ReviewFailure = Schema.Union([
+  ManuscriptMissing,
+  Resource.Unavailable(Manuscript),
+])`
+
+const failureRule = `on(ReviewManuscript.Error, ({ match }) =>
+  match
+    .tag("ResourceUnavailable", (then) =>
+      then(Blocked, ({ event: { error } }) => ({ reason: error.reason, failure: error })),
+    )
+    .tag("ManuscriptMissing", (then) =>
+      then(Blocked, ({ event: { error } }) => ({ reason: "Missing", failure: error })),
+    )
+    .exhaustive(),
+)`
+
+const { lesson } = defineLesson({
   id: "resource-boundaries/durable-keys-and-resource-input",
   title: "Durable Keys and Resource.Input",
   pageLayout: "hub",
   examplePrefix: "durable-keys-and-resource-input",
-  deck: "Declare a `Resource.Input` field once in an Activity's input schema. Motive projects that single declaration into three distinct types and runtime schemas. You get an inert claim from the rule producer, a canonical key record in the durable checkpoint, and the live acquired value in the Activity handler.",
+  deck: "A review Activity needs the full manuscript. Its checkpoint only needs enough information to acquire it again. Declare that boundary once with `Resource.Input`.",
   summary:
     "See how one `Resource.Input` schema projects across producer, checkpoint, and handler boundaries, how canonical keys coalesce matching claims while rejecting conflicting options, and which diagnostics guard the boundary.",
   keywords: [
@@ -62,76 +105,55 @@ export const durableKeys = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Suppose you are building an editorial review desk for embargoed manuscripts. A state machine tracks which stage a manuscript is in, who owns the review, and when a review Activity should run or retry.",
+          text: "An editor queues an embargoed manuscript for review. If the runner stops halfway through, its successor needs the same draft. Saving the entire body in every checkpoint would leave copies of confidential text in the timeline.",
         },
         {
           _tag: "Paragraph",
-          text: "You do not want the raw manuscript body sitting in your state machine checkpoints, timeline rows, or cluster messages. It may be confidential, it may be several megabytes of text or attachments, or it may represent a live handle that cannot be serialized at all. At the same time, you do not want to hand-maintain three parallel TypeScript definitions and three Effect schemas for every Activity. You need one shape for the rule that starts the work, a second shape for what gets persisted in the checkpoint, and a third shape for what the Activity handler actually reads.",
+          text: "Give `Manuscript` a durable slug and a live value. Mark the field that needs the value with `Manuscript.Input`. The provider can report `ManuscriptMissing` if the draft is gone.",
+        },
+        { _tag: "Code", language: "ts", code: reviewInput },
+        {
+          _tag: "Paragraph",
+          text: "The rule calls `Manuscript.acquire(key)` to make a claim without opening the draft. After admission the provider opens it for the handler. On recovery, a runner can use the saved key to acquire a fresh value under the same grant.",
         },
         {
           _tag: "Paragraph",
-          text: "`Resource.Input` solves that by acting as a typed marker inside one Effect schema. You define the `Resource` once with its durable `key` schema and its live `resource` schema, then put `R.Input` wherever an Activity needs that value. Motive derives all three views from that single declaration.",
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              detail:
-                "Your transition or state rule constructs an inert claim with `R.acquire(key, options?)`. Calling `acquire` does not open a file, hit a database, or allocate a handle.",
-            },
-            {
-              detail:
-                "When the step commits, the checkpoint stores only the durable claim metadata (canonical key, permit count, contention mode, and optional service class). The live value stays out of that record. Anything you copy into ordinary state fields, results, or errors can still reach storage.",
-            },
-            {
-              detail:
-                "When a runner executes the Activity, the provider's `acquire` hook opens the live value for that grant and substitutes it back into the exact field path before your handler runs. If the process crashes mid-run, the next runner re-reads the durable key record from the checkpoint and acquires a fresh value under the same grant identity.",
-            },
-          ],
+          text: "Keep the body out of ordinary state fields, results, and errors too. Anything you copy there can still reach storage.",
         },
       ],
     },
     {
       id: "input-boundary",
-      heading: "Three projections of a single Resource.Input field",
+      heading: "How one Resource.Input field projects",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Take a `Manuscript` resource whose durable key is a non-empty string slug and whose live value is the manuscript's title, body, and embargo flag. Putting `Manuscript.Input` inside `ReviewManuscript`'s input schema produces three distinct projections.",
+          text: "Follow `manuscript` through a review. For an Activity named `A`, the schema helpers and Activity types describe the same field at each stage.",
         },
         {
           _tag: "Table",
-          headers: [
-            "Stage",
-            "Runtime / type helper",
-            "Activity helper",
-            "Shape at the `Manuscript.Input` field",
-          ],
+          headers: ["Stage", "Schema helper and Activity type", "Value at `manuscript`"],
           rows: [
             [
               "Rule producer (`invoke`)",
-              "`Resource.ProducerSchemaOf`",
-              "`Activity.ActivityProducerInputOf<typeof A>`",
+              "`Resource.ProducerSchemaOf` `Activity.ActivityProducerInputOf<typeof A>`",
               '`{ _tag: "ResourceClaim", resource: "Manuscript", key, permits, serviceClass? }`',
             ],
             [
               "Durable checkpoint",
-              "`Resource.DurableSchemaOf`",
-              "`Activity.ActivityDurableInputOf<typeof A>`",
+              "`Resource.DurableSchemaOf` `Activity.ActivityDurableInputOf<typeof A>`",
               '`{ key, permits, contention: "FailFast" | "Wait", serviceClass? }`',
             ],
             [
               "Activity handler (`A.of`)",
-              "`Resource.HandlerSchemaOf`",
-              "`Activity.ActivityInputOf<typeof A>`",
-              "Decoded `resource` value (`{ title, body, embargoed }`)",
+              "`Resource.HandlerSchemaOf` `Activity.ActivityInputOf<typeof A>`",
+              "`{ title, body, embargoed }`",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: 'Notice the subtle difference between the producer shape and the durable shape. The producer passes a tagged `ResourceClaim` created by `Manuscript.acquire(key, options?)`, which carries `_tag: "ResourceClaim"` and `resource: "Manuscript"` so Motive can verify that the claim matches the declared Resource. Once admitted, the checkpoint drops `_tag` and `resource` (the compiled mount already knows which Resource and provider own that path) and records `contention` (`"FailFast"` by default, or `"Wait"` when the field is marked with `Resource.wait`). If the Resource is classified with `Manuscript.classify(Resource.ServiceClass.make([...]))`, `serviceClass` is required on `acquire` and preserved in both the producer and durable shapes.',
+          text: 'The producer tags the claim so Motive can check the Resource. The checkpoint already knows which Resource owns that field. It drops `_tag` and `resource` and records the field’s contention mode, `"FailFast"` by default or `"Wait"` with `Resource.wait`. Classifying the Resource requires a `serviceClass` on each claim and preserves it in the checkpoint.',
         },
         {
           _tag: "Code",
@@ -140,24 +162,7 @@ export const durableKeys = defineLesson({
           code: `import { Activity, Resource } from "@radiantops/motive"
 import { Schema } from "effect"
 
-const ManuscriptMissing = Schema.TaggedStruct("ManuscriptMissing", {
-  key: Schema.NonEmptyString,
-})
-
-export const Manuscript = Resource.make("Manuscript", {
-  key: Schema.NonEmptyString,
-  resource: Schema.Struct({
-    title: Schema.NonEmptyString,
-    body: Schema.String,
-    embargoed: Schema.Boolean,
-  }),
-  acquisitionError: ManuscriptMissing,
-})
-
-export const ReviewInput = Schema.Struct({
-  manuscript: Manuscript.Input,
-  rubricVersion: Schema.Int,
-})
+${reviewInput}
 
 export const ReviewVerdict = Schema.Struct({
   wordCount: Schema.Int,
@@ -179,14 +184,19 @@ export type ProducerInput = Activity.ActivityProducerInputOf<typeof ReviewManusc
 export type DurableInput = Activity.ActivityDurableInputOf<typeof ReviewManuscript>
 export type HandlerInput = Activity.ActivityInputOf<typeof ReviewManuscript>`,
         },
+        { _tag: "Subheading", id: "beat-1", text: "Inspect a claim before and after acquisition" },
         {
           _tag: "Paragraph",
-          text: "Try switching to `Wait`, then acquire the manuscript. The byte count measures the encoded Activity input. The scan looks for the sample body in the entire serialized snapshot.",
+          text: "Switch to `Wait` and acquire the manuscript. Compare the byte count for the encoded Activity input before and after acquisition. The lab checks the entire serialized snapshot for the sample body.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Clear the key to call `ResourceProtocol.keyId` directly. This check reports `InvalidResourceKey`. When Motive arms the Activity normally, the producer schema rejects the empty `Schema.NonEmptyString` before that check runs.",
         },
         projectionLab,
         {
           _tag: "Paragraph",
-          text: "A few details about those projected schemas are worth keeping in mind.",
+          text: "Try the [document indexer in the Playground](/playground?example=durable-keys-and-resource-input-01) to inspect the same projections in a smaller state machine.",
         },
         {
           _tag: "List",
@@ -302,7 +312,7 @@ export const FactCheckPacket = Activity.make("FactCheckPacket", {
         },
         {
           _tag: "Paragraph",
-          text: 'Notice why `Attachment` wraps each union arm in `Schema.TaggedStruct`. In durable storage, a claim drops `_tag: "ResourceClaim"` and `resource`. If two branches of a union both hold Resource markers whose durable shapes (and JSON wire encodings) overlap, Motive cannot tell which Resource owns the stored key after recovery. For example, `Schema.Union([Manuscript.Input, Exhibit.Input])` fails immediately in `Activity.make` with `AmbiguousResourceUnion`, even if one key is `Schema.String` and the other is `Schema.BigInt` (because both encode to JSON strings on the wire). Distinguishing branches with an enclosing tag, a distinct wire key type (`Schema.String` vs `Schema.Finite`), or distinct contention (`FailFast` vs `Wait`) resolves the ambiguity.',
+          text: "Give each union arm a distinct enclosing tag with `Schema.TaggedStruct`. A durable claim loses its Resource tag. If two Resources use overlapping key encodings, Motive needs another way to tell which one owns the stored key. Even `Schema.String` and `Schema.BigInt` both encode as JSON strings. Without a distinguishing field, wire type, or contention mode, `Activity.make` can reject the union with `AmbiguousResourceUnion`.",
         },
       ],
     },
@@ -332,7 +342,7 @@ export const FactCheckPacket = Activity.make("FactCheckPacket", {
             },
             {
               detail:
-                "Non-finite numbers (`NaN`, `Infinity`) fail with `NonFiniteResourceKey`. Keys that fail the key schema fail with `InvalidResourceKey`. Encoded canonical keys are capped at 1,100 UTF-8 bytes as JSON (`KeyTooLong`) so durable SQL index rows stay within PostgreSQL's 2,704-byte B-tree limit.",
+                "Non-finite numbers (`NaN`, `Infinity`) fail with `NonFiniteResourceKey`. Encoded canonical keys are capped at 1,100 UTF-8 bytes as JSON (`KeyTooLong`) so durable SQL index rows stay within PostgreSQL's 2,704-byte B-tree limit.",
             },
           ],
         },
@@ -436,29 +446,16 @@ export const CompareChart = Statechart.make(Comparing, {
   init: ({ input }) => [new Comparing(input)],
 })`,
         },
+        { _tag: "Subheading", id: "beat-2", text: "Compare claims across two fields" },
         {
           _tag: "Paragraph",
-          text: "Try starting `CompareChart` with two different permit counts.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                'Start it with `{ slug: "embargo-42", revision: 3, referencePermits: 1 }`. Even though `references[0].source` lists `revision` before `slug`, both keys canonicalize to the same identity, and `permits` (`1`), `contention` (`"Wait"`), and `serviceClass` (`"breaking"`) all match. Motive coalesces them into **1 grant** with `path: ["primary"]` and `aliases: [["references", 0, "source"]]`. Because they share one grant, this also satisfies the single-waiting-claim rule.',
-            },
-            {
-              detail:
-                'Start it with `{ slug: "embargo-42", revision: 3, referencePermits: 2 }`. Both paths still hit the same canonical key, but `permits` disagree (`1` vs `2`). Admission rejects the step with `ResourceClaimConflict`.',
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "To see what the handler receives, try switching between `primary` and `references[0].source` below. The provider here returns a `Schema.Class` instance called `LiveRevision`, so you can check whether both fields hold the same object. With a plain `Schema.Struct` like the one in the example, you can get two copies of the value even when the provider ran only once.",
+          text: "Compare the `Canonical alias` and `Permit mismatch` presets, then try `Two keys · Wait`.",
         },
         aliasLab,
+        {
+          _tag: "Paragraph",
+          text: "The lab uses `Schema.Class` so both fields can hold the same instance. With a plain `Schema.Struct`, the handler can receive two copies even when the provider ran once. [Try matching keys in the Playground](/playground?example=durable-keys-and-resource-input-02).",
+        },
       ],
     },
     {
@@ -516,7 +513,7 @@ export const CompareChart = Statechart.make(Comparing, {
             [
               "`MultipleWaitingResourceClaims`",
               "Admission",
-              "Waiting on **two distinct canonical keys** (or providers) of the same Resource in one Activity invocation. Two `Resource.wait` fields on the same Resource are allowed at declaration time only so they can coalesce when they resolve to one key.",
+              "One Activity waits on two distinct keys of the same Resource. The Activity uses one provider for that Resource. Matching claims can share a single wait.",
             ],
             [
               "`ResourceClaimConflict`",
@@ -524,9 +521,19 @@ export const CompareChart = Statechart.make(Comparing, {
               "Two fields claim the same provider and canonical key with different `permits`, `contention`, or `serviceClass`.",
             ],
             [
-              "`ResourceClaimRequired` / `PositivePermitsRequired` / `ResourceServiceClassRequired`",
-              "`acquire()` or admission",
-              "Bypassing `R.acquire(...)`, passing non-positive or non-integer permits, or omitting/mismatched `serviceClass` on a classified Resource.",
+              "`ResourceClaimRequired`",
+              "Claim projection",
+              'The value must be a record with `_tag: "ResourceClaim"`, a matching `resource` tag, and numeric `permits`. A correctly shaped literal passes. The producer schema can reject malformed input earlier.',
+            ],
+            [
+              "`PositivePermitsRequired`",
+              "`R.acquire`",
+              "The permit count must be a positive safe integer.",
+            ],
+            [
+              "`ResourceServiceClassRequired`",
+              "`R.acquire`",
+              "A classified Resource needs a declared `serviceClass`. An unclassified Resource rejects a class name.",
             ],
           ],
         },
@@ -556,6 +563,16 @@ export const CompareChart = Statechart.make(Comparing, {
           text: "Because admission and the provider's `acquire` hook produce those failures before your handler ever starts, your `Activity.of` handler does not declare or return them. Your state machine rules still need to cover `on(A.Error)`, even if you attach `.retry(...)` to the invocation. The `match.tag(...)` exhaustiveness check includes both kinds of failure.",
         },
         {
+          _tag: "Paragraph",
+          text: "Here `ReviewManuscript` declares only success. The state machine can still receive either failure in `ReviewManuscript.Error`.",
+        },
+        { _tag: "Code", language: "ts", code: reviewFailure },
+        {
+          _tag: "Paragraph",
+          text: "Send both failures to `Blocked`. The first carries a reason from admission. For the second, the rule records that the draft is missing.",
+        },
+        { _tag: "Code", language: "ts", code: failureRule },
+        {
           _tag: "Code",
           filename: "review-failure.ts",
           language: "ts",
@@ -572,15 +589,7 @@ const Manuscript = Resource.make("Manuscript", {
   acquisitionError: ManuscriptMissing,
 })
 
-const ReviewManuscript = Activity.make("ReviewManuscript", {
-  input: Schema.Struct({ manuscript: Manuscript.Input }),
-  success: Schema.Int,
-})
-
-const ReviewFailure = Schema.Union([
-  ManuscriptMissing,
-  Resource.Unavailable(Manuscript),
-])
+${reviewFailure}
 
 const rules = Rules.of<typeof Desk>()
 
@@ -597,22 +606,7 @@ class Reviewing extends State.Atomic<Reviewing>()("Reviewing", {
       manuscript: Manuscript.acquire(state.key),
     })),
     on(ReviewManuscript.Done, Scored, ({ event }) => ({ wordCount: event.value })),
-    on(ReviewManuscript.Error, ({ match }) =>
-      match
-        .tag("ResourceUnavailable", (then) =>
-          then(Blocked, ({ event }) => ({
-            reason: event.error.reason,
-            failure: event.error,
-          })),
-        )
-        .tag("ManuscriptMissing", (then) =>
-          then(Blocked, ({ event }) => ({
-            reason: "Missing",
-            failure: event.error,
-          })),
-        )
-        .exhaustive(),
-    ),
+    ${failureRule.replaceAll("\n", "\n    ")},
   ])
 }
 
@@ -636,9 +630,36 @@ export const reviewHandler = ReviewManuscript.of(({ input }) =>
         },
         {
           _tag: "Paragraph",
-          text: 'Notice that `ReviewManuscript` has no `error` field in `Activity.make`, yet `match.tag("ResourceUnavailable", ...).tag("ManuscriptMissing", ...).exhaustive()` compiles and passes `Statechart.make` assembly checks. Drop either tag and TypeScript flags the uncovered branch immediately.',
+          text: "Handle both `ResourceUnavailable` and `ManuscriptMissing`. If you leave either tag out of the match, TypeScript flags the uncovered branch at `.exhaustive()`.",
         },
       ],
     },
   ],
 })
+
+// Keep the original Playground URLs independent of the two interactive labs.
+export const durableKeys: PublishedLesson = {
+  lesson,
+  examples: [
+    {
+      id: "durable-keys-and-resource-input-01",
+      lessonId: lesson.id,
+      title: lesson.title + " · Inspect producer, checkpoint, and handler shapes",
+      summary: "Follow one document claim through all three projections.",
+      filename: "durable-keys-and-resource-input.ts",
+      mode: "browser",
+      chart: indexDocument,
+      sourceCode: input01,
+    },
+    {
+      id: "durable-keys-and-resource-input-02",
+      lessonId: lesson.id,
+      title: lesson.title + " · Coalescing matching keys and rejecting permit conflicts",
+      summary: "Change the permit count for the second copy of a document key.",
+      filename: "durable-keys-and-resource-input.ts",
+      mode: "browser",
+      chart: indexDocuments,
+      sourceCode: input02,
+    },
+  ],
+}

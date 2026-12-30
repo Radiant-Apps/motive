@@ -14,6 +14,8 @@ import { recursiveOverview } from "../src/lessons/wave2d/recursiveOverview.js"
 import { mutuallyRecursiveGroups } from "../src/lessons/wave2d/mutuallyRecursiveGroups.js"
 import { parameterizedComponentFactories } from "../src/lessons/wave2d/parameterizedComponentFactories.js"
 import { recursiveResourcePropagation } from "../src/lessons/wave2d/recursiveResourcePropagation.js"
+import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
+import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
@@ -41,7 +43,7 @@ import * as collision from "../src/lessons/wave2d/charts/identity04.js"
 
 import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePaths.js"
 
-const sources = { overview01, ...otherSources }
+const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest]
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
@@ -80,6 +82,8 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
   expect(files).toEqual(
     [
       "overview01.ts",
+      "input01.ts",
+      "input02.ts",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
@@ -93,10 +97,20 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     literal(readFileSync(join(folder, "overview01.ts"), "utf8").trimEnd()) +
     "\n"
   await expect(overview).toMatchFileSnapshot("../src/lessons/wave2d/overviewSource.ts")
+  const inputs =
+    header +
+    ["input01", "input02"]
+      .map(
+        (key) =>
+          "export const " + key + " = " + literal(readFileSync(join(folder, key + ".ts"), "utf8")) + "\n",
+      )
+      .join("")
+  await expect(inputs).toMatchFileSnapshot("../src/lessons/wave2d/inputSources.ts")
+  expect(durableKeys.examples.map((e) => e.sourceCode)).toEqual([input01, input02])
   const generated =
     "// Generated from charts by wave2d.test.ts --update.\nexport const sources = {\n" +
     files
-      .filter((f) => f !== "overview01.ts")
+      .filter((f) => f !== "overview01.ts" && !f.startsWith("input"))
       .map((f) => "  " + f.slice(0, -3) + ": " + literal(readFileSync(join(folder, f), "utf8")) + ",\n")
       .join("") +
     "}\n"
@@ -156,6 +170,8 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "confidential-and-external-data-01",
     "confidential-and-external-data-02",
     "confidential-and-external-data-03",
+    "durable-keys-and-resource-input-01",
+    "durable-keys-and-resource-input-02",
     "durable-publication-with-resource-output-01",
     "durable-publication-with-resource-output-02",
     "durable-publication-with-resource-output-03",
@@ -273,12 +289,14 @@ it.each(["typescript-ts6", "typescript"])(
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
+          // docs-compile verifies the unnamed excerpts against their complete modules.
+          if (!block.filename && lesson === durableKeys.lesson) continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
     expect([...files.keys()]).toEqual(expect.arrayContaining(["audit-boundary.ts", "dependency-audit.ts"]))
-    expect(files.size).toBeGreaterThanOrEqual(55)
+    expect(files.size).toBeGreaterThanOrEqual(58)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     // Execute the same files once to catch ordering errors that types cannot detect.
     if (compiler === "typescript") {
@@ -675,14 +693,14 @@ it("cancels a live acknowledged alarm and expires only the replacement after int
   )
 })
 
-for (const { example, beat } of programs) {
+for (const example of wave2dLessons.flatMap(({ examples }) => examples)) {
   it("boots " + example.id + " in the Playground sandbox with its intended root", () => {
     const { outputText } = ts.transpileModule(example.sourceCode, {
       compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
     })
     const state = createSandboxSession()({ type: "load", javascript: outputText })
     expect(state.error).toBeUndefined()
-    expect(state.chartName).toBe(beat.chart!.name)
+    expect(state.chartName).toBe(example.chart!.name)
     expect(state.status).toBe("Running")
     expect(structuredClone(state)).toEqual(state)
   })
