@@ -49,7 +49,8 @@ export const styles = `
   .rp-lab :focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
   .rp-actions { display: flex; flex-wrap: wrap; padding: 14px var(--pad); gap: 8px; }
   .rp-actions button { flex: auto; }
-  .rp-lane button { background: var(--ms-accent); border-color: var(--ms-accent); color: var(--ms-on-accent); }
+  .rp-lane button { transition: none; }
+  .rp-lane[data-armed] button { background: var(--ms-accent); border-color: var(--ms-accent); color: var(--ms-on-accent); }
   .rp-events { padding-block-start: 0; }
   .rp-columns, .rp-trace { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .rp-columns { border-block: 1px solid var(--ms-border); grid-template-rows: repeat(3,auto); }
@@ -71,7 +72,11 @@ export const styles = `
   .rp-mount > code, .rp-mount strong { color: var(--ms-ink); }
   .rp-mount div code { font-weight: 650; }
   .rp-mount .rp-field:first-of-type { color: var(--ms-ink); }
-  .rp-receipt[data-tone="warn"] strong { color: var(--ms-warn); border-inline-start: 3px double; padding-inline-start: 8px; }
+  .rp-receipt[data-tone="commit"] strong::before { content: "✓ " / ""; }
+  .rp-receipt[data-tone="rejected"] { background: var(--ms-error-soft); }
+  .rp-receipt[data-tone="rejected"] strong { color: var(--ms-error); border-inline-start: 3px solid; padding-inline-start: 8px; }
+  .rp-receipt[data-tone="rejected"] strong::before { content: "× " / ""; }
+  .rp-receipt[data-tone="stale"] strong { color: var(--ms-warn); border-inline-start: 3px double; padding-inline-start: 8px; }
   .rp-receipt[data-tone="neutral"] strong { color: var(--ms-ink-muted); }
   .rp-receipt { display: grid; gap: 6px; padding: var(--pad); background: var(--ms-well); border-top: 1px solid var(--ms-border); }
   .rp-receipt:last-child { border-radius: 0 0 var(--ms-radius) var(--ms-radius); }
@@ -80,7 +85,7 @@ export const styles = `
   .rp-refs div { display: grid; margin-block-end: 12px; }
   .rp-trace { gap: 12px; margin-block-start: 6px; }
   .rp-trace strong { display: block; margin-block-end: 4px; }
-  .rp-receipt [data-sibling], .rp-receipt[data-crossed] b { color: var(--ms-warn); }
+  .rp-receipt [data-sibling], .rp-receipt[data-crossed] :is(b, .rp-pair strong) { color: var(--ms-warn); }
   .rp-receipt [data-sibling] { border-inline-start: 2px solid; padding-inline-start: 6px; }
   @container placements (width < 760px) {
     .ms-prose .ms-table-scroll :is(table,tbody,tr,td) { display: block; }
@@ -115,10 +120,11 @@ export const styles = `
   @media (forced-colors: active) {
     .ms-lesson-sidebar .ms-doc-section a { border-inline-start: 0; padding-inline-start: 10px; }
     .ms-lesson-sidebar .ms-doc-section a[aria-current] { text-decoration: underline 2px; }
-    .rp-lab { --ms-accent: CanvasText; --ms-on-accent: Canvas; --ms-warn: CanvasText; }
+    .rp-lab { --ms-accent: CanvasText; --ms-on-accent: Canvas; --ms-warn: CanvasText; --ms-error: CanvasText; }
     .rp-lane:not([data-changed]) { border-block-start-color: Canvas; }
     .ms-code-line:not([data-highlight]) { border-inline-start: 0; }
     .rp-lab button:enabled, .rp-lab button:disabled { forced-color-adjust: none; color: ButtonText; background: ButtonFace; border-color: ButtonText; }
+    .rp-lane[data-armed] button:enabled { color: ButtonFace; background: ButtonText; }
     .rp-lab :focus-visible { outline-color: Highlight; }
     .rp-lane[data-changed] { border-block-start-color: CanvasText; }
   }

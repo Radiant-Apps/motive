@@ -12,10 +12,12 @@ function lane(
 ) {
   const { program } = snapshot
   const mount = program.locate(placement.Waiting.timers.Reminder)
-  const owner = program.nodes[program.mounts[mount]!.owner]!
+  const site = program.mounts[mount]!
+  const owner = program.nodes[site.owner]!
+  const timerPath = owner.path + ".timers." + site.name
   const root = program.nodes[owner.parent]!
   const path = snapshot.configuration.find((path) => path.startsWith(root.path + "."))!
-  return { path, mount, timer: snapshot.timers.find((t) => t.mount === mount) }
+  return { path, mount, timerPath, timer: snapshot.timers.find((t) => t.mount === mount) }
 }
 
 function reading(snapshot: typeof initial.snapshot, side: Side) {
@@ -37,7 +39,7 @@ export class Switchboard {
   detail = ""
   changed: Side[] = []
 
-  tone: "commit" | "warn" | "neutral" = "commit"
+  tone: "commit" | "rejected" | "stale" | "neutral" = "commit"
 
   get addresses() {
     return this.sim.snapshot.program.chart.accepts.map(eventName)
@@ -97,12 +99,14 @@ export class Switchboard {
     this.changed = []
     this.detail = ""
     if (Result.isFailure(result)) {
-      this.tone = "warn"
+      this.tone = "rejected"
       this.outcome = result.failure._tag
       this.detail = "detail" in result.failure ? result.failure.detail : result.failure.message
       if (this.outcome === "AmbiguousEventAddress") {
         const tag = this.detail
         this.detail = this.addresses.filter((address) => address.split("/").at(-1) === tag).join(", ")
+      } else if (this.outcome === "AmbiguousInjection") {
+        this.detail = [this.read("Left").timerPath, this.read("Right").timerPath].join(", ")
       }
       return
     }
@@ -115,7 +119,7 @@ export class Switchboard {
     }
     const entries = this.sim.trace.slice(before.trace.length)
     const last = entries.at(-1)!
-    this.tone = last.step?.committed ? "commit" : last.outcome === "Noop" ? "neutral" : "warn"
+    this.tone = last.step?.committed ? "commit" : last.outcome === "Stale" ? "stale" : "neutral"
     this.outcome = entries
       .map(({ outcome, reason, step }) =>
         reason ? outcome + " · " + reason : step?.committed ? "Step #" + step.meta.seq : outcome,

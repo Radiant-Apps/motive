@@ -71,6 +71,7 @@ function lab<S extends Switchboard | ResetDomain>(
 }
 
 function receipt(h: UI, run: Switchboard) {
+  const status = run.tone === "rejected" ? "Rejected" : run.tone === "stale" ? "Stale no-op" : "No commit"
   const scope =
     run.changed.length === 2
       ? "Both sides changed"
@@ -78,7 +79,7 @@ function receipt(h: UI, run: Switchboard) {
         ? run.changed[0] + " only"
         : run.expression === undefined
           ? "Both counters at zero"
-          : "No commit · still #" + run.sim.snapshot.seq
+          : status + " · still #" + run.sim.snapshot.seq
   return h.div
     .class("rp-receipt")
     .attrs({ role: "status", "aria-atomic": "true", "data-tone": run.tone })
@@ -117,24 +118,27 @@ export const switchboardLab = lab(
 )
 
 function reminder(h: UI, run: Switchboard, side: Side) {
-  const { path: active, timer, original } = run.read(side)
-  const name = side + ".Waiting.timers.Reminder"
+  const { path: active, timer, original, timerPath } = run.read(side)
   return h.div
     .class("rp-lane")
-    .attrs({ "data-side": side, "data-changed": run.changed.includes(side) ? "" : undefined })
+    .attrs({
+      "data-side": side,
+      "data-changed": run.changed.includes(side) ? "" : undefined,
+      "data-armed": timer ? "" : undefined,
+    })
     .children(
       h.strong.children(path(h, active)),
       h.div
         .class("rp-mount")
         .children(
-          path(h, name),
+          path(h, timerPath),
           timer
             ? h.strong("Armed · due " + (timer.deadline! / 1000).toFixed(1) + " s")
             : h.span("Inactive"),
           field(h, "Ref", timer ? generation(h, timer) : h.code("none")),
           field(h, "Original", generation(h, original)),
         ),
-      button(h, "fire-" + side.toLowerCase(), "Fire " + side, true, "Fire " + name),
+      button(h, "fire-" + side.toLowerCase(), "Fire " + side, true, "Fire " + timerPath),
     )
 }
 

@@ -47,7 +47,6 @@ const { lesson } = defineLesson({
     "AmbiguousInjection",
     "NotArmed",
     "Superseded",
-    "HostArmMustNotShadowDefinitionArm",
   ],
   beats: [],
   exercises: [],
@@ -103,7 +102,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "**Send Left/Ping, then Global/Ping.** Watch which counters change. The global rule has no target, so both counters advance in one commit and neither reminder restarts.",
+          text: "**Send Left/Ping, then Global/Ping.** Watch which counters change. The global rule has no target, so both counters advance in one commit.",
         },
         switchboardLab,
         {
@@ -284,11 +283,6 @@ const { lesson } = defineLesson({
               "`Stale`",
               "`sim.fireTimer`",
               "Check for an inactive timer (`NotArmed`) or an older ref (`Superseded`).",
-            ],
-            [
-              "`HostArmMustNotShadowDefinitionArm`",
-              "Assembly",
-              "Guard the host rule, give it another event or handle the difference inside the component.",
             ],
           ],
         },
