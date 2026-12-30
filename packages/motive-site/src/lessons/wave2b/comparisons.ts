@@ -1,6 +1,5 @@
 import { Rules, State, Statechart, States } from "@radiantops/motive"
-import { Effect, Option, Result, Schema } from "effect"
-import { Begin } from "./charts/always03.js"
+import { Effect, Option, Schema } from "effect"
 import { RecordSubmission, Submit } from "./charts/raise03.js"
 import {
   Disconnected,
@@ -34,25 +33,6 @@ export function selfTarget(restart: boolean): { run: Run; entries: number } {
   const run = start(chart, { Keepalive: "1 minute" })
   const result = send(send(run, StartStream.make({})), Heartbeat.make({}))
   return { run: result, entries: Option.getOrThrow(result.snapshot.at(Connection)).entries }
-}
-
-export function cycle() {
-  const rules = Rules.of<typeof Checkout>()
-  class Checkout extends State.Compound<Checkout>()("Checkout") {
-    static states = States.make(() => [IdleCheckout, Preparing, Validating])
-  }
-  class IdleCheckout extends State.Atomic<IdleCheckout>()("IdleCheckout") {
-    static rules = rules(this, ({ on }) => [on(Begin, Preparing)])
-  }
-  class Preparing extends State.Atomic<Preparing>()("Preparing") {
-    static rules = rules(this, ({ always }) => [always(Validating)])
-  }
-  class Validating extends State.Atomic<Validating>()("Validating") {
-    static rules = rules(this, ({ always }) => [always(Preparing)])
-  }
-  const chart = Statechart.make(Checkout, { accepts: Begin })
-  const result = start(chart).send(Begin.make({}))
-  return Result.isFailure(result) ? result.failure.message : "Settled"
 }
 
 export function otherQueue(

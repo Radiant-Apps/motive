@@ -39,6 +39,15 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it("keeps the manual and automatic checkout programs runnable from their original URLs", () => {
+    const manual = session(source("always-01"))
+    expect(manual.send("Begin")).toMatchObject({ seq: 2, activePaths: ["", "Preparing"] })
+    expect(manual.send("Continue")).toMatchObject({ seq: 3, activePaths: ["", "Ready"] })
+    for (const id of ["always-02", "always-03"]) {
+      expect(session(source(id)).send("Begin")).toMatchObject({ seq: 2, activePaths: ["", "Ready"] })
+    }
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

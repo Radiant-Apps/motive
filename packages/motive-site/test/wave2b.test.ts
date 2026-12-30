@@ -1,3 +1,4 @@
+import { alwaysSnippet } from "./alwaysSnippet.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -6,6 +7,8 @@ import { Statechart, issues } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
+import { dispatch, inspect, start } from "../src/demos/always/model.js"
+import { checkoutSource } from "../src/demos/always/source.js"
 import { proofs } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
@@ -42,6 +45,7 @@ const references = [
   "event-schemas",
   "on",
   "match",
+  "always",
   "internal-descendant-transitions",
   "entry",
   "update",
@@ -50,7 +54,7 @@ const references = [
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["always", "update", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -149,7 +153,10 @@ it("keeps all lesson modules and control variants clean under the chart style ru
   for (const { lesson } of wave2bLessons) {
     for (const block of lesson.proseSections.flatMap((section) => section.blocks)) {
       if (block._tag === "Code" && block.language === "ts")
-        check(block.filename ?? lesson.slug + ".ts", entrySnippet(block.filename, block.code))
+        check(
+          block.filename ?? lesson.slug + ".ts",
+          lesson.slug === "always" ? alwaysSnippet(block.code) : entrySnippet(block.filename, block.code),
+        )
     }
   }
   for (const example of examples) check(example.id + ".ts", example.sourceCode)
@@ -172,7 +179,7 @@ it.each(["typescript-ts6", "typescript"])(
               dir,
               lesson.slug === "timers-and-arm" ? block.filename! : lesson.slug + "-prose-" + index + ".ts",
             ),
-            entrySnippet(block.filename, block.code),
+            lesson.slug === "always" ? alwaysSnippet(block.code) : entrySnippet(block.filename, block.code),
           )
       }
     }
@@ -219,7 +226,6 @@ it("runs all enabled controls and ignores disabled or unknown actions by identit
 it("proves each exercise through its controls and forgets the result on reset", () => {
   // Single-action exercises need a different, valid attempt to prove failure.
   const alternatives: Record<string, string> = {
-    always: "cycle",
     raise: "reverse",
   }
   for (const { lesson } of wave2bLessons) {
@@ -262,23 +268,78 @@ it("separates a refusal, a targetless receipt, a self-target and reentry", () =>
   )
 })
 
-it("traces transient entries, commits stable heads and isolates a failed cycle", () => {
-  expect(play("always-01", "Begin", "Continue").trace.map((row) => row.activePaths.at(-1))).toEqual([
-    "Idle",
-    "Preparing",
-    "Ready",
+it("publishes the executable checkout and preserves the Playground anchors", () => {
+  const item = wave2bLessons.find(({ lesson }) => lesson.slug === "always")!
+  expect(item.examples.map((example) => example.lessonAnchor)).toEqual(["beat-1", "beat-2", "beat-3"])
+  expect(checkoutSource).toBe(readFileSync(join(site, "src/demos/always/checkout.ts"), "utf8").trimEnd())
+  expect(analyzeChartStyleSource("checkout-always.ts", checkoutSource)).toEqual([])
+  expect(
+    item.lesson.proseSections.flatMap((s) => s.blocks).filter((block) => block._tag === "Explorable"),
+  ).toHaveLength(1)
+})
+
+it.each([
+  [12000, "Ready"],
+  [50000, "Ready"],
+  [50001, "ManualReview"],
+  [85000, "ManualReview"],
+] as const)(
+  "drains the automatic routes before stamping a verified order for %i cents",
+  (totalCents, leaf) => {
+    const result = inspect(dispatch(start({ totalCents, addressVerified: true, loop: false }), "Begin"))
+    expect(result.rows.map((row) => [row.index, row.trigger, row.exited, row.leaf, row.queued])).toEqual([
+      [1, "Begin", "Idle", "Preparing", "StampOrder"],
+      [2, "always", "Preparing", "Validating", "StampOrder"],
+      [3, "always", "Validating", leaf, "StampOrder"],
+      [4, "StampOrder", undefined, leaf, undefined],
+    ])
+    expect(result.rows[1]!.guards.map((g) => g.result)).toEqual(
+      leaf === "Ready" ? ["passed", "skipped"] : ["declined", "passed"],
+    )
+    expect(result.transient).toEqual(["Preparing", "Validating"])
+    expect(result.commits).toEqual([
+      { seq: 1, leaf: "Idle", prepared: false, addressVerified: true, stampedIn: "none" },
+      { seq: 2, leaf, prepared: true, addressVerified: true, stampedIn: leaf },
+    ])
+  },
+)
+
+it.each([
+  ["standard", "Ready"],
+  ["high", "ManualReview"],
+] as const)("routes a %s order after a targetless patch", (total, leaf) => {
+  const waiting = dispatch(dispatch(dispatch(start(), total), "missing"), "Begin")
+  const before = inspect(waiting)
+  expect(before.rows[1]!.guards.map((g) => g.result)).toEqual(["declined", "declined"])
+  expect(before.transient).toEqual(["Preparing"])
+  expect(before.commits.at(-1)).toMatchObject({
+    seq: 2,
+    leaf: "Validating",
+    stampedIn: "Validating",
+    addressVerified: false,
+  })
+  const after = dispatch(waiting, "VerifyAddress")
+  expect(inspect(after).rows.map((row) => row.trigger)).toEqual(["VerifyAddress", "always"])
+  expect(inspect(after).commits).toEqual([
+    ...before.commits,
+    { seq: 3, leaf, stampedIn: "Validating", addressVerified: true, prepared: true },
   ])
-  const automatic = play("always-02", "Begin")
-  expect(automatic.seq).toBe(2)
-  expect(valueOf(automatic, "Entered")).toBe("Preparing → Ready")
-  const checkout = runtime("always-03")
-  const failed = checkout.dispatch("cycle")
-  expect(valueOf(failed, "Cycle failure")).toMatch(/MicrostepLimitExceeded.*256/u)
-  expect(failed.seq).toBe(1)
-  const settled = checkout.dispatch("Begin")
-  expect(settled.activePaths).toEqual(["", "Ready"])
-  expect(valueOf(settled, "Last send · microsteps")).toBe("3")
-  expect(valueOf(settled, "Commits after start")).toBe("1")
+  expect(dispatch(after, "Begin")).toBe(after)
+  const reset = dispatch(after, "Reset")
+  expect(reset.settings).toEqual(after.settings)
+  expect(inspect(reset).commits).toHaveLength(1)
+})
+
+it("rolls the failed cycle all the way back to the same simulator branch", () => {
+  const idle = dispatch(start(), "cycle")
+  const failed = dispatch(idle, "Begin")
+  expect(failed.run).toBe(idle.run)
+  expect(inspect(failed)).toMatchObject({
+    rows: [],
+    error: { tag: "MicrostepLimitExceeded", limit: 256, trigger: "always" },
+    commits: [{ seq: 1, leaf: "Idle", prepared: false }],
+  })
+  expect(dispatch(failed, "normal").error).toBeUndefined()
 })
 
 it("retains a parent across child navigation and replaces it only on explicit reentry", () => {

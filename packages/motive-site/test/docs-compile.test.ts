@@ -1,3 +1,4 @@
+import { alwaysSnippet } from "./alwaysSnippet.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { application } from "@radiantops/motive-lint/config"
@@ -381,6 +382,13 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           const { filename, code } = block
           // The Guards excerpts are checked in their enclosing module above.
           if (!filename && lesson.id === "events-and-transitions/guards") continue
+          if (!filename && lesson.id === "events-and-transitions/always") {
+            write(
+              "checkout-" + (code.startsWith("always(") ? "match" : "guarded") + ".ts",
+              alwaysSnippet(code),
+            )
+            continue
+          }
           if (block.excerpt) {
             // Only the surrounding indentation changes in the standalone module.
             const unindent = (source: string) => source.replace(/^ +/gmu, "")
@@ -476,6 +484,7 @@ if (p.isPresent(snapshot)) {
       "payment-gateway.ts",
       "split-order.ts",
       "live-gateway.ts",
+      "checkout-always.ts",
       "update-explicit.ts",
       "update-timer.ts",
       "update-order.ts",

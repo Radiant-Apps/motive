@@ -1274,7 +1274,8 @@ function measure(ratio: typeof contrastRatio, selector: string) {
   // to text, the Workbench track and the deployment selection markers.
   const controlRatios = controls.map((node) => {
     const style = getComputedStyle(node)
-    if (node.matches(".ap-lab button:enabled")) return contrast(node.parentElement!, style.borderTopColor)
+    if (node.matches(".ap-lab button:enabled, .aw button:enabled"))
+      return contrast(node.parentElement!, style.borderTopColor)
     const icon = node.querySelector("svg[stroke=currentColor]")
     if (icon?.checkVisibility()) return contrast(icon, getComputedStyle(icon).stroke)
     return contrast(
@@ -8035,6 +8036,152 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
 }
 
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  async always({ ui, chrome }) {
+    const path = "/docs/events-and-transitions/always"
+    const lab = '[data-explorable="always-checkout"]'
+    const command = (name: string) => press(ui, lab + " [data-command=" + name + "]")
+    const values = (selector: string) => ui.evaluate(all(lab + " " + selector) + ".map(el=>el.textContent)")
+    const samples: Array<ReturnType<typeof measure> & { name: string }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        const name = "always-" + width + "x" + height + "-" + theme + "-"
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs")
+        await chrome.navigate(path)
+        await ui.wait(get(lab + " [data-command=Begin]") + "?.checkVisibility()")
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(await ui.evaluate(all("article .ms-eyebrow") + ".length"), 0)
+        assert.doesNotMatch(await read(ui, "article"), /\u2014/u)
+        const capture = async (state: string, selector?: string) => {
+          await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          if (!selector) await ui.capture(name + state, width, height)
+          else {
+            const box = await ui.rect(selector)
+            const extent = Math.ceil(box.height) + 32
+            await ui.capture(name + state, width, extent, screenshots, {
+              x: 0,
+              y: Math.floor(box.top) - 16,
+              width,
+              height: extent,
+              scale: 1,
+            })
+          }
+          const stats: ReturnType<typeof measure> = await ui.evaluate(
+            "(" + measure.toString() + ")(" + contrastRatio.toString() + ",'.ms-lesson-article')",
+          )
+          if (theme !== "forced") assert.equal(stats.polarity, theme)
+          assert.equal(stats.overflow, 0, name + state)
+          assert.deepEqual(
+            [stats.small, stats.faint, stats.faintControls],
+            [[], [], []],
+            JSON.stringify({ name, state, stats }),
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all("article .ms-code-scroll, article .ms-table-scroll, .aw, .aw *") +
+                ".filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.textContent.slice(0,32)])",
+            ),
+            [],
+            name + state,
+          )
+          samples.push({ name: name + state, ...stats })
+        }
+        await capture("opening")
+        assert((await ui.rect(lab + " [data-command=Begin]")).bottom <= height, name)
+        assert.deepEqual(await values(".aw-head code"), ["#1 Idle"])
+        await capture("idle", lab)
+        await command("Begin")
+        assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 Ready"])
+        assert.deepEqual(await values(".aw-queue"), [
+          "StampOrder queued",
+          "StampOrder waiting",
+          "StampOrder waiting",
+          "StampOrder delivered",
+        ])
+        assert.deepEqual(await values("[data-verdict]"), ["passed", "skipped"])
+        assert.deepEqual(await values(".aw-count"), [
+          "Microsteps in last commit: 4",
+          "Published commits: 2",
+        ])
+        assert.equal(await ui.evaluate(get(lab + " [data-command=Begin]") + ".disabled"), true)
+        if (theme === "forced")
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".aw :is(code,span,strong), .ms-prose .ms-inline-code, .ms-source [data-token]") +
+                ".filter(el=>getComputedStyle(el).textDecorationLine.includes('underline')).map(el=>el.textContent)",
+            ),
+            [],
+          )
+        await capture("ready", lab)
+        await command("high")
+        await command("Begin")
+        assert.deepEqual(await values("[data-verdict]"), ["declined", "passed"])
+        assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 ManualReview"])
+        await capture("review", lab)
+        await command("standard")
+        await command("missing")
+        await command("Begin")
+        assert.deepEqual(await values("[data-verdict]"), ["declined", "declined"])
+        assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 Validating"])
+        await capture("missing", lab)
+        await command("VerifyAddress")
+        assert.deepEqual(await values(".aw-head code"), ["#1 Idle", "#2 Validating", "#3 Ready"])
+        assert.deepEqual(await values(".aw-commit:last-child dd"), ["true", "true", '"Validating"'])
+        assert.deepEqual(await values(".aw-event code"), ["VerifyAddress", "always"])
+        await capture("verified", lab)
+        await command("Reset")
+        assert.equal(await ui.evaluate(get(lab + " [data-command=missing]") + ".ariaPressed"), "true")
+        await command("cycle")
+        await command("Begin")
+        assert.deepEqual(await values(".aw-head code"), ["#1 Idle"])
+        assert.match(await read(ui, ".aw-error"), /MicrostepLimitExceeded.*256.*always/u)
+        await capture("rollback", lab)
+        await command("normal")
+        await command("verified")
+        await press(ui, "#checkout .ms-source-fold summary")
+        await capture("source", "#checkout .ms-source-fold")
+        await press(ui, "#checkout .ms-source-fold summary")
+        for (const id of [
+          "guarded-routing",
+          "bare-always-and-eventless-reads",
+          "transient-states-and-priority",
+          "settling",
+        ])
+          await capture(id, "#" + id)
+        await capture("page", "article")
+      }
+    }
+    await ui.viewport(1440, 900, "light")
+    for (const n of [1, 2, 3]) {
+      const example = "always-0" + n
+      await chrome.navigate("/playground?example=" + example)
+      await editorReady(ui, example, false)
+      const anchor = "#beat-" + n
+      await ui.wait(get('a[href="' + path + anchor + '"]') + " != null")
+      await chrome.navigate(path + anchor)
+      await ui.wait(get(anchor) + "?.checkVisibility()")
+      await ui.frames()
+      assert.equal(await ui.evaluate("location.hash"), anchor)
+      const box = await ui.rect(anchor)
+      assert(box.top >= 0 && box.bottom <= 900, JSON.stringify({ anchor, box }))
+    }
+    return { samples }
+  },
   async settlement({ ui, chrome, manifest }) {
     const path = "/docs/capacity-and-settlement/resource-settlement-and-retention"
     await ui.viewport(1440, 900, "light")
