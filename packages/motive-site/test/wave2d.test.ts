@@ -18,6 +18,7 @@ import { durableKeys } from "../src/lessons/wave2d/durableKeys.js"
 import { input01, input02 } from "../src/lessons/wave2d/inputSources.js"
 import { overview01 } from "../src/lessons/wave2d/overviewSource.js"
 import { wave2dLessons as rest } from "../src/lessons/wave2d/index.js"
+import { settlement } from "../src/lessons/wave2d/settlement.js"
 import { sources as otherSources } from "../src/lessons/wave2d/sources.js"
 import { resources } from "../src/lessons/resources.js"
 import * as draft from "../src/lessons/wave2d/charts/private03.js"
@@ -25,7 +26,9 @@ import * as evidence from "../src/lessons/wave2d/charts/output03.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
 import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
-import * as redeem from "../src/lessons/wave2d/charts/voucher02.js"
+import { CheckoutChart, Receipt } from "../src/demos/settlement/checkout.js"
+import { Voucher } from "../src/demos/settlement/voucher.js"
+import { wallet as makeWallet } from "../src/demos/settlement/wallet.js"
 import { serialize } from "../src/lessons/wave2d/inputs.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { Protocol } from "@radiantops/motive-browser/internal"
@@ -45,6 +48,7 @@ import { resourceSyllabus as syllabus, wave2dPaths as paths } from "./exercisePa
 
 const sources = { overview01, input01, input02, ...otherSources }
 const wave2dLessons = [resourceOverview, ...rest]
+const vouchers = settlement.examples.map((example, index) => ({ example, key: "voucher0" + (index + 1) }))
 const root = join(import.meta.dirname, "../src/lessons/wave2d")
 const workspace = join(import.meta.dirname, "../../..")
 const programs = wave2dLessons.flatMap(({ lesson, examples }, i) => {
@@ -87,7 +91,7 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
       "provider01.ts",
       "provider02.ts",
       "provider03.ts",
-      ...programs.map((p) => p.key + ".ts"),
+      ...[...programs, ...vouchers].map((p) => p.key + ".ts"),
     ].sort(),
   )
   const header = "// Generated from charts by wave2d.test.ts --update.\n"
@@ -116,6 +120,10 @@ it("derives the entire source catalog verbatim from the compiled chart modules",
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2d/sources.ts")
   expect(Object.keys(sources).sort()).toEqual(files.map((f) => f.slice(0, -3)))
+  for (const { key, example } of vouchers) {
+    expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
+    expect(issues(example.chart!)).toEqual([])
+  }
   for (const { key, example, beat } of programs) {
     expect(example.sourceCode).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
     expect(beat.sourceCode).toBe(example.sourceCode)
@@ -400,32 +408,6 @@ it("guards every narrowing dimension at birth and models invalid claims as error
       "Reader result": "Unauthorized",
     })
 })
-it("replays the original Consume only for success and retains on failure and cancellation", () => {
-  expect(inspect("voucher01", "redeem")).toMatchObject({
-    "Local releases": "1",
-    releaseGrant: "Succeeded",
-    "Consume commits": "0",
-  })
-  const owed = inspect("voucher02", "redeem")
-  expect(JSON.parse(owed.Consume!)).toMatchObject({
-    _tag: "Consume",
-    key: "voucher-1",
-    path: ["voucher"],
-    grant: { attempt: 1 },
-    commit: { seq: 2 },
-  })
-  expect(owed).toMatchObject({ Activity: "Publishing", Receipt: "receipt-1", Credit: "Pending" })
-  const delivered = inspect("voucher02", "redeem replay publish")
-  expect(delivered.Consume).toBe(owed.Consume)
-  expect(delivered.Credit).toBe("25")
-  for (const mode of ["fail", "cancel"])
-    expect(inspect("voucher03", mode)).toMatchObject({
-      "Local releases": "1",
-      releaseGrant: mode === "fail" ? "Failed" : "Cancelled",
-      Voucher: "Intact",
-      "Consume commits": "0",
-    })
-})
 it("keeps the first deadline through republication, detaches alarms and protects granted readers", () => {
   const first = inspect("expiry02", "publish")
   expect(inspect("expiry02", "publish tick publish")).toMatchObject({
@@ -481,11 +463,18 @@ it("lets a late Expire remove a republished code only from the store that skips 
 it("links each lesson that teaches settle to the section on late calls", () => {
   const target = "capacity-and-settlement/expiration-and-acknowledgement"
   const pages = [resources, ...wave2dLessons]
-  const linked = pages.filter(({ lesson }) =>
-    lesson.applications?.some(({ href }) => href === "/docs/" + target + "#settlement-order"),
+  const linked = pages.filter(
+    ({ lesson }) =>
+      lesson.applications?.some(({ href }) => href === "/docs/" + target + "#settlement-order") ||
+      lesson.proseSections.some(({ blocks }) =>
+        blocks.some(
+          (b) => b._tag === "Paragraph" && b.text.includes("/docs/" + target + "#settlement-order"),
+        ),
+      ),
   )
   expect(linked.map(({ lesson }) => lesson.id)).toEqual([
     "resource-boundaries/scoped-acquisition-and-release",
+    "resource-boundaries/overview",
     "resource-boundaries/durable-publication-with-resource-output",
     "capacity-and-settlement/resource-settlement-and-retention",
   ])
@@ -585,33 +574,75 @@ it("commits consumption alongside a live receipt and withholds Done until settle
   await inMemory(
     Effect.gen(function* () {
       const engine = yield* StatechartEngine.StatechartEngine
-      const wallet = redeem.wallet()
+      const wallet = makeWallet()
       const entered = yield* Deferred.make<void>()
       const resume = yield* Deferred.make<void>()
-      const receipts = redeem.Receipt.toLayer({
+      const receipts = Receipt.toLayer({
         prepare: () => Effect.succeed("receipt-1"),
         abandon: () => Effect.void,
         settle: () => Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(resume)),
       })
-      yield* redeem.chart
-        .register({
-          activities: { Redeem: ({ input }) => Effect.succeed({ ...input.voucher, receipt: "proof" }) },
-        })
-        .pipe(Effect.provide(Layer.merge(receipts, redeem.Voucher.toLayer(wallet.hooks))))
-      const c = (yield* redeem.chart.client)(Statechart.id("live"))
+      yield* CheckoutChart.register({
+        activities: { Redeem: ({ input }) => Effect.succeed({ ...input.voucher, receipt: "proof" }) },
+      }).pipe(Effect.provide(Layer.merge(receipts, Voucher.toLayer(wallet.hooks))))
+      const c = (yield* CheckoutChart.client)(Statechart.id("live"))
       yield* c.start()
       yield* Deferred.await(entered)
       const blocked = yield* c.snapshot
       expect(blocked.activities[0]?.status).toBe("Publishing")
-      expect(Option.getOrThrow(blocked.at(redeem.Redeeming)).credit).toBeUndefined()
+      expect(blocked.configuration).toContain("Redeeming")
       expect(wallet.credits.size).toBe(0)
       yield* Deferred.succeed(resume, undefined)
-      const done = yield* waitFor(engine, redeem.chart.name, (f) => !f.activities.length)
-      expect(Option.getOrThrow(done.at(redeem.Redeeming)).credit).toBe(25)
-      expect(wallet.calls).toEqual(["release", "Succeeded", expect.stringContaining("Settlement/v1")])
+      const done = yield* waitFor(engine, CheckoutChart.name, (f) => !f.activities.length)
+      expect(done.value).toEqual({ credit: 25, receiptKey: "receipt-1" })
+      expect(wallet.calls).toEqual({ releases: 1, grants: ["Succeeded"], callbacks: 1, mutations: 1 })
     }),
   )
 })
+
+it.each(["Failed", "Cancelled"] as const)(
+  "closes the voucher locally before preparation ends with %s",
+  (disposition) =>
+    inMemory(
+      Effect.gen(function* () {
+        const wallet = makeWallet()
+        const preparing = yield* Deferred.make<void>()
+        const outcome = yield* Deferred.make<never, { readonly _tag: "ReceiptUnavailable" }>()
+        const released = yield* Deferred.make<string>()
+        const abandoned = yield* Deferred.make<void>()
+        const local: string[] = []
+        const vouchers = Voucher.toLayer({
+          ...wallet.hooks,
+          release: ({ exit }) =>
+            Effect.sync(() => {
+              local.push(exit._tag)
+            }),
+          releaseGrant: ({ disposition }) => Deferred.succeed(released, disposition).pipe(Effect.asVoid),
+        })
+        const receipts = Receipt.toLayer({
+          prepare: () => Effect.andThen(Deferred.succeed(preparing, undefined), Deferred.await(outcome)),
+          abandon: () => Deferred.succeed(abandoned, undefined).pipe(Effect.asVoid),
+          settle: () => Effect.die("No receipt to publish"),
+        })
+        yield* CheckoutChart.register({
+          activities: { Redeem: ({ input }) => Effect.succeed({ ...input.voucher, receipt: "proof" }) },
+        }).pipe(Effect.provide(Layer.merge(receipts, vouchers)))
+        const client = (yield* CheckoutChart.client)(Statechart.id("live"))
+        yield* client.start()
+        yield* Deferred.await(preparing)
+        expect(local).toEqual(["Success"])
+        expect((yield* client.snapshot).activities[0]?.status).toBe("Running")
+        if (disposition === "Cancelled") yield* client.send.Cancel()
+        else yield* Deferred.fail(outcome, { _tag: "ReceiptUnavailable" } as const)
+        expect(yield* Deferred.await(released)).toBe(disposition)
+        yield* Deferred.await(abandoned)
+        const frame = yield* client.snapshot
+        expect(frame.configuration).toContain(disposition)
+        expect(wallet.credits.get("voucher-1")).toBe(25)
+        expect(wallet.calls.callbacks).toBe(0)
+      }),
+    ),
+)
 
 it("opens only the allowed document through two live delegations", async () => {
   await inMemory(

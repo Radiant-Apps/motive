@@ -245,7 +245,9 @@ export function createBrowserCatalog() {
       const [publication, view, data] = await Promise.all([
         loaders[id](id),
         import("../components/InteractiveLesson.js"),
-        menu.length ? identityLoaders[sectionId]?.() : undefined,
+        menu.length || extraPrograms.some((item) => item.lessonId === id && "lessonAnchor" in item)
+          ? identityLoaders[sectionId]?.()
+          : undefined,
       ])
       lessonView = view
       if (data) Object.assign(sourceIdentities, data.default)
