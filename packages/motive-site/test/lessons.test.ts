@@ -935,9 +935,11 @@ it("adopts one publication lab and resets staged work when switching scenarios",
     expect(host.querySelectorAll("article #" + anchor)).toHaveLength(1)
   expect(get("#same-key > h2").textContent).toBe("What if both paths have the same key?")
   expect(get("#owner-exit > h2").textContent).toBe("Leaving while audit is still due")
+  expect(get("#output-boundary").textContent).toContain("Make abandon safe to repeat")
+  expect(get("#beat-2").textContent).toContain("clear every staged path for the grant")
   const prose = get(".ms-prose").cloneNode(true) as HTMLElement
   for (const node of prose.querySelectorAll("pre,code")) node.remove()
-  expect(prose.textContent).not.toMatch(/statechart|\u2014/iu)
+  expect(prose.textContent).not.toMatch(/statechart|legacy|all three|\u2014/iu)
   const act = (id: string) => click(lab + ' [data-command="' + id + '"]')
   const log = () => get(lab + " .pub-log").textContent
   act("prepare")

@@ -100,7 +100,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "**Before commit**, only the provider knows what it staged. If the attempt fails or gets cancelled, Motive calls `abandon` once for the grant.",
+          text: "**Before commit**, only the provider knows what it staged. If preparation fails or the attempt is cancelled, Motive requests cleanup of the whole grant. Make `abandon` safe to repeat.",
         },
         {
           _tag: "Paragraph",
@@ -122,7 +122,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Both calls used the same `grant.id`. Motive asks that provider to abandon the attempt in one call, with no key and an empty `path`. The provider clears every staged path on that grant.",
+          text: "Both calls used the same `grant.id`. Motive passes that grant to `abandon` with no key and an empty `path`. Deleting the grant from the staging map clears every staged path and does nothing on a repeat call.",
         },
         {
           _tag: "Code",
@@ -135,6 +135,10 @@ const { lesson } = defineLesson({
         {
           _tag: "Paragraph",
           text: "Motive can now deliver `PreparationFailed` to `IssueToken.Error` or retry with a fresh grant. It never tries to prepare the preparation error. If the process crashes before commit, Motive can repeat `prepare` with the same grant and path. Reuse the staged row on a repeat call. Sending `Leave` after recovery cancels the attempt and triggers `abandon`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "The Playground examples keep `abandon` short by deleting only the supplied path. With an empty path, that leaves staged rows behind. In production, clear every staged path for the grant as shown in `store.ts`.",
         },
       ],
     },
@@ -152,7 +156,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Inspect the [two output fields in the Playground](/playground?example=durable-publication-with-resource-output-02). All three legacy Playground helpers delete only the supplied path on `abandon`. Motive passes `path: []`, so cancellation leaves staged rows behind. For production cleanup, follow [store.ts](#beat-2) and clear every path on the grant.",
+          text: "Inspect the [two output fields in the Playground](/playground?example=durable-publication-with-resource-output-02).",
         },
       ],
     },
@@ -174,7 +178,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Try the [single rejection receipt in the Playground](/playground?example=durable-publication-with-resource-output-01). Its `abandon` deletes only one path. Use [store.ts](#beat-2) for grant-wide cleanup.",
+          text: "Try the [single rejection receipt in the Playground](/playground?example=durable-publication-with-resource-output-01).",
         },
       ],
     },
@@ -210,7 +214,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "Send [Leave in the Playground](/playground?example=durable-publication-with-resource-output-03) to inspect the change of state. Its `abandon` deletes only one path, so staged rows survive cancellation. Follow [store.ts](#beat-2) to clear the whole grant.",
+          text: "Send [Leave in the Playground](/playground?example=durable-publication-with-resource-output-03) to move from `Issuing` to `Closed`.",
         },
       ],
     },
@@ -243,7 +247,7 @@ export const outputs: PublishedLesson = {
     },
     {
       title: "Abandon before commit vs. confirm each path after commit",
-      summary: "Inspect the two output fields on the same provider.",
+      summary: "Follow evidence and audit to the same provider.",
       chart: pair,
       sourceCode: sources.output02,
     },
@@ -255,9 +259,6 @@ export const outputs: PublishedLesson = {
     },
   ].map((example, index) => ({
     ...example,
-    summary:
-      example.summary +
-      " This legacy helper deletes only one path on abandon. Motive passes an empty path, so staged rows remain. For production cleanup, clear the whole grant as in the lesson’s store.ts.",
     id: prefix + "-0" + (index + 1),
     lessonId: lesson.id,
     lessonAnchor: "beat-" + (index + 1),
