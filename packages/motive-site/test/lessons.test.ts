@@ -229,8 +229,6 @@ it("connects every beat to exactly one checked chart, Playground program and sea
     "call-12",
     "engines-02",
     "engines-03",
-    "committed-inspection-and-provenance-01",
-    "committed-inspection-and-provenance-02",
     "recovery-readiness-01",
     "migration-commit-01",
   ]
