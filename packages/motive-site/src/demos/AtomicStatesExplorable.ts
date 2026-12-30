@@ -33,6 +33,8 @@ function configuration(h: UI, reading: SignalReading | TracksReading) {
 function signal(h: UI, variant: Variant, reading: SignalReading) {
   const { status, seq, blockId, trainId, timer, output, log, entry } = reading
   const entered = reading.configuration.includes(variant)
+  const control = (action: string, label: string, enabled = true) =>
+    button(h, { action, target: reading.session }, label, enabled)
   return h.div.children(
     h.div
       .class("as-switch")
@@ -63,11 +65,11 @@ function signal(h: UI, variant: Variant, reading: SignalReading) {
       .class("as-actions")
       .attr("data-entered", String(entered))
       .children(
-        button(h, "ClearSignal", "ClearSignal"),
-        button(h, "Reclear", "Re-clear", !!trainId),
-        button(h, "StopSignal", "StopSignal"),
-        button(h, "Advance", "Advance 30s", !!timer),
-        button(h, entry, entry, !entered),
+        control("ClearSignal", "ClearSignal"),
+        control("Reclear", "Re-clear", !!trainId),
+        control("StopSignal", "StopSignal"),
+        control("Advance", "Advance 30s", !!timer),
+        control(entry, entry, !entered),
       ),
     h.div
       .class("as-log")
@@ -134,24 +136,30 @@ function tracks(h: UI, reading: TracksReading) {
 // third leaf closes any pending timer before registering the next Signal.
 const signalSession = Effect.gen(function* () {
   const parent = yield* Effect.scope
+  let generation = 0
   const start = Effect.fnUntraced(function* (variant: Variant) {
+    const session = variant + ":" + generation++
     const scope = yield* Scope.fork(parent)
     const services = yield* Layer.buildWithScope(
       StatechartEngine.layerMemory.pipe(Layer.provideMerge(clock)),
       scope,
     )
-    const send = yield* Effect.provide(openSignal(variant), services)
-    return { scope, variant, dispatch: (command: string) => Effect.provide(send(command), services) }
+    const send = yield* Effect.provide(openSignal(variant, session), services)
+    return {
+      scope,
+      variant,
+      dispatch: (command: string, target?: string) => Effect.provide(send(command, target), services),
+    }
   })
   let current = yield* start("ManualHold")
-  return Effect.fnUntraced(function* (command: string) {
+  return Effect.fnUntraced(function* (command: string, target?: string) {
     const selected = variants.find((name) => name === command)
     if (selected) {
       yield* Scope.close(current.scope, Exit.void)
       current = yield* start(selected)
     }
     const { variant, dispatch } = current
-    const reading = yield* dispatch(selected ? "start" : command)
+    const reading = yield* dispatch(selected ? "start" : command, target)
     return ((h) => signal(h, variant, reading)) satisfies Draw
   })
 })

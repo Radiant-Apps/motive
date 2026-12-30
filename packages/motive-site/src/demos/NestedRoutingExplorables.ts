@@ -175,6 +175,19 @@ function delta(s: RoutingFrame, action: string) {
     }
   }
 }
+// A queued click still names the ticket (and, for Assign, the proposed assignee)
+// shown when it was clicked. Missing targets correspond to disabled controls.
+function ticketTargets(s: RoutingFrame): Record<string, string | undefined> {
+  const attached = s.ticketSubscribers > 0
+  const paused = s.ticketPath === "Paused"
+  return {
+    assign: attached && !paused ? s.id + (s.assignee === "Sam" ? ":Ada" : ":Sam") : undefined,
+    pause: attached && !paused ? s.id : undefined,
+    resume: attached && paused ? s.id : undefined,
+    filter: s.tab.route._tag === "TicketNotes" ? s.tab.history.at(-1) : undefined,
+  }
+}
+
 function lifetimes(s: RoutingFrame, action = "start", editor?: Draw): Draw {
   return (h) => {
     const { route, history } = s.tab
@@ -186,8 +199,12 @@ function lifetimes(s: RoutingFrame, action = "start", editor?: Draw): Draw {
         : "InboxView"
     const shared = s.owner === "shared"
     const url = history.at(-1)!
-    const paused = s.ticketPath === "Paused"
     const attached = s.ticketSubscribers > 0
+    const targets = ticketTargets(s)
+    const control = (action: string, label: string) => {
+      const target = targets[action]
+      return button(h, target === undefined ? action : { action, target }, label, target !== undefined)
+    }
     const nav = (href: string, label: string) => button(h, href, label, true, undefined, href === url)
     return h.div.children(
       h.div
@@ -202,7 +219,7 @@ function lifetimes(s: RoutingFrame, action = "start", editor?: Draw): Draw {
             nav(detailUrl, "Ticket #42"),
             nav(notes && s.id === "42" ? url : notesUrl("42"), "Notes #42"),
             nav(notes && s.id === "99" ? url : notesUrl("99"), "Notes #99"),
-            ...(notes ? [button(h, "filter", "Filter: " + route.filter)] : []),
+            ...(notes ? [control("filter", "Filter: " + route.filter)] : []),
           ),
         ),
       h.div
@@ -244,14 +261,9 @@ function lifetimes(s: RoutingFrame, action = "start", editor?: Draw): Draw {
             ),
             bar(
               h,
-              button(
-                h,
-                "assign",
-                s.assignee === "Sam" ? "Reassign Ada" : "Assign Sam",
-                attached && !paused,
-              ),
-              button(h, "pause", "Pause", attached && !paused),
-              button(h, "resume", "Resume", attached && paused),
+              control("assign", s.assignee === "Sam" ? "Reassign Ada" : "Assign Sam"),
+              control("pause", "Pause"),
+              control("resume", "Resume"),
             ),
           ),
         ),
@@ -393,29 +405,30 @@ export const nestedRoutingExplorables = {
         let key: string | undefined
         let previousAction = "start"
         let released: string | undefined
-        return (action: string) =>
-          Effect.map(
+        let targets: Record<string, string | undefined> = {}
+        return (action: string, target?: string) => {
+          const stale = target !== undefined && targets[action] !== target
+          const notification =
             action.startsWith("released:") || ["start", "typed", "cleared", "failed"].includes(action)
-              ? session.read
-              : session.dispatch(action),
-            (s) => {
-              const next = s.tab.route._tag === "TicketNotes" ? s.owner + s.id : undefined
-              if (action.startsWith("released:")) {
-                if (!next && s.owner === "route") released = action.slice("released:".length)
-              } else previousAction = action
-              if (s.owner === "shared") released = undefined
-              if (next !== key) {
-                released = undefined
-                key = next
-                editor = key ? notesPanel(s, notify) : undefined
-              }
-              return lifetimes(
-                released && s.owner === "route" ? { ...s, draftStatus: released } : s,
-                previousAction,
-                editor,
-              )
-            },
-          )
+          return Effect.map(stale || notification ? session.read : session.dispatch(action), (s) => {
+            targets = ticketTargets(s)
+            const next = s.tab.route._tag === "TicketNotes" ? s.owner + s.id : undefined
+            if (action.startsWith("released:")) {
+              if (!next && s.owner === "route") released = action.slice("released:".length)
+            } else if (!stale) previousAction = action
+            if (s.owner === "shared") released = undefined
+            if (next !== key) {
+              released = undefined
+              key = next
+              editor = key ? notesPanel(s, notify) : undefined
+            }
+            return lifetimes(
+              released && s.owner === "route" ? { ...s, draftStatus: released } : s,
+              previousAction,
+              editor,
+            )
+          })
+        }
       }),
   ),
   hydration: instrument(

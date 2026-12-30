@@ -1,7 +1,7 @@
 import { Effect, Exit, Scope } from "effect"
 import type { Explorable } from "../../contracts.js"
 import { button, instruments, type Draw, type UI } from "../scopedInstrument.js"
-import { initial, openBench, type Bench, type Commit } from "./memory.js"
+import { benchActions, initial, openBench, type Bench, type Commit } from "./memory.js"
 import type { Session, openResident } from "./resident.js"
 import { styles } from "./styles.js"
 
@@ -77,18 +77,18 @@ function projection(h: UI, s: Bench, commit: Commit) {
 }
 
 function bench(h: UI, s: Bench) {
+  const enabled = benchActions(s)
   const published = !!s.commit && !s.closed
-  const started = s.timeline.length > 0
   return h.div.children(
     h.div
       .class("eng-actions")
       .attrs({ role: "group", "aria-label": "Document commands" })
       .children(
-        button(h, "birth", "Start", !started),
-        button(h, "publish", 'Publish ("guide-1")', started && !published),
-        button(h, "replay", "Replay", published),
-        button(h, "conflict", "Conflict (ed. 2)", published),
-        button(h, "close", "Close Scope", started),
+        button(h, "birth", "Start", enabled.birth),
+        button(h, "publish", 'Publish ("guide-1")', enabled.publish),
+        button(h, "replay", "Replay", enabled.replay),
+        button(h, "conflict", "Conflict (ed. 2)", enabled.conflict),
+        button(h, "close", "Close Scope", enabled.close),
       ),
     h.div.class("eng-toggle").children(
       h.button
@@ -98,7 +98,7 @@ function bench(h: UI, s: Bench) {
           "aria-checked": s.hold ? "true" : "false",
           "data-command": "hold",
         })
-        .disabled(s.closed || (published && !s.hold))
+        .disabled(!enabled.hold)
         .on("click", () => "hold")
         .children("Hold external sink"),
       h.small(
@@ -172,8 +172,21 @@ export const commitBench: Explorable = {
   ),
 }
 
+function workerActions(s?: Session) {
+  const ready = !!s && !s.lost && !s.uncertain
+  return {
+    connect: !s,
+    keyed: ready && !s.published && !s.interrupted,
+    reload: ready,
+    interrupt: ready && !s.interrupted,
+    inspect: !!s && !s.lost,
+    clear: ready,
+    rebuild: !!s?.lost,
+  }
+}
+
 function worker(h: UI, s?: Session) {
-  const enabled = !!s && !s.lost && !s.uncertain
+  const enabled = workerActions(s)
   const identity = (label: string, id: Session["current"]) =>
     h.div.children(
       h.dt(label),
@@ -194,12 +207,12 @@ function worker(h: UI, s?: Session) {
       .class("eng-actions")
       .attrs({ role: "group", "aria-label": "Worker controls" })
       .children(
-        button(h, "connect", "Connect tabs", !s),
-        button(h, "keyed", "Keyed Publish", enabled && !s?.published && !s?.interrupted),
-        button(h, "reload", "Reload Tab A", enabled),
-        button(h, "interrupt", "Interrupt", enabled && !s?.interrupted),
-        button(h, "inspect", "Inspect head", !!s && !s.lost),
-        button(h, "clear", "Clear IndexedDB & reconnect", enabled),
+        button(h, "connect", "Connect tabs", enabled.connect),
+        button(h, "keyed", "Keyed Publish", enabled.keyed),
+        button(h, "reload", "Reload Tab A", enabled.reload),
+        button(h, "interrupt", "Interrupt", enabled.interrupt),
+        button(h, "inspect", "Inspect head", enabled.inspect),
+        button(h, "clear", "Clear IndexedDB & reconnect", enabled.clear),
       ),
     h.small.class("eng-clear-note").children("Only the lab’s own database is cleared."),
     h.div
@@ -274,17 +287,26 @@ export const workerLab: Explorable = {
         const scope = yield* Effect.scope
         let session: Scope.Closeable | undefined
         let dispatch: Effect.Success<typeof openResident> | undefined
+        let state: Session | undefined
+        const draw =
+          (s?: Session): Draw =>
+          (h) =>
+            worker(h, s)
         return Effect.fnUntraced(function* (action: string) {
+          // The previous click may have retired this client while the next was queued.
+          const enabled: Record<string, boolean> = workerActions(state)
+          if (!enabled[action]) return draw(state)
           if (action === "connect" || action === "rebuild") {
             if (session) yield* Scope.close(session, Exit.void)
             session = yield* Scope.fork(scope)
             const module = yield* Effect.promise(() => import("./resident.js"))
             dispatch = yield* Effect.provideService(module.openResident, Scope.Scope, session)
           }
-          const state = dispatch
-            ? yield* dispatch(action === "rebuild" ? "connect" : action).pipe(Effect.timeout("12 seconds"))
-            : undefined
-          return ((h: UI) => worker(h, state)) satisfies Draw
+          if (dispatch)
+            state = yield* dispatch(action === "rebuild" ? "connect" : action).pipe(
+              Effect.timeout("12 seconds"),
+            )
+          return draw(state)
         })
       }),
   ),

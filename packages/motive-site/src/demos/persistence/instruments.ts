@@ -1,8 +1,10 @@
 import { Option, Schema } from "effect"
+import type { View } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
+import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
 import { command } from "../../lessons/charts/approval.js"
-import { button, type Content, type UI } from "../scopedInstrument.js"
+import { button } from "../scopedInstrument.js"
 import {
   type Boundary,
   advance,
@@ -14,6 +16,9 @@ import {
   startRace,
 } from "./model.js"
 import { styles } from "./styles.js"
+
+type UI = SiteView<string>
+type Content = View.Content<string>
 
 function panel<S>(
   id: string,

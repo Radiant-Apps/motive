@@ -1,7 +1,8 @@
 import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
+import type { SiteView } from "../../components/Html.js"
 import type { Explorable } from "../../contracts.js"
-import { button, type UI } from "../scopedInstrument.js"
+import { button } from "../scopedInstrument.js"
 import { aliases, checkAlias, presets, race, valid, type Race, type Reading } from "./model.js"
 import { styles } from "./styles.js"
 
@@ -10,7 +11,7 @@ const aliasTitle = "Check alias naming and mount rules"
 const numbers = new Intl.NumberFormat("en-US")
 const ms = (n: number | undefined) => (n === undefined ? "None" : numbers.format(n) + " ms")
 
-function clock(h: UI, run: Race, clock: Reading["reminder"]) {
+function clock(h: SiteView<string>, run: Race, clock: Reading["reminder"]) {
   const { name, ref, status, deadline, revision } = clock
   const field = name === "Reminder" ? "reminderMs" : "expirationMs"
   return h.div
@@ -44,7 +45,7 @@ function clock(h: UI, run: Race, clock: Reading["reminder"]) {
     )
 }
 
-function timeline(h: UI, { now, reminder, expiration }: Reading) {
+function timeline(h: SiteView<string>, { now, reminder, expiration }: Reading) {
   const end = Math.max(now, reminder.deadline ?? 0, expiration.deadline ?? 0)
   const percent = (value: number) => (end ? (100 * value) / end : 0) + "%"
   return h.div.class("nt-time").children(

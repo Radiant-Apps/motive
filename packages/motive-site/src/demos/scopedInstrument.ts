@@ -4,10 +4,22 @@ import { Command, Component, type View } from "effect/ui"
 import { Html, HtmlHead } from "effect/ui/html"
 import type { SiteView } from "../components/Html.js"
 import type { Explorable } from "../contracts.js"
-export type UI = SiteView<string>
-export type Content = View.Content<string>
-export type Draw = (h: UI) => View.Content<string, AtomRegistry.AtomRegistry>
+
+// Keep the button identity stable while carrying its rendered target through the queue.
+const Action = Schema.Union([
+  Schema.String,
+  Schema.Struct({ action: Schema.String, target: Schema.String }),
+])
+type Message = typeof Action.Type | typeof Updated.Type
+export type UI = SiteView<Message>
+export type Content = View.Content<Message>
+export type Draw = (h: UI) => View.Content<Message, AtomRegistry.AtomRegistry>
 type Panel = Pick<Explorable, "title" | "render">
+const Result = Schema.Union([
+  Schema.String,
+  Schema.declare<Draw>((v): v is Draw => typeof v === "function"),
+])
+const Updated = Schema.Struct({ generation: Schema.Int, command: Schema.Boolean, result: Result })
 
 // A command stream owns the session. Reset replaces that stream and exiting
 // the page closes it. The static preview owns no subscriptions or engines.
@@ -18,73 +30,82 @@ export function instruments(prefix: string, css: string, first: string, styles: 
     preview: () => Draw,
     open: (
       notify: (event: string) => Effect.Effect<void>,
-    ) => Effect.Effect<(action: string) => Effect.Effect<Draw, E>, F, Scope.Scope>,
+    ) => Effect.Effect<(action: string, target?: string) => Effect.Effect<Draw, E>, F, Scope.Scope>,
   ): Panel {
-    class Frame extends Schema.Class<Frame, { readonly brand: unique symbol }>(prefix + "Frame/" + id)({}) {
-      draw = preview()
-      generation = 0
-      // One navigation, the editor's send result and its release can coincide.
-      readonly inbox = Effect.runSync(Queue.bounded<string>(3))
-      error?: string
+    class Frame extends Schema.Class<Frame, { readonly brand: unique symbol }>(prefix + "Frame/" + id)({
+      generation: Schema.Int,
+    }) {
+      readonly preview = preview()
+      readonly inbox = Effect.runSync(Queue.bounded<{ action: typeof Action.Type; command: boolean }>(3))
     }
     // Start in update, after hydration has chosen the cursor that owns clicks.
     class Start extends Command.Service<Start>()("motive-site/start/" + id, {
       args: {},
       success: Schema.Literal("open"),
     }) {}
+    // An editor result and a release can fill the inbox during navigation.
+    // Wait for space in click order, without blocking the component update.
+    class Send extends Command.Service<Send>()("motive-site/send/" + id, {
+      args: { frame: Frame, action: Action },
+      mode: "queue",
+    }) {}
     class Run extends Command.Service<Run>()("motive-site/" + id, {
       args: { frame: Frame },
-      success: Schema.String,
+      success: Updated,
       stream: true,
       mode: "switch",
     }) {}
-    const live = Run.toLayer(({ frame }) =>
+    const live = Run.toLayer(({ frame: { inbox, generation } }) =>
       Stream.unwrap(
         Effect.map(
-          open((event) =>
-            Effect.sync(() => {
-              Queue.offerUnsafe(frame.inbox, event)
-            }),
-          ),
+          open((action) => Effect.asVoid(Queue.offer(inbox, { action, command: false }))),
           (dispatch) =>
-            Stream.fromQueue(frame.inbox).pipe(
-              Stream.mapEffect(dispatch),
-              Stream.map((draw) => {
-                frame.draw = draw
-                return "updated"
-              }),
+            Stream.fromQueue(inbox).pipe(
+              Stream.prepend([{ action: "start", command: true }]),
+              Stream.mapEffect(({ action, command }) =>
+                Effect.map(
+                  typeof action === "string" ? dispatch(action) : dispatch(action.action, action.target),
+                  (result) => ({ generation, command, result }),
+                ),
+              ),
             ),
         ),
       ).pipe(
-        Stream.catchCause((cause) => {
-          frame.error = Cause.pretty(cause)
-          return Stream.succeed("updated")
-        }),
+        Stream.catchCause((cause) =>
+          Stream.succeed({ generation, command: false, result: Cause.pretty(cause) }),
+        ),
+        Stream.ensuring(Queue.shutdown(inbox)),
       ),
     )
     const Panel = Component.provide(
       Html.component({
         name: prefix + "-" + id,
         props: Schema.Struct({}),
-        model: Schema.Struct({ frame: Frame, busy: Schema.Boolean }),
-        message: Schema.String,
+        model: Schema.Struct({ frame: Frame, pending: Schema.Int, result: Schema.optionalKey(Result) }),
+        message: Schema.Union([Action, Updated]),
         restore: false,
       }).make({
-        init: ($) => $.set({ frame: new Frame(), busy: true }).run(Start.make({})),
+        init: ($) => $.set({ frame: new Frame({ generation: 0 }), pending: 1 }).run(Start.make({})),
         update($, event) {
-          if (event === "updated") return { ...$.model, busy: false }
-          if (event === "open" || event === "Reset") {
-            const frame = event === "open" ? $.model.frame : new Frame()
-            if (event === "Reset") frame.generation = $.model.frame.generation + 1
-            Queue.offerUnsafe(frame.inbox, "start")
-            return $.set({ frame, busy: true }).run(Run.make({ frame }))
+          const { frame, pending } = $.model
+          if (typeof event !== "string" && "generation" in event) {
+            if (event.generation !== frame.generation) return $.model
+            const { result } = event
+            if (typeof result === "string") return { frame, result, pending: 0 }
+            // Publish the draw and acknowledge only the command that produced it.
+            return { frame, result, pending: event.command ? pending - 1 : pending }
           }
-          const { frame, busy } = $.model
-          if (busy || !Queue.offerUnsafe(frame.inbox, event)) return $.model
-          return { frame, busy: true }
+          if (event === "open") return frame.generation === 0 ? $.run(Run.make({ frame })) : $.model
+          if (event === "Reset") {
+            // Release waiting sends even if this generation's Run hasn't started.
+            Queue.shutdownUnsafe(frame.inbox)
+            const next = new Frame({ generation: frame.generation + 1 })
+            return $.set({ frame: next, pending: 1 }).run(Run.make({ frame: next }))
+          }
+          return $.set({ ...$.model, pending: pending + 1 }).run(Send.make({ frame, action: event }))
         },
         head: () => (id === first ? [HtmlHead.style(styles)] : []),
-        view(h, { frame, busy }) {
+        view(h, { frame, pending, result }) {
           return h.section
             .class(css + "-instrument")
             .attrs({ "data-explorable": id, "aria-label": title })
@@ -92,37 +113,41 @@ export function instruments(prefix: string, css: string, first: string, styles: 
               h.div
                 .class(css + "-bar", css + "-heading")
                 .children(h.h3(title), button(h, "Reset", "Reset")),
-              frame.error
-                ? h.div.attr("role", "alert").children(frame.error)
+              typeof result === "string"
+                ? h.div.attr("role", "alert").children(result)
                 : h.div
                     .key(String(frame.generation))
-                    .attr("aria-busy", busy ? "true" : "false")
-                    .children(frame.draw(h)),
+                    .attr("aria-busy", pending > 0 ? "true" : "false")
+                    .children((result ?? frame.preview)(h)),
             )
         },
       }),
       Layer.mergeAll(
         AtomRegistry.layer,
         live,
-        Start.toLayer(() => Effect.succeed("open" as const)),
+        Start.toLayer(() => Effect.succeed<"open">("open")),
+        Send.toLayer(({ frame, action }) =>
+          Effect.asVoid(Queue.offer(frame.inbox, { action, command: true })),
+        ),
       ),
     )
     return { title, render: (h, key) => Panel(h, { key, props: {} }) }
   }
 }
-export function button(
-  h: UI,
-  command: string,
+export function button<M>(
+  h: SiteView<M>,
+  command: M & typeof Action.Type,
   label: string,
   enabled = true,
   pressed?: boolean,
   current?: boolean,
 ) {
+  const id = typeof command === "string" ? command : command.action
   return h.button
-    .key(command)
+    .key(id)
     .attrs({
       type: "button",
-      "data-command": command,
+      "data-command": id,
       "aria-current": current ? "page" : undefined,
       "aria-pressed": pressed === undefined ? undefined : pressed ? "true" : "false",
     })

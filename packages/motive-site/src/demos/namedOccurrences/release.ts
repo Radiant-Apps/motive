@@ -121,13 +121,17 @@ export const openRelease = Effect.gen(function* () {
   // both sides of that handoff before enabling a control for this attempt.
   const active = new Map<string, Pending>()
   let lastRendering: Rendering | undefined
-  const step = Effect.fnUntraced(function* (command: string) {
+  const step = Effect.fnUntraced(function* (command: string, target?: string) {
     const [action, name] = command.split(":")
     const call = name && active.get(name)
     if (command === "Reenter") {
       yield* client.send.Reenter()
       active.clear()
-    } else if (call && (action === "Fail" || action === "Resolve")) {
+    } else if (
+      call &&
+      (target === undefined || target === call.arming + ":" + call.attempt) &&
+      (action === "Fail" || action === "Resolve")
+    ) {
       const { input, gate } = call
       if (action === "Fail")
         yield* Deferred.fail(gate, RenderFailed.make({ reason: input.variant + " unavailable" }))
@@ -189,6 +193,6 @@ export const openRelease = Effect.gen(function* () {
     })
     return { phase: frame.configuration.at(-1)!, cards, calls: calls.slice() }
   })
-  return (command: string) => step(command).pipe(Effect.timeout("5 seconds"))
+  return (command: string, target?: string) => step(command, target).pipe(Effect.timeout("5 seconds"))
 })
 export type Release = Effect.Success<ReturnType<Effect.Success<typeof openRelease>>>

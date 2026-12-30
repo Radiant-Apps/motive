@@ -114,16 +114,34 @@ export const initial: Bench = {
   cut: "after",
 }
 
+export function benchActions(s: Bench) {
+  const started = s.timeline.length > 0
+  const published = !!s.commit && !s.closed
+  return {
+    birth: !started,
+    publish: started && !published,
+    replay: published,
+    conflict: published,
+    close: started,
+    hold: !s.closed && (!published || s.hold),
+    before: !!s.commit,
+    after: !!s.commit,
+    handoff: !!s.commit,
+  }
+}
+
 export const openBench = Effect.gen(function* () {
   const parent = yield* Effect.scope
   let live = yield* memory(parent)
   let state = initial
   return Effect.fnUntraced(function* (action: string) {
+    const enabled: Record<string, boolean> = benchActions(state)
+    if (!enabled[action]) return state
     if (action === "before" || action === "after" || action === "handoff") {
       return (state = { ...state, cut: action })
     }
     if (action === "hold") {
-      if (!state.closed && state.commit && state.hold) {
+      if (state.commit && state.hold) {
         yield* live.release
         yield* live.finished
       }

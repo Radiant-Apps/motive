@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { button, instruments, type UI, type Draw, type Content } from "./scopedInstrument.js"
 import { openPanels } from "./effectUi/lifetimes.js"
-import { hydrate, openStream } from "./effectUi/resilience.js"
+import { hydrate, openStream, streamActions } from "./effectUi/resilience.js"
 import { runPlay, runScene } from "./effectUi/testingBench.js"
 import { styles } from "./effectUi/styles.js"
 
@@ -101,7 +101,7 @@ function network(h: UI, s: Live) {
   const group = (label: string, ...buttons: Content[]) =>
     h.div.attrs({ role: "group", "aria-label": label }).children(h.strong(label), bar(h, ...buttons))
   const down = s.elapsed !== undefined
-  const online = !down && s.allowed
+  const enabled = streamActions(s)
   const tone = (value: string) => (value.includes("failure") ? "error" : down ? "warn" : "ok")
   return h.div.children(
     h.dl
@@ -144,20 +144,20 @@ function network(h: UI, s: Live) {
           h.div.attr("role", "status").children("Session revoked. Use Reset to start a fresh session."),
         group(
           "Ticket actions",
-          button(h, "assign", "Assign Sam", online && !s.paused),
+          button(h, "assign", "Assign Sam", enabled.assign),
           s.paused
-            ? button(h, "resume", "Resume ticket", online)
-            : button(h, "pause", "Pause ticket", online),
-          button(h, "audit", "Log audit + readAfter", online),
+            ? button(h, "resume", "Resume ticket", enabled.resume)
+            : button(h, "pause", "Pause ticket", enabled.pause),
+          button(h, "audit", "Log audit + readAfter", enabled.audit),
         ),
         group(
           "Network & access faults",
-          button(h, "drop", "Drop connection", online),
-          button(h, "15", "+15s", down),
-          button(h, "30", "+30s", down),
-          button(h, "restore", "Restore connection", down),
-          button(h, "revoke", "Revoke access", online),
-          button(h, "offline", "Assign Ada while offline", down && !s.paused && !s.assignedOffline),
+          button(h, "drop", "Drop connection", enabled.drop),
+          button(h, "15", "+15s", enabled["15"]),
+          button(h, "30", "+30s", enabled["30"]),
+          button(h, "restore", "Restore connection", enabled.restore),
+          button(h, "revoke", "Revoke access", enabled.revoke),
+          button(h, "offline", "Assign Ada while offline", enabled.offline),
         ),
       ),
   )
@@ -221,9 +221,10 @@ const viewsAndSsr = instrument("eui-views", "Projected ticket Views", opening, (
     return (action) =>
       Effect.gen(function* () {
         if (action === "server" || action === "live") showServer = action === "server"
-        if (showServer && (!result || action !== "server"))
-          result = yield* hydrate(action === "server" ? "advance" : action)
-        const stream = yield* dispatch(action)
+        if (showServer && !result) result = yield* hydrate("advance")
+        else if (showServer && ["advance", "fail", "denied"].includes(action))
+          result = yield* hydrate(action)
+        const stream = yield* dispatch(showServer ? "start" : action)
         const draw: Draw = (h) =>
           h.div.children(
             h.div
