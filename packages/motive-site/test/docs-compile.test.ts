@@ -456,6 +456,9 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       expect(analyzeChartStyleSource(block.filename!, block.code)).toEqual([])
     }
     expect(files.get("step-meta.ts")).toContain('import type { StepMeta } from "@radiantops/motive/driver"')
+    expect(files.get("ticket-birth.ts")).toContain("const rules = Rules.of<typeof Ticket>()")
+    expect(files.get("ticket-owner.ts")).toContain("after: receipt.position")
+    expect(files.get("resume-ticket.ts")).toContain("after: { seq: current.seq }")
     expect(files.get("signal-timer.ts")).toContain(
       'SignalChart.toLayer({\n  timers: { ClearanceExpiry: () => "30 seconds" },\n})',
     )

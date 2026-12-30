@@ -9039,6 +9039,174 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { path, results }
   },
+  async clientReads({ ui, chrome }) {
+    const path = "/docs/run-and-observe/client-reads-and-timeline"
+    const readers = "[data-explorable=ticket-readers]"
+    const history = "[data-explorable=ticket-history]"
+    function labBorders(ratio: typeof contrastRatio) {
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
+      return Math.min(
+        ...[...document.querySelectorAll(".cr-lab button:enabled")].map((control) => {
+          ctx.fillStyle = getComputedStyle(control.closest(".cr-lab")!).backgroundColor
+          ctx.fillRect(0, 0, 2, 1)
+          ctx.fillStyle = getComputedStyle(control).borderTopColor
+          ctx.fillRect(1, 0, 1, 1)
+          return ratio(ctx.getImageData(0, 0, 2, 1).data)
+        }),
+      )
+    }
+    const measurements: {
+      name: string
+      text: number
+      controls: number
+      borders: number
+      minTarget: number[]
+      overflow: number
+    }[] = []
+    const bookmarks: { name: string; example: string; anchor: string; status: string }[] = []
+    const anchors = ["birth", "coordinates", "beat-1", "beat-2", "beat-3"]
+    const ready = () => ui.wait(all(".cr-lab [aria-busy=false]") + ".length === 2")
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const theme of ["forced", "dark", "light"]) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ready()
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        const name = "reads-" + width + "x" + height + "-" + theme
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        if (theme !== "forced") assert.equal(await ui.evaluate(get("main") + ".dataset.polarity"), theme)
+        for (const anchor of anchors) assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        assert.equal(
+          await ui.evaluate(all("article :is(.ms-eyebrow,.ms-lesson,.ms-exercises)") + ".length"),
+          0,
+        )
+        const capture = async (state: string, selector?: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const key = name + "-" + state
+          const stats = await ui.evaluate(
+            `(${measure.toString()})(${contrastRatio.toString()},".ms-lesson-article")`,
+          )
+          assert.equal(stats.overflow, 0, key)
+          assert.deepEqual(stats.small, [], key)
+          assert(stats.textContrast >= 4.5, key + " " + JSON.stringify(stats.faint))
+          assert(stats.controlContrast >= 3, key + " " + JSON.stringify(stats.faintControls))
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".cr-lab, .cr-lab *, .ms-code-scroll, .ms-table-scroll, .ms-table-scroll td") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,120))",
+            ),
+            [],
+            key,
+          )
+          const borders = await ui.evaluate(`(${labBorders.toString()})(${contrastRatio.toString()})`)
+          assert(borders >= 3, key + " borders " + borders)
+          measurements.push({
+            name: key,
+            text: stats.textContrast,
+            controls: stats.controlContrast,
+            borders,
+            minTarget: stats.minTarget,
+            overflow: stats.overflow,
+          })
+          const box = selector
+            ? await ui.evaluate(get(selector) + ".getBoundingClientRect().toJSON()")
+            : undefined
+          const y = box ? Math.floor(box.top) - 12 : 0
+          const extent = box
+            ? Math.ceil(box.bottom) - y + 12
+            : await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(key, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+        }
+        const step = async (panel: string, action: string, result: string, state: string) => {
+          await press(ui, panel + " [data-command=" + action + "]")
+          await ready()
+          const output = await read(
+            ui,
+            panel +
+              (panel === readers &&
+              ["read", "assign", "discard", "note"].includes(action) &&
+              state !== "private"
+                ? " .cr-summary"
+                : ""),
+          )
+          assert.ok(output.includes(result), name + " " + action + " " + output)
+          await capture(state, panel)
+        }
+        await capture("full")
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=true)")
+        assert.equal(await ui.evaluate(all(".ms-source-fold[open]") + ".length"), 2)
+        await capture("expanded")
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=false)")
+        assert.match(await read(ui, readers), /entries: \[\]/)
+        await step(readers, "read", "InstanceNotStarted", "unborn")
+        await step(readers, "assign", "NotStarted", "early")
+        await step(readers, "discard", "InstanceNotStarted", "discard")
+        await step(readers, "note", "InstanceNotStarted", "early-view")
+        await step(readers, "start", "Started #1", "start")
+        await step(readers, "resolve", "Refused", "refused")
+        await step(readers, "note", "EventRefused", "view-refused")
+        await step(readers, "assign", "Handled #2", "assigned")
+        await step(readers, "note", "Quiet · same owner", "private")
+        assert.match(await read(ui, readers + " .cr-wire"), /"value":"Mina"/)
+        assert.doesNotMatch(await read(ui, readers + " .cr-wire"), /note|lunch/i)
+        await step(readers, "confirm", '#3 · Some("Mina")', "confirmed")
+        await step(readers, "mismatch", "Ticket/43 #1 → PositionMismatch", "wrong-ticket")
+        await step(readers, "resolve", "Stream closed", "done")
+        await step(readers, "mismatch", "Ticket/42 #5 → PositionMismatch", "terminal-floor")
+        await step(readers, "assign", "InstanceEnded", "ended")
+        await step(history, "resume", "Received #2", "exclusive")
+        await step(history, "note", "Received #2, #3", "pruned-cursor")
+        await step(history, "note", "Received #2, #3, #4", "pruned-successor")
+        await step(history, "resume", "expected: 2, observed: 3", "gap")
+        await step(history, "future", "expected: 7, observed: 3", "future")
+        await step(history, "recover", "Listening after #4", "snapshot")
+        await step(history, "note", "Received #5", "tail")
+        await step(history, "page", "next: 5", "clamped")
+        await step(history, "page", "next: 6", "inclusive")
+        await step(history, "page", "entries: []", "empty")
+        await step(history, "resolve", "Stream closed", "closed")
+        await step(history, "reset", "Running #2", "reset")
+        for (const n of [1, 2, 3]) {
+          const anchor = "#beat-" + n
+          const example = "client-reads-and-timeline-0" + n
+          await ui.evaluate("location.hash=" + JSON.stringify(anchor))
+          await ui.wait("location.hash===" + JSON.stringify(anchor))
+          const link = 'article a[href="/playground?example=' + example + '"]'
+          await press(ui, link)
+          await editorReady(ui, example, width > 390)
+          if (width <= 390) {
+            await press(ui, '[data-pg-action="simulator"]')
+            await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
+            await ui.wait(get(".pg-topology [data-active=true]") + "?.checkVisibility()")
+          }
+          assert.equal(await ui.evaluate(get(".pg-title a") + '.getAttribute("href")'), path)
+          const status = await ui.evaluate(get(".pg-running") + ".dataset.status")
+          assert.equal(status, "Running")
+          await ui.capture(name + "-playground-" + n, width, height)
+          await ui.evaluate("history.back()")
+          await ready()
+          assert.equal(await ui.evaluate("location.pathname+location.hash"), path + anchor)
+          assert.equal(await ui.evaluate(get(anchor) + ".tagName"), "H2")
+          bookmarks.push({ name, example, anchor, status })
+        }
+      }
+    }
+    return { path, measurements, bookmarks }
+  },
   async namedOccurrences({ ui, chrome }) {
     const dual = '[data-explorable="dualOccurrenceLab"]'
     const ready = () =>

@@ -132,9 +132,6 @@ export const wave2dPaths = {
 } as const
 
 export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
-  "client-reads-and-timeline-01": ["Read", "Assign", "Start", "Resolve"],
-  "client-reads-and-timeline-02": ["Note"],
-  "client-reads-and-timeline-03": ["Page", "Page", "Note", "Confirm"],
   "selections-and-perspectives-01": ["Assign"],
   "selections-and-perspectives-02": ["Assign"],
   "selections-and-perspectives-03": ["Resolve", "Wait", "Retry"],
