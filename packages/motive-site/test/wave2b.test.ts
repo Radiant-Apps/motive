@@ -6,6 +6,7 @@ import { Statechart, issues } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
+import { startBench, startProbe } from "../src/demos/targetlessOn/model.js"
 import { proofs } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
@@ -42,6 +43,7 @@ const references = [
   "event-schemas",
   "on",
   "match",
+  "targetless-on",
   "internal-descendant-transitions",
   "entry",
   "update",
@@ -50,7 +52,7 @@ const references = [
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["targetless-on", "update", "event-schemas", "timers-and-arm"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -246,21 +248,107 @@ it("proves each exercise through its controls and forgets the result on reset", 
 })
 
 it("separates a refusal, a targetless receipt, a self-target and reentry", () => {
-  expect(play("targetless-on-01", "Heartbeat").trace.at(-1)).toMatchObject({ outcome: "Refused", seq: 1 })
-  const compare = play("targetless-on-02", "compare")
-  expect(valueOf(compare, "No active listener")).toContain(
-    "Refused · seq 2 → 2 · Connected.Streaming · entries 1 · same ref",
-  )
-  expect(valueOf(compare, "Targetless")).toContain(
-    "Handled · seq 2 → 3 · Connected.Streaming · entries 1 · same ref",
-  )
-  expect(valueOf(compare, "Self-target")).toContain(
-    "Handled · seq 2 → 3 · Connected.Idle · entries 1 · same ref",
-  )
-  expect(valueOf(compare, "Self-target with reentry")).toContain(
-    "Handled · seq 2 → 3 · Connected.Idle · entries 2 · new ref",
-  )
+  const bench = startBench()
+  for (const row of bench.read("bare"))
+    expect(row).toMatchObject({
+      path: "Connected.Streaming",
+      seq: 2,
+      now: 20000,
+      entries: 1,
+      ref: "Keepalive · gen 1",
+      deadline: 60000,
+      remaining: 40000,
+    })
+  bench.dispatch("Heartbeat")
+  expect(bench.read("bare")).toMatchObject([
+    {
+      outcome: "Refused",
+      seq: 2,
+      exits: [],
+      enters: [],
+      path: "Connected.Streaming",
+      entries: 1,
+      lifetime: "Original",
+      deadline: 60000,
+    },
+    {
+      outcome: "Handled",
+      seq: 3,
+      exits: [],
+      enters: [],
+      path: "Connected.Streaming",
+      entries: 1,
+      lifetime: "Original",
+      deadline: 60000,
+    },
+    {
+      outcome: "Handled",
+      seq: 3,
+      exits: ["Streaming"],
+      enters: ["Idle"],
+      path: "Connected.Idle",
+      entries: 1,
+      lifetime: "Original",
+      deadline: 60000,
+    },
+    {
+      outcome: "Handled",
+      seq: 3,
+      exits: ["Streaming", "Connected"],
+      enters: ["Connected", "Idle"],
+      path: "Connected.Idle",
+      entries: 2,
+      ref: "Keepalive · gen 3",
+      deadline: 80000,
+    },
+  ])
+  expect(bench.read("update")[1]).toMatchObject({
+    heartbeats: 1,
+    entries: 1,
+    lifetime: "Original",
+    deadline: 60000,
+  })
+  expect(bench.read("restart")[1]).toMatchObject({
+    entries: 1,
+    exits: [],
+    enters: [],
+    path: "Connected.Streaming",
+    ref: "Keepalive · gen 3",
+    deadline: 80000,
+  })
+  bench.dispatch("Heartbeat")
+  expect(bench.read("bare").map((l) => l.seq)).toEqual([2, 4, 4, 4])
+  expect(bench.read("update")[1]?.heartbeats).toBe(2)
+  bench.dispatch("advance")
+  bench.dispatch("advance")
+  expect(bench.read("bare")[1]).toMatchObject({ event: "Keepalive.Done", lifetime: "Spent", seq: 5 })
+  expect(bench.read("restart")[1]).toMatchObject({ remaining: 20000, seq: 4 })
+  bench.dispatch("StartStream")
+  for (const row of bench.read("restart")) expect(row.path).toBe("Connected.Streaming")
+  bench.dispatch("advance")
+  for (const row of bench.read("restart")) expect(row.lifetime).toBe("Spent")
 })
+
+it.each([
+  ["none", false, true, "Connected", 2],
+  ["bare", false, true, "Streaming", 0],
+  ["guarded", true, true, "Streaming", 0],
+  ["guarded", false, true, "Connected", 2],
+  ["guarded", false, false, undefined, 0],
+] as const)(
+  "walks from Streaming with local %s, absorb %s and fallback %s",
+  (local, absorb, fallback, owner, count) => {
+    const probe = startProbe(local, absorb, fallback)
+    probe.send()
+    probe.send()
+    expect(probe.read()).toEqual({
+      owner,
+      count,
+      outcome: owner ? "Handled" : "Refused",
+      seq: owner ? 3 : 1,
+    })
+  },
+)
 
 it("traces transient entries, commits stable heads and isolates a failed cycle", () => {
   expect(play("always-01", "Begin", "Continue").trace.map((row) => row.activePaths.at(-1))).toEqual([

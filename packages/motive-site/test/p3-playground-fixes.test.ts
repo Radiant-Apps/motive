@@ -39,6 +39,21 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
+  it.each(["targetless-on-01", "targetless-on-02"])("keeps %s runnable without its former beat", (id) => {
+    const example = catalog.getPlaygroundExample(id)!
+    expect(example.beatId).toBeUndefined()
+    expect(example.lessonId).toBe("events-and-transitions/targetless-on")
+    expect(example.lessonAnchor).toBe(id === "targetless-on-01" ? "beat-1" : "beat-2")
+    const { send, advance } = session(example.sourceCode)
+    send("StartStream")
+    advance(20000)
+    expect(send("Heartbeat")).toMatchObject({
+      seq: id === "targetless-on-01" ? 2 : 3,
+      activePaths: ["", "Connected", "Connected.Streaming"],
+      runningTimers: [{ remaining: 40000 }],
+    })
+  })
+
   it("keeps the three timer programs available independently of lesson steps", () => {
     for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
       const item = catalog.getPlaygroundExample(id)!

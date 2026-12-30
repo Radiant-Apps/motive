@@ -21,6 +21,10 @@ import type { DraftCall } from "../src/lessons/charts/draft.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
 import { bundleBrowser } from "../scripts/build-site.ts"
+import {
+  program as heartbeatProgram,
+  variants as heartbeatVariants,
+} from "../src/demos/targetlessOn/model.js"
 import { listenerRules } from "../src/demos/ModeledErrorExplorables.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
@@ -373,6 +377,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     mkdirSync(join(dir, "settlement"))
     const files = new Map<string, string>()
     const ui = new Map<string, string>()
+    for (const kind of heartbeatVariants) write("heartbeat-" + kind + ".ts", heartbeatProgram(kind))
     write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
     for (const lesson of catalog.lessons) {
       for (const { blocks } of lesson.proseSections) {

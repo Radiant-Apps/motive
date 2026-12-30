@@ -88,14 +88,16 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(section.id.trim().length).toBeGreaterThan(0)
       expect(sectionIds.has(section.id)).toBe(false)
       sectionIds.add(section.id)
-      const voucherAnchor =
-        doc.id === "capacity-and-settlement/resource-settlement-and-retention" &&
-        /^beat-[123]$/u.test(section.id)
+      const programAnchor =
+        (doc.id === "events-and-transitions/targetless-on" && /^beat-[12]$/u.test(section.id)) ||
+        (doc.id === "capacity-and-settlement/resource-settlement-and-retention" &&
+          /^beat-[123]$/u.test(section.id))
       const unheaded =
-        voucherAnchor ||
+        programAnchor ||
         (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
         (doc.id === "reference/overview" && section.id === "explorer") ||
         (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||
+        (doc.id === "events-and-transitions/targetless-on" && section.id === "self-target") ||
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
         (doc.id === "actions/update" && section.id === "incident") ||
         (doc.id === "time/timers-and-arm" && section.id === "checkout") ||
@@ -105,7 +107,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         (doc.id === "supervision/required-and-optional-defect-dispositions" &&
           section.id === "supervise-a-release")
       expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)
-      expect(section.blocks.length === 0).toBe(voucherAnchor)
+      expect(section.blocks.length === 0).toBe(programAnchor)
       for (const block of section.blocks) {
         const text =
           "text" in block

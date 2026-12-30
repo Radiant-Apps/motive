@@ -10123,6 +10123,164 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
     }
     return { samples, exceptions: chrome.exceptions }
   },
+  async targetless({ ui, chrome }) {
+    const bench = '[data-explorable="four-heartbeats"]'
+    const probe = '[data-explorable="ancestor-swallow"]'
+    const cells = (field: string) =>
+      ui.evaluate(all(bench + ' [data-field="' + field + '"] dd') + ".map(el=>el.textContent)")
+    const click = async (command: string, lab = bench) => {
+      await ui.click(lab + ' [data-command="' + command + '"]')
+      await ui.frames()
+    }
+    const samples: Array<ReturnType<typeof measure> & { name: string; state: string }> = []
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of ["dark", "light", "forced"]) {
+        const name = "targetless-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "dark" ? "dark" : "light")
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate("/docs/events-and-transitions/targetless-on")
+        await ui.wait(get(probe) + " != null")
+        for (const anchor of ["self-target", "beat-1", "beat-2"])
+          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        const shot = async (state: string, selector = bench) => {
+          await ui.evaluate(get(selector) + '.scrollIntoView({block:"start",behavior:"instant"})')
+          await ui.frames()
+          const stats = await activeAudit(ui, ".ms-lesson-article")
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".hb, .hb-lane, .hb dd, .hb button, .hb .ms-code-scroll, .hb .ms-source") +
+                ".filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent.slice(0,60))",
+            ),
+            [],
+            name + " " + state,
+          )
+          samples.push({ name, state, ...stats })
+          await ui.capture(name + "-" + state, width, height)
+          const box = await ui.rect(selector)
+          if (selector === bench && box.bottom > height) {
+            const extent = Math.ceil(box.height) + 12
+            const y = await ui.evaluate(
+              "Math.floor(scrollY+" + get(selector) + ".getBoundingClientRect().top)-6",
+            )
+            await ui.capture(name + "-" + state + "-complete", width, extent, screenshots, {
+              x: 0,
+              y,
+              width,
+              height: extent,
+              scale: 1,
+            })
+          }
+        }
+        await ui.frames()
+        await ui.capture(name + "-page", width, height)
+        assert.equal(await ui.evaluate(get(".hb-now") + ".textContent"), "00:20")
+        assert.deepEqual(await cells("seq"), Array(4).fill("2"))
+        assert.deepEqual(await cells("Deadline"), Array(4).fill("01:00 40 s left"))
+        await shot("initial")
+        await click("Heartbeat")
+        assert.deepEqual(await cells("seq"), ["2 → 2", "2 → 3", "2 → 3", "2 → 3"])
+        assert.deepEqual(await cells("Connected entries"), ["1", "1", "1", "2"])
+        assert.deepEqual(await cells("Active child"), [
+          "Connected.Streaming",
+          "Connected.Streaming",
+          "Connected.Idle",
+          "Connected.Idle",
+        ])
+        assert.deepEqual(await cells("Deadline"), [
+          "01:00 40 s left",
+          "01:00 40 s left",
+          "01:00 40 s left",
+          "01:20 60 s left",
+        ])
+        await shot("heartbeat")
+        await click("restart")
+        assert.match(
+          await ui.evaluate(get(".hb [data-highlight]") + ".textContent"),
+          /\.restart\(Keepalive\)/u,
+        )
+        await click("advance")
+        assert.deepEqual(await cells("Deadline"), [
+          "01:00 20 s left",
+          "01:20 40 s left",
+          "01:00 20 s left",
+          "01:20 40 s left",
+        ])
+        await shot("restart")
+        await click("advance")
+        assert.deepEqual(await cells("Deadline"), [
+          "Spent 0 s left",
+          "01:20 20 s left",
+          "Spent 0 s left",
+          "01:20 20 s left",
+        ])
+        await click("StartStream")
+        assert.deepEqual(await cells("Active child"), Array(4).fill("Connected.Streaming"))
+        await click("reset")
+        await click("update")
+        await click("Heartbeat")
+        assert.deepEqual(await cells("heartbeats"), ["None", "1", "0", "0"])
+        await click("full")
+        await shot("source", ".hb-inspector")
+        await click("self")
+        assert.match(
+          await ui.evaluate(get(".hb [data-highlight]") + ".textContent"),
+          /on\(Heartbeat, Connected\),/u,
+        )
+        await click("reenter")
+        assert.match(await ui.evaluate(get(".hb [data-highlight]") + ".textContent"), /\.reenter\(\)/u)
+        await click("silent")
+        assert.equal(
+          await ui.evaluate(get(".hb-inspector a") + '.getAttribute("href")'),
+          "/playground?example=targetless-on-01",
+        )
+        await click("bare")
+        assert.equal(
+          await ui.evaluate(get(".hb-inspector a") + '.getAttribute("href")'),
+          "/playground?example=targetless-on-02",
+        )
+        const walk = async (owner: string) => {
+          await click("Heartbeat", probe)
+          assert.equal(
+            await ui.evaluate(get(".hb-walk [data-winner] strong") + "?.textContent ?? 'Refused'"),
+            owner,
+          )
+        }
+        await walk("Connected")
+        await click("bare", probe)
+        await walk("Streaming")
+        await click("guarded", probe)
+        await walk("Connected")
+        await shot("probe", probe)
+        await click("absorb", probe)
+        await walk("Streaming")
+        await click("absorb", probe)
+        await click("fallback", probe)
+        await walk("Refused")
+        assert.equal(await ui.evaluate(get(".hb-total strong") + ".textContent"), "Refused")
+      }
+    }
+    for (const [anchor, command] of [
+      ["beat-1", "silent"],
+      ["beat-2", "targetless"],
+    ] as const) {
+      await chrome.navigate("/docs")
+      await chrome.navigate("/docs/events-and-transitions/targetless-on#" + anchor)
+      await ui.wait(get(bench + ' [data-command="' + command + '"][aria-pressed=true]') + " != null")
+    }
+    return { samples, exceptions: chrome.exceptions }
+  },
   async descendants({ ui, chrome }) {
     const samples = []
     const compare = '[data-explorable="editor-comparison"]'
