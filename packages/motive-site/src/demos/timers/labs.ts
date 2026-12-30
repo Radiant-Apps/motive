@@ -18,6 +18,7 @@ import { styles } from "./styles.js"
 
 type UI = SiteView<string>
 type Content = View.Content<string>
+const minute = 60000
 const clock = (time: number) => new Date(time).toISOString().slice(11, 19) + "Z"
 const short = (time: number) => clock(time).slice(0, 5) + "Z"
 
@@ -120,6 +121,27 @@ function diagram(h: UI, active: string) {
     )
 }
 
+function holdHint({ last, active, order, live }: ReturnType<typeof describeHold>) {
+  if (last.outcome === "Stale")
+    return live
+      ? "The old wake can’t expire the new hold. " + order + " still has the seat."
+      : "The old wake arrived after the hold ended. The seat is still " + active + "."
+  if (last.outcome === "Noop")
+    return live
+      ? "The clock moved forward. The original deadline still applies."
+      : "The clock moved forward with no timer armed."
+  switch (active) {
+    case "Available":
+      return "Click Reserve seat to enter Held and arm HoldExpiry."
+    case "Held":
+      return "Confirm or release the seat before the deadline, or advance until it expires."
+    case "Expired":
+      return "Reserve the seat again to start a fresh hold."
+    default:
+      return "The seat is confirmed. Try firing the retired ref."
+  }
+}
+
 export const holdLab = lab(
   "hold-lifetime",
   "Seat hold and late wakes",
@@ -127,16 +149,13 @@ export const holdLab = lab(
   startHold,
   stepHold,
   (h, run) => {
-    const { active, order, last, previous, live, rules } = describeHold(run)
+    const hold = describeHold(run)
+    const { active, order, last, previous, live, rules } = hold
     const available = active === "Available"
     const held = active === "Held"
-    const hint = available
-      ? "Click Reserve seat to enter Held and arm HoldExpiry."
-      : held
-        ? "Confirm or release the seat before the deadline, or advance until it expires."
-        : active === "Expired"
-          ? "Reserve the seat again to start a fresh hold."
-          : "The seat is confirmed. Try firing the retired ref."
+    const now = DateTime.toEpochMillis(run.now)
+    const deadline = live?.deadline
+    const remaining = deadline === undefined ? undefined : (deadline - now) / minute
     return h.div.children(
       diagram(h, active),
       h.div
@@ -153,51 +172,53 @@ export const holdLab = lab(
           h.div
             .class("ht-buttons", "ht-advance")
             .children(["5", "10", "15"].map((n) => button(h, n, "Advance +" + n + " min"))),
-          h.div.class("ht-hint").children(hint),
         ),
       h.div
         .class("ht-evidence")
         .attr("role", "status")
         .children(
-          h.dl
-            .class("ht-fields")
+          h.div.class("ht-hint").children(holdHint(hold)),
+          h.div
+            .class("ht-status")
             .children(
-              field(h, "Virtual clock", clock(DateTime.toEpochMillis(run.now))),
-              field(h, "Active state", active + (order ? " (" + order + ")" : "")),
-              field(h, "Mounted timers", String(run.snapshot.timers.length)),
-              field(h, "Committed deadline", live?.deadline === undefined ? "None" : clock(live.deadline)),
-              field(h, "Sequence (seq)", String(run.snapshot.seq)),
-              field(
-                h,
-                "Last trace",
-                last.op + " → " + last.outcome + (last.reason ? " · " + last.reason : ""),
+              h.strong(active + (order ? " (" + order + ")" : "")),
+              h.code(clock(now)),
+              h.span(
+                deadline === undefined
+                  ? "No deadline"
+                  : "Deadline " + clock(deadline) + " (" + remaining + "m left)",
               ),
-              field(h, "Live ref", ref(h, live)),
-              field(h, "Retired ref", ref(h, previous)),
+              h.span("seq " + run.snapshot.seq),
             ),
-          h.div.class("ht-source").children(
-            h.span("holdChart.ts"),
-            rules.length
-              ? rules.map((key) => {
-                  const n = locations[key]
-                  return h.code.attr("data-rule", String(n)).children(
-                    h.span(String(n)),
-                    key === "expire"
-                      ? lines
-                          .slice(n - 1, n + 2)
-                          .map((l) => l.trim())
-                          .join(" ")
-                      : lines[n - 1]!.trim(),
-                  )
-                })
-              : h.span(
-                  last.outcome === "Stale"
-                    ? "The ref check stopped this wake before any rule ran."
-                    : last.outcome === "Noop"
-                      ? "Only the clock moved. No rule ran."
-                      : "Waiting for the first reservation.",
-                ),
+          h.div.class("ht-trace").children(
+            h.div.children(
+              h.strong
+                .class("ht-outcome")
+                .attr("data-outcome", last.outcome)
+                .children(last.outcome + (last.reason ? " · " + last.reason : "")),
+              last.outcome === "Stale" && h.div("The ref check stopped this wake before any rule ran."),
+              last.outcome === "Noop" && h.div("No deadline was due. No rule ran."),
+            ),
+            h.dl
+              .class("ht-fields")
+              .children(field(h, "Live ref", ref(h, live)), field(h, "Retired ref", ref(h, previous))),
           ),
+          rules.length > 0 &&
+            h.div.class("ht-source").children(
+              h.span("holdChart.ts"),
+              rules.map((key) => {
+                const n = locations[key]
+                return h.code.attr("data-rule", String(n)).children(
+                  h.span(String(n)),
+                  key === "expire"
+                    ? lines
+                        .slice(n - 1, n + 2)
+                        .map((l) => l.trim())
+                        .join(" ")
+                    : lines[n - 1]!.trim(),
+                )
+              }),
+            ),
         ),
       h.div
         .class("ht-presets")
@@ -213,7 +234,6 @@ export const holdLab = lab(
 )
 
 const start = DateTime.toEpochMillis(startAt)
-const minute = 60000
 function ruler(h: UI, { now, rows }: ReturnType<typeof describeRace>) {
   const position = (time: number) => ({ "--pos": ((time - start) / (25 * minute)) * 100 + "%" })
   return h.div
@@ -232,9 +252,9 @@ function ruler(h: UI, { now, rows }: ReturnType<typeof describeRace>) {
           ),
           h.div
             .class("ht-pin")
-            .attr("data-kind", "now")
+            .attrs({ "data-kind": "now", "data-start": String(now === start) })
             .style(position(now))
-            .children(h.span("Now · " + short(now))),
+            .children(h.span("Now", h.span(short(now)))),
         ),
         h.div
           .class("ht-axis")
@@ -277,7 +297,7 @@ export const cutoffLab = lab(
         .class("ht-bindings")
         .children(
           h.code("HoldExpiry: Duration.minutes(" + Duration.toMinutes(timers.HoldExpiry) + ")"),
-          h.code("WindowCutoff: ", h.span("DateTime.makeUnsafe("), h.span('"' + cutoff + '")')),
+          h.code("WindowCutoff: ", h.span("DateTime.makeUnsafe(", h.span('"' + cutoff + '")'))),
         ),
       ruler(h, race),
       h.div
@@ -306,7 +326,7 @@ export const cutoffLab = lab(
             .children(
               h.strong(active),
               h.code(clock(now)),
-              h.span("Mounted timers: " + rows.length),
+              h.span("Timers: " + rows.length),
               h.span("seq " + run.snapshot.seq),
             ),
           h.div.class("ht-message").children(message),

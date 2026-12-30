@@ -2,6 +2,7 @@ export const styles = `@layer site-components {
  @scope ([data-lesson="time/timers-and-arm"]) {
   .ms-lesson-prose {max-inline-size:56rem}
   .ms-lesson-prose .ms-prose > section + section {margin-block-start:clamp(40px,5vw,68px)}
+  .ms-lesson-prose p[id] {scroll-margin-block-start:calc(var(--ms-header) + 20px)}
   .ms-lesson-prose h2 {max-inline-size:40ch;letter-spacing:-.015em;font-size:clamp(22px,2.2vw,28px)}
   .ms-lesson-prose h3 {margin-block:30px 10px;font-size:20px;line-height:1.35;letter-spacing:-.01em}
   .ms-lesson-prose figure,.ms-lesson-prose .ms-source-fold {max-inline-size:none}
@@ -11,7 +12,10 @@ export const styles = `@layer site-components {
   .ms-table-scroll td .ms-inline-code {padding:0;background:none}
   .ms-lesson-prose .ms-table-scroll td:first-child {font-weight:600}
   @media (width >= 560px) {
-    #clock .ms-table-scroll td:last-child {width:48%}
+    #clock .ms-table-scroll {max-inline-size:none}
+    #clock td:first-child .ms-inline-code {display:inline-block;inline-size:max-content;white-space:nowrap;overflow-wrap:normal}
+    #clock td:first-child wbr {display:none}
+    #clock td:nth-child(2) {width:19%}
     #relative-vs-absolute .ms-table-scroll td:first-child {width:28%}
   }
   .ht-lab {
@@ -32,8 +36,14 @@ export const styles = `@layer site-components {
   }
   .ht-header button {flex:none}
   .ht-lab button:enabled:hover {text-decoration:underline;text-underline-offset:3px}
-  .ht-lab button:enabled:hover:not([data-command=reserve],[aria-pressed=true]) {background:var(--ms-accent-subtle)}
+  .ht-actions button:enabled:hover:not([data-command=reserve],[aria-pressed=true]),.ht-presets button:enabled:hover {background:var(--ms-accent-subtle)}
   .ht-lab button:disabled {border-style:dashed;background:var(--ms-well);color:var(--ms-ink-muted)}
+  :scope[data-polarity="dark"] .ht-lab button:disabled {
+    background:color-mix(in srgb,var(--ms-well) 60%,black);
+    border-color:color-mix(in srgb,var(--ms-ink-muted) 62%,var(--ms-well));
+    color:color-mix(in srgb,var(--ms-ink-muted) 80%,var(--ms-well));
+  }
+  .ht-lab:not(:has(.ht-actions button:enabled)) .ht-header button,
   .ht-lab button[data-command=reserve]:enabled,
   .ht-lab button[aria-pressed=true] {background:var(--ms-accent);color:var(--ms-on-accent);border-color:var(--ms-accent)}
   .ht-lab button[aria-pressed]::before {content:"✓" / "";inline-size:1em}
@@ -62,11 +72,19 @@ export const styles = `@layer site-components {
   .ht-hint,.ht-source,.ht-message {font-size:14px;text-wrap:pretty;color:var(--ms-ink-muted)}
   .ht-evidence {background:var(--ms-well);border-block-start:1px solid var(--ms-hairline)}
   .ht-evidence:last-child {border-radius:0 0 var(--ms-radius) var(--ms-radius)}
-  .ht-fields {display:grid;grid-template-columns:1fr 1.6fr 1fr 1.15fr;gap:14px;align-items:baseline}
+  .ht-trace {display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px}
+  .ht-outcome {
+    display:inline-block;padding:3px 9px;border:1px solid currentColor;border-radius:var(--ms-key);
+    color:var(--ms-accent);background:var(--ms-accent-subtle);font:650 14px/1.5 var(--ms-mono);
+  }
+  .ht-outcome[data-outcome=Noop] {color:var(--ms-ink-muted);background:var(--ms-surface)}
+  .ht-outcome[data-outcome=Stale] {color:var(--ms-warn);background:color-mix(in srgb,currentColor 9%,var(--ms-well))}
+  .ht-outcome + div {margin-block-start:6px}
+  .ht-fields {display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:baseline}
   .ht-fields dt {font-size:13px;color:var(--ms-ink-muted)}
   .ht-fields dd {font-size:14px;font-weight:600;margin-block-start:2px}
   .ht-fields code,.ht-status code {font-size:13px}
-  .ht-fields div:first-child dd,.ht-status strong {color:var(--ms-accent)}
+  .ht-status strong {color:var(--ms-accent)}
   .ht-source {display:grid;gap:4px;padding-block-start:12px;border-block-start:1px solid var(--ms-hairline)}
   .ht-source > span:first-child {font:520 13px/1.5 var(--ms-mono)}
   .ht-source code {
@@ -84,19 +102,21 @@ export const styles = `@layer site-components {
   .ht-track {font:550 13px/1.5 var(--ms-mono);font-variant-numeric:tabular-nums lining-nums}
   .ht-pins {position:relative;block-size:7.5em;border-block-end:2px solid var(--ms-ink-muted)}
   .ht-pin {
-    position:absolute;inset-inline-start:var(--pos);inset-block:0 0;border-inline-start:2px solid;
+    position:absolute;inset-inline-start:var(--pos);inset-block:0 0;
     color:var(--ms-accent);z-index:1
   }
+  .ht-pin::before {content:"";position:absolute;inset-block:1.5em 0;border-inline-start:2px solid}
   .ht-pin::after {
-    content:"";position:absolute;inset-block-end:-6px;inset-inline-start:-6px;
+    content:"";position:absolute;inset-block-end:-6px;inset-inline-start:-4px;
     inline-size:10px;block-size:10px;border-radius:50%;background:currentColor;
   }
-  .ht-pin span {position:absolute;white-space:nowrap;background:var(--ms-well);padding-inline:5px;inset-inline-end:0}
-  .ht-pin[data-kind=absolute] {color:var(--ms-warn);inset-block-start:2.25em;border-inline-start-style:dashed}
+  .ht-pin > span {position:absolute;white-space:nowrap;background:var(--ms-well);padding-inline:5px;inset-inline-end:0}
+  .ht-pin[data-kind=absolute] {color:var(--ms-warn);inset-block-start:2.25em}
+  .ht-pin[data-kind=absolute]::before {border-inline-start-style:dashed}
   .ht-pin[data-kind=absolute]::after {border-radius:1px;transform:rotate(45deg)}
-  .ht-pin[data-kind=absolute] span {inset-inline:auto 0}
   .ht-pin[data-kind=now] {color:var(--ms-ink);inset-block-start:4.5em}
-  .ht-pin[data-kind=now] span {inset-inline:0 auto}
+  .ht-pin[data-kind=now][data-start=true] > span {inset-inline:0 auto}
+  .ht-pin[data-kind=now] span span::before {content:" · "}
   .ht-pin[data-kind=now]::after {border-radius:1px}
   .ht-axis {display:flex;justify-content:space-between;margin-inline:-3ch;color:var(--ms-ink-muted);font-size:12px}
   .ht-axis span::before {content:"";display:block;inline-size:1px;block-size:7px;margin:0 auto 6px;background:currentColor}
@@ -107,13 +127,10 @@ export const styles = `@layer site-components {
   .ms-prose .ht-table :is(th,td):last-child {text-align:end}
   .ht-table tbody :nth-child(3) {font-family:var(--ms-mono)}
   @media (prefers-reduced-motion:no-preference) {
-    .ht-pin {transition:inset-inline-start 320ms cubic-bezier(.2,.8,.2,1)}
+    .ht-pin[data-kind=relative] {transition:inset-inline-start 320ms cubic-bezier(.2,.8,.2,1)}
   }
   @media (prefers-reduced-motion:reduce) {
     .ms-code-line {transition:none}
-  }
-  @container hold (width < 680px) {
-    .ht-fields {grid-template-columns:1fr 1.35fr;gap:12px}
   }
   @container hold (width < 560px) {
     .ht-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -130,15 +147,24 @@ export const styles = `@layer site-components {
     .ht-ends > div:first-child .ht-route {transform:rotate(122deg)}
     .ht-ends > div:last-child .ht-route {transform:rotate(58deg)}
     .ht-node {padding:5px 10px}
-    .ht-fields {grid-template-columns:1fr 1fr;gap:10px;font-size:14px}
+    .ht-status {gap:4px 12px;justify-content:space-between}
+    .ht-status strong {font-size:15px}
+    [data-explorable=hold-lifetime] .ht-status {display:grid;grid-template-columns:auto auto}
+    .ht-status > :nth-child(even) {text-align:end}
+    .ht-fields {gap:10px;width:100%}
+    .ht-bindings {font-size:12px}
     .ht-fields code,.ht-source code,.ht-fields dt {font-size:12px}
     .ht-presets button {padding-inline:10px}
     .ht-track {font-size:12px}
     .ht-ruler {padding-inline:26px}
     .ht-axis span::before {background:var(--ms-ink-muted)}
     .ht-axis {font-size:11px}
-    .ht-pin[data-kind=relative] span {transform:translateX(16%)}
-    .ht-pin[data-kind=absolute] span {transform:translateX(36%)}
+    .ht-pins {block-size:8.5em}
+    .ht-pin[data-kind=now]::before {inset-block-start:3em}
+    .ht-pin[data-kind=absolute] > span {transform:translateX(calc(20cqi - 18px))}
+    .ht-pin[data-kind=now] span span {display:block}
+    .ht-pin[data-kind=now] span span::before {content:none}
+    .ht-pin[data-kind=now] > span {text-align:end}
     .ms-prose .ht-table {font-size:13px}
     .ht-table thead {position:absolute;clip-path:inset(50%);inline-size:1px;block-size:1px;overflow:hidden}
     .ht-table tbody {display:block}
@@ -147,13 +173,21 @@ export const styles = `@layer site-components {
     .ht-table td:nth-child(2) {text-align:end;color:var(--ms-ink-muted)}
     .ht-table td:last-child::after {content:" left"}
   }
+  @container hold (width < 350px) {
+    .ht-bindings span span {display:block;padding-inline-start:2ch}
+    .ht-status {display:grid;grid-template-columns:auto auto}
+  }
   @media (width < 560px) {
     .ms-lesson-prose .ms-inline-code {padding-inline:.15em;box-decoration-break:slice}
     .ms-prose .ms-source-fold summary {flex-wrap:wrap;gap:4px 10px}
   }
   @media (forced-colors:active) {
-    .ht-node,.ht-lab button,.ht-pin {border-color:CanvasText}
-    .ht-pin::after,.ht-axis span::before {background:CanvasText}
+    .ht-node,.ht-lab button,.ht-pin::before {border-color:CanvasText}
+    .ht-pin::after,.ht-axis span::before {forced-color-adjust:none;background:CanvasText}
+    .ht-lab:not(:has(.ht-actions button:enabled)) .ht-header button,
+    .ht-lab button[data-command=reserve]:enabled,.ht-lab button[aria-pressed=true] {
+      forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight;
+    }
     .ht-node[aria-current],.ht-lab :focus-visible {outline-color:Highlight}
   }
  }

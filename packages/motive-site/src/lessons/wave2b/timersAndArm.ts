@@ -50,13 +50,8 @@ const { lesson } = defineLesson({
     "WorkOutcomeNeedsHandler",
     "ListenerCannotBeActive",
     "ListenerAlwaysPreempted",
-    "InputlessMountCannotTakeProducer",
-    "MountNeedsInput",
-    "OccurrenceMountsAtMostOnce",
-    "ConflictingDefinition",
     "RelativeTimerRequiresDuration",
     "AbsoluteTimerRequiresUTC",
-    "InvalidTimerDeadline",
     "MissingTimerBinding",
   ],
   beats: [],
@@ -68,6 +63,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
+          id: "beat-1",
           text: "Suppose your checkout flow reserves scarce inventory for 15 minutes while a buyer finishes payment. If you wire that timeout with a plain `Expire` event and `setTimeout` (or a cron sweep) outside the state machine, two bugs show up almost immediately.",
         },
         {
@@ -96,14 +92,26 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
+          id: "beat-2",
           text: "When a state calls `arm(HoldExpiry)`, that timer's lifetime is tied to the state's active lifetime. Entering the state arms it. Leaving the state cancels it in the exact same commit.",
         },
-        { _tag: "Paragraph", text: "Read `Held.rules` in `holdChart.ts` below." },
-        { _tag: "Code", language: "ts", filename: "holdChart.ts", code: sources.holdChart, expand: true },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "holdChart.ts",
+          code: sources.holdChart,
+          foldLabel: "Show Held.rules and the full state machine",
+        },
         {
           _tag: "Paragraph",
           text: "There is no public `Expire` command in `accepts`. A client can’t send a timeout early or while the seat is still `Available`.",
         },
+        {
+          _tag: "Paragraph",
+          id: "beat-3",
+          text: "After `Reset`, click `Reserve seat` to enter `Held`, then `Advance +15 min` to see the hold expire. For a late wake, click `Reserve seat`, `Release`, and `Reserve seat` again. Now click `Fire retired ref`. Which order still has the seat?",
+        },
+        holdLab,
         { _tag: "Paragraph", text: "Here is how `arm(HoldExpiry)` behaves across transitions." },
         {
           _tag: "List",
@@ -131,11 +139,6 @@ const { lesson } = defineLesson({
             },
           ],
         },
-        {
-          _tag: "Paragraph",
-          text: "After `Reset`, click `Reserve seat` to enter `Held`, then `Advance +15 min` to see the hold expire. For a late wake, click `Reserve seat`, `Release`, and `Reserve seat` again. Now click `Fire retired ref`. Which order still has the seat?",
-        },
-        holdLab,
       ],
     },
     {
@@ -340,58 +343,28 @@ const { lesson } = defineLesson({
           rows: [
             [
               "`WorkOutcomeNeedsHandler`",
-              "Typecheck and assembly (`Statechart.make`)",
-              "A singular timer lacks unconditional `on(T.Done)` coverage on its arming state, an ancestor, or a guaranteed parallel peer (including when only a `.when(...)` guarded handler exists).",
+              "Typecheck and assembly",
+              "The state machine lacks an unconditional handler for `T.Done` while the timer is armed.",
             ],
             [
               "`ListenerCannotBeActive`",
-              "Assembly (`Statechart.make`)",
-              "`on(T.Done)` is placed on a state that can never be active simultaneously with the arming state (such as an exclusive sibling).",
-            ],
-            [
-              "`ListenerAlwaysPreempted`",
-              "Assembly (`Statechart.make`)",
-              "An ancestor declares `on(T.Done)` when every live leaf underneath already has a nearer total handler.",
-            ],
-            [
-              "`InputlessMountCannotTakeProducer`",
-              "Typecheck and assembly",
-              "Passing a producer argument to `arm(T, ...)` when `T` declared no `input` schema.",
-            ],
-            [
-              "`MountNeedsInput`",
-              "Typecheck and assembly",
-              "Calling bare `arm(T)` when `T` declared a required `input` schema without constructor defaults.",
-            ],
-            [
-              "`OccurrenceMountsAtMostOnce`",
               "Assembly",
-              "Mounting the same timer occurrence more than once in the same chart scope.",
-            ],
-            [
-              "`ConflictingDefinition`",
-              "Assembly",
-              "Two distinct `Timer` definitions claiming the same tag in one chart.",
-            ],
-            [
-              "`RelativeTimerRequiresDuration`",
-              "Runtime (`Deadline.resolve`)",
-              "Returning a `DateTime.Utc` from a `Timer.relative` binding.",
-            ],
-            [
-              "`AbsoluteTimerRequiresUTC`",
-              "Runtime (`Deadline.resolve`)",
-              "Returning a `Duration.Input` from a `Timer.absolute` binding.",
-            ],
-            [
-              "`InvalidTimerDeadline`",
-              "Runtime (`Deadline.resolve`)",
-              "A relative timer resolves to a negative or non-finite duration (`time < now || !Number.isFinite(time)`).",
+              "The listener and the state that arms the timer can never be active together.",
             ],
             [
               "`MissingTimerBinding`",
-              "Registration (`Runtime.ts`)",
-              "Registering a chart with `timers` missing a mounted timer definition's tag.",
+              "Registration",
+              "The state machine arms a timer whose definition tag is missing from `timers`.",
+            ],
+            [
+              "`RelativeTimerRequiresDuration`",
+              "Runtime",
+              "A `Timer.relative` binding returns a UTC instant instead of a duration.",
+            ],
+            [
+              "`AbsoluteTimerRequiresUTC`",
+              "Runtime",
+              "A `Timer.absolute` binding returns a duration instead of a UTC instant.",
             ],
           ],
         },
