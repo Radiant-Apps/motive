@@ -7435,7 +7435,37 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         }
         await ready(signal)
         await ready(tracks)
+        await ui.evaluate("document.fonts.ready.then(() => true)")
         await photo(ui, "atomic-default", width, height, theme)
+        const column = await ui.rect(signal)
+        const table = await ui.rect("#leaf-or-outcome table")
+        assert(
+          table.width <= column.width && table.left >= column.left && table.right <= column.right,
+          JSON.stringify({ table, column }),
+        )
+        if (width === 1440) {
+          const prose = await ui.rect("#leaf-or-outcome p")
+          assert(
+            column.width <= 760 && table.width <= prose.width && table.right <= prose.right,
+            JSON.stringify({ table, column, prose }),
+          )
+          assert.equal(await ui.evaluate(get("#leaf-or-outcome table") + ".rows[0].cells.length"), 5)
+          assert.equal(
+            await ui.evaluate("getComputedStyle(" + get("#leaf-or-outcome thead") + ").position"),
+            "static",
+          )
+        }
+        const buttons = signal + " .as-actions button"
+        const geometry = () =>
+          ui.evaluate(`(() => {
+          const card = ${get(signal)}.getBoundingClientRect()
+          return { height: card.height, buttons: ${all(buttons)}.map(button => {
+            const r = button.getBoundingClientRect()
+            return [r.left - card.left, r.top - card.top, r.width, r.height]
+          }) }
+        })()`)
+        const initial = await geometry()
+        assert(initial.buttons.every(([, , w]: number[]) => w! < column.width / 2))
         assert.deepEqual(
           await ui.evaluate(
             all(".ms-lesson-article :is(.ms-table-scroll,.ms-code-scroll,.as-instrument)") +
@@ -7457,6 +7487,22 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
           assert.equal(await field(signal, "Signal.blockId"), "B-14")
           assert.equal(await read(ui, signal + " .as-log div:first-child strong"), result + " · #" + seq)
           assert.equal(await field(signal, "ClearanceExpiry"), leaf === "Proceed" ? "Armed · 30s" : "None")
+          const entered = leaf !== "Stop" && leaf !== "Proceed"
+          assert.deepEqual(await ui.evaluate(all(buttons) + ".map(b => b.disabled)"), [
+            false,
+            leaf !== "Proceed",
+            false,
+            leaf !== "Proceed",
+            entered,
+          ])
+          await ui.soon(async () => {
+            const primary = await ui.evaluate(`(() => {
+              const accent = getComputedStyle(${get(signal + " [aria-pressed=true]")}).backgroundColor
+              return ${all(buttons)}.map(b => getComputedStyle(b).backgroundColor === accent)
+            })()`)
+            assert.deepEqual(primary, [entered, false, false, false, !entered])
+          })
+          assert.deepEqual(await geometry(), initial, leaf + " moved the controls")
           if (leaf !== "Proceed") assert.equal(await field(signal, "Proceed.trainId"), "None")
         }
         await check("Running", 1, "Stop", "Started")
@@ -7474,24 +7520,44 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await step(signal, "StopSignal")
         await check("Running", 6, "Stop", "Handled")
         await step(signal, "Reset")
-        for (const [variant, status, result, output] of [
-          ["ManualHold", "Running", "Refused", "None"],
-          ["Decommissioned", "Done", "InstanceEnded (done)", '{"retiredBy":"Dispatch"}'],
-          ["SignalFault", "Error", "InstanceEnded (error)", 'Cause.fail({"code":"E-14"})'],
+        const colors = new Set<string>()
+        for (const [variant, event, status, result, output] of [
+          ["ManualHold", "HoldSignal", "Running", "Refused", "None"],
+          ["Decommissioned", "Decommission", "Done", "InstanceEnded (done)", '{"retiredBy":"Dispatch"}'],
+          ["SignalFault", "TripFault", "Error", "InstanceEnded (error)", 'Cause.fail({"code":"E-14"})'],
         ] as const) {
           if (variant !== "ManualHold") await step(signal, variant)
           await check("Running", 1, "Stop", "Started")
-          await step(signal, "Enter")
+          assert.equal(await read(ui, buttons + ":last-child"), event)
+          await step(signal, event)
+          assert.equal(
+            await read(ui, signal + " .as-log div:first-child span"),
+            "client.send." + event + "()",
+          )
           await check(status, 2, variant, "Handled")
           await step(signal, "ClearSignal")
           await check(status, 2, variant, result)
           assert.equal(await field(signal, "Terminal output / cause"), output)
+          const color = await ui.evaluate("getComputedStyle(" + get(signal + " [data-status]") + ").color")
+          colors.add(color)
+          if (status === "Error")
+            assert.equal(
+              color,
+              await ui.evaluate(
+                "getComputedStyle(" + get(signal + " .as-log div:first-child strong") + ").color",
+              ),
+            )
           await capture(signal, variant)
         }
+        assert.equal(colors.size, 3)
         await step(signal, "Reset")
         await check("Running", 1, "Stop", "Started")
         const waiting = async (side: string, active: boolean) => {
           const name = side + "boundWaiting"
+          assert.equal(
+            await read(ui, tracks + ' [data-track="' + side + '"] h4'),
+            side + "bound · " + (active ? "Waiting" : side + "boundProceed"),
+          )
           assert.equal(await field(tracks, "snapshot.at(" + name + ")"), active ? "Some" : "None")
           assert.equal(await field(tracks, side.toLowerCase() + " instanceof " + name), String(active))
           assert.equal(
@@ -7507,6 +7573,8 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await step(tracks, "ClearNorth")
         await waiting("North", false)
         await waiting("South", true)
+        for (const label of ["north !== south", "JSON.stringify(north) === JSON.stringify(south)"])
+          assert.equal(await field(tracks, label), "n/a (both must be Waiting)")
         await capture(tracks, "clear-north")
         await step(tracks, "ClearSouth")
         await waiting("South", false)

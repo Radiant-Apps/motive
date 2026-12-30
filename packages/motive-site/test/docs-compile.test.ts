@@ -324,11 +324,16 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           }
           write(
             filename,
-            filename === "acknowledge-step.ts" ? sendingRule(code) : entrySnippet(filename, completeAtomicExcerpt(filename, code)),
+            filename === "acknowledge-step.ts"
+              ? sendingRule(code)
+              : entrySnippet(filename, completeAtomicExcerpt(filename, code, files)),
           )
         }
       }
     }
+    expect(files.get("signal-timer.ts")).toContain(
+      'SignalChart.toLayer({\n  timers: { ClearanceExpiry: () => "30 seconds" },\n})',
+    )
     // Each displayed excerpt belongs to the full program opened by its link.
     // Distinct files keep similarly named exports in different beats isolated.
     const programs = new Set<string>()
@@ -622,8 +627,7 @@ Statechart.make(Interlocking)`,
       ],
       [
         "retained.ts",
-        files
-          .get("signal-timer.ts")!
+        completeAtomicExcerpt("signal-timer.ts", files.get("signal-timer.ts")!, files)
           .split("export const SignalChart")[0]!
           .replace(")).reenter()", ")) // retained"),
         "// retained",

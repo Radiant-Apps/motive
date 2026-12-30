@@ -1,7 +1,13 @@
 import { Statechart } from "@radiantops/motive"
 import { Cause, Effect, Option, Result } from "effect"
 import * as TestClock from "effect/testing/TestClock"
-import { InterlockingChart, NorthboundWaiting, SouthboundWaiting } from "./interlocking.js"
+import {
+  InterlockingChart,
+  NorthboundWaiting,
+  SouthboundWaiting,
+  NorthboundProceed,
+  SouthboundProceed,
+} from "./interlocking.js"
 import { Proceed, SignalChart as ManualHold } from "./signal.js"
 import { SignalChart as Decommissioned } from "./decommissioned.js"
 import { SignalChart as SignalFault } from "./signalFault.js"
@@ -38,6 +44,12 @@ export function openSignal(variant: Variant) {
         break
     }
     const client = (yield* chart.client)(Statechart.id("signal"))
+    const entry =
+      "HoldSignal" in client.send
+        ? { name: "HoldSignal", send: client.send.HoldSignal }
+        : "Decommission" in client.send
+          ? { name: "Decommission", send: client.send.Decommission }
+          : { name: "TripFault", send: client.send.TripFault }
     const input = { blockId: "B-14" }
     const started = yield* client.start(input)
     let log: Entry[] = []
@@ -52,12 +64,12 @@ export function openSignal(variant: Variant) {
       } else if (command !== "start") {
         const trainId = command === "Reclear" ? "FR-88" : "IC-402"
         call =
-          command === "Enter" || command === "StopSignal"
+          command === entry.name || command === "StopSignal"
             ? "client.send." + command + "()"
             : 'client.send.ClearSignal({ trainId: "' + trainId + '" })'
         const sent = yield* Effect.result(
-          command === "Enter"
-            ? client.send.Enter()
+          command === entry.name
+            ? entry.send()
             : command === "StopSignal"
               ? client.send.StopSignal()
               : client.send.ClearSignal({ trainId }),
@@ -73,6 +85,7 @@ export function openSignal(variant: Variant) {
       log = [{ call, result, seq }, ...log.slice(0, 2)]
       return {
         kind: "signal" as const,
+        entry: entry.name,
         status: frame._tag,
         configuration,
         seq,
@@ -112,6 +125,8 @@ export const openInterlocking = Effect.gen(function* () {
       seq: frame.seq,
       north,
       south,
+      northLeaf: north?._tag ?? Option.getOrThrow(frame.at(NorthboundProceed))._tag,
+      southLeaf: south?._tag ?? Option.getOrThrow(frame.at(SouthboundProceed))._tag,
       distinct: north && south ? !Object.is(north, south) : undefined,
       equal: north && south ? JSON.stringify(north) === JSON.stringify(south) : undefined,
     }

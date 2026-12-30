@@ -52,34 +52,37 @@ it("binds the clearance and its deadline to a single residency", async () => {
 })
 
 it.each([
-  ["ManualHold", "Running", "None", "Refused"],
-  ["Decommissioned", "Done", '{"retiredBy":"Dispatch"}', "InstanceEnded (done)"],
-  ["SignalFault", "Error", 'Cause.fail({"code":"E-14"})', "InstanceEnded (error)"],
-] as const)("observes %s on the same client after entry", async (variant, status, output, result) => {
-  expect(issues(signals[variant])).toEqual([])
-  await run(
-    Effect.gen(function* () {
-      const send = yield* openSignal(variant)
-      yield* send("start")
-      yield* send("ClearSignal")
-      const entered = yield* send("Enter")
-      expect(entered.log[0]?.result).toBe("Handled")
-      expect(entered).toMatchObject({
-        seq: 3,
-        status,
-        configuration: ["", variant],
-        output,
-        blockId: "B-14",
-        timer: undefined,
-        trainId: undefined,
-      })
-      const after = yield* send("ClearSignal")
-      expect(after.seq).toBe(entered.seq)
-      expect(after.log).toHaveLength(3)
-      expect(after.log[0]?.result).toBe(result)
-    }),
-  )
-})
+  ["ManualHold", "HoldSignal", "Running", "None", "Refused"],
+  ["Decommissioned", "Decommission", "Done", '{"retiredBy":"Dispatch"}', "InstanceEnded (done)"],
+  ["SignalFault", "TripFault", "Error", 'Cause.fail({"code":"E-14"})', "InstanceEnded (error)"],
+] as const)(
+  "observes %s on the same client after entry",
+  async (variant, event, status, output, result) => {
+    expect(issues(signals[variant])).toEqual([])
+    await run(
+      Effect.gen(function* () {
+        const send = yield* openSignal(variant)
+        yield* send("start")
+        yield* send("ClearSignal")
+        const entered = yield* send(event)
+        expect(entered.log[0]).toMatchObject({ call: "client.send." + event + "()", result: "Handled" })
+        expect(entered).toMatchObject({
+          seq: 3,
+          status,
+          configuration: ["", variant],
+          output,
+          blockId: "B-14",
+          timer: undefined,
+          trainId: undefined,
+        })
+        const after = yield* send("ClearSignal")
+        expect(after.seq).toBe(entered.seq)
+        expect(after.log).toHaveLength(3)
+        expect(after.log[0]?.result).toBe(result)
+      }),
+    )
+  },
+)
 
 it("distinguishes two Waiting constructors without changing the wire data", async () => {
   expect(issues(InterlockingChart)).toEqual([])
@@ -100,7 +103,13 @@ it("distinguishes two Waiting constructors without changing the wire data", asyn
       expect(JSON.stringify(start.north)).toBe('{"_tag":"Waiting"}')
       expect(start).toMatchObject({ distinct: true, equal: true })
       const north = yield* send("ClearNorth")
-      expect(north.north).toBeUndefined()
+      expect(north).toMatchObject({
+        north: undefined,
+        northLeaf: "NorthboundProceed",
+        southLeaf: "Waiting",
+        distinct: undefined,
+        equal: undefined,
+      })
       expect(north.south).toBeInstanceOf(SouthboundWaiting)
       expect((yield* send("ClearSouth")).south).toBeUndefined()
       expect((yield* send("HoldNorth")).north).toBeInstanceOf(NorthboundWaiting)

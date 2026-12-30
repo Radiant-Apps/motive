@@ -31,7 +31,8 @@ function configuration(h: UI, reading: SignalReading | TracksReading) {
 }
 
 function signal(h: UI, variant: Variant, reading: SignalReading) {
-  const { status, seq, blockId, trainId, timer, output, log } = reading
+  const { status, seq, blockId, trainId, timer, output, log, entry } = reading
+  const entered = reading.configuration.includes(variant)
   return h.div.children(
     h.div
       .class("as-switch")
@@ -60,12 +61,13 @@ function signal(h: UI, variant: Variant, reading: SignalReading) {
       ),
     h.div
       .class("as-actions")
+      .attr("data-entered", String(entered))
       .children(
-        button(h, "ClearSignal", 'ClearSignal ("IC-402")'),
-        button(h, "Reclear", 'Re-clear ("FR-88") [.reenter]', !!trainId),
+        button(h, "ClearSignal", "ClearSignal"),
+        button(h, "Reclear", "Re-clear", !!trainId),
         button(h, "StopSignal", "StopSignal"),
-        button(h, "Advance", "Advance 30s"),
-        button(h, "Enter", "Enter " + variant),
+        button(h, "Advance", "Advance 30s", !!timer),
+        button(h, entry, entry, !entered),
       ),
     h.div
       .class("as-log")
@@ -83,6 +85,7 @@ function signal(h: UI, variant: Variant, reading: SignalReading) {
 }
 
 function tracks(h: UI, reading: TracksReading) {
+  const unavailable = "n/a (both must be Waiting)"
   function card(side: "North" | "South") {
     const north = side === "North"
     const leaf = north ? reading.north : reading.south
@@ -92,7 +95,7 @@ function tracks(h: UI, reading: TracksReading) {
       .class("as-track")
       .attr("data-track", side)
       .children(
-        h.h4(side + "bound"),
+        h.h4(side + "bound · " + (north ? reading.northLeaf : reading.southLeaf)),
         h.dl.children(
           field(h, "snapshot.at(" + name + ")", leaf ? "Some" : "None"),
           field(h, (north ? "north" : "south") + " instanceof " + name, String(leaf instanceof type)),
@@ -113,11 +116,15 @@ function tracks(h: UI, reading: TracksReading) {
       .class("as-comparison")
       .attrs({ role: "status", "aria-atomic": "true" })
       .children(
-        field(h, "north !== south", reading.distinct === undefined ? "None" : String(reading.distinct)),
+        field(
+          h,
+          "north !== south",
+          reading.distinct === undefined ? unavailable : String(reading.distinct),
+        ),
         field(
           h,
           "JSON.stringify(north) === JSON.stringify(south)",
-          reading.equal === undefined ? "None" : String(reading.equal),
+          reading.equal === undefined ? unavailable : String(reading.equal),
         ),
       ),
   )
@@ -158,7 +165,7 @@ const trackSession = Effect.gen(function* () {
 
 export const signalExplorable: Explorable = {
   _tag: "Explorable",
-  outcome: 'When the instance enters that leaf, `snapshot._tag` is still `"Running"`.',
+  outcome: 'When the instance enters `ManualHold`, `snapshot._tag` is still `"Running"`.',
   ...instrument(
     "signal",
     "Leaf Lifetime and Running vs. Terminal",

@@ -4,7 +4,7 @@ import { Schema } from "effect"
 export const input = Schema.Struct({ blockId: Schema.NonEmptyString })
 const ClearSignal = Schema.TaggedStruct("ClearSignal", { trainId: Schema.NonEmptyString })
 const StopSignal = Schema.TaggedStruct("StopSignal", {})
-export const Enter = Schema.TaggedStruct("Enter", {})
+const HoldSignal = Schema.TaggedStruct("HoldSignal", {})
 const ClearanceExpiry = Timer.relative("ClearanceExpiry")
 const rules = Rules.of<typeof Signal>()
 
@@ -12,7 +12,7 @@ const rules = Rules.of<typeof Signal>()
 // just one additional leaf, with its own constructor and outcome type.
 class Signal extends State.Compound<Signal>()("Signal", input) {
   static states = States.make(() => [Stop, Proceed, ManualHold])
-  static rules = rules(this, ({ on }) => [on(Enter, ManualHold, () => ({ note: "Inspection" }))])
+  static rules = rules(this, ({ on }) => [on(HoldSignal, ManualHold, () => ({ note: "Inspection" }))])
 }
 
 export class Stop extends State.Atomic<Stop>()("Stop") {
@@ -36,9 +36,9 @@ class ManualHold extends State.Atomic<ManualHold>()("ManualHold", {
   note: Schema.NonEmptyString,
 }) {}
 
-export const accepts = [ClearSignal, StopSignal, Enter] as const
+export const aspects = [ClearSignal, StopSignal] as const
 export const SignalChart = Statechart.make(Signal, {
   input,
-  accepts,
+  accepts: [...aspects, HoldSignal],
   init: ({ input }) => [new Signal(input)],
 })

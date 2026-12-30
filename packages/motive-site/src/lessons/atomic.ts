@@ -8,9 +8,9 @@ export const atomic = defineLesson({
   pageLayout: "reference",
   beats: [],
   exercises: [],
-  deck: "An atomic state is a leaf in your state machine: it cannot contain child states, and that is the only thing it gives up. It still declares an Effect Schema, carries fields whose lifetime starts on entry and ends on exit, handles events, and mounts timers, activities, child state machines, or resource providers.",
+  deck: "An atomic state is a live leaf in your state machine: it has no child states, stays running until a rule moves it, and owns typed data, rules, and scoped work. Reach for `State.Compound` when a mode owns exclusive sub-states, and `State.Done` or `State.Error` when entering a leaf should settle the state machine.",
   summary:
-    "An atomic state is a leaf in your state machine: it cannot contain child states, and that is the only thing it gives up.",
+    "An atomic state is a live leaf in your state machine: it has no child states, stays running until a rule moves it, and owns typed data, rules, and scoped work.",
   keywords: ["Signal", "Stop", "Proceed", "leaf", "terminal", "Waiting", "brand", "ClearanceExpiry"],
   symbols: [
     "State.Atomic",
@@ -58,7 +58,7 @@ export const SignalChart = Statechart.make(Signal, {
         },
         {
           _tag: "Paragraph",
-          text: 'Passing the class itself as the first type argument (`State.Atomic<Signal>()`) is mandatory across `Atomic`, `Compound`, `Parallel`, `Done`, and `Error`. Leave it off and TypeScript rejects the class right on the `extends` clause with `MissingSelf`. The tag string (`"Signal"`) becomes `_tag` on the decoded instance and the segment in snapshot paths, so slashes and dots are rejected at compile time (and at class creation for dynamic strings).',
+          text: 'Passing the class itself as the first type argument (`State.Atomic<Signal>()`) is mandatory across all state kinds, or TypeScript rejects the class with `MissingSelf`. The tag string becomes `_tag` on the decoded instance, and for non-root states it becomes the snapshot path segment (the root itself mounts at `""`), so slashes and dots are rejected at compile time.',
         },
         {
           _tag: "Paragraph",
@@ -105,36 +105,11 @@ export const SignalChart = Statechart.make(Signal, {
         },
         {
           _tag: "Paragraph",
-          text: "Notice what belongs where. `Signal` stays active for the entire life of the instance, so `blockId` lives on `Signal` and survives every aspect flip. `trainId` only exists while a train actually holds clearance, so it lives on `Proceed`.",
+          text: "Notice what belongs where. `Signal` stays active for the life of the instance, so `blockId` lives on `Signal` and survives every aspect flip. `trainId` only exists while a train holds clearance, so it lives on `Proceed`.",
         },
         {
           _tag: "Paragraph",
-          text: "That split is the whole reason to put fields on the narrowest atomic leaf that needs them:",
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              detail:
-                'On birth, `Signal` enters its first child `Stop` automatically (`configuration` is `["", "Stop"]`). `Stop` takes no fields, so `init` only needs `[new Signal(input)]`.',
-            },
-            {
-              detail:
-                'Sending `ClearSignal({ trainId: "IC-402" })` transitions to `Proceed`. Because `Proceed` requires `trainId`, omitting the producer fails typechecking right on `on(ClearSignal, Proceed)` with `EnteredStatesNeedProducers`.',
-            },
-            {
-              detail:
-                "Sending `StopSignal()` exits `Proceed` and enters `Stop`. Motive drops `Proceed` and its `trainId` after exit actions finish, while `Signal.blockId` stays intact. There is no `trainId?: string` bag on `Signal` to forget to clear.",
-            },
-            {
-              detail:
-                'Sending `ClearSignal({ trainId: "FR-88" })` again constructs a brand-new `Proceed` instance from scratch.',
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "If you ever try to hang `static states = States.make(...)` on an atomic leaf, TypeScript rejects the root at `Statechart.make` with `InvalidStateTopology` (and runtime assembly throws `LeafHasNoChildren`). Reach for `State.Compound` when a mode owns exclusive sub-states or shared rules across several leaves; stay on `State.Atomic` for every leaf mode that should remain live and repeatable.",
+          text: 'On birth, `Signal` enters its first child `Stop` (`configuration` is `["", "Stop"]`), so `init` only supplies `Signal`. Leaving `Proceed` drops `trainId` automatically with no `trainId?: string` bag on `Signal` to forget to clear, and any transition into `Proceed` that omits its `trainId` producer fails typechecking. Trying to hang `static states` on an atomic leaf fails both TypeScript and runtime assembly.',
         },
       ],
     },
@@ -153,51 +128,29 @@ export const SignalChart = Statechart.make(Signal, {
             {
               lead: "Validated data and methods:",
               detail:
-                "either a field map or a full `Schema.Struct` with refinements, constructor defaults (`Schema.withConstructorDefault`), annotations, and class methods.",
+                "field maps or a full `Schema.Struct` with refinements, constructor defaults, and class methods.",
             },
             {
-              lead: "Rules and actions:",
-              detail:
-                "`on(...)`, `always(...)`, `entry()`, `exit()`, and `extend(...)` inside `static rules = rules(this, ...)`, with `.update`, `.raise`, `.emit`, `.send`, `.restart`, `.cancel`, `.acknowledge`, `.escalate`, and `.reenter()`.",
+              lead: "Event rules and lifecycle hooks:",
+              detail: "`on(...)`, `always(...)`, `entry()`, `exit()`, and actions inside `static rules`.",
             },
             {
               lead: "Scoped work tied to residency:",
               detail:
-                "`arm(Timer)` for deadlines, `invoke(Activity)` for Effect work, `spawn(ChildChart)` for child state machines, and `provide(Resource)` for resource providers (single occurrences, fixed `.batch`, or dynamic `.each` families).",
+                "timers (`arm`), activities (`invoke`), child state machines (`spawn`), and resource providers (`provide`) that start on entry and tear down on exit.",
             },
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Suppose a clearance should automatically drop back to `Stop` if the train has not cleared the block within 30 seconds. Mount that timer directly on `Proceed`:",
+          text: "Suppose a clearance should automatically drop back to `Stop` if the train has not cleared the block within 30 seconds. Mount that timer directly on `Proceed` and supply its duration when registering the chart:",
         },
         {
           _tag: "Code",
           filename: "signal-timer.ts",
           language: "ts",
           expand: true,
-          code: `import { Rules, State, Statechart, States, Timer } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const ClearSignal = Schema.TaggedStruct("ClearSignal", {
-  trainId: Schema.NonEmptyString,
-})
-export const StopSignal = Schema.TaggedStruct("StopSignal", {})
-export const ClearanceExpiry = Timer.relative("ClearanceExpiry")
-
-const rules = Rules.of<typeof Signal>()
-
-export class Signal extends State.Compound<Signal>()("Signal", {
-  blockId: Schema.NonEmptyString,
-}) {
-  static states = States.make(() => [Stop, Proceed])
-}
-
-export class Stop extends State.Atomic<Stop>()("Stop") {
-  static rules = rules(this, ({ on }) => [
-    on(ClearSignal, Proceed, ({ event }) => ({ trainId: event.trainId })),
-  ])
-}
+          code: `export const ClearanceExpiry = Timer.relative("ClearanceExpiry")
 
 export class Proceed extends State.Atomic<Proceed>()("Proceed", {
   trainId: Schema.NonEmptyString,
@@ -212,10 +165,9 @@ export class Proceed extends State.Atomic<Proceed>()("Proceed", {
   ])
 }
 
-export const SignalChart = Statechart.make(Signal, {
-  input: Schema.Struct({ blockId: Schema.NonEmptyString }),
-  init: ({ input }) => [new Signal(input)],
-  accepts: [ClearSignal, StopSignal],
+// Supply the 30-second delay when registering the state machine:
+const SignalLive = SignalChart.toLayer({
+  timers: { ClearanceExpiry: () => "30 seconds" },
 })`,
         },
         {
@@ -224,7 +176,7 @@ export const SignalChart = Statechart.make(Signal, {
         },
         {
           _tag: "Paragraph",
-          text: "The self-transition on `Proceed` also highlights a subtle rule worth knowing early: targeting `Proceed` from `Proceed` retains the state by default, so passing a fresh constructor producer without `.reenter()` is rejected (`TransitionPropsTargetMustBeEntered`). You choose explicitly between two behaviors:",
+          text: "The self-transition on `Proceed` also highlights a subtle rule worth knowing early: targeting `Proceed` from `Proceed` retains the state by default, so passing a constructor producer without `.reenter()` is rejected. You choose explicitly between two behaviors:",
         },
         {
           _tag: "List",
@@ -251,7 +203,7 @@ export const SignalChart = Statechart.make(Signal, {
         },
         {
           _tag: "Paragraph",
-          text: 'Take an atomic leaf `ManualHold` with no `static rules` at all, or look at `Proceed` if you forgot to add `on(StopSignal, Stop)`. When the instance enters that leaf, `snapshot._tag` is still `"Running"`. The instance is alive, its parent rules can still fire, and sending an unhandled event like `ClearSignal` returns `{ outcome: "Refused" }` with `seq` unchanged. Nothing has completed.',
+          text: 'Take an atomic leaf `ManualHold` with no `static rules` at all. When the instance enters `ManualHold`, `snapshot._tag` is still `"Running"`. The instance is alive, its parent rules can still fire, and sending an unhandled event like `ClearSignal` returns `{ outcome: "Refused" }` with `seq` unchanged. Nothing has completed.',
         },
         {
           _tag: "Paragraph",
@@ -283,40 +235,16 @@ export class SignalFault extends State.Error<SignalFault>()(
         },
         {
           _tag: "Table",
-          headers: [
-            "Leaf kind",
-            "Status on entry (`snapshot._tag`)",
-            "Payload location",
-            "Can declare `static rules`?",
-            "Next `client.send.*()` call",
-          ],
+          headers: ["Leaf kind", "Status", "Payload", "Rules?", "Next send"],
           rows: [
-            [
-              "`State.Atomic` (even with no edges)",
-              '`"Running"`',
-              "`snapshot.at(ManualHold)`",
-              "Yes (`on`, `arm`, `invoke`, `spawn`, `provide`)",
-              "`Refused` (if unhandled) or `Handled` (if an ancestor handles it)",
-            ],
-            [
-              "`State.Done`",
-              '`"Done"`',
-              "`snapshot.value` and `snapshot.at(Decommissioned)` (`value`)",
-              "No (`InertStateCannotDeclareRules`)",
-              'Fails with `InstanceEnded` (`status: "done"`)',
-            ],
-            [
-              "`State.Error`",
-              '`"Error"`',
-              "`snapshot.cause` (`Cause.fail`) and `snapshot.at(SignalFault)` (`error`)",
-              "No (`InertStateCannotDeclareRules`)",
-              'Fails with `InstanceEnded` (`status: "error"`)',
-            ],
+            ["`State.Atomic`", '`"Running"`', "`snapshot.at(ManualHold)`", "Yes", "`Refused` or `Handled`"],
+            ["`State.Done`", '`"Done"`', "`snapshot.value`", "No", '`InstanceEnded ("done")`'],
+            ["`State.Error`", '`"Error"`', "`snapshot.cause`", "No", '`InstanceEnded ("error")`'],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Both `State.Done` and `State.Error` are inert leaves: TypeScript rejects `static rules` on them with `InertStateCannotDeclareRules`, and their single field is always `value` (for `Done`) or `error` (for `Error`), defaulting to `Schema.Void` if you omit the schema. Use `State.Atomic` whenever a state may be exited, retried, or kept open for parent commands; use `State.Done` or `State.Error` when reaching that leaf is a terminal outcome with a typed result or modeled failure. (For handling `State.Done` and `State.Error` inside nested compound states via `State.done(Parent)` and `State.error(Parent)`, see [Done](/docs/completion-and-history/done) and [Error](/docs/completion-and-history/error).)",
+          text: "Both `State.Done` and `State.Error` are inert leaves whose single field (`value` or `error`) defaults to `Schema.Void` if you omit the schema, and TypeScript rejects `static rules` on them. For handling `State.Done` and `State.Error` inside nested compound states via `State.done(Parent)` and `State.error(Parent)`, see [Done](/docs/completion-and-history/done) and [Error](/docs/completion-and-history/error).",
         },
       ],
     },
@@ -330,7 +258,7 @@ export class SignalFault extends State.Error<SignalFault>()(
         },
         {
           _tag: "Paragraph",
-          text: '**Siblings under the same parent can never share a tag.** Putting two classes both tagged `"Waiting"` inside one `States.make(() => [First, Second])` tuple fails immediately on the tuple with `SiblingTagsMustBeDistinct` (and fails runtime assembly even through a cast). Brands cannot bypass this because both states would map to the same dot path (`Parent.Waiting`).',
+          text: '**Siblings under the same parent can never share a tag.** Putting two classes both tagged `"Waiting"` inside one `States.make` tuple fails immediately on the tuple (and fails runtime assembly even through a cast). Brands cannot bypass this because both states would map to the same dot path (`Parent.Waiting`).',
         },
         {
           _tag: "Paragraph",
@@ -348,7 +276,7 @@ class SouthboundWaiting extends State.Atomic<SouthboundWaiting>()("Waiting") {}`
         },
         {
           _tag: "Paragraph",
-          text: 'TypeScript rejects `Statechart.make(Interlocking)` with `StateMountsAtMostOnce`, naming both paths, even if you never query either state. Inside a placement scope, Motive compares `State.IdentityOf<S>`, which combines `{ kind, slot } & Identity` where `slot` is the decoded tagged field shape (`{ _tag: "Waiting", ...fields }`). Class methods and constructor defaults do not change `slot`, so adding a helper method or a different default value will not separate the two classes either.',
+          text: "TypeScript rejects `Statechart.make(Interlocking)` with `StateMountsAtMostOnce`, naming both paths, even if you never query either state. Motive compares a state's kind, tag, and decoded field schema, so adding a class method or a different default value will not separate two unbranded cousins.",
         },
         {
           _tag: "Paragraph",
@@ -413,7 +341,7 @@ export const bothWaiting = InterlockingChart.at(NorthboundWaiting).select(
         interlockingExplorable,
         {
           _tag: "Paragraph",
-          text: 'Both `NorthboundWaiting` and `SouthboundWaiting` can be active on the same snapshot, both serialize to the exact same wire JSON (`{"_tag":"Waiting"}`), and their enclosing paths (`"Northbound.Waiting"` and `"Southbound.Waiting"`) plus their constructor identities keep them completely separate in `snapshot.at(...)` and `Query.gen`. `motive-lint` also exempts branded states from its class-name-matches-tag check (`CS4`), because the brand signals that the class name is intentionally scoped.',
+          text: 'Both `NorthboundWaiting` and `SouthboundWaiting` can be active on the same snapshot, both serialize to the exact same wire JSON (`{"_tag":"Waiting"}`), and their enclosing paths (`"Northbound.Waiting"` and `"Southbound.Waiting"`) plus their constructor identities keep them completely separate in `snapshot.at(...)` and `Query.gen`. `motive-lint` also exempts branded states from its class-name-matches-tag lint check, because the brand signals that the class name is intentionally scoped.',
         },
         {
           _tag: "Paragraph",
