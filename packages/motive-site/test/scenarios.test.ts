@@ -91,6 +91,7 @@ it("publishes verified lesson companions and the complete deployment reference",
       const unheaded =
         (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
         (doc.id === "reference/overview" && section.id === "explorer") ||
+        (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
         (doc.id === "actions/update" && section.id === "incident") ||
         (doc.id === "data-and-queries/queries" && section.id === "query-perspective-selection") ||

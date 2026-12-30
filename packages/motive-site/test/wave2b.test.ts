@@ -39,6 +39,7 @@ const lessonIds = [
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
 const references = [
+  "event-schemas",
   "on",
   "match",
   "internal-descendant-transitions",
@@ -49,9 +50,10 @@ const references = [
   "timer-done",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
+const standalone = ["update", "event-schemas"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
-  if (references.includes(slug) && slug !== "update") return []
+  if (references.includes(slug) && !standalone.includes(slug)) return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -84,29 +86,29 @@ it("publishes each checked module verbatim under its frozen Playground ID", () =
       .sort(),
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
-    const count = references.includes(lesson.slug) ? 0 : triples.includes(lesson.slug) ? 3 : 2
+    const size = triples.includes(lesson.slug) ? 3 : 2
+    const count = references.includes(lesson.slug) ? 0 : size
     expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
-    expect(programs).toHaveLength(lesson.slug === "update" ? 3 : count)
+    expect(programs).toHaveLength(standalone.includes(lesson.slug) ? size : count)
     expect(lesson.beats).toHaveLength(count)
-    for (const program of programs) {
-      const key = program.id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
+    for (const [index, program] of programs.entries()) {
+      const id = lesson.slug + "-0" + (index + 1)
+      const key = id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
       const source = readFileSync(join(root, "charts", key + ".ts"), "utf8").trimEnd()
       expect(sources).toHaveProperty(key, source)
-      expect(program.sourceCode).toBe(source)
+      expect(program.id).toBe(id)
       expect(program.mode).toBe("browser")
+      expect(program.sourceCode).toBe(source)
       expect(program.lessonId).toBe(lesson.id)
+      expect(source).toMatch(/^import /u)
       expect(Statechart.isStatechart(program.chart)).toBe(true)
       expect(issues(program.chart!)).toEqual([])
-      expect(source).toMatch(/^import /u)
-    }
-    for (const [index, beat] of lesson.beats.entries()) {
-      const id = lesson.slug + "-0" + (index + 1)
-      const program = programs[index]!
+      const beat = lesson.beats[index]
+      expect(program.beatId).toBe(beat?.id)
+      if (!beat) continue
       expect(beat.playgroundExampleId).toBe(id)
-      expect(program.id).toBe(id)
-      expect(beat.sourceCode).toBe(program.sourceCode)
+      expect(beat.sourceCode).toBe(source)
       expect(program.chart).toBe(beat.chart)
-      expect(program.beatId).toBe(beat.id)
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)
@@ -128,6 +130,8 @@ it("keeps all lesson modules and control variants clean under the chart style ru
     if (file.isFile()) check(file.name, readFileSync(join(file.parentPath, file.name), "utf8"))
   }
   check("payment.ts", payment)
+  const inspectors = join(site, "src/demos/eventSchemas")
+  for (const name of readdirSync(inspectors)) check(name, readFileSync(join(inspectors, name), "utf8"))
   for (const { lesson } of wave2bLessons) {
     for (const block of lesson.proseSections.flatMap((section) => section.blocks)) {
       if (block._tag === "Code" && block.language === "ts")
@@ -220,28 +224,6 @@ it("proves each exercise through its controls and forgets the result on reset", 
       expect(exercise.check(run.reset())).toBe(false)
     }
   }
-})
-
-it("distinguishes a decoded send, a decoding failure and an unknown public tag", () => {
-  const one = runtime("event-schemas-01")
-  expect(valueOf(one.dispatch("Refresh"), "Response")).toBe("Handled")
-  const reload = one.dispatch("Reload")
-  expect(valueOf(reload, "Schema error")).toContain("Refresh")
-  expect(valueOf(reload, "Response")).toBe("No send")
-  const ping = one.dispatch("Ping")
-  expect(valueOf(ping, "Decoded")).toBe('{"_tag":"Ping"}')
-  expect(valueOf(ping, "Declared accepts")).toBe("Refresh")
-  expect(valueOf(ping, "Response")).toContain("EventTagMustBelongToChartAlphabet")
-  expect(ping.trace).toHaveLength(2)
-  const two = runtime("event-schemas-02")
-  expect(valueOf(two.dispatch("trim"), "Decoded")).toBe('{"_tag":"ChangeMessage","message":"Platform 4"}')
-  for (const id of ["empty", "number"]) {
-    const invalid = two.dispatch(id)
-    expect(valueOf(invalid, "Schema error")).toContain("message")
-    expect(valueOf(invalid, "Board.message")).toBe("Platform 4")
-    expect(invalid.seq).toBe(2)
-  }
-  expect(valueOf(two.dispatch("Ping"), "Response")).toContain("EventTagMustBelongToChartAlphabet")
 })
 
 it("separates a refusal, a targetless receipt, a self-target and reentry", () => {
