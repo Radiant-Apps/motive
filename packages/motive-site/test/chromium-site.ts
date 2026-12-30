@@ -8179,15 +8179,30 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await ui.capture(name + "-source", width, height)
         await ui.click(".ms-source-fold summary")
         assert.match(await read(ui, wall), /UpdateTargetMustRemainActive/u)
-        assert.match(await read(ui, wall), /0 frames/u)
+        assert.match(await read(ui, wall), /independent simulator fork at #1/u)
+        assert.match(await read(ui, wall), /Reconstructed phases/u)
+        assert.match(await read(ui, wall), /Exit · Stock, Reviewing, Checks/u)
+        assert.match(await read(ui, wall), /Committed trace rows after birth: 0/u)
         assert.equal(
           await ui.evaluate("getComputedStyle(" + get(".cw-discarded code") + ").textDecorationLine"),
           "line-through",
         )
+        if (mode === "forced") {
+          assert.equal(
+            await ui.evaluate("getComputedStyle(" + get(".cw-fault") + ").backgroundColor"),
+            await ui.evaluate("getComputedStyle(" + get(wall) + ").backgroundColor"),
+          )
+        }
         await capture(wall, "rush")
         await act(wall, "Confirm", "Committed atomically")
+        if (mode === "forced") {
+          assert.equal(
+            await ui.evaluate("getComputedStyle(" + get(".cw-phase strong") + ").color"),
+            await ui.evaluate("getComputedStyle(" + get(wall) + ").color"),
+          )
+        }
         assert.match(await read(ui, wall), /Start: DispatchDeadline \(\+15m\)/u)
-        assert.match(await read(ui, wall), /1 frame/u)
+        assert.match(await read(ui, wall), /Committed trace rows after birth: 1/u)
         await capture(wall, "committed")
         await act(wall, "Empty", "SchemaError")
         assert.match(await read(ui, wall), /0 emits, 0 timers armed/u)
@@ -8198,22 +8213,25 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
         await act(retry, "Confirm", "Retrying (attempt 1 of 4 failed)")
         assert.match(await read(ui, retry), /send.ConfirmOrder → Handled/u)
         assert.match(await read(ui, retry), /redelivery: "fresh"/u)
+        const identity = await read(ui, retry + " .cw-identity")
+        assert.equal((await read(ui, retry + " .cw-key")).length, 64)
         await capture(retry, "failed")
         await act(retry, "Healthy", "Retrying")
         await act(retry, "Retry", "Delivered")
         assert.match(await read(ui, retry), /redelivery: "reclaimed"/u)
         assert.match(await read(ui, retry), /Head #2 stands/u)
-        for (const selector of [".cw-key", ".cw-phase code:nth-of-type(2)"]) {
-          const values = await ui.evaluate(all(retry + " " + selector) + ".map(el=>el.textContent)")
-          assert.equal(values.length, 2)
-          assert.equal(values[0], values[1])
-        }
+        assert.equal(await read(ui, retry + " .cw-identity"), identity)
+        assert.equal(await ui.evaluate(all(retry + " .cw-attempt") + ".length"), 2)
         await capture(retry, "delivered")
         await act(retry, "Reset", "Empty")
         await act(retry, "Confirm", "Retrying")
         for (const proof of ["attempt 2", "attempt 3", "Exhausted (4/4)"]) await act(retry, "Retry", proof)
         assert.match(await read(ui, retry), /Head #2 stands/u)
         assert.equal(await ui.evaluate(get(retry + " [data-command=Retry]") + ".disabled"), true)
+        assert.equal(await ui.evaluate(all(retry + " .cw-key") + ".length"), 1)
+        assert.equal(await ui.evaluate(all(retry + " .cw-attempt") + ".length"), 4)
+        assert.match(await read(ui, retry), /Same key on every attempt/u)
+        assert.match(await read(ui, retry + " .cw-note"), /nonempty list/u)
         await capture(retry, "exhausted")
         await reveal("#diagnostics")
         await ui.capture(name + "-diagnostics", width, height)

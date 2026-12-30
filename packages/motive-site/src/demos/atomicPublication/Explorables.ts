@@ -31,12 +31,14 @@ function scratch(h: UI, state: Fold) {
       h.h4("Proposed fold"),
       h.div
         .class("cw-caption")
-        .children(failure ? "Fold execution up to abort" : phases ? "Committed trace" : "Scratchpad"),
+        .children(
+          failure ? "Reconstructed phases up to failure" : phases ? "Committed trace" : "Scratchpad",
+        ),
       state.command !== "Reset" && [
         h.div
           .class("cw-phase")
           .children(
-            h.strong("Exit · " + (phases?.exit.join(", ") ?? "Reviewing")),
+            h.strong("Exit · " + (phases?.exit.join(", ") ?? "Stock, Reviewing, Checks")),
             failure && h.span.class("cw-bad").children("Discarded"),
             h.div
               .class(failure ? "cw-discarded" : "")
@@ -49,11 +51,11 @@ function scratch(h: UI, state: Fold) {
           .class("cw-phase")
           .children(
             h.strong("Transition · " + (phases?.transition.join(", ") ?? (rush ? "Stock" : "Reviewing"))),
-            h.code(
-              rush
-                ? ".update(Stock, { held: true })"
-                : ".update(Order, { orderId: " + JSON.stringify(phases ? order.orderId : "") + " })",
-            ),
+            rush
+              ? h.code(".update(Stock, () => ({ held: true }))")
+              : phases
+                ? h.code("Order.orderId → " + JSON.stringify(order.orderId))
+                : h.code("Schema.decodeSync(", h.wbr, "Schema.NonEmptyString)(", '""', ")"),
             failure
               ? h.div
                   .class("cw-fault")
@@ -89,12 +91,12 @@ const Wall = Html.component({
   head: () => [HtmlHead.style(styles)],
   view(h, { command }) {
     const state = fold(command)
-    const { frames, failure, seq, plan, timers, emits } = state
+    const { committedRows, failure, seq, plan, timers, emits } = state
     const status = failure
-      ? "Rolled back · 0 writes committed"
-      : frames
+      ? "Rolled back · #1 unchanged"
+      : committedRows
         ? "Committed atomically · #1 → #" + seq
-        : "Reset to #" + seq
+        : "Starting snapshot · #" + seq
     return h.section
       .class("cw-instrument")
       .attrs({
@@ -106,9 +108,14 @@ const Wall = Html.component({
       .children(
         h.div
           .class("cw-heading")
-          .children(h.h3.attr("id", "commit-wall").children(title), button(h, "Reset", "Reset to #1")),
+          .children(h.h3.attr("id", "commit-wall").children(title), button(h, "Reset", "Show #1")),
+        h.div
+          .class("cw-forks")
+          .attr("id", "order-forks")
+          .children("Each send starts an independent simulator fork at #1."),
         h.div
           .class("cw-bar")
+          .attrs({ role: "group", "aria-labelledby": "order-forks" })
           .children(
             button(h, "Rush", "Send Rush", true, command === "Rush"),
             button(h, "Confirm", confirm, true, command === "Confirm"),
@@ -123,11 +130,7 @@ const Wall = Html.component({
               .class("cw-pane")
               .children(
                 h.h4("Committed snapshot and outbox"),
-                h.div
-                  .class("cw-caption")
-                  .children(
-                    "Simulator · changes after birth: " + frames + (frames === 1 ? " frame" : " frames"),
-                  ),
+                h.div.class("cw-caption").children("Committed trace rows after birth: " + committedRows),
                 snapshot(h, state),
                 h.div
                   .class("cw-phase")
@@ -162,7 +165,8 @@ export const wall: Explorable = {
 }
 
 function delivery(state: Delivery): Draw {
-  const { receipt, healthy, attempts, seq } = state
+  const { outcome, healthy, attempts, seq } = state
+  const first = attempts[0]
   const last = attempts.at(-1)
   const retry = last?.exit === "Failure" && attempts.length < maxAttempts
   const status = !last
@@ -183,41 +187,50 @@ function delivery(state: Delivery): Draw {
         ),
       h.div
         .class("cw-bar")
-        .children(button(h, "Confirm", confirm, !receipt), button(h, "Retry", "Step next retry", retry)),
+        .children(button(h, "Confirm", confirm, !outcome), button(h, "Retry", "Step next retry", retry)),
       h.div.class("cw-grid").children(
         h.div
           .class("cw-pane")
           .children(
-            h.h4("Committed head and caller receipt"),
-            h.div.class("cw-caption").children("StatechartEngine.layerMemory"),
+            h.h4("Committed head and send outcome"),
+            h.div.class("cw-caption").children(h.code("StatechartEngine.layerMemory")),
             snapshot(h, state),
-            receipt &&
+            outcome &&
               h.div
                 .class("cw-phase")
                 .children(
-                  h.code("send.ConfirmOrder → " + receipt),
+                  h.code("send.ConfirmOrder → " + outcome),
                   h.strong.class("cw-ok").children("Head #" + seq + " stands (never rolled back)"),
                 ),
           ),
         h.div.class("cw-pane").children(
           h.h4("Post-commit outbox"),
-          h.div.class("cw-caption").children("OrderConfirmed"),
+          h.div
+            .class("cw-caption")
+            .children(h.code("OrderConfirmed"), attempts.length > 1 && "Same key on every attempt"),
           h.strong
             .attr("role", "status")
             .class(last?.exit === "Failure" ? "cw-bad" : "cw-ok")
             .children(status),
-          attempts.map(({ redelivery, stamp, idempotencyKey, status, exit }, i) =>
+          first &&
             h.div
-              .class("cw-phase")
+              .class("cw-identity")
+              .children(
+                h.code(
+                  "stamp: { seq: " + first.stamp.seq + ", actionIndex: " + first.stamp.actionIndex + " }",
+                ),
+                h.code("idempotencyKey: ", h.span.class("cw-key").children(first.idempotencyKey)),
+              ),
+          attempts.map(({ redelivery, status, exit }, i) =>
+            h.div
+              .class("cw-attempt")
               .key(String(i))
               .children(
                 h.strong("Attempt " + (i + 1)),
-                h.span
-                  .class(exit === "Failure" ? "cw-bad" : "cw-ok")
-                  .children("HTTP " + status + " · " + exit),
+                " · ",
+                h.span.class(exit === "Failure" ? "cw-bad" : "cw-ok").children("HTTP " + status),
+                " · ",
                 h.code("redelivery: " + JSON.stringify(redelivery)),
-                h.code("stamp: { seq: " + stamp.seq + ", actionIndex: " + stamp.actionIndex + " }"),
-                h.code("idempotencyKey: ", h.span.class("cw-key").children(idempotencyKey)),
               ),
           ),
         ),
@@ -227,7 +240,15 @@ function delivery(state: Delivery): Draw {
         h.div
           .class("cw-note")
           .children(
-            "On Cluster SQL, the exhausted row stays in the duties table, shows up in outboxPending, and can be replayed later with StatechartOps.redriveOutbox(chartName, instanceId, rowIds?).",
+            "Memory drops the exhausted duty. Cluster SQL keeps it in ",
+            h.code("duties"),
+            ". Find its ID in ",
+            h.code("outboxPending"),
+            " and pass a nonempty list of IDs to ",
+            h.code("StatechartOps.", h.wbr, "redriveOutbox(", h.wbr, "chartName, instanceId, rowIds)"),
+            ". Omitting ",
+            h.code("rowIds"),
+            " only nudges pending duties.",
           ),
     )
 }
@@ -239,7 +260,7 @@ export const outbox: Explorable = {
   ...instrument(
     "order-retry",
     "Across the Commit Wall",
-    () => (h) => h.div.class("cw-note").children("StatechartEngine.layerMemory"),
+    () => (h) => h.div.class("cw-note").children(h.code("StatechartEngine.layerMemory")),
     () => Effect.map(openDelivery, (dispatch) => (command) => Effect.map(dispatch(command), delivery)),
   ),
 }

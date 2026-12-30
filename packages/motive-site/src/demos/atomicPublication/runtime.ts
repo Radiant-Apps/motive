@@ -17,8 +17,7 @@ function head(snapshot: Snapshot) {
   }
 }
 
-// Each lever forks the same birth. A failed send has no trace row, so never
-// reconstruct a partial decision or count the birth as a new changes frame.
+// Each scenario starts from a fresh birth. Failed sends leave no decision in the trace.
 export function fold(command: string) {
   const before = birth()
   const result =
@@ -39,7 +38,7 @@ export function fold(command: string) {
   return {
     command,
     ...head(snapshot),
-    frames: commits.length,
+    committedRows: commits.length,
     failure: Result.isFailure(result) ? result.failure._tag : undefined,
     phases: trace && {
       exit: trace.exits.map(tag),
@@ -100,19 +99,19 @@ export const openDelivery = Effect.gen(function* () {
   )
   const client = (yield* Effect.provide(OrderWallChart.client, services))(Statechart.id("order"))
   yield* Effect.provide(client.start(), services)
-  let receipt: string | undefined
+  let outcome: string | undefined
   return (command: string) =>
     Effect.gen(function* () {
       if (command === "Healthy" || command === "Fail") healthy = command === "Healthy"
-      if (command === "Confirm" && !receipt) {
-        receipt = (yield* client.send.ConfirmOrder({ orderId: "A17" })).outcome
-        if (receipt === "Handled") attempts.push(yield* Queue.take(results))
+      if (command === "Confirm" && !outcome) {
+        outcome = (yield* client.send.ConfirmOrder({ orderId: "A17" })).outcome
+        if (outcome === "Handled") attempts.push(yield* Queue.take(results))
       }
       if (command === "Retry" && attempts.at(-1)?.exit === "Failure" && attempts.length < maxAttempts) {
         yield* TestClock.adjust(1000)
         attempts.push(yield* Queue.take(results))
       }
-      return { ...head(yield* client.snapshot), receipt, healthy, attempts: attempts.slice() }
+      return { ...head(yield* client.snapshot), outcome, healthy, attempts: attempts.slice() }
     }).pipe(Effect.provide(services))
 })
 export type Delivery = Effect.Success<ReturnType<Effect.Success<typeof openDelivery>>>

@@ -35,7 +35,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'When you send `ConfirmOrder` to an order state machine, several small things happen in a row. `Reviewing` exits and appends `"exit"` to `Order.audit`. Maybe it also calls `.emit(ReviewExited)`. The transition itself writes `orderId: "A17"`, appends `"transition"`, and calls `.emit(OrderConfirmed)`. Then `Confirmed` enters, appends `"entry"`, and arms a `DispatchDeadline` timer.',
+          text: 'When you send `ConfirmOrder` to an order state machine, several small things happen in a row. `Reviewing` exits and appends `"exit"` to `Order.audit`. It also calls `.emit(ReviewExited)`. The transition itself writes `orderId: "A17"`, appends `"transition"`, and calls `.emit(OrderConfirmed)`. Then `Confirmed` enters, appends `"entry"`, and arms a `DispatchDeadline` timer.',
         },
         {
           _tag: "Paragraph",
@@ -52,7 +52,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "If `ConfirmOrder` finishes cleanly, Motive freezes the whole scratchpad into snapshot `#2` and publishes everything together in one commit:",
+          text: "If `ConfirmOrder` finishes cleanly, Motive publishes snapshot `#2` and its plan in one commit.",
         },
         {
           _tag: "List",
@@ -73,7 +73,7 @@ const { lesson } = defineLesson({
         },
         {
           _tag: "Paragraph",
-          text: "If anything throws before that commit lands, Motive drops the entire scratchpad on the floor.",
+          text: "If a guard or action throws during the fold, Motive discards the scratchpad.",
         },
         {
           _tag: "Code",
@@ -145,7 +145,7 @@ export const OrderWallChart = Statechart.make(Order, { accepts: [ConfirmOrder, R
       blocks: [
         {
           _tag: "Paragraph",
-          text: "The easiest way to see the commit wall in action is with a parallel state where sibling regions react to the same event.",
+          text: "An [update](/docs/actions/update) can fail even when its rule passes type checking and assembly.",
         },
         {
           _tag: "Paragraph",
@@ -170,50 +170,16 @@ export const OrderWallChart = Statechart.make(Order, { accepts: [ConfirmOrder, R
         },
         {
           _tag: "Paragraph",
-          text: "Each rule passes TypeScript and `Statechart.make` assembly on its own. Looking at `Stock` in isolation, a targetless rule keeps `Stock` active, so patching `Stock` looks fine. Looking at `Reviewing` in isolation, exiting `Checks` to enter `Confirmed` also looks fine.",
+          text: "On its own, the targetless rule would keep `Stock` active. Together, the rules exit `Stock` and try to update it in the same microstep. To keep the write, move the field to a retained ancestor such as `Order` and update that ancestor instead.",
         },
         {
           _tag: "Paragraph",
-          text: "Now send `Rush` while `Checks` (`Reviewing` and `Stock`) is active. Here is what happens on the left side of the commit wall (the private scratchpad) versus the right side (the committed snapshot and outbox):",
+          text: "Compare the three sends below. With `Rush`, the exit rule stages `ReviewExited` before the update to `Stock` fails. With an empty order ID, the schema check fails at the same phase. In both cases the audit stays empty and the staged emit never reaches the outbox.",
         },
         wall,
         {
-          _tag: "Table",
-          headers: ["Phase in the fold", "Proposed fold (scratchpad)", "Committed snapshot and outbox"],
-          rows: [
-            [
-              "Selection",
-              "Both edges win. `Reviewing` exits `Checks`; `Stock`'s rule is targetless, so its exit set is empty and does not conflict with `Reviewing`.",
-              'Still `#1` (`Checks.Reviewing`, `Checks.Stock`), `orderId: "pending"`, `audit: []`, `held: false`. Outbox: empty.',
-            ],
-            [
-              "Exit (`Reviewing` departs)",
-              '`exit()` runs on the scratchpad. `Order.audit` becomes `["exit"]`. `emit(ReviewExited)` is appended to the scratch `plan`.',
-              "Still `#1`, `audit: []`. Outbox: empty (`ReviewExited` is not published yet).",
-            ],
-            [
-              "Transition (`Reviewing`, then `Stock`)",
-              "`Stock` runs `.update(Stock, () => ({ held: true }))`. The kernel checks whether `Stock` is in the microstep's `exits` set. It is, so the kernel throws `UpdateTargetMustRemainActive`.",
-              "Still `#1`. Fold aborts immediately.",
-            ],
-            [
-              "Rollback",
-              "Entire scratchpad (`data`, `queue`, `workset`, `plan`) is discarded. `Confirmed` `entry()` never runs. `DispatchDeadline` never arms.",
-              "Snapshot stays pinned at `#1`. `Order.audit` is still `[]`. `Stock.held` is still `false`. Outbox has zero rows (`ReviewExited` never fires). Zero `changes` frames emitted.",
-            ],
-          ],
-        },
-        {
           _tag: "Paragraph",
-          text: 'Look at that `exit()` line again, because it is the part people get tripped up by if they are used to imperative callbacks. `Reviewing`\'s `exit()` rule **did** execute during the fold, and it **did** write `"exit"` and stage `ReviewExited` into the scratchpad. When `Stock`\'s update failed one phase later, Motive did not leave `"exit"` sitting in `Order.audit` and did not fire `ReviewExited`. Because nothing crosses the commit wall until the whole macrostep settles, the earlier exit writes vanish along with the failing update.',
-        },
-        {
-          _tag: "Paragraph",
-          text: 'And right after `Rush` fails, the state machine is still healthy at `#1`. Send `ConfirmOrder({ orderId: "A17" })` next and all of `exit -> transition -> entry` plus `orderId: "A17"`, `ReviewExited`, `OrderConfirmed`, and `DispatchDeadline` commit together at `#2`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "(Quick note on fixing `Stock` in real code: move the field up to `Order` so the targetless rule patches a retained ancestor, or coordinate the exit so `Stock` is not updated while its enclosing parallel state leaves. See [.update](/docs/actions/update) for the compile-time and assembly rules on patch targets.)",
+          text: "Why do both rules win on `Rush`? The targetless rule on `Stock` has an empty exit set, so it does not conflict with the rule on `Reviewing` during selection.",
         },
       ],
     },
@@ -241,7 +207,7 @@ export const OrderWallChart = Statechart.make(Order, { accepts: [ConfirmOrder, R
             {
               lead: "Child arming or missing registration:",
               detail:
-                "entering a state that spawns a child with invalid input (`ChildArmingDefect`) or spawns an unregistered child state machine (`ChartNotRegistered`) before commit.",
+                "a spawned child receives invalid input or its state machine is missing from the engine registry.",
             },
             {
               lead: "Pre-commit preparation failure:",
@@ -257,7 +223,7 @@ export const OrderWallChart = Statechart.make(Order, { accepts: [ConfirmOrder, R
             {
               lead: "Caller send (`client.send.*` or `engine.send`):",
               detail:
-                'in `Simulator`, `send(...)` returns `Result.fail(...)` (the `Violation` or `SchemaError`) and the simulator branch stays at `#1`. On `StatechartEngine` (Memory and Cluster), an awaited send fails with `StepDefect` (`phase: "Decision"`, with `law` set when a kernel law failed, or `ChildArmingDefect` / `ChartNotRegistered` / `StorageError`), rolls back the step, and leaves the state machine running at `#1` for the next command.',
+                "In the simulator, `send(...)` returns a failed `Result` and leaves the original branch intact. An awaited engine send reports the fault to its caller. For a failed fold, the existing instance keeps its previous sequence and can accept another command. The diagnostic table below shows how the engines report these failures.",
             },
             {
               lead: "Engine-driven step (a timer firing, an Activity outcome, or a child outcome/emit):",
@@ -274,37 +240,41 @@ export const OrderWallChart = Statechart.make(Order, { accepts: [ConfirmOrder, R
       blocks: [
         {
           _tag: "Paragraph",
-          text: "This is the clearest line to keep straight when building with Motive: **once a commit succeeds, Motive never rolls that snapshot back.**",
+          text: "The engine resolves timer deadlines and runs producers before commit. It installs the new head and reserves the resulting work together. In Memory this happens without yielding. On Cluster SQL, `Checkpoint.write` saves the head, step and `duties` rows in one transaction.",
         },
         {
           _tag: "Paragraph",
-          text: "In `StatechartEngine.layerMemory`, committing installs the new frozen head, records the timeline entry and command receipt without yielding, and reserves the `plan` duties to run asynchronously afterward. On Cluster SQL, `Checkpoint.write` commits the new head checkpoint, step row, `duties` outbox rows, and command receipt inside one database transaction.",
+          text: "Send `ConfirmOrder` with the webhook set to fail. Then switch it to healthy and step the next retry. The webhook gets another attempt while the order stays at `#2`.",
         },
         outbox,
         {
           _tag: "Paragraph",
-          text: "Everything that happens *after* that commit is a **post-commit failure**, and it behaves completely differently from an in-step rollback:",
+          text: "The caller receives `Handled` for the order. An HTTP 500 after that commit affects only delivery. Each attempt carries the same `stamp` and `idempotencyKey`, so the receiver can recognize a duplicate even if its first response was lost.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "This `ConfirmOrder` has no `PrimaryKey`, so the lab has no replayable command receipt. Only a keyed, handled command stores one alongside the commit. To replay it, send the original key and matching encoded content before the receipt expires. The emit’s `idempotencyKey` cannot recover a command reply.",
         },
         {
           _tag: "List",
           items: [
             {
-              lead: "Emit handler or webhook fails:",
+              lead: "If delivery keeps failing,",
               detail:
-                'suppose `#2` (`Confirmed`, `orderId: "A17"`) commits with `OrderConfirmed` in the outbox. After commit, the `OrderConfirmed` emit handler calls your fulfillment webhook and gets HTTP 500. Snapshot `#2` does **not** roll back. `Order` stays `Confirmed`, `orderId` stays `"A17"`, and the caller\'s `send.ConfirmOrder` still returned `Handled`. Only the outbound emit duty retries according to the `redelivery` policy (default 10 attempts with exponential backoff `200ms * 2^index` capped at 30 seconds). Every retry carries the same `stamp` (`{ seq: 2, actionIndex }`) and the same `idempotencyKey`, with `redelivery` advancing from `"fresh"` to `"reclaimed"` (or `"redriven"` on manual redrive).',
+                'the lab allows four attempts, one second apart. The default `redelivery` policy allows ten, with exponential backoff from 200 ms to 30 seconds. The first attempt is `"fresh"`, automatic retries are `"reclaimed"`, and a manual redrive is `"redriven"`.',
               points: [
-                '*Memory vs. Cluster SQL note*: in Memory, once an outbound emit exhausts its retry budget, the engine logs `"Outbound delivery exhausted"` and drops the duty (`redriveOutbox` is a no-op in Memory). On Cluster SQL, the exhausted row stays in the `duties` table, shows up in `outboxPending`, and can be replayed later with `StatechartOps.redriveOutbox(chartName, instanceId, rowIds?)`.',
+                "Memory logs the exhaustion and drops the duty. On Cluster SQL, find the exhausted row in `outboxPending`, fix the handler and pass an explicit, nonempty list of row IDs to `StatechartOps.redriveOutbox`. Omitting `rowIds` only nudges pending duties.",
               ],
             },
             {
-              lead: "An armed Activity or child state machine fails:",
+              lead: "If an Activity fails,",
               detail:
-                "`DispatchDeadline`, a `ChargeCard` Activity, or a spawned child starts *after* `#2` commits. If `ChargeCard` fails, `#2` does not rewind to `#1`. Instead, the failure arrives later as a brand new macrostep (`#3`) on the Activity's `Error` or `Defect` channel, where your rules decide how to recover.",
+                "the engine can retry a modeled failure before delivering it to the Activity’s `Error` channel. An unhandled defect can park the root. A failure does not guarantee a new commit at `#3`. Redriving a parked Activity can run the handler again, so make its external writes safe to repeat.",
             },
             {
-              lead: "Reply lost or undecodable after commit:",
+              lead: "If the reply goes missing,",
               detail:
-                'on Cluster SQL, the database transaction can commit `#2` cleanly and then lose the connection before the reply reaches the caller (`StorageError` with `phase: "AfterCommit"`), or hit a release mismatch decoding the reply (`CheckpointIncompatible` with `phase: "Reply"`). Either way, `#2` is already saved. Never assume the command did not run. Retry only with the original command `PrimaryKey` and payload within the receipt window so the engine returns the saved receipt instead of confirming the order a second time.',
+                'inspect the saved state before retrying. A `StorageError` with `phase: "Unknown"` or with `phase: "AfterCommit"` and `operation: "ReplyUnavailable"` can leave the outcome uncertain. Do not blindly resend an unkeyed command.',
             },
           ],
         },
@@ -326,13 +296,12 @@ export const bind = (deliver: (key: string) => Effect.Effect<void>) =>
   )
 
 // Cluster SQL
-export const redrive = (instanceId: string, rowIds: readonly string[]) =>
+export const redrive = (instanceId: string, rowIds: readonly [string, ...string[]]) =>
   Effect.gen(function* () {
     const ops = yield* StatechartEngine.StatechartOps
     yield* ops.redriveOutbox(OrderWallChart.name, instanceId, rowIds)
   })`,
         },
-        { _tag: "Paragraph", text: "Here is the side-by-side comparison:" },
         {
           _tag: "Table",
           headers: [
@@ -348,29 +317,29 @@ export const redrive = (instanceId: string, rowIds: readonly string[]) =>
             ],
             [
               "Committed snapshot",
-              "Unchanged (`#1` stands, sequence does not advance)",
-              "Committed head `#2` stands permanently; never unwound",
+              "An existing instance keeps its sequence. A failed birth leaves no committed head.",
+              "Commit `#2` stands. Later steps can advance the head.",
             ],
             [
               "Outbox, emits, sends, timers",
               "Zero published or armed",
-              "Committed duties stand; outbound emits and settlements retry with stable `idempotencyKey`",
+              "Emit retries keep their `idempotencyKey`. Resource settlement retries carry the original `commit.id` and `order`.",
             ],
             [
               "Caller result on awaited `send`",
               "Fails (`StepDefect`, `ChildArmingDefect`, `StorageError (BeforeCommit)`), or `Result.fail` in `Simulator`",
-              "Already returned `Handled` (or `AfterCommit` / `Reply` error if only the reply failed)",
+              "A failed webhook leaves `Handled` intact. A lost reply can leave the caller uncertain.",
             ],
             [
               "Recovery path",
               "Fix the input or rule and send again (or redrive if an engine-driven step parked the root)",
-              "Outbox retries automatically; on Cluster SQL, inspect `outboxPending` and call `redriveOutbox`; for lost replies, retry with the same `PrimaryKey`",
+              "For exhausted Cluster deliveries, redrive specific row IDs. For lost replies, check the saved state and any unexpired command receipt.",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "That split is also why you should **never run network I/O, database writes, or external API calls inside guards, transition callbacks, `exit()`, or `entry()`**. If a later action in the same macrostep fails and rolls back the fold, Motive can discard its scratchpad in memory, but it cannot un-send an HTTP request you already fired from a callback. Put external work behind `.emit(...)`, `.send(...)`, `invoke(...)`, or `arm(...)` so it only ever runs on the post-commit side of the wall.",
+          text: "Keep external I/O in delivery or Activity handlers. Guards, action producers and timer deadline bindings run **before commit**. If a later action fails, Motive can discard the proposed snapshot and plan, but it cannot undo an HTTP request made inside a callback.",
         },
       ],
     },
@@ -384,48 +353,44 @@ export const redrive = (instanceId: string, rowIds: readonly string[]) =>
           rows: [
             [
               "`UpdateTargetMustRemainActive`",
-              'Fold (`StepDefect { phase: "Decision", law: "UpdateTargetMustRemainActive" }`)',
-              "A targetless parallel peer tried to `.update(...)` a state exiting in the same microstep (or a single edge updated a state it exits, caught earlier at typecheck/assembly). Full rollback; `#1` stands and zero intents publish.",
+              'Fold · `StepDefect` with `phase: "Decision"`',
+              "A rule tried to update a departing state. Memory copies the raw `Violation` tag into `law`. Cluster can report the protected fold as `StepDefect` without `law`. Neither engine publishes the step.",
             ],
             [
-              "`SchemaError` / `InvalidStatePatch` / `GuardMustReturnBoolean`",
-              'Fold (`StepDefect { phase: "Decision" }`)',
-              "A patch, entry producer, or guard returned an invalid value. Full rollback; `#1` stands and zero intents publish.",
+              "`SchemaError`, `InvalidStatePatch`, `GuardMustReturnBoolean`",
+              "Fold · decision",
+              "A producer, patch or guard failed validation. The prior snapshot stands and no intents publish.",
             ],
             [
               "`MicrostepLimitExceeded`",
-              'Fold (`StepDefect { phase: "Decision", law: "MicrostepLimitExceeded" }`)',
-              "Initial birth or a single external event exceeded 256 microsteps. Full rollback; `#1` stands.",
+              "Fold · internal drain",
+              "The fold exceeded 256 microsteps. Birth itself proposes `#1`, so a failed initial drain leaves no committed head. An existing instance keeps its previous sequence.",
             ],
             [
-              "`ChildArmingDefect` / `ChartNotRegistered`",
-              "Fold or pre-commit prepare",
-              "A newly spawned child's input failed schema validation or its state machine is not registered yet. Full rollback; register the child or fix the input and retry.",
+              "`ChildArmingDefect`, `ChartNotRegistered`",
+              "Fold or preparation",
+              "Memory maps invalid child input to `ChildArmingDefect`. Cluster can surface `StepDefect` without `law`. For `ChartNotRegistered`, register the missing child state machine before retrying.",
             ],
             [
-              '`StepDefect { phase: "Export" }`',
+              '`StepDefect` with `phase: "Export"`',
               "Post-commit read/export",
-              "The step already committed in Memory, but lazily encoding a timeline/export payload failed later. Inspect codecs; `#2` is already committed.",
+              "Memory committed the step. Check the codec used to encode the timeline or export.",
+            ],
+            ["`StorageError`", '`"BeforeCommit"`', "This attempt did not commit."],
+            [
+              "`StorageError`",
+              '`"AfterCommit"` or `"Unknown"`',
+              "`AfterCommit` means the change was saved except when the operation is `ReplyUnavailable`. In that case or for `Unknown`, inspect the saved state before deciding whether to retry.",
             ],
             [
-              '`StorageError { phase: "BeforeCommit" }`',
-              "Pre-commit storage",
-              "Storage failed before the transaction committed. Nothing was saved.",
-            ],
-            [
-              '`StorageError { phase: "AfterCommit" }`',
-              "Post-commit storage or reply",
-              "The step committed (or for `ReplyUnavailable`, outcome is unknown). Recover the receipt with the original command `PrimaryKey` before sending a new command.",
-            ],
-            [
-              '`CheckpointIncompatible { phase: "BeforeCommit" | "Reply" }`',
-              "Storage boundary",
-              "`BeforeCommit` means nothing was saved. `Reply` means the step committed on another release and only decoding the reply failed; retry only with the original `PrimaryKey`.",
+              "`CheckpointIncompatible`",
+              '`"BeforeCommit"` or `"Reply"`',
+              "`BeforeCommit` means this attempt did not commit. For `Reply`, the change was saved but the current release could not decode the reply.",
             ],
             [
               "Outbound emit handler error",
               "Post-commit duty",
-              "Head `#2` stands. Engine retries with `redelivery` backoff (`fresh` -> `reclaimed`, up to `maxAttempts`, default 10). On Cluster SQL, exhausted rows remain in `outboxPending` for `StatechartOps.redriveOutbox`.",
+              "The head stands. After automatic retries run out, Cluster SQL retains the exhausted row. Pass its ID in `rowIds` to reopen it.",
             ],
           ],
         },
@@ -448,7 +413,7 @@ export const publication: PublishedLesson = {
       sourceCode: sources.order02,
       title: "State and data update in the same snapshot",
       summary:
-        'Click `ConfirmOrder`: `Confirmed` and `Order.orderId = "A17"` appear together at `#2`, so no reader ever sees `Confirmed` with a pending ID.',
+        'Replace `"Example"` with `"A17"` in `orderId`, then click `ConfirmOrder`. `Confirmed` and `Order.orderId = "A17"` appear together at `#2`.',
     },
     {
       chart: third,

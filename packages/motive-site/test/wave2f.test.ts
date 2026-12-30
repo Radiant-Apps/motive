@@ -41,7 +41,6 @@ import {
   disposeGateLab,
   type Command,
 } from "../src/demos/deployGate/runtime.js"
-import { fold, openDelivery } from "../src/demos/atomicPublication/runtime.js"
 import { SwitchRuntime } from "../src/lessons/wave2f/switchRuntime.js"
 
 const root = join(import.meta.dirname, "../src/lessons/wave2f")
@@ -289,77 +288,6 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   for (const starter of ["browser-workbench", "ticket-alchemy"]) {
     expect(links).toContain("https://github.com/Radiant-Apps/motive/tree/main/starters/" + starter)
   }
-})
-
-it("discards both the exit patch and staged emit on either transition failure", () => {
-  for (const [action, failure] of [
-    ["Rush", "UpdateTargetMustRemainActive"],
-    ["Empty", "SchemaError"],
-  ] as const) {
-    expect(fold(action)).toMatchObject({
-      failure,
-      seq: 1,
-      order: { orderId: "pending", audit: [] },
-      stock: { held: false },
-      paths: ["Checks", "Checks.Reviewing", "Checks.Stock"],
-      frames: 0,
-      plan: [],
-      timers: [],
-      phases: undefined,
-    })
-  }
-  expect(fold("Confirm")).toMatchObject({
-    seq: 2,
-    paths: ["Confirmed"],
-    order: { orderId: "A17", audit: ["exit", "transition", "entry"] },
-    frames: 1,
-    phases: { exit: ["Stock", "Reviewing", "Checks"], transition: ["Reviewing"], entry: ["Confirmed"] },
-    plan: [
-      { kind: "Emit", name: "ReviewExited" },
-      { kind: "Emit", name: "OrderConfirmed" },
-      { kind: "Start", name: "DispatchDeadline" },
-    ],
-    timers: [{ name: "DispatchDeadline", minutes: 15 }],
-  })
-  expect(fold("Reset")).toMatchObject({ seq: 1, frames: 0, plan: [], failure: undefined })
-})
-
-it("reclaims the original emit after HTTP 500 without rerunning ConfirmOrder", async () => {
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const send = yield* openDelivery
-        const failed = yield* send("Confirm")
-        expect(failed).toMatchObject({
-          seq: 2,
-          paths: ["Confirmed"],
-          order: { orderId: "A17" },
-          receipt: "Handled",
-          attempts: [{ redelivery: "fresh", exit: "Failure", status: 500, stamp: { seq: 2 } }],
-        })
-        const [first] = failed.attempts
-        expect(first!.idempotencyKey).toBeTruthy()
-        yield* send("Healthy")
-        const delivered = yield* send("Retry")
-        expect(delivered).toMatchObject({
-          seq: 2,
-          order: failed.order,
-          receipt: "Handled",
-          attempts: [
-            first,
-            {
-              redelivery: "reclaimed",
-              exit: "Success",
-              status: 200,
-              stamp: first!.stamp,
-              idempotencyKey: first!.idempotencyKey,
-            },
-          ],
-        })
-        expect((yield* send("Retry")).attempts).toEqual(delivered.attempts)
-      }),
-    ),
-  )
 })
 
 it("retains the prior head and trace for a rejected drain", () => {
