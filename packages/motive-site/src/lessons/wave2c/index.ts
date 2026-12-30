@@ -6,6 +6,7 @@ import { childMailAndSend } from "./childMailAndSend.js"
 import { childEmissions } from "./childEmissions.js"
 import { ports } from "./ports.js"
 import { supervision } from "./supervision.js"
+import { membershipEpochs } from "./membershipEpochs.js"
 import { multiplicity } from "./multiplicity.js"
 import { sources } from "./sources.js"
 
@@ -396,52 +397,7 @@ export const wave2cLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  page({
-    id: "multiplicity/membership-epochs",
-    title: "Membership Epochs",
-    deck: "Process a large queue in bounded batches by guarding Batch.Done with .reenter() until the queue is empty.",
-    summary:
-      "Compare stopping after the first captured batch with looping bounded batch epochs until all five jobs finish.",
-    keywords: ["JobQueue", "indexing", "width", "guard", "reentry"],
-    symbols: ["IndexJob.batch", "Query.gen", "Jobs.MemberDone", "Jobs.Done", ".reenter", ".when"],
-    diagnostics: ["MicrostepLimitExceeded"],
-    steps: [
-      {
-        program: "epochs01",
-        title: "Single batch leaves remaining queue entries",
-        body: "The membership query slices the first two jobs (`A`, `B`). Complete both to trigger `Jobs.Done`: the chart transitions to `Drained` while `C`, `D`, and `E` remain unprocessed in `Queue`.",
-        focus: ["on(Jobs.Done, Drained)", "queue.slice", "on(Jobs.MemberDone)"],
-        prompt: "Complete `A` and `B` to reach `Drained`.",
-        expected: "`State` is `Drained` and `Queue` still contains `C · D · E`.",
-        check: shows({ State: "Drained", Queue: "C · D · E" }),
-      },
-      {
-        program: "epochs02",
-        title: "Reenter Working for each remaining batch",
-        body: "Each `MemberDone` removes its finished job from the queue before `Jobs.Done` checks whether work remains. While entries remain, `on(Jobs.Done, Working).reenter()` captures the next slice. Try changing width or enqueueing `F` mid-batch.",
-        focus: ["on(Jobs.Done, Working)", ".reenter()", "on(Jobs.Done, Drained)"],
-        prompt: "Drain all five initial jobs in batches of two.",
-        expected: "`State` is `Drained`, `Remaining` is `0`, and `Epoch sizes` is `2 → 2 → 1`.",
-        check: shows({ State: "Drained", Remaining: "0", "Epoch sizes": "2 → 2 → 1" }),
-      },
-    ],
-    proseSections: [
-      {
-        id: "convergence",
-        heading: "Preventing infinite empty-batch loops",
-        blocks: [
-          {
-            _tag: "Paragraph",
-            text: "Reentering `Working` starts a fresh batch epoch. Guard `.reenter()` so it only fires when the queue is non-empty, and let the unguarded fallback transition to `Drained`.",
-          },
-          {
-            _tag: "Paragraph",
-            text: "Because an empty `.batch` completes immediately in the same macrostep, an unguarded `on(Jobs.Done, Working).reenter()` loops until Motive aborts with `MicrostepLimitExceeded` at 256 microsteps.",
-          },
-        ],
-      },
-    ],
-  }),
+  membershipEpochs,
   page({
     id: "multiplicity/member-outcomes-and-aggregate-barriers",
     title: "Member Outcomes and Aggregate Barriers",

@@ -13,6 +13,7 @@ import { valueOf } from "../src/lessons/runtime.js"
 import { modeledErrorAndDefect } from "../src/lessons/supervision/modeledErrorAndDefect.js"
 import { childDefect } from "../src/lessons/supervision/childDefect.js"
 import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
+import { multiplicity } from "../src/lessons/wave2c/multiplicity.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
@@ -79,7 +80,7 @@ it("keeps every browser file and every copied program within the current authori
 })
 it("publishes the composition lessons and their browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(20)
+  expect(programs).toHaveLength(18)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
     expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
@@ -318,7 +319,7 @@ it("fences the retired guide by its generation while keeping the logical key", (
 })
 
 it("applies a changed capture width and appended job only at subsequent barriers", () => {
-  const run = start("epochs02")
+  const run = multiplicity.epochs02.createRuntime()
   run.dispatch("resize")
   run.dispatch("enqueue")
   const first = run.dispatch("index")
