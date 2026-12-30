@@ -60,6 +60,7 @@ function blockView<Msg>(
       lessonId === "child-charts/child-emissions" ||
       lessonId === "recursive-systems/statechart-contract" ||
       lessonId === "time/timers-and-arm" ||
+      lessonId === "time/restart-and-cancel" ||
       lessonId === "operations/overview" ||
       lessonId === "versioning-and-migrations/overview" ||
       lessonId === "views-and-rpc/overview" ||

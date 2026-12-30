@@ -99,6 +99,7 @@ it("publishes verified lesson companions and the complete deployment reference",
         (doc.id === "actions/entry" && section.id === "ticket-chart") ||
         (doc.id === "actions/update" && section.id === "incident") ||
         (doc.id === "time/timers-and-arm" && section.id === "checkout") ||
+        (doc.id === "time/restart-and-cancel" && section.id === "clock-bench") ||
         (doc.id === "data-and-queries/data-and-facets" && section.id === "state-scoped-data") ||
         (doc.id === "data-and-queries/queries" && section.id === "query-perspective-selection") ||
         (doc.id === "observability/provenance-causation-and-tracing" && section.id === "channels") ||

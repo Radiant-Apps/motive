@@ -2068,10 +2068,10 @@ it("keeps Advance live after reset and compares a crash and a fork from one rese
 })
 
 it("defaults to six reads and retains the rest in Evidence", async () => {
-  const item = lesson("time/restart-and-cancel")
+  const item = lesson("time/named-timer-occurrences")
   const { host } = await render({ ...item, beats: [beat(item, 2)] })
   expect(host.querySelectorAll(".ms-lesson-readouts dt")).toHaveLength(6)
-  expect(element(host, ".ms-more-reads").textContent).toContain("+1 more read")
+  expect(element(host, ".ms-more-reads").textContent).toContain("+4 more reads")
 })
 
 it.each(["cold", "visited"])(
@@ -2922,4 +2922,30 @@ it("compares preserved and restarted deadlines, stale delivery and the post-cras
   expect(element(left(), "li:last-child").textContent).toContain("advance\u00A0· Noop")
   expect(right().textContent).toContain("Expired\u00A0#2")
   expect(element(right(), "li:last-child").textContent).toContain("1400 → 1600\u00A0ms")
+})
+
+it("hydrates the Lease clock in place with both legacy anchors and a reusable cancel action", async () => {
+  const browser = createBrowserCatalog()
+  await browser.loader(SiteRoute.DocsLesson({ params: { section: "time", slug: "restart-and-cancel" } }))!()
+  const { host, get, click } = await mount(
+    browser.catalog.getLesson("time/restart-and-cancel")!,
+    browser.catalog,
+  )
+  expect(host.querySelectorAll("article #beat-1,article #beat-2,article #owner")).toHaveLength(3)
+  expect(host.querySelector(".ms-lesson-stage,.ms-exercises")).toBeNull()
+  expect(get("article").textContent).not.toMatch(/\u2014|\*\*/u)
+  expect(get(".lease-live").textContent).toContain("gen 1")
+  const press = (key: string) => click('.lease [data-command="' + key + '"]')
+  const trace = () => get(".lease-trace").textContent
+  press("cancel")
+  await expect.poll(trace).toContain("seq 2")
+  expect(get('.lease [data-command="cancel"]').hasAttribute("disabled")).toBe(false)
+  press("cancel")
+  await expect.poll(trace).toContain("Handled (already unarmed)")
+  press("fire")
+  await expect.poll(trace).toContain("Stale · NotArmed")
+  press("restart")
+  await expect.poll(() => get(".lease-live").textContent).toContain("gen 4")
+  press("fire")
+  await expect.poll(trace).toContain("Stale · Superseded")
 })

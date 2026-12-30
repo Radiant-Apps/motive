@@ -107,6 +107,28 @@ it.each([
   await expect(import(file)).rejects.toMatchObject({ _tag: law, detail: "Working" })
 })
 
+it("prints the running Lease chart and rejects control from a listening parallel peer", async () => {
+  const blocks = catalog
+    .getLesson("time/restart-and-cancel")!
+    .proseSections.flatMap((s) => s.blocks)
+    .filter((b) => b._tag === "Code")
+  expect(blocks.find((b) => b.filename === "hold.ts")?.code).toBe(
+    readFileSync(join(import.meta.dirname, "../src/demos/restartAndCancel/hold.ts"), "utf8").trimEnd(),
+  )
+  const peer = blocks.find((b) => b.filename === "lease-peer.ts")!.code
+  const dir = mkdtempSync(join(tmpdir(), "lease-peer-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  const valid = join(dir, "valid.ts")
+  writeFileSync(valid, peer)
+  await expect(import(valid)).resolves.toHaveProperty("SessionChart")
+  for (const action of ["restart", "cancel"]) {
+    const file = join(dir, action + ".ts")
+    writeFileSync(file, peer.replace("// on(ExtendLease).restart", "on(ExtendLease)." + action))
+    await expect(import(file)).rejects.toMatchObject({ _tag: "ActionRequiresAncestorMount" })
+  }
+})
+
 const workspace = fileURLToPath(new URL("../../../", import.meta.url))
 const charts = fileURLToPath(new URL("../src/scenarios/charts/", import.meta.url))
 const chart = (name: string) => readFileSync(join(charts, name), "utf8")

@@ -3626,11 +3626,6 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
         "Resume",
       ],
     ],
-    [
-      "time/restart-and-cancel",
-      2,
-      ["BeginWaiting", "CancelDeadline", "1600", "retired", "RestartDeadline"],
-    ],
     ["multiplicity/dynamic-family-views", 1, ["finish-guide"]],
   ] as const) {
     await ui.viewport(1440, 900, "dark")
@@ -9083,6 +9078,153 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { samples, rings, borders, links }
+  },
+  async restartAndCancel({ ui, chrome }) {
+    const samples: (ReturnType<typeof measure> & { name: string; state: string })[] = []
+    const rings: ReturnType<typeof focusProof>[] = []
+    const path = "/docs/time/restart-and-cancel"
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 800],
+    ] as const) {
+      for (const theme of [...themes, "forced"]) {
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value: "light" },
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        const name = ["lease", width + "x" + height, theme].join("-")
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors: active)').matches"), theme === "forced")
+        assert.equal(
+          await ui.evaluate(all("article #owner,article #beat-1,article #beat-2") + ".length"),
+          3,
+        )
+        assert.equal(
+          await ui.evaluate(
+            all("article .ms-lesson,article .ms-exercises,article .ms-eyebrow") + ".length",
+          ),
+          0,
+        )
+        const click = async (action: string, expected: string) => {
+          const button = ".lease [data-command=" + action + "]"
+          await ui.click(button)
+          await ui.soon(async () => assert((await read(ui, ".lease")).includes(expected), expected))
+        }
+        const capture = async (state: string, selector = ".lease") => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate(
+            selector
+              ? get(selector) +
+                  '.scrollIntoView({block:"start",behavior:"instant"});scrollBy({top:-document.querySelector(".ms-header").offsetHeight-10,behavior:"instant"})'
+              : "scrollTo(0,0)",
+          )
+          await ui.frames()
+          await ui.wait(
+            '!document.querySelector(".lease").getAnimations({subtree:true}).some(a => a.playState==="running")',
+          )
+          const stats = await activeAudit(ui, "article")
+          samples.push({ name, state, ...stats })
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".ms-code-scroll,.ms-table-scroll,.lease button,.lease-row,.lease-options") +
+                ".filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,150))",
+            ),
+            [],
+            name,
+          )
+          await ui.capture(name + "-" + state, width, height)
+        }
+        assert.match(await read(ui, ".lease-live"), /gen 1Armed at 0 ms1600 ms left/u)
+        if (theme === "forced") {
+          assert.equal(
+            await ui.evaluate(
+              "getComputedStyle(" + get(".lease [data-command=advance]") + ").forcedColorAdjust",
+            ),
+            "none",
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(".lease code, .ms-prose [data-token]") +
+                '.filter(el=>getComputedStyle(el).textDecorationLine.includes("underline")).map(el=>el.textContent)',
+            ),
+            [],
+          )
+        }
+        await capture("opening", "")
+        await ui.evaluate(get(".lease [data-command=reset]") + ".focus()")
+        await ui.key("Tab")
+        assert.equal(await ui.evaluate("document.activeElement.dataset.command"), "advance")
+        const ring: ReturnType<typeof focusProof> = await ui.evaluate(
+          "(" + focusProof.toString() + ")(" + contrastRatio.toString() + ")",
+        )
+        assert(ring.visible && ring.contrast >= 3, JSON.stringify(ring))
+        rings.push(ring)
+        await ui.evaluate(get(".lease [data-command=advance]") + ".focus()")
+        await ui.key("Enter")
+        await ui.soon(async () => assert.match(await read(ui, ".lease-live"), /1000 ms left/u))
+        assert.match(await read(ui, ".lease-trace"), /Noop/u)
+        await capture("advance")
+        await click("restart", "2200 ms")
+        await click("fire", "Stale · Superseded · seq +0")
+        assert.match(await read(ui, ".lease-live"), /gen 2Armed at 600 ms1600 ms left/u)
+        await capture("superseded")
+        const cancelTop = get(".lease [data-command=cancel]") + ".getBoundingClientRect().top"
+        const before = await ui.evaluate(cancelTop)
+        await click("cancel", "Disarmed (in Holding)")
+        assert.equal(await ui.evaluate(cancelTop), before)
+        await click("cancel", "Handled (already unarmed)")
+        assert.equal(await read(ui, ".lease-trace code"), "seq 4+1")
+        await capture("cancel-twice")
+        await click("fire", "Stale · NotArmed · seq +0")
+        assert.match(await read(ui, ".lease-history"), /NotArmed.*Superseded/u)
+        await capture("not-armed")
+        await click("deadline", "2200 ms")
+        assert.match(await read(ui, ".lease-times"), /2200 msLeaseDisarmed/u)
+        await click("restart", "3800 ms")
+        assert.match(await read(ui, ".lease-live"), /gen 5Armed at 2200 ms1600 ms left/u)
+        await capture("rearmed")
+        await click("short", "3000 ms")
+        assert.match(await read(ui, ".lease-times"), /Due3000 ms/u)
+        await capture("short")
+        await click("heartbeat", "Beats: 0")
+        await click("deadline", "Beats: 1")
+        await click("deadline", "Beats: 2")
+        assert.match(await read(ui, ".lease-life"), /Holding entries: 1/u)
+        assert.match(await read(ui, ".lease-times"), /4600 ms/u)
+        await capture("heartbeat")
+        await click("expire", "Handled")
+        await click("deadline", "Hold → Expired")
+        await capture("expired")
+        await click("reset", "Lease · gen 1")
+        assert.equal(await ui.evaluate(all(".lease-row") + ".length"), 0)
+        await capture("heartbeats", "#heartbeats h2")
+        await capture("cancel-and-rearm", "#beat-2")
+        await capture("stale", "#stale-fencing h2")
+        await capture("scope", "#owner h2")
+        await capture("families", "#owner h3")
+        await ui.evaluate(all("article details.ms-source-fold") + ".forEach(el=>el.open=true)")
+        await capture("source", "#clock-bench details")
+        await ui.evaluate("window.scrollTo(0,0)")
+        await ui.frames()
+        const full = await ui.evaluate("document.documentElement.scrollHeight")
+        await ui.capture(name + "-full", width, full, screenshots, {
+          x: 0,
+          y: 0,
+          width,
+          height: full,
+          scale: 1,
+        })
+      }
+    }
+    return { samples, rings }
   },
   async timers({ ui, chrome }) {
     await ui.viewport(320, 800, "dark")

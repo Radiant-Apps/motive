@@ -1,3 +1,4 @@
+import { Bench } from "../src/demos/restartAndCancel/model.js"
 import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -48,9 +49,10 @@ const references = [
   "activity-done",
   "activity-error",
   "timer-done",
+  "restart-and-cancel",
 ]
 const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["update", "event-schemas", "timers-and-arm"]
+const standalone = ["update", "event-schemas", "timers-and-arm", "restart-and-cancel"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
   if (references.includes(slug) && !standalone.includes(slug)) return []
@@ -433,45 +435,74 @@ it("shares the Deadline binding while the two named occurrences race independent
   expect(pair.dispatch("1900").trace.at(-1)?.outcome).toBe("Noop")
 })
 
-it("rejects a superseded ref, expires its replacement and rearms after cancellation", () => {
-  const run = runtime("restart-and-cancel-01")
-  const initial = run.dispatch("BeginWaiting")
-  expect(valueOf(initial, "Resolved deadline")).toBe("1600 ms")
-  run.dispatch("600")
-  const restarted = run.dispatch("RestartDeadline")
-  expect(restarted.activePaths).toContain("Waiting")
-  expect(valueOf(restarted, "Resolved deadline")).toBe("2200 ms")
-  expect(valueOf(restarted, "Current ref")).not.toBe(valueOf(initial, "Current ref"))
-  expect(valueOf(restarted, "Retired ref")).toBe(valueOf(initial, "Current ref"))
-  const stale = run.dispatch("retired")
-  expect(stale.trace.at(-1)).toMatchObject({
-    trigger: "fireTimer",
-    outcome: "Stale",
-    summary: "Superseded",
-    seq: restarted.seq,
+it("keeps both stale verdicts and commits a second cancel without re-entering Holding", () => {
+  const bench = new Bench()
+  const original = bench.read().live!
+  expect(bench.read()).toMatchObject({
+    path: "Hold → Holding",
+    clock: 0,
+    seq: 1,
+    entries: 1,
+    live: { revision: 1, deadline: 1600 },
   })
-  expect(valueOf(stale, "Current ref")).toBe(valueOf(restarted, "Current ref"))
-  const expired = run.dispatch("1600")
-  expect(expired.activePaths).toContain("Expired")
-  expect(valueOf(expired, "Virtual clock")).toBe("2200 ms")
+  bench.step("advance")
+  expect(bench.read()).toMatchObject({ clock: 600, seq: 1, last: { outcome: "Noop" } })
+  bench.step("restart")
+  const replacement = bench.read().live!
+  expect(replacement).toMatchObject({ revision: 2, deadline: 2200 })
+  expect(replacement.ref).not.toBe(original.ref)
+  bench.step({ ref: original.ref })
+  expect(bench.read()).toMatchObject({
+    seq: 2,
+    live: replacement,
+    last: { op: "fireTimer", outcome: "Stale", reason: "Superseded" },
+  })
+  bench.step("cancel").step("cancel")
+  expect(bench.alreadyUnarmed).toBe(true)
+  expect(bench.read()).toMatchObject({
+    seq: 4,
+    live: undefined,
+    last: { step: { outcome: "Handled", committed: true } },
+  })
+  bench.step({ ref: replacement.ref })
+  expect(bench.retired).toMatchObject([
+    { timer: replacement, reason: "Cancelled", verdict: "Stale · NotArmed · seq +0" },
+    { timer: original, reason: "Restarted", verdict: "Stale · Superseded · seq +0" },
+  ])
+  bench.step("deadline")
+  expect(bench.read()).toMatchObject({ clock: 2200, seq: 4, last: { outcome: "Noop" } })
+  bench.step("restart")
+  expect(bench.read()).toMatchObject({ entries: 1, seq: 5, armedAt: 2200, live: { deadline: 3800 } })
+  bench.step("deadline")
+  expect(bench.read()).toMatchObject({ path: "Hold → Expired", clock: 3800, live: undefined })
+  bench.step({ ref: original.ref })
+  expect(bench.read().last.reason).toBe("NotArmed")
+})
 
-  const cancel = runtime("restart-and-cancel-02")
-  const armed = cancel.dispatch("BeginWaiting")
-  const stopped = cancel.dispatch("CancelDeadline")
-  expect(stopped.activePaths).toContain("Waiting")
-  expect(valueOf(stopped, "Mounted timers")).toBe("0")
-  expect(valueOf(stopped, "Retired ref")).toBe(valueOf(armed, "Current ref"))
-  expect(cancel.dispatch("1600").trace.at(-1)).toMatchObject({ outcome: "Noop", seq: stopped.seq })
-  expect(cancel.dispatch("retired").trace.at(-1)).toMatchObject({
-    trigger: "fireTimer",
-    outcome: "Stale",
-    summary: "NotArmed",
-    seq: stopped.seq,
+it("uses the patched timer input for subsequent heartbeats and retains four exact refs", () => {
+  const bench = new Bench().step("advance").step("short")
+  expect(bench.read().live).toMatchObject({ input: { durationMs: 800 }, deadline: 1400 })
+  bench.step("heartbeat")
+  for (let beats = 1; beats <= 5; beats++) {
+    const before = bench.read().live!
+    bench.step("deadline")
+    expect(bench.read()).toMatchObject({
+      entries: 1,
+      active: { beats },
+      live: { deadline: 1400 + 800 * beats },
+    })
+    expect(bench.retired[0]).toMatchObject({ timer: before, reason: "Fired" })
+    bench.step({ ref: before.ref })
+    expect(bench.read().last.reason).toBe("Superseded")
+  }
+  expect(bench.retired).toHaveLength(4)
+  expect(new Set(bench.retired.map(({ timer }) => timer.ref)).size).toBe(4)
+  const reset = bench.step("reset")
+  expect(reset.retired).toEqual([])
+  expect(reset.read()).toMatchObject({
+    clock: 0,
+    seq: 1,
+    active: { beats: 0, heartbeat: false },
+    live: { deadline: 1600 },
   })
-  const rearmed = cancel.dispatch("RestartDeadline")
-  expect(rearmed.activePaths).toContain("Waiting")
-  expect(valueOf(rearmed, "Mounted timers")).toBe("1")
-  expect(valueOf(rearmed, "Resolved deadline")).toBe("3200 ms")
-  expect(valueOf(rearmed, "Current ref")).not.toBe(valueOf(armed, "Current ref"))
-  expect(cancel.dispatch("1600").activePaths).toContain("Expired")
 })

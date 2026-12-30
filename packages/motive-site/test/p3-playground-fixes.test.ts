@@ -92,6 +92,17 @@ describe("Playground instructions", () => {
     expect(advance(1600).activePaths).toContain("Expired")
   })
 
+  it.each([
+    ["restart-and-cancel-01", "clock-bench"],
+    ["restart-and-cancel-02", "cancel-and-rearm"],
+  ])("retains the standalone %s program and its lesson link", (id, lessonAnchor) => {
+    const item = catalog.getPlaygroundExample(id!)!
+    expect(item.beatId).toBeUndefined()
+    expect(item).toMatchObject({ lessonId: "time/restart-and-cancel", lessonAnchor })
+    expect(item.sourceCode).toContain("Simulator.make(SessionChart, { timers: { Deadline: 1600 } })")
+    expect(item.summary).toContain("RestartDeadline")
+  })
+
   it("restarts for the full duration at 600 ms", () => {
     const { send, advance } = session(source("restart-and-cancel-01"))
     const old = send("BeginWaiting").runningTimers[0]!
