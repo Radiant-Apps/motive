@@ -82,6 +82,9 @@ export const styles = `
     display: block; padding: 10px; margin-block-end: 10px; background: var(--ms-well);
     overflow-x: auto; overflow-wrap: normal; word-break: normal; white-space: pre-wrap;
   }
+  [data-explorable="draft-probe"] .cf-scan code {
+    overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto;
+  }
   .cf-scan mark {
     color: var(--ms-error); background: var(--ms-error-soft); font-weight: 700;
     white-space: nowrap; text-decoration: underline; text-underline-offset: 2px;
