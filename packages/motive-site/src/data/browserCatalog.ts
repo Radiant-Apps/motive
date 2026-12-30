@@ -116,7 +116,8 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "resource-boundaries/durable-publication-with-resource-output": resources,
   "resource-boundaries/providers-and-requirement-closure": resources,
   "resource-boundaries/delegating-resource-authority-with-attenuation": resources,
-  "capacity-and-settlement/contention-and-weighted-capacity": resources,
+  "capacity-and-settlement/contention-and-weighted-capacity": async () =>
+    (await import("../lessons/wave2d/contention.js")).contention,
   "capacity-and-settlement/resource-settlement-and-retention": resources,
   "capacity-and-settlement/expiration-and-acknowledgement": resources,
   "recursive-systems/overview": async () =>

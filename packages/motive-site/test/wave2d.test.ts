@@ -24,7 +24,6 @@ import * as evidence from "../src/lessons/wave2d/charts/output03.js"
 import { TestClock } from "effect/testing"
 import * as limited from "../src/lessons/wave2d/charts/scope03.js"
 import * as codes from "../src/lessons/wave2d/charts/expiry03.js"
-import * as fast from "../src/lessons/wave2d/charts/capacity03.js"
 import * as redeem from "../src/lessons/wave2d/charts/voucher02.js"
 import { serialize } from "../src/lessons/wave2d/inputs.js"
 import { curriculum } from "../src/lessons/curriculum.js"
@@ -169,9 +168,6 @@ it("publishes the canonical lessons and browser programs in reading order", () =
     "delegating-resource-authority-with-attenuation-01",
     "delegating-resource-authority-with-attenuation-02",
     "delegating-resource-authority-with-attenuation-03",
-    "contention-and-weighted-capacity-01",
-    "contention-and-weighted-capacity-02",
-    "contention-and-weighted-capacity-03",
     "resource-settlement-and-retention-01",
     "resource-settlement-and-retention-02",
     "resource-settlement-and-retention-03",
@@ -405,28 +401,6 @@ it("guards every narrowing dimension at birth and models invalid claims as error
       "Reader result": "Unauthorized",
     })
 })
-it("compares four live queues, including overtake bounds and what each class got", () => {
-  expect(inspect("capacity01", "large").Probe).toBe("ExceedsCapacity")
-  const paused = inspect("capacity02", "pause")
-  expect(paused["FIFO permits held"]).toBe("2")
-  const opened = inspect("capacity02", "pause grow")
-  expect(opened.fifo).toContain("export · Granted")
-  expect(opened.strictPriority).toContain("preview · Granted")
-  expect(opened.boundedPriority).toContain("export · Waiting · passes 1")
-  expect(opened.weightedFair).toContain("preview · Granted · passes 0")
-  expect(opened.weightedFair).toContain("interactive got 2, weight 3 | background got 2, weight 1")
-  const freed = inspect("capacity02", "grow release")
-  expect(freed.strictPriority).toContain("scrub · Granted")
-  expect(freed.weightedFair).toContain("scrub · Granted")
-  expect(freed.weightedFair).toContain("interactive got 4, weight 3 | background got 2, weight 1")
-  expect(freed.boundedPriority).toContain("export · Granted")
-  expect(inspect("capacity02", "grow shrink")["FIFO permits held"]).toBe("4")
-  expect(inspect("capacity03", "pause try wait")).toMatchObject({
-    FailFast: "Busy",
-    Waiting: "1",
-    "Admitted handlers": "0",
-  })
-})
 it("replays the original Consume only for success and retains on failure and cancellation", () => {
   expect(inspect("voucher01", "redeem")).toMatchObject({
     "Local releases": "1",
@@ -641,37 +615,6 @@ it("keeps a live modeled error behind both equal-key publication confirmations",
       expect(Option.getOrThrow(done.at(evidence.Issuing)).result).toBe("Error · evidence-1")
       expect(paths.sort()).toEqual(["cause.0.audit", "cause.0.rejection"])
       expect(store.visible.size).toBe(2)
-    }),
-  )
-})
-
-it("never calls a blocked live handler and withdraws its ungranted waiter", async () => {
-  await inMemory(
-    Effect.gen(function* () {
-      const engine = yield* StatechartEngine.StatechartEngine
-      let calls = 0
-      const handler = () =>
-        Effect.sync(() => {
-          calls++
-        })
-      const hooks = fast.RenderPool.toLayer({
-        acquire: () => Effect.succeed("gpu"),
-        release: () => Effect.void,
-        releaseGrant: () => Effect.void,
-      })
-      yield* fast.chart
-        .register({ activities: { Hold: () => Effect.never, FailFast: handler, Wait: handler } })
-        .pipe(Effect.provide(hooks))
-      const c = (yield* fast.chart.client)(Statechart.id("live"))
-      yield* c.start(1)
-      yield* c.send.Pause()
-      yield* c.send.Try()
-      yield* waitFor(engine, fast.chart.name, (f) => Option.getOrThrow(f.at(fast.Studio)).reason === "Busy")
-      yield* c.send.Queue()
-      expect((yield* c.snapshot).activities.map((m) => m.status)).toEqual(["Running", "Waiting"])
-      yield* c.send.Cancel()
-      expect((yield* c.snapshot).activities.map((m) => m.status)).toEqual(["Running"])
-      expect(calls).toBe(0)
     }),
   )
 })
