@@ -37,6 +37,7 @@ import { buildSearchIndex } from "../src/search/index.js"
 import { DocsPage } from "../src/pages/DocsPage.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import * as draft from "../src/lessons/charts/draft.js"
+import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { siteTokens } from "../src/theme/index.js"
 
 const root = join(import.meta.dirname, "../src/lessons")
@@ -1418,7 +1419,7 @@ it("keeps the complete strict sibling read compiler witness open only when reque
 
 it("keeps nominated reads and child paths live, reveals solved exercises and copies only the selected variant", async () => {
   const original = beat(checkout, 1)
-  const child = beat(lesson("understand/concepts"), 1).chart!
+  const child = SwitchChart
   const alternate = beat(checkout, 2)
   const code = "const version = 2\nconst enabled = true"
   const createRuntime = () => {

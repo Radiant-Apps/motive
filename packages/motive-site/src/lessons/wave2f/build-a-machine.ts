@@ -55,12 +55,12 @@ export const gallery = defineLesson({
           rows: [
             [
               "Single decision",
-              "Switch in [Core Concepts](/docs/understand/concepts), Bikeshed in [Introduction](/docs/understand/introduction), or Order in [Atomic Publication](/docs/understand/macrosteps-and-atomic-publication)",
+              "Bikeshed in [Introduction](/docs/understand/introduction) or Order in [Atomic Publication](/docs/understand/macrosteps-and-atomic-publication)",
               "Targetless `.update()`, state transitions, and atomic fold rollback.",
             ],
             [
               "Single instance",
-              "Ticket in [Typestate Queries](/docs/data-and-queries/query-option) and the [Playground](/playground?example=ticket)",
+              "Ticket in [Core Concepts](/docs/understand/concepts), [Typestate Queries](/docs/data-and-queries/query-option), and the [Playground](/playground?example=ticket)",
               "Pausing and restoring an assignee with `DeepHistory`.",
             ],
             [

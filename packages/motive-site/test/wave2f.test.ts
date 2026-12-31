@@ -82,13 +82,14 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
 })
 
 import { wave2fPaths as paths } from "./exercisePaths.js"
+import { quotedTicket } from "./quotedTicket.js"
 
 const pages = curriculum
   .filter((s) =>
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [1, 6, 2, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 6, 2, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -164,15 +165,14 @@ for (const { lesson, examples } of wave2fLessons) {
 }
 
 it("keeps memory scopes isolated and repeats a start without publishing", () => {
-  const a = runtime("concepts-01")
-  const b = runtime("concepts-01")
-  expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
-  expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
+  const a = runtime("introduction-05")
+  const b = runtime("introduction-05")
+  expect(valueOf(a.dispatch("Paint"), "East now")).toBe("pine #2")
+  expect(valueOf(b.snapshot(), "East now")).toBe("pine #1")
   const pair = runtime("introduction-03")
   expect(valueOf(pair.snapshot(), "StartAck")).toBe("Started")
   expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
   expect(pair.snapshot().seq).toBe(1)
-  expect(valueOf(runtime("introduction-05").dispatch("Paint"), "East now")).toBe("pine #2")
   expect(Effect.runSync(rehearsal).outcome).toBe("Started")
 })
 
@@ -336,7 +336,7 @@ it.each([
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
-          write(name, block.code)
+          write(name, lesson.id === "understand/concepts" ? quotedTicket(block.code) : block.code)
         }
     }
     expect(prose.size).toBeGreaterThanOrEqual(4)

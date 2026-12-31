@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
+import { quotedTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
 it("shows complete TypeScript declarations around every lesson focus", () => {
@@ -270,13 +271,18 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       for (const { blocks } of lesson.proseSections) {
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename, code } = block
+          const { code } = block
+          const quoted = lesson.id === "understand/concepts" && block.filename
+          const filename = quoted ? "concepts-" + quoted : block.filename
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
           // Compile the deliberate counterexample only in the negative pass.
           if (filename !== "illegal-read.ts")
-            write(filename, filename === "acknowledge-step.ts" ? sendingRule(code) : code)
+            write(
+              filename,
+              quoted ? quotedTicket(code) : filename === "acknowledge-step.ts" ? sendingRule(code) : code,
+            )
         }
       }
     }
