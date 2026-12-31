@@ -314,7 +314,9 @@ it.each([
           prose.add(name)
           write(
             name,
-            quotesTicket(lesson.id, name) ? quotedTicket(block.code) : quotedRollout(lesson, name, block.code),
+            quotesTicket(lesson.id, name)
+              ? quotedTicket(block.code)
+              : quotedRollout(lesson, name, block.code),
           )
         }
     }

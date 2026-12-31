@@ -45,17 +45,18 @@ it("shows complete TypeScript declarations around every lesson focus", () => {
     }
 })
 
-it.each([
-  ["chart-and-instance-08", "DoorChart"],
-] as const)("includes the imports and chart behind the %s excerpt", (id, name) => {
-  const example = catalog.getPlaygroundExample(id)!
-  const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
-  const { sourceCode } = fullSource(beat, example)
-  expect(sourceCode).not.toBe(beat.sourceCode)
-  expect(sourceCode).toContain('from "@radiantops/motive"')
-  expect(sourceCode).toContain('from "effect"')
-  expect(sourceCode).toContain("const " + name + " = Statechart.make")
-})
+it.each([["chart-and-instance-08", "DoorChart"]] as const)(
+  "includes the imports and chart behind the %s excerpt",
+  (id, name) => {
+    const example = catalog.getPlaygroundExample(id)!
+    const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
+    const { sourceCode } = fullSource(beat, example)
+    expect(sourceCode).not.toBe(beat.sourceCode)
+    expect(sourceCode).toContain('from "@radiantops/motive"')
+    expect(sourceCode).toContain('from "effect"')
+    expect(sourceCode).toContain("const " + name + " = Statechart.make")
+  },
+)
 
 for (const id of ["draft-01", "draft-02"]) {
   it.each(["complete", "cancel"] as const)(

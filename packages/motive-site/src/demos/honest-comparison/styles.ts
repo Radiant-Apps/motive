@@ -38,8 +38,6 @@ ${plateStyles.replace("understand/concepts", "understand/honest-comparison")}
     transform: translateY(-34px); transition: opacity 220ms ease 120ms, transform 320ms cubic-bezier(.5, 0, .8, .5) 60ms;
   }
   .hc-page { transition: opacity 260ms ease; }
-  /* The floor of a pocket is in shade, so a name on it needs a darker ink. */
-  .iso .cc-vacant { fill: light-dark(#40392d, #ccd1d9); opacity: 1; }
   .hc-bookmark:not([data-saved]) .hc-page { opacity: 0; }
   .hc-bookmark:not([data-waiting]) .cc-halo { opacity: 0; }
   .hc-bookmark[data-waiting] .cc-recall { opacity: 1; }

@@ -239,7 +239,7 @@ const sectionSummaries = {
   "versioning-and-migrations":
     "Upgrade running charts across releases while preserving active state, timers, and child links.",
   understand:
-    "Core concepts, a step-by-step introduction, comparisons with Effect reducers and XState, and macrostep rules.",
+    "Core concepts, how definitions and instances work, comparisons with Effect and XState, and macrostep rules.",
   recipes: "Runnable patterns and starter examples for common workflows and UI flows.",
   reference:
     "Searchable API reference covering all 11 Motive packages, their entry points, and exported symbols.",
@@ -292,7 +292,8 @@ function curriculumIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog) {
     {
       lesson: catalog.getLesson("start/getting-started"),
       label: "Guide",
-      description: "Model a voice call, fix a bug with mute, and run the state machine with Effect.",
+      description:
+        "Model a voice call with compound states, shared parent rules, and an in-memory Effect engine.",
     },
     {
       lesson: catalog.getLesson("start/crash-course"),
@@ -390,7 +391,8 @@ function sectionIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog, section: Curr
                       .attr("href", lessonUrl(lesson))
                       .children(
                         h.h2(lesson.title),
-                        h.span.class("ms-guide-count").children(count(lesson.beats.length, "step")),
+                        lesson.beats.length > 0 &&
+                          h.span.class("ms-guide-count").children(count(lesson.beats.length, "step")),
                         arrow(h),
                         h.p(renderInline(h, lesson.summary || lesson.deck)),
                       )

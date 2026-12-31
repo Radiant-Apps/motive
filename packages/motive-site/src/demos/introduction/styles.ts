@@ -16,8 +16,10 @@ export const plateStyles = `
   }
   .in-readout > span > span { color: var(--ms-ink-muted); }
 
-  .iso .in-clip { fill: #000; }
-  .in-vacant { opacity: .8; }
+  /* An outline that only clips is never painted. */
+  .iso .in-clip { fill: none; }
+  /* The floor of a pocket is in shade, so a name on it needs a darker ink. */
+  .iso .in-vacant { fill: light-dark(#40392d, #ccd1d9); opacity: 1; }
   .iso .in-value { fill: #f1f3ff; font-weight: 600; }
   .iso .in-code { font-family: var(--ms-mono); font-weight: 600; letter-spacing: -.04em; }
   .iso .in-word { fill: var(--ms-ink-muted); }

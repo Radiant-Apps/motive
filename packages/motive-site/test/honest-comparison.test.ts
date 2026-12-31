@@ -101,7 +101,9 @@ it("pauses and resumes one live Ticket beside its shared context, and keeps the 
   expect(size()).toEqual(still)
   press("Pause")
   press("Resume")
-  await expect.poll(shown).toEqual({ ...assigned, bookmark: '"Sam"', readout: "#4 · Ticket.Working.Assigned" })
+  await expect
+    .poll(shown)
+    .toEqual({ ...assigned, bookmark: '"Sam"', readout: "#4 · Ticket.Working.Assigned" })
   expect(size()).toEqual(still)
   press("Pause")
   await expect.poll(shown).toEqual({ ...paused, readout: "#5 · Ticket.Paused" })

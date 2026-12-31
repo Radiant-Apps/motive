@@ -19,7 +19,8 @@ export const plateStyles = `
   .cc-ticket .iso { overflow: visible; }
   .cc-score { fill: transparent; stroke: color-mix(in srgb, var(--iso-cut-c) 45%, transparent); stroke-width: 1.2; transition: stroke 260ms ease, fill 260ms ease; }
   .cc-score[data-on] { stroke: var(--ms-accent); stroke-width: 1.5; fill: color-mix(in srgb, var(--ms-accent) 9%, transparent); }
-  .cc-vacant { opacity: .8; }
+  /* The floor of a pocket is in shade, so a name on it needs a darker ink. */
+  .iso .cc-vacant { fill: light-dark(#40392d, #ccd1d9); opacity: 1; }
   .iso .cc-value { fill: #f1f3ff; font-weight: 600; }
   /* The marble gets there first, and then the field drops into its socket. */
   .iso .cc-field { transition: opacity 180ms ease 260ms, transform 460ms cubic-bezier(.3, 1.35, .5, 1) 240ms; }
