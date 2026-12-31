@@ -3837,7 +3837,7 @@ async function checkActivityError(ui: UI, chrome: Chrome) {
 }
 
 async function checkLongPreview(ui: UI, chrome: Chrome) {
-  const path = "/docs/resource-boundaries/delegating-resource-authority-with-attenuation"
+  const path = "/docs/recursive-systems/child-lifecycle-and-restart"
   const visible = () =>
     ui.evaluate(`(() => {
     const pane = document.querySelector("[data-long-preview]")
@@ -3857,7 +3857,7 @@ async function checkLongPreview(ui: UI, chrome: Chrome) {
   await ui.frames()
   assert.notEqual(await ui.evaluate("document.documentElement.dataset.hydrated"), "true")
   const initial = await visible()
-  assert.deepEqual(initial, [11, 12, 13, 14, 15, 16, 17, 18, 19])
+  assert.deepEqual(initial, [24, 25, 26, 27, 28, 29, 30, 31, 32])
   await chrome.navigate(path)
   await ui.settleLesson()
   assert.deepEqual(await visible(), initial)
