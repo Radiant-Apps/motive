@@ -338,33 +338,26 @@ const fragments = Fragments.toLayer(
 )
 
 // Keep beat fragment updates inside BrowserRouter (the site's single history
-// writer) while preserving the reader's scroll position. Debounce scroll-driven
-// updates so BrowserRouter's synchronous hash scroll never fights trackpad inertia.
+// writer) while preserving the reader's scroll position and any glide toward the
+// selected beat. A scroll-driven update carries the visit that read it. Debounce
+// it so BrowserRouter's synchronous hash scroll never fights trackpad inertia.
 class ReplaceBeat extends Command.Service<ReplaceBeat>()("@radiantops/motive-site/ReplaceBeat", {
-  args: {
-    id: Schema.String,
-    scroll: Schema.optionalKey(Schema.Struct({ session: Session, visit: Schema.Int })),
-  },
+  args: { id: Schema.String, session: Session, visit: Schema.optionalKey(Schema.Int) },
   mode: "switch",
   success: Complete,
 }) {}
-const replaceBeat = ReplaceBeat.toLayer(({ id, scroll }) =>
+const replaceBeat = ReplaceBeat.toLayer(({ id, session, visit }) =>
   Effect.gen(function* () {
-    if (scroll) {
+    if (visit !== undefined) {
       yield* Effect.sleep(160)
-      if (scroll.session.visit !== scroll.visit) return
+      if (session.visit !== visit) return
     }
     const host = yield* Effect.serviceOption(routerService)
     if (Option.isNone(host) || typeof window === "undefined") return
     const { url, hash } = host.value.location()
     const fragment = "#" + encodeURIComponent(id)
     if (!url.startsWith("/docs/") || hash === fragment) return
-    // BrowserRouter aligns a hash to the top synchronously, even on replace.
-    // Keep the reader's position until reveal can use the patched beat's bounds.
-    const { scrollX, scrollY } = window
-    yield* host.value.navigate(url + fragment, { replace: true })
-    if (window.scrollX !== scrollX || window.scrollY !== scrollY)
-      window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" })
+    yield* session.reading.keep(host.value.navigate(url + fragment, { replace: true }))
   }).pipe(Effect.as(Complete.make({}))),
 )
 
@@ -1245,7 +1238,9 @@ export const InteractiveLesson = Component.provide(
               action._tag === "Select",
             )
           if (index === model.index)
-            return action._tag === "Select" ? $.set(model).run(ReplaceBeat.make({ id: next.id })) : model
+            return action._tag === "Select"
+              ? $.set(model).run(ReplaceBeat.make({ id: next.id, session: model.session }))
+              : model
           captureSource(beat.id)
           model.session.reading.resetPanel(beat.id)
           const selection = $.set({
@@ -1261,9 +1256,8 @@ export const InteractiveLesson = Component.provide(
             ? selection.run(
                 ReplaceBeat.make({
                   id: next.id,
-                  ...(action._tag === "Reading" && {
-                    scroll: { session: model.session, visit: action.visit },
-                  }),
+                  session: model.session,
+                  ...(action._tag === "Reading" && { visit: action.visit }),
                 }),
               )
             : selection

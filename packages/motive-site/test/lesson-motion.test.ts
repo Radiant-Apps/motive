@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { Effect } from "effect"
 import { format } from "oxfmt"
 import { encodeSource, sourceFiles, sourceIdentities } from "../scripts/source-identities.ts"
 import { decodeSource } from "../src/lessons/sourceTokens.js"
@@ -18,8 +19,11 @@ it("clamps before and after the story and switches at the reading line in both d
   expect(readingIndex([0, 216, 424], 800)).toBe(1)
 })
 
-/** A lesson of three steps, 700 px apart, in a browser that draws a frame only when the test says so. */
-function lesson({ scrollend = true } = {}) {
+/**
+ * A lesson of three steps, 700 px apart, in a browser that draws a frame only when the test says so. With `instant`,
+ * an instant scroll moves the page at once, and the next frame reports it.
+ */
+function lesson({ scrollend = true, instant = false } = {}) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   const column = document.createElement("div")
   column.className = "ms-lesson-beats"
@@ -42,7 +46,20 @@ function lesson({ scrollend = true } = {}) {
   vi.spyOn(window, "innerHeight", "get").mockReturnValue(800)
   vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(4000)
   vi.spyOn(window, "scrollY", "get").mockImplementation(() => y)
-  const asked = vi.spyOn(window, "scrollTo").mockImplementation(() => {})
+  let moved = false
+  const jump = (to: number) => {
+    y = to
+    moved = true
+  }
+  const asked = vi.spyOn(window, "scrollTo").mockImplementation((options?: ScrollToOptions | number) => {
+    if (
+      instant &&
+      typeof options === "object" &&
+      options.behavior === "instant" &&
+      options.top !== undefined
+    )
+      jump(options.top)
+  })
   let next = 0
   const waiting = new Map<number, FrameRequestCallback>()
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((draw) => {
@@ -69,13 +86,18 @@ function lesson({ scrollend = true } = {}) {
     select,
     asked,
     fire,
-    /** Draw one frame, `ms` after the last one, with the page scrolled to `to`. */
-    frame: (to = y, ms = 16) => {
+    /**
+     * Draw one frame, `ms` after the last one, with the page scrolled to `to`. As in a browser, the scroll and an
+     * `end` of a scroll are reported before the frame's callbacks run.
+     */
+    frame: (to = y, ms = 16, end = false) => {
       vi.advanceTimersByTime(ms)
-      if (to !== y) {
+      if (to !== y || moved) {
         y = to
+        moved = false
         fire("scroll")
       }
+      if (end) fire("scrollend")
       const draws = [...waiting.values()]
       waiting.clear()
       for (const draw of draws) draw(performance.now())
@@ -86,6 +108,8 @@ function lesson({ scrollend = true } = {}) {
       mark()
       reader.reveal(sections[index]!.id, false, true)
     },
+    /** Write the selected step's address, as the router does: it aligns the heading to `top` at once. */
+    write: (top: number) => Effect.runSync(reader.keep(Effect.sync(() => jump(top)))),
   }
 }
 
@@ -165,12 +189,17 @@ for (const scrollend of [true, false])
     })
 
     it("lets go of a glide that ends early or never starts", () => {
-      const { select, fire, frame, pick } = lesson({ scrollend })
+      const { select, frame, pick } = lesson({ scrollend })
       pick(2)
       frame()
-      frame(700)
-      if (scrollend) fire("scrollend")
-      else for (let i = 0; i < 13; i++) frame()
+      // The page stays where the browser said that the glide ended, so the end was this glide's.
+      if (scrollend) {
+        frame(700, 16, true)
+        frame()
+      } else {
+        frame(700)
+        for (let i = 0; i < 13; i++) frame()
+      }
       frame(710)
       frame()
       expect(select.mock.calls).toEqual([[1]])
@@ -196,6 +225,81 @@ for (const scrollend of [true, false])
       expect(select.mock.calls).toEqual([[1], [0]])
     })
   })
+
+describe("when Next follows Previous and the step's address is written", () => {
+  for (const between of [false, true])
+    it(`keeps the next step when Previous's stopped glide ends ${between ? "between frames" : "in a frame"}`, () => {
+      const { select, fire, frame, pick } = lesson({ instant: true })
+      pick(1)
+      frame()
+      frame(400)
+      frame(700)
+      pick(0)
+      frame()
+      frame(400)
+      // Next stops the glide back to the first step.
+      pick(1)
+      frame()
+      if (between) {
+        frame(500)
+        fire("scrollend")
+      } else frame(500, 16, true)
+      frame(600)
+      frame(700)
+      expect(select).not.toHaveBeenCalled()
+      frame(1400)
+      frame()
+      expect(select.mock.calls).toEqual([[2]])
+    })
+
+  it("continues a glide that the router's jump to the heading stops", () => {
+    const { select, asked, frame, pick, write } = lesson({ instant: true })
+    pick(1)
+    frame()
+    expect(asked).toHaveBeenLastCalledWith({ top: 700, behavior: "smooth" })
+    frame(150)
+    write(900)
+    expect(asked.mock.calls.slice(-2)).toEqual([
+      [{ left: 0, top: 150, behavior: "instant" }],
+      [{ top: 700, behavior: "smooth" }],
+    ])
+    // The jumps, then the stopped glide, end before and after the rest of the glide moves.
+    frame(150, 16, true)
+    frame()
+    frame(300, 16, true)
+    frame(500)
+    frame(700)
+    expect(select).not.toHaveBeenCalled()
+    frame(1400)
+    frame()
+    expect(select.mock.calls).toEqual([[2]])
+  })
+
+  it("puts the page back for a glide that has not started", () => {
+    const { select, asked, frame, pick, write } = lesson({ instant: true })
+    pick(1)
+    write(900)
+    expect(asked).toHaveBeenLastCalledWith({ left: 0, top: 0, behavior: "instant" })
+    frame(0, 16, true)
+    expect(asked).toHaveBeenLastCalledWith({ top: 700, behavior: "smooth" })
+    frame(350)
+    frame(700)
+    expect(select).not.toHaveBeenCalled()
+    frame(1400)
+    frame()
+    expect(select.mock.calls).toEqual([[2]])
+  })
+
+  it("leaves a page that the write did not move", () => {
+    const { asked, frame, pick, write } = lesson({ instant: true })
+    pick(1)
+    frame()
+    frame(150)
+    const before = asked.mock.calls.length
+    write(150)
+    expect(asked).toHaveBeenCalledTimes(before)
+  })
+})
 
 const catalog = createSiteCatalog()
 it("ships exactly the parser output for every lesson including complete programs behind excerpts", async () => {

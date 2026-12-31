@@ -1,3 +1,5 @@
+import { Effect } from "effect"
+
 export const stacked = "(width < 1024px)"
 const focusLine = (height: number, readingTop: number) =>
   readingTop > 0 ? readingTop + (height - readingTop) * 0.45 : Math.min(240, height * 0.27)
@@ -14,19 +16,31 @@ export function readingIndex(tops: readonly number[], height: number, readingTop
 
 const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "])
 
+interface Glide {
+  /** Where the page was when the browser was asked for the glide, or for the rest of it. */
+  from: number
+  readonly to: number
+  readonly behavior: ScrollBehavior
+  /** Where the page was at the last frame, and for how many frames in a row. */
+  last: number
+  still: number
+  /** Where the page was when the browser said that a scroll ended, until a frame shows whose end it was. */
+  end: { readonly top: number; seen: boolean } | undefined
+}
+
 /** One reader per mounted lesson. Only a direct selection moves the page. */
 export class LessonReading {
   #frame = 0
   /** Between a direct selection and the end of its glide. Until then, no scroll selects a step. */
   #revealing: string | undefined
-  /** Where the glide began, once the browser was asked for it. */
-  #from: number | undefined
+  /** The glide, once the browser was asked for it. */
+  #glide: Glide | undefined
 
   #release() {
     window.cancelAnimationFrame(this.#frame)
     this.#frame = 0
     this.#revealing = undefined
-    this.#from = undefined
+    this.#glide = undefined
   }
 
   #cancel = () => {
@@ -39,24 +53,56 @@ export class LessonReading {
    * Hold the page until the glide has ended. Look once for each frame that the browser draws: a slow computer
    * may start late or skip time between two frames, and neither means that the glide is over.
    */
-  #follow(from: number, to: number) {
-    this.#from = from
-    let last = from
-    let still = 0
+  #follow(from: number, to: number, behavior: ScrollBehavior) {
+    const glide: Glide = { from, to, behavior, last: from, still: 0, end: undefined }
+    this.#glide = glide
     const look = () => {
       this.#frame = 0
       const now = window.scrollY
       // Release on arrival so even the very next scroll belongs to the reader.
       if (Math.abs(now - to) <= 1.5) return this.#release()
-      still = now === last ? still + 1 : 0
-      last = now
+      // The end was this glide's if the page stays there for a whole frame. Otherwise it was an earlier scroll's.
+      // The browser reports an end just before it draws, so this frame may be the one that reported it.
+      const end = glide.end
+      if (end) {
+        if (Math.abs(now - end.top) > 0.5) glide.end = undefined
+        else if (end.seen) return this.#release()
+        else end.seen = true
+      }
+      glide.still = now === glide.last ? glide.still + 1 : 0
+      glide.last = now
       // The browser says when a glide ends, except Safari before 26.2. There it has ended once it holds still.
       // A glide that never starts must not hold the page forever.
-      const enough = now === from || "onscrollend" in window ? 120 : 12
-      if (still >= enough) return this.#release()
+      const enough = now === glide.from || "onscrollend" in window ? 120 : 12
+      if (glide.still >= enough) return this.#release()
       this.#frame = window.requestAnimationFrame(look)
     }
     look()
+  }
+
+  /**
+   * Write the selected step's address without moving the page. The router aligns a hash to the top at once, even
+   * on replace. That jump and the one back stop a glide under way, so ask for the rest of it from where it stopped.
+   */
+  keep<A, E, R>(write: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+    return Effect.suspend(() => {
+      if (typeof window === "undefined") return write
+      const { scrollX, scrollY } = window
+      return Effect.ensuring(
+        write,
+        Effect.sync(() => {
+          if (window.scrollX === scrollX && window.scrollY === scrollY) return
+          window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" })
+          const glide = this.#glide
+          if (!glide) return
+          // Any end the browser reports before the rest of the glide moves belongs to these scrolls.
+          glide.from = glide.last = scrollY
+          glide.still = 0
+          glide.end = undefined
+          window.scrollTo({ top: glide.to, behavior: glide.behavior })
+        }),
+      )
+    })
   }
 
   reveal(id: string, focus: boolean, smooth: boolean) {
@@ -83,7 +129,7 @@ export class LessonReading {
       const lowest = document.documentElement.scrollHeight - window.innerHeight
       const to = Math.max(0, Math.min(top, lowest))
       window.scrollTo({ top: to, behavior })
-      this.#follow(from, to)
+      this.#follow(from, to, behavior)
     })
   }
 
@@ -139,12 +185,13 @@ export class LessonReading {
     }
     const resize = () => {
       // A resize can move the heading while the browser still aims at its old position.
-      if (this.#revealing && this.#from !== undefined) this.reveal(this.#revealing, false, false)
+      if (this.#revealing && this.#glide) this.reveal(this.#revealing, false, false)
       else schedule()
     }
-    // An end before the glide has moved belongs to an earlier scroll.
+    // An end before the glide has moved belongs to an earlier scroll. The next frames tell whether a later one did.
     const end = () => {
-      if (this.#from !== undefined && window.scrollY !== this.#from) this.#release()
+      const glide = this.#glide
+      if (glide && window.scrollY !== glide.from) glide.end = { top: window.scrollY, seen: false }
     }
     const interrupt = () => {
       if (this.#revealing) this.#cancel()
