@@ -1282,7 +1282,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     const style = getComputedStyle(node)
     if (
       node.matches(
-        ":is(.ap-lab,.st-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button,.je button[data-command],.je input",
+        ":is(.ap-lab,.st-lab,.ao-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button,.je button[data-command],.je input",
       )
     )
       return contrast(node.parentElement!, style.borderTopColor)
@@ -12499,6 +12499,185 @@ const parts: Record<string, (site: Site) => Promise<object>> = {
       }
     }
     return { samples, exceptions: chrome.exceptions }
+  },
+  async activityOutcomes({ ui, chrome }) {
+    const path = "/docs/run-and-observe/activity-and-child-outcomes"
+    const samples: Array<{
+      file: string
+      width: number
+      height: number
+      theme: string
+      state: string
+      text: number
+      controls: number
+      minTarget: number[]
+      overflow: number
+    }> = []
+    const bookmarks = []
+    for (const [width, height] of [
+      [320, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      for (const theme of ["forced", "light", "dark"]) {
+        const name = "outcomes-" + width + "x" + height + "-" + theme
+        await ui.viewport(width, height, theme === "forced" ? "light" : theme)
+        if (theme === "forced")
+          await ui.send("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "forced-colors", value: "active" },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          })
+        await chrome.navigate(path)
+        await ui.evaluate("document.fonts.ready.then(()=>true)")
+        await ui.frames()
+        assert.equal(await ui.evaluate(all(".ao-lab") + ".length"), 3)
+        assert.equal(
+          await ui.evaluate(`(() => {
+            const label = document.createRange()
+            label.selectNodeContents(document.querySelector('.ao-lab [data-command="confirm"]'))
+            return label.getClientRects().length
+          })()`),
+          1,
+          name + " confirmPublication() must fit on one line",
+        )
+        for (const anchor of ["beat-1", "beat-2", "beat-3", "coordinates", "publication"])
+          assert.equal(await ui.evaluate(all("#" + anchor) + ".length"), 1)
+        const capture = async (state: string, selector?: string) => {
+          await ui.mouse("mouseMoved", { x: 1, y: 1 })
+          await ui.evaluate("scrollTo({top:0,behavior:'instant'})")
+          await ui.frames()
+          const stats: ReturnType<typeof measure> = await ui.evaluate(
+            "(" + measure.toString() + ")(" + contrastRatio.toString() + ",'.ms-lesson-article')",
+          )
+          if (theme === "forced") assert(await ui.evaluate("matchMedia('(forced-colors: active)').matches"))
+          else assert.equal(stats.polarity, theme)
+          assert.equal(stats.overflow, 0, name)
+          assert.deepEqual(
+            [stats.small, stats.faint, stats.faintControls],
+            [[], [], []],
+            name + " " + state,
+          )
+          assert.deepEqual(
+            await ui.evaluate(
+              all(
+                ".ao-lab,.ao-lane,.ao-trace,.ao-actions,.ao-lab button,.ao-ref,.ms-source-fold,.ms-table-scroll,.ms-code-scroll",
+              ) +
+                ".filter(el=>el.checkVisibility() && el.scrollWidth>el.clientWidth).map(el=>[el.className,el.scrollWidth,el.clientWidth])",
+            ),
+            [],
+            name,
+          )
+          const file = name + "-" + state
+          const box = selector ? await ui.rect(selector) : undefined
+          const y = box ? Math.floor(box.top) - 10 : 0
+          const size = box
+            ? Math.ceil(box.bottom) - y + 10
+            : await ui.evaluate("document.documentElement.scrollHeight")
+          await ui.capture(file, width, size, screenshots, { x: 0, y, width, height: size, scale: 1 })
+          samples.push({
+            file: file + ".png",
+            width,
+            height,
+            theme,
+            state,
+            text: stats.textContrast,
+            controls: stats.controlContrast,
+            minTarget: stats.minTarget,
+            overflow: stats.overflow,
+          })
+        }
+        await capture("full")
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=true)")
+        assert.equal(await ui.evaluate(all(".ms-source-fold[open]") + ".length"), 3)
+        await capture("sources")
+        await ui.evaluate(all(".ms-source-fold") + ".forEach(el=>el.open=false)")
+        for (const [lab, commands] of [
+          [
+            "lanes",
+            [
+              ["replace", "Retired ref · rev 1"],
+              ["retired", "Stale · Superseded"],
+              ["reject", "Unavailable · timeout"],
+              ["late", "Stale · NotArmed"],
+              ["child", "Indexed · indexed"],
+              ["reset", "Initial"],
+              ["offline", "Blocked · offline"],
+              ["resolve", "Fetched · record 42"],
+            ],
+          ],
+          [
+            "workers",
+            [
+              ["omit", "AmbiguousInjection"],
+              ["invalid", "InvalidWorkOutcome"],
+              ["restart", "Retired ref · rev 1"],
+              ["old", "Stale · Superseded"],
+              ["score", "Score · 42"],
+              ["omit", "Score · 10"],
+              ["restart", "Retired ref · rev 2"],
+              ["old", "Stale · Superseded"],
+            ],
+          ],
+          [
+            "publication",
+            [
+              ["publish", "Publishing"],
+              ["crash", "epoch 2"],
+              ["confirm", "Saved · head 7"],
+              ["reset", "Initial"],
+              ["crash", "crash · Noop"],
+              ["publish", "Begin · Step"],
+              ["rewrite", "Live ref · rev 4"],
+              ["confirm", "Stale · Superseded"],
+              ["publish", "Publishing"],
+              ["confirm", "Saved · head 7"],
+            ],
+          ],
+        ] as const) {
+          const selector = "[data-explorable=outcome-" + lab + "]"
+          await capture(lab + "-start", selector)
+          for (const [index, [command, expected]] of commands.entries()) {
+            await press(ui, selector + " [data-command=" + command + "]")
+            await ui.frames()
+            assert((await read(ui, selector)).includes(expected), name + " " + lab + " " + expected)
+            if (command === "reset") continue
+            await capture(lab + "-" + index + "-" + command, selector)
+            if (command === "retired" || (command === "publish" && index === 0)) {
+              const details = all(selector + " details")
+              await ui.evaluate(details + ".forEach(el=>el.open=true)")
+              await capture(lab + "-refs", selector)
+              await ui.evaluate(details + ".forEach(el=>el.open=false)")
+            }
+          }
+        }
+        for (const n of [1, 2, 3]) {
+          const example = "activity-and-child-outcomes-0" + n
+          const anchor = "#beat-" + n
+          await chrome.navigate("/playground?example=" + example)
+          await editorReady(ui, example, width === 1440)
+          if (width < 1440) await press(ui, '[data-pg-action="simulator"]')
+          await ui.wait(get(".pg-running") + '?.dataset.status === "Running"')
+          await ui.wait(get(".pg-topology [data-active=true]") + "?.checkVisibility()")
+          const link = '.pg-title a[href="' + path + anchor + '"]'
+          await ui.wait(get(link) + "?.checkVisibility()")
+          const file = name + "-playground-" + n + ".png"
+          await ui.capture(file.slice(0, -4), width, height)
+          await press(ui, link)
+          await ui.wait(get(anchor) + "?.checkVisibility() && location.hash === " + JSON.stringify(anchor))
+          await ui.soon(async () => {
+            const top = (await ui.rect(anchor)).top
+            assert(
+              top >= (await ui.rect(".ms-header")).bottom && top < height,
+              name + " " + anchor + " " + top,
+            )
+          })
+          bookmarks.push({ file, example, width, height, theme, status: "Running", anchor })
+        }
+      }
+    }
+    return { samples, bookmarks }
   },
   async providerClosure({ ui, chrome }) {
     const placement = '[data-explorable="provider-placement"]'

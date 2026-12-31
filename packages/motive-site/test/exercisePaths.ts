@@ -138,9 +138,6 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
   "virtual-time-01": ["Four", "Fork"],
   "virtual-time-02": ["Four", "Until"],
   "virtual-time-03": ["Restart", "Late", "Fire"],
-  "activity-and-child-outcomes-01": ["Inspect"],
-  "activity-and-child-outcomes-02": ["Replace", "Late", "Reject"],
-  "activity-and-child-outcomes-03": ["Error"],
 }
 
 export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
