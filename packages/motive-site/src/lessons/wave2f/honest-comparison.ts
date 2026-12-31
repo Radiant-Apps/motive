@@ -238,7 +238,7 @@ const { lesson } = defineLesson({
             {
               lead: "Effect-native and durable-first:",
               detail:
-                "Motive builds directly on Effect v4 (`Schema`, `Effect`, `Layer`, `Cause`, `Exit`, and Effect Cluster). Durable timers, retries, SQLite and PostgreSQL checkpoints, ownership fencing, outbox delivery, parked-incident supervision, and `Resource` key/handle separation are core engine guarantees rather than persistence layered around an in-memory actor.",
+                "XState v5 persists actors through `getPersistedSnapshot()` (leaving storage, locking, and timer deadlines to your host) and XState v6 adds an experimental `xstate/durable` adapter that delegates persistence, timers, and replay to an external durable workflow host such as Temporal, Restate, or Cloudflare Durable Objects. Motive builds directly on Effect v4 (`Schema`, `Effect`, `Layer`, `Cause`, `Exit`, and Effect Cluster) and ships its own durable runtimes out of the box: atomic SQLite and PostgreSQL checkpoints, persisted timer deadlines, retries, ownership fencing, outbox delivery, parked-incident supervision, browser SharedWorker + IndexedDB persistence, and `Resource` key/handle separation under the same chart definition.",
             },
             {
               lead: "Ecosystem fit:",
@@ -305,7 +305,7 @@ const { lesson } = defineLesson({
               "Built in",
               "Built in (`layerMemory` + SharedWorker)",
             ],
-            ["Top-to-bottom durable job", "Manual", "Best fit", "Manual", "Supported"],
+            ["Top-to-bottom durable job", "Manual", "Best fit", "External host", "Supported"],
             ["Non-Effect TypeScript codebase", "N/A", "N/A", "Best fit", "Requires Effect"],
             [
               "State-scoped Schemas + typestate queries",
@@ -318,7 +318,7 @@ const { lesson } = defineLesson({
               "Durable timers, fencing, outbox, park ops",
               "Manual",
               "Clock + journal",
-              "External store",
+              "External store or host (experimental `xstate/durable` in v6)",
               "Built in",
             ],
             ["Resource key/handle + capacity ledger", "Manual", "Manual", "Manual", "Built in"],
