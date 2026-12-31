@@ -2,10 +2,8 @@
 import { Effect, Exit, Option, Scope } from "effect"
 import { HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, it, onTestFinished, vi } from "vitest"
-import { callAction } from "../src/components/TactileCall.js"
 import { SiteRoute } from "../src/contracts.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
-import { call } from "../src/lessons/call.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 
 async function mount(path: string) {
@@ -33,30 +31,15 @@ async function mount(path: string) {
   return { host, get, click: (selector: string) => get(selector).click() }
 }
 
-it("selects only legal call actions, including inherited HangUp", () => {
-  for (const index of [2, 3, 4, 5, 6, 7]) {
-    const beat = call.lesson.beats[index]!
-    const run = beat.createRuntime!()
-    expect(callAction(beat, run.snapshot(), "Idle")).toBe("Connect")
-    const live = run.dispatch("Connect")
-    expect(callAction(beat, live, "Live")).toBe(index === 2 ? undefined : index === 3 ? "HangUp" : "Mute")
-    if (index < 4) continue
-    const muted = run.dispatch("Mute")
-    expect(callAction(beat, muted, "Muted")).toBe(index === 4 ? undefined : "HangUp")
-  }
-})
-
 it("keeps source and preview rules tied to the declaring state's edge across wrapping and consolidation", async () => {
-  const { host, get, click } = await mount("/docs/start/getting-started")
-  for (const [beat, mode, owners] of [
-    [6, "duplicate", ["Live", "Muted"]],
-    [7, "wrapped", ["Connected.Live", "Connected.Muted"]],
-    [8, "consolidated", ["Connected"]],
+  const { host, get, click } = await mount("/docs/state-modeling/compound-states")
+  for (const [beat, owners] of [
+    ["beat-1", ["Live", "Muted"]],
+    ["beat-2", ["Connected.Live", "Connected.Muted"]],
+    ["beat-3", ["Connected"]],
   ] as const) {
-    click('[data-select-beat="beat-' + beat + '"]')
-    await expect
-      .poll(() => host.querySelector("[data-morph-state]")?.getAttribute("data-morph-state"))
-      .toBe(mode)
+    click('[data-select-beat="' + beat + '"]')
+    await expect.poll(() => get(".ms-lesson").dataset.beat).toBe(beat)
     for (const tab of ["Topology", "Source"]) {
       if (tab === "Source") click(".ms-lesson-preview button")
       await expect.poll(() => get(".ms-lesson-panel").dataset.panel).toBe(tab)
@@ -64,9 +47,11 @@ it("keeps source and preview rules tied to the declaring state's edge across wra
         (node) =>
           node.textContent === "HangUp" && node.parentElement?.textContent?.includes("on(HangUp, Idle)"),
       )
-      expect(rules.map((rule) => rule.textContent)).toEqual(owners.map(() => "HangUp"))
-      for (const owner of owners) {
-        const id = "transition:" + owner + "#0"
+      // The preview has room for nine lines, so it can leave out the last child.
+      const ids = owners.map((owner) => "transition:" + owner + "#0")
+      const shown = rules.map((rule) => rule.getAttribute("data-brush-target"))
+      expect(shown).toEqual(tab === "Source" ? ids : ids.slice(0, Math.max(1, shown.length)))
+      for (const id of shown) {
         const token = rules.find((node) => node.getAttribute("data-brush-target") === id) as HTMLElement
         expect(token.tabIndex).toBe(0)
         token.focus()
@@ -81,9 +66,5 @@ it("keeps source and preview rules tied to the declaring state's edge across wra
     }
     click(".ms-lesson-tabs button:first-child")
     await expect.poll(() => get(".ms-lesson-panel").dataset.panel).toBe("Topology")
-  }
-  for (const level of ["Live", "Muted", "Idle"]) {
-    click(".ms-call-action")
-    await expect.poll(() => get(".ms-call").dataset.level).toBe(level)
   }
 })

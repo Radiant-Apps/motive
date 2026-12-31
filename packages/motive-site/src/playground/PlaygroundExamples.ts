@@ -422,8 +422,6 @@ const guides: Readonly<Record<string, string>> = {
 }
 // Host beats have a source editor and file export, but no lesson controls.
 const hostGuides: Readonly<Record<string, string>> = {
-  "call-12":
-    "Trace the voice call from registration to NodeRuntime.runMain. Change the instance ID and typecheck the program.",
   "deployment-01":
     "Inspect the separate member and operator policies in server.ts. Download the desk chart alongside the server.",
   "deployment-02":
@@ -478,8 +476,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
   if (item.id.startsWith("draft-"))
     return "Resolve or reject ReadDraft, or send Cancel while the read is running."
   if (!item.beatId || !item.chart) return item.summary
-  if (item.id.startsWith("call-") && item.chart.accepts.length)
-    return "Send Connect and inspect the active states. Compare the available events with the rules in the source."
   if (item.id.startsWith("chart-and-instance-"))
     return "Send UnlockDoor and compare the active states at steps 1 and 2."
   const first = item.chart.accepts[0]

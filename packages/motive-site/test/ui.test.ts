@@ -719,7 +719,7 @@ it("opens, filters, dismisses and follows palette destinations", async () => {
 
 it("hydrates the deterministic theme, adopts a saved preference and persists toggles", async () => {
   localStorage.setItem("motive-site:theme", "dark")
-  const { get, click } = await mount("/docs/start/getting-started")
+  const { get, click } = await mount("/docs/state-modeling/compound-states")
   const root = document.documentElement
   await expect.poll(() => get("[data-motive-site]").dataset.polarity).toBe("dark")
   expect(root.style.colorScheme).toBe("dark")
@@ -839,13 +839,13 @@ it("selects same-page outline beats and follows Back without discarding a run", 
   const { click, get } = await mount("/", { catalog: createSiteCatalog() }, true)
   click('.ms-nav a[href="/docs"]')
   await expect.poll(() => location.pathname).toBe("/docs")
-  click('.ms-guide-list a[href="/docs/start/getting-started"]')
+  click('.ms-guide-list a[href="/docs/state-modeling/chart-and-instance"]')
   const selected = () => get(".ms-lesson").dataset.beat
   await expect.poll(selected).toBe("beat-1")
   click('.ms-doc-nav .ms-outline a[href="#beat-3"]')
   await expect.poll(() => location.hash).toBe("#beat-3")
   await expect.poll(selected).toBe("beat-3")
-  click('[data-action="Connect"]')
+  click('[data-action="UnlockDoor"]')
   await expect.poll(() => get(".ms-lesson-seq").textContent).toBe("#2")
   click('.ms-doc-nav .ms-outline a[href="#beat-6"]')
   await expect.poll(selected).toBe("beat-6")
@@ -865,7 +865,7 @@ it("drops a buffered scroll on same-path Back and accepts the next visit’s scr
   const { click, get } = await mount("/", { catalog: createSiteCatalog() }, true)
   click('.ms-nav a[href="/docs"]')
   await expect.poll(() => location.pathname).toBe("/docs")
-  click('.ms-guide-list a[href="/docs/start/getting-started"]')
+  click('.ms-guide-list a[href="/docs/state-modeling/chart-and-instance"]')
   const selected = () => get(".ms-lesson").dataset.beat
   await expect.poll(selected).toBe("beat-1")
   click('.ms-doc-nav .ms-outline a[href="#beat-3"]')

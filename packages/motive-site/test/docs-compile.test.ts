@@ -22,7 +22,7 @@ import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
 import { quotedRollout } from "./quotedRollout.js"
-import { quotedTicket, quotesTicket } from "./quotedTicket.js"
+import { quotedCall, quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
 it("shows complete TypeScript declarations around every lesson focus", () => {
@@ -40,8 +40,7 @@ it("shows complete TypeScript declarations around every lesson focus", () => {
 })
 
 it.each([
-  ["call-11", "CallChart"],
-  ["call-12", "CallChart"],
+  ["chart-and-instance-08", "DoorChart"],
   ["checkout-05", "CheckoutChart"],
 ] as const)("includes the imports and chart behind the %s excerpt", (id, name) => {
   const example = catalog.getPlaygroundExample(id)!
@@ -104,6 +103,13 @@ function sendingRule(snippet: string) {
   expect(end).toBeGreaterThan(start)
   return source.slice(0, start) + snippet + source.slice(end)
 }
+
+// Excerpts that leave out part of the program around them.
+const inPlace = new Map([
+  ["acknowledge-step.ts", sendingRule],
+  ["call.ts", quotedCall],
+  ["drive.ts", quotedCall],
+])
 
 // Alchemy beta.88 publishes declarations for optional React, SQL and MongoDB
 // peers. Install the same real peers as the packed Alchemy consumer, once for
@@ -284,9 +290,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
               filename,
               quotesTicket(lesson.id, filename)
                 ? quotedTicket(code)
-                : filename === "acknowledge-step.ts"
-                  ? sendingRule(code)
-                  : quotedRollout(lesson, filename, code),
+                : (inPlace.get(filename)?.(code) ?? quotedRollout(lesson, filename, code)),
             )
         }
       }
@@ -376,7 +380,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
   }, 360_000)
 
   it("bundles the browser client and runs the documented Node entry points", async () => {
-    const { dir, write } = consumer()
+    const { dir, write, files } = consumer()
     const browser = await bundleBrowser({ ticket: join(dir, "browser-client.ts") })
     expect(browser.has("ticket.js")).toBe(true)
     for (const source of browser.values())
@@ -387,6 +391,50 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       stdio: "pipe",
       timeout: 10_000,
     })
+
+    // Getting Started prints what its program logs, beside the command that runs it.
+    const printed = execFileSync(process.execPath, ["main.ts"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 10_000,
+    })
+    const terminal = catalog
+      .getLesson("start/getting-started")!
+      .proseSections.flatMap(({ blocks }) => blocks)
+      .find((block) => block._tag === "Code" && block.code.includes("node main.ts"))
+    expect(terminal).toMatchObject({
+      code: expect.stringContaining("node main.ts\n" + printed.trimEnd().replace(/^/gmu, "# ")),
+    })
+
+    // Its other excerpt says in comments what each call returns.
+    write(
+      "drive-results.ts",
+      quotedCall(files.get("drive.ts")!) +
+        `
+const late = Effect.gen(function* () {
+  const call = (yield* CallChart.client)(Statechart.id("call-1"))
+  return yield* Effect.flip(call.send.Dial())
+})
+const { refused, inConnected, ended, error } = await Effect.runPromise(
+  Effect.all({ driven: program, error: late }).pipe(
+    Effect.map(({ driven, error }) => ({ ...driven, error })),
+    Effect.provide(CallLayer),
+  ),
+)
+console.log(JSON.stringify([refused, inConnected, ended._tag, ended.seq, error._tag]))`,
+    )
+    const results = execFileSync(process.execPath, ["drive-results.ts"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 10_000,
+    })
+    expect(JSON.parse(results)).toEqual([
+      { _tag: "Refused", outcome: "Refused" },
+      true,
+      "Done",
+      5,
+      "InstanceEnded",
+    ])
 
     // Assemble the shared Ticket chart, including its Activity and public
     // view. Importing either endpoint must leave the socket unopened.

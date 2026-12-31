@@ -1,5 +1,4 @@
 import { anatomyFor, buildLayoutRequest, performLayout } from "@radiantops/motive-workbench/Diagram"
-import { TactileCall, callAction } from "./TactileCall.js"
 import { Layout, ReadModel } from "@radiantops/motive-ui"
 import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
 import { Effect, Layer, Option, Predicate, Queue, Schema, Stream } from "effect"
@@ -608,11 +607,6 @@ function topology(
   const multi = Boolean(chart && beat.relatedCharts?.length)
   const layoutKind: ChartLayoutKind | undefined =
     chart && !multi && stableNested && chartLayoutKind(chart) === "compact" ? "nested" : undefined
-  const callLevel = beat.playgroundExampleId.startsWith("call-")
-    ? (snapshot?.activePaths
-        .map((path) => path.split(".").at(-1))
-        .find((name) => name === "Idle" || name === "Live" || name === "Muted") ?? "Call")
-    : undefined
   return h.div
     .class("ms-lesson-topology")
     .attr("data-diagrams", multi ? "multi" : undefined)
@@ -649,11 +643,6 @@ function topology(
       }),
       snapshot &&
         h.div.class("ms-lesson-configuration").children(
-          callLevel &&
-            TactileCall(h, callLevel, callAction(beat, snapshot, callLevel), (id) => ({
-              _tag: "Dispatch",
-              id,
-            })),
           h.h3("Active leaves"),
           paths(
             h,
@@ -814,27 +803,6 @@ function transport(h: SiteView<Message>, snapshot: LessonBeatSnapshot, empty = f
         .on("click", { _tag: "Reset" })
         .children(snapshot.actions.some((action) => action.label === "Reset") ? "Reset demo" : "Reset"),
     ),
-  )
-}
-
-const morphStates = new Map([
-  ["call-06", "duplicate"],
-  ["call-07", "wrapped"],
-  ["call-08", "consolidated"],
-])
-function morphBadge(h: SiteView<Message>, mode: string | undefined) {
-  return (
-    mode &&
-    h.span
-      .class("ms-lesson-badge")
-      .attr("data-morph-state", mode)
-      .children(
-        mode === "duplicate"
-          ? "2 rules"
-          : mode === "wrapped"
-            ? "2 rules inside Connected"
-            : "1 rule on Connected",
-      )
   )
 }
 
@@ -1028,8 +996,6 @@ function stage(
   previous: LessonBeat | undefined,
 ) {
   const { preview, example } = lessonSource(props, beat, snapshot)
-  // The call animation uses declaration boundaries specific to the authored file.
-  const morph = preview === beat ? morphStates.get(beat.playgroundExampleId) : undefined
   const href = SiteRoute.Playground.href({ search: { example: preview.playgroundExampleId } })
   return h.div
     .class("ms-lesson-stage")
@@ -1062,27 +1028,6 @@ function stage(
         (snapshot.actions.length > 0
           ? transport(h, snapshot, false)
           : hasInteractiveBeats && transport(h, snapshot, true)),
-      snapshot?.logs &&
-        h.div
-          .class("ms-program-output")
-          .attrs({ role: "log", "aria-label": "Effect log" })
-          .children(
-            snapshot.logs.length === 0 && h.span("Run the program to see the Effect log."),
-            snapshot.logs.map(({ timestamp, level, fiberId, message }) =>
-              h.div
-                .key(String(fiberId))
-                .children(
-                  h.strong("Effect log"),
-                  h.time.attr("datetime", timestamp).children(timestamp.slice(11, 23) + " UTC"),
-                  h.span(level + " · Fiber #" + fiberId),
-                  h.code(
-                    message
-                      .map((part) => (typeof part === "string" ? part : JSON.stringify(part)))
-                      .join(" "),
-                  ),
-                ),
-            ),
-          ),
       h.div
         .key("lesson-panel-" + tab)
         .class("ms-lesson-panel")
@@ -1111,7 +1056,6 @@ function stage(
                             h.span.class("ms-file-type").children("TS"),
                             example?.filename ?? "chart.ts",
                           ),
-                        morphBadge(h, morph),
                         h.button
                           .attr("type", "button")
                           .on("click", { _tag: "Tab", tab: "Source" })
@@ -1129,7 +1073,6 @@ function stage(
                   .attr("class", "ms-code-frame ms-lesson-source")
                   .attr("data-language", "ts")
                   .children(
-                    morphBadge(h, morph),
                     h.lazy(sourceLines, props.catalog, preview, false, hovered, expanded, previous),
                   ),
         ),

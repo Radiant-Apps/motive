@@ -41,7 +41,7 @@ const sections = [
 ]
 // The Playground prefix defaults to the lesson slug.
 const published: readonly (readonly [string, number, string?])[] = [
-  ["start/getting-started", 12, "call"],
+  ["start/getting-started", 0],
   ["start/crash-course", 5, "checkout"],
   ["state-modeling/chart-and-instance", 8],
   ["state-modeling/atomic-states", 4, "signal"],
@@ -203,7 +203,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(290)
+  expect(programIds).toHaveLength(278)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
@@ -284,7 +284,7 @@ it.each([
   ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
   ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ["releaseGrant", "/docs/resource-boundaries/scoped-acquisition-and-release#beat-2"],
-  ["Rules.of", "/docs/start/getting-started#beat-3"],
+  ["Rules.of", "/docs/start/getting-started#voice-call-states"],
 ])("finds %s in the passage alone and highlights the anchored result", (term, url) => {
   expect(bodyHits(index.records, term)).toContain(url)
   const passage = index.records.find(({ href }) => href === url)!
@@ -332,8 +332,9 @@ it("detects dropped sections, shortened lessons and missing Playground programs"
     "Missing section start",
   )
   const lessons = catalog.lessons.map((lesson) => ({ ...lesson, beats: lesson.beats.slice(1) }))
-  expect(() => coverage({ ...catalog, lessons })).toThrow("Incomplete lesson start/getting-started")
+  const [id, , prefix = id.split("/")[1]] = published.find(([, count]) => count > 0)!
+  expect(() => coverage({ ...catalog, lessons })).toThrow("Incomplete lesson " + id)
   expect(() => coverage({ ...catalog, getPlaygroundExample: () => undefined })).toThrow(
-    "Detached program call-01",
+    "Detached program " + prefix + "-01",
   )
 })

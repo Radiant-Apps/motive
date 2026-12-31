@@ -979,7 +979,7 @@ it("renders all four new guides and their section links with the expanded catalo
 
 it("distinguishes diagnostic names, ambiguous prefixes and plain prose", () => {
   const catalog = createSiteCatalog()
-  const lesson = catalog.lessons[0]!
+  const lesson = catalog.lessons.find(({ beats }) => beats.length)!
   const diagnostics = [
     "StepBudgetExceeded",
     "ReceiptExpired",

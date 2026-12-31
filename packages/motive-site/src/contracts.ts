@@ -175,15 +175,7 @@ export interface LessonBeatTraceEntry {
   readonly activePaths: ReadonlyArray<string>
 }
 
-export interface LessonLogEntry {
-  readonly timestamp: string
-  readonly level: string
-  readonly fiberId: number
-  readonly message: readonly unknown[]
-}
-
 export interface LessonBeatSnapshot {
-  readonly logs?: readonly LessonLogEntry[]
   /** A complete replacement for the authored source, with 1-based line ranges. */
   readonly sourceCode?: string
   readonly highlightLines?: ReadonlyArray<SourceHighlightRange>

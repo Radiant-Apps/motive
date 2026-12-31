@@ -748,11 +748,11 @@ describe("playground server rendering", () => {
   it("lists each published beat once and returns to the same lesson anchor", async () => {
     const examples = resolvePlaygroundExamples(catalog)
     expect(new Set(examples.map(({ id }) => id)).size).toBe(programs.length)
-    const html = await render({ exampleId: "call-06" })
+    const html = await render({ exampleId: "compound-states-01" })
     const options = Array.from(html.matchAll(/<option[^>]* value="([^"]+)"/gu), (match) => match[1])
     expect(options).toHaveLength(programs.length)
     expect(new Set(options)).toEqual(new Set(programs.map(({ id }) => id)))
-    expect(html).toContain('href="/docs/start/getting-started#beat-6"')
+    expect(html).toContain('href="/docs/state-modeling/compound-states#beat-1"')
     expect(html).toContain("on(Unmute, Live)")
   })
 

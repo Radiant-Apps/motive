@@ -7,7 +7,7 @@ import { projectSource } from "../src/lessons/sourceProjection.js"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { LessonReading, readingIndex } from "../src/components/LessonReading.js"
 import { control, weights } from "../src/components/SourceMorph.js"
-import { sources } from "../src/lessons/sources/call.js"
+import { sources } from "../src/lessons/wave2a/sources.js"
 
 it("clamps before and after the story and switches at the reading line in both directions", () => {
   expect(readingIndex([450, 850, 1250], 1000)).toBe(0)
@@ -244,7 +244,20 @@ function keys(source: string, text: string, occurrence = 0) {
 }
 
 it("slides the original generic, call and braces past an intra-line edit", () => {
-  const { call01: a, call02: b } = sources
+  const a = `import { State, Statechart } from "@radiantops/motive"
+
+export class Call extends State.Atomic<Call>()("Call") {}
+
+export const CallChart = Statechart.make(Call)`
+  const b = `import { State, Statechart, States } from "@radiantops/motive"
+
+export class Call extends State.Compound<Call>()("Call") {
+  static states = States.make(() => [Idle, Live])
+}
+export class Idle extends State.Atomic<Idle>()("Idle") {}
+export class Live extends State.Atomic<Live>()("Live") {}
+
+export const CallChart = Statechart.make(Call)`
   for (const text of [
     "export class Call extends State.",
     '<Call>()("Call") {',
@@ -260,7 +273,7 @@ it("slides the original generic, call and braces past an intra-line edit", () =>
 })
 
 it("retains both owners through wrapping and moves the first complete HangUp to the parent", () => {
-  const { call06: a, call07: b, call08: c } = sources
+  const { callFlat: a, callNested: b, callOutside: c } = sources
   for (const text of ["export class Live", "export class Muted", "on(Mute, Muted)", "on(Unmute, Live)"]) {
     expect(keys(a, text)).toEqual(keys(b, text))
     expect(keys(b, text)).toEqual(keys(c, text))
@@ -296,7 +309,7 @@ it("reveals the next visible source row when a fold hides the context line", () 
 })
 
 it("retains a folded import and highlights new specifiers behind its placeholder", () => {
-  const lesson = catalog.getLesson("start/getting-started")!
+  const lesson = catalog.getLesson("state-modeling/compound-states")!
   const ids = new Map<string, number>()
   const make = (id: string, names: string) => ({
     ...lesson.beats[0]!,
