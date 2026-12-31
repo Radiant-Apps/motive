@@ -126,172 +126,8 @@ export class Live extends State.Atomic<Live>()("Live") {}
 export class Muted extends State.Atomic<Muted>()("Muted") {}
 
 export const CallChart = Statechart.make(Call)`,
-  deployment: `import { Rules, State, Statechart, States, type SnapshotOf } from "@radiantops/motive"
-import { Effect, Schema } from "effect"
-
-export const DeploymentInput = Schema.Struct({
-  service: Schema.NonEmptyString,
-  commitSha: Schema.NonEmptyString,
-  requestedBy: Schema.NonEmptyString,
-  changeTicket: Schema.NonEmptyString,
-})
-
-const rolloutFields = {
-  channel: Schema.NonEmptyString,
-  startedBy: Schema.NonEmptyString,
-  minPercent: Schema.Int,
-  maxPercent: Schema.Int,
-  maxErrorBps: Schema.Finite,
-  dashboardUrl: Schema.NonEmptyString,
-}
-export const DeploymentEvent = Schema.TaggedUnion({
-  RecordCheck: {},
-  StartRollout: rolloutFields,
-  BumpCanary: { minPercent: Schema.Int, maxPercent: Schema.Int },
-  MuteAlerts: {},
-  Promote: { promotedBy: Schema.NonEmptyString },
-  Complete: { finishedBy: Schema.NonEmptyString },
-  Rollback: { reason: Schema.NonEmptyString },
-  RetryRollout: rolloutFields,
-})
-const { RecordCheck, StartRollout, BumpCanary, MuteAlerts, Promote, Complete, Rollback, RetryRollout } =
-  DeploymentEvent.cases
-
-export const TrafficBand = Schema.Struct({
-  minPercent: Schema.Int,
-  maxPercent: Schema.Int,
-  maxErrorBps: Schema.FiniteFromString,
-  retries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-}).check(
-  Schema.makeFilter(({ minPercent, maxPercent }) =>
-    minPercent >= 0 && maxPercent <= 100 && minPercent <= maxPercent
-      ? undefined
-      : { path: ["maxPercent"], issue: "must stay within 0..100 and be >= minPercent" },
-  ),
-)
-const rules = Rules.of<typeof Deployment>()
-
-export class Deployment extends State.Compound<Deployment>()("Deployment", {
-  deploymentId: Schema.NonEmptyString,
-  service: Schema.NonEmptyString,
-  commitSha: Schema.NonEmptyString,
-}) {
-  static states = States.make(() => [Preflight, Rollout, Live, RolledBack])
-}
-
-export class Preflight extends State.Atomic<Preflight>()("Preflight", {
-  requestedBy: Schema.NonEmptyString,
-  checksPassed: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-}) {
-  static rules = rules(this, ({ on }) => [
-    on(RecordCheck).update(Preflight, ({ target }) => ({
-      checksPassed: target.checksPassed + 1,
-    })),
-    on(StartRollout, Rollout, [
-      [Rollout, ({ event }) => ({ channel: event.channel, startedBy: event.startedBy })],
-      [
-        Canary,
-        ({ event }) => ({
-          minPercent: event.minPercent,
-          maxPercent: event.maxPercent,
-          maxErrorBps: event.maxErrorBps,
-        }),
-      ],
-      [Telemetry, ({ event }) => ({ dashboardUrl: event.dashboardUrl })],
-    ]),
-  ])
-}
-
-export class Rollout extends State.Parallel<Rollout>()("Rollout", {
-  channel: Schema.NonEmptyString,
-  startedBy: Schema.NonEmptyString,
-}) {
-  static states = States.make(() => [Traffic, Telemetry])
-  static rules = rules(this, ({ on }) => [
-    on(Rollback, RolledBack, ({ event }) => ({ reason: event.reason })),
-  ])
-}
-
-export class Traffic extends State.Compound<Traffic>()("Traffic") {
-  static states = States.make(() => [Canary, Full])
-}
-
-export class Canary extends State.Atomic<Canary>()("Canary", TrafficBand) {
-  static rules = rules(this, ({ on }) => [
-    on(BumpCanary).update(Canary, ({ target, event }) => ({
-      minPercent: event.minPercent,
-      maxPercent: event.maxPercent,
-      retries: target.retries + 1,
-    })),
-    on(Promote, Full, ({ event }) => ({ promotedBy: event.promotedBy })),
-  ])
-
-  get span(): number {
-    return this.maxPercent - this.minPercent
-  }
-}
-
-export class Full extends State.Atomic<Full>()("Full", {
-  promotedBy: Schema.NonEmptyString,
-}) {
-  static rules = rules(this, ({ on }) => [
-    on(Complete, Live, ({ event }) => ({ finishedBy: event.finishedBy })),
-  ])
-}
-
-export class Telemetry extends State.Atomic<Telemetry>()("Telemetry", {
-  dashboardUrl: Schema.NonEmptyString,
-  alertsMuted: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-}) {
-  static rules = rules(this, ({ on }) => [on(MuteAlerts).update(Telemetry, () => ({ alertsMuted: true }))])
-}
-
-export class Live extends State.Atomic<Live>()("Live", { finishedBy: Schema.NonEmptyString }) {}
-
-export class RolledBack extends State.Atomic<RolledBack>()("RolledBack", {
-  reason: Schema.NonEmptyString,
-}) {
-  static rules = rules(this, ({ on }) => [
-    on(RetryRollout, Rollout, [
-      [Rollout, ({ event }) => ({ channel: event.channel, startedBy: event.startedBy })],
-      [
-        Canary,
-        ({ event }) => ({
-          minPercent: event.minPercent,
-          maxPercent: event.maxPercent,
-          maxErrorBps: event.maxErrorBps,
-        }),
-      ],
-      [Telemetry, ({ event }) => ({ dashboardUrl: event.dashboardUrl })],
-    ]),
-  ])
-}
-
-export const DeploymentChart = Statechart.make(Deployment, {
-  accepts: DeploymentEvent,
-  input: DeploymentInput,
-  init: ({ input, instanceId }) => [
-    new Deployment({
-      deploymentId: instanceId,
-      service: input.service,
-      commitSha: input.commitSha,
-    }),
-    new Preflight({ requestedBy: input.requestedBy }),
-  ],
-})
-
-export function read(snapshot: SnapshotOf<typeof DeploymentChart>) {
-  const deployment = snapshot.at(Deployment) // Some through every child transition
-  const canary = snapshot.at(Canary) // None after Promote or Rollback
-  const rollback = snapshot.at(RolledBack) // Some only during RolledBack
-  return { deployment, canary, rollback }
-}`,
   door: `import { Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
 import { Effect, Layer, Schema } from "effect"
-
-export const DoorInput = Schema.Struct({
-  location: Schema.NonEmptyString,
-})
 
 export const DoorEvent = Schema.TaggedUnion({
   UnlockDoor: {},
@@ -302,9 +138,7 @@ export const DoorEvent = Schema.TaggedUnion({
 const { UnlockDoor, LockDoor, OpenDoor, CloseDoor } = DoorEvent.cases
 const rules = Rules.of<typeof Door>()
 
-export class Door extends State.Compound<Door>()("Door", {
-  location: Schema.NonEmptyString,
-}) {
+export class Door extends State.Compound<Door>()("Door") {
   static states = States.make(() => [Closed, Open])
 }
 export class Closed extends State.Compound<Closed>()("Closed") {
@@ -320,21 +154,16 @@ export class Open extends State.Atomic<Open>()("Open") {
   static rules = rules(this, ({ on }) => [on(CloseDoor, Closed)])
 }
 
-export const DoorChart = Statechart.make(Door, {
-  input: DoorInput,
-  accepts: DoorEvent,
-  init: ({ input }) => [new Door({ location: input.location })],
-})
-
+export const DoorChart = Statechart.make(Door, { accepts: DoorEvent })
 export const DoorLive = DoorChart.toLayer()
 export const live = DoorLive.pipe(Layer.provideMerge(StatechartEngine.layerMemory))
 
 export const startDoors = Effect.gen(function* () {
   const makeDoor = yield* DoorChart.client
   const frontDoor = makeDoor(Statechart.id("front-door"))
-  yield* frontDoor.start({ location: "Main lobby" })
+  yield* frontDoor.start()
   const backDoor = makeDoor(Statechart.id("back-door"))
-  yield* backDoor.start({ location: "Service alley" })
+  yield* backDoor.start()
   const secondHandle = makeDoor(Statechart.id("front-door"))
   return { frontDoor, backDoor, secondHandle }
 })
@@ -636,39 +465,6 @@ export const finish = Effect.gen(function* () {
   const next = Result.getOrThrow(start.send(FinishPacking.make({})))
   return { before: facets(start.snapshot), after: facets(next.snapshot) }
 })`,
-  facetsSeeded: `import { Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const PackingListInput = Schema.Struct({
-  orderId: Schema.String,
-  initialItems: Schema.Array(Schema.String),
-})
-export const FinishPacking = Schema.TaggedStruct("FinishPacking", {})
-const rules = Rules.of<typeof PackingList>()
-
-export class PackingList extends State.Compound<PackingList>()("PackingList", {
-  orderId: Schema.String,
-}) {
-  static states = States.make(() => [Collecting, Ready])
-}
-export class Collecting extends State.Atomic<Collecting>()("Collecting", {
-  items: Schema.Array(Schema.String),
-}) {
-  static rules = rules(this, ({ on }) => [on(FinishPacking, Ready)])
-}
-export class Ready extends State.Atomic<Ready>()("Ready") {}
-
-export const PackingListChart = Statechart.make(PackingList, {
-  accepts: FinishPacking,
-  input: PackingListInput,
-  init: ({ input }) => [
-    new PackingList({ orderId: input.orderId }),
-    new Collecting({ items: input.initialItems }),
-  ],
-})
-
-export const order = { orderId: "order-123", initialItems: ["label", "seal"] }
-export const start = Simulator.make(PackingListChart, { input: order })`,
   jobAlternate: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -703,66 +499,6 @@ export class Working extends State.Atomic<Working>()("Working") {
 export class Failed extends State.Atomic<Failed>()("Failed") {}
 
 export const JobChart = Statechart.make(Job, { accepts: FailJob })`,
-  jobConsume: `import { Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const FailJob = Schema.TaggedStruct("FailJob", { reason: Schema.String })
-export const Retry = Schema.TaggedStruct("Retry", {})
-const rules = Rules.of<typeof Job>()
-
-export class Job extends State.Compound<Job>()("Job") {
-  static states = States.make(() => [Attempt])
-}
-export class Attempt extends State.Compound<Attempt>()("Attempt") {
-  static states = States.make(() => [Working, Failed])
-  static rules = rules(this, ({ on }) => [on(State.error(this)), on(Retry, Attempt).reenter()])
-}
-export class Working extends State.Atomic<Working>()("Working") {
-  static rules = rules(this, ({ on }) => [on(FailJob, Failed, ({ event }) => event.reason)])
-}
-export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
-
-export const JobChart = Statechart.make(Job, { accepts: [FailJob, Retry] })`,
-  jobEnd: `import { Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const FailJob = Schema.TaggedStruct("FailJob", { reason: Schema.String })
-export const Retry = Schema.TaggedStruct("Retry", {})
-const rules = Rules.of<typeof Job>()
-
-export class Job extends State.Compound<Job>()("Job") {
-  static states = States.make(() => [Working, Failed])
-  // Every accepted command needs a listener. An ended job never runs this one.
-  static rules = rules(this, ({ on }) => [on(Retry)])
-}
-export class Working extends State.Atomic<Working>()("Working") {
-  static rules = rules(this, ({ on }) => [on(FailJob, Failed, ({ event }) => event.reason)])
-}
-export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
-
-export const JobChart = Statechart.make(Job, { accepts: [FailJob, Retry] })`,
-  jobEscalate: `import { Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const FailJob = Schema.TaggedStruct("FailJob", { reason: Schema.String })
-export const Retry = Schema.TaggedStruct("Retry", {})
-const rules = Rules.of<typeof Job>()
-
-export class Job extends State.Compound<Job>()("Job") {
-  static states = States.make(() => [Attempt])
-  // Every accepted command needs a listener. An ended job never runs this one.
-  static rules = rules(this, ({ on }) => [on(Retry)])
-}
-export class Attempt extends State.Compound<Attempt>()("Attempt") {
-  static states = States.make(() => [Working, Failed])
-  static rules = rules(this, ({ on }) => [on(State.error(this)).escalate()])
-}
-export class Working extends State.Atomic<Working>()("Working") {
-  static rules = rules(this, ({ on }) => [on(FailJob, Failed, ({ event }) => event.reason)])
-}
-export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
-
-export const JobChart = Statechart.make(Job, { accepts: [FailJob, Retry] })`,
   jobNested: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -785,81 +521,6 @@ export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
 export class NeedsAttention extends State.Atomic<NeedsAttention>()("NeedsAttention", {
   reason: Schema.String,
 }) {}
-
-export const JobChart = Statechart.make(Job, { accepts: FailJob })`,
-  jobRecover: `import { Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const FailJob = Schema.TaggedStruct("FailJob", { reason: Schema.String })
-export const Retry = Schema.TaggedStruct("Retry", {})
-const rules = Rules.of<typeof Job>()
-
-export class Job extends State.Compound<Job>()("Job") {
-  static states = States.make(() => [Attempt, NeedsAttention])
-}
-export class Attempt extends State.Compound<Attempt>()("Attempt") {
-  static states = States.make(() => [Working, Failed])
-  static rules = rules(this, ({ on }) => [
-    on(State.error(this), NeedsAttention, ({ event }) => ({ reason: event.error })),
-  ])
-}
-export class Working extends State.Atomic<Working>()("Working") {
-  static rules = rules(this, ({ on }) => [on(FailJob, Failed, ({ event }) => event.reason)])
-}
-export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
-export class NeedsAttention extends State.Atomic<NeedsAttention>()("NeedsAttention", {
-  reason: Schema.String,
-}) {
-  static rules = rules(this, ({ on }) => [on(Retry, Attempt)])
-}
-
-export const JobChart = Statechart.make(Job, { accepts: [FailJob, Retry] })`,
-  jobRetry: `import { Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const FailJob = Schema.TaggedStruct("FailJob", { reason: Schema.String })
-export const Retry = Schema.TaggedStruct("Retry", {})
-const rules = Rules.of<typeof Job>()
-
-export class Job extends State.Compound<Job>()("Job") {
-  static states = States.make(() => [Working, Failed])
-}
-export class Working extends State.Atomic<Working>()("Working") {
-  static rules = rules(this, ({ on }) => [on(FailJob, Failed)])
-}
-export class Failed extends State.Atomic<Failed>()("Failed") {
-  static rules = rules(this, ({ on }) => [on(Retry, Working)])
-}
-
-export const JobChart = Statechart.make(Job, { accepts: [FailJob, Retry] })`,
-  jobSupervised: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
-import { Schema } from "effect"
-
-export const FailJob = Schema.TaggedStruct("FailJob", { reason: Schema.String })
-export const Verify = Activity.make("Verify", { success: Schema.Never })
-const rules = Rules.of<typeof Job>()
-
-export class Job extends State.Compound<Job>()("Job") {
-  static states = States.make(() => [Attempt, NeedsAttention, Halted])
-}
-export class Attempt extends State.Compound<Attempt>()("Attempt") {
-  static states = States.make(() => [Working, Failed])
-  static rules = rules(this, ({ on }) => [
-    on(State.error(this), NeedsAttention, ({ event }) => ({ reason: event.error })),
-  ])
-}
-export class Working extends State.Atomic<Working>()("Working") {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(Verify),
-    on(FailJob, Failed, ({ event }) => event.reason),
-    on(Verify.Defect, Halted),
-  ])
-}
-export class Failed extends State.Error<Failed>()("Failed", Schema.String) {}
-export class NeedsAttention extends State.Atomic<NeedsAttention>()("NeedsAttention", {
-  reason: Schema.String,
-}) {}
-export class Halted extends State.Atomic<Halted>()("Halted") {}
 
 export const JobChart = Statechart.make(Job, { accepts: FailJob })`,
   jobTerminal: `import { Rules, State, Statechart, States } from "@radiantops/motive"
@@ -975,19 +636,14 @@ export const OrderChart = Statechart.make(Order, { accepts: OrderEvent })
 export const regions = OrderChart.at(Order).select(Query.substates(Order))
 export const door = OrderChart.at(Door).select(Query.substate(Door))
 export const payment = OrderChart.at(Payment).select(Query.substate(Payment))`,
-  "packing-list": `import { Rules, State, Statechart, States } from "@radiantops/motive"
+  packingList: `import { Query, Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
-const PackingListInput = Schema.Struct({
+export const PackingListInput = Schema.Struct({
   orderId: Schema.String,
   initialItems: Schema.Array(Schema.String),
 })
-export const AddItem = Schema.TaggedStruct("AddItem", { item: Schema.String })
-export const ClearItems = Schema.TaggedStruct("ClearItems", {})
 export const FinishPacking = Schema.TaggedStruct("FinishPacking", {})
-export const ReopenPacking = Schema.TaggedStruct("ReopenPacking", {
-  items: Schema.Array(Schema.String),
-})
 const rules = Rules.of<typeof PackingList>()
 
 export class PackingList extends State.Compound<PackingList>()("PackingList", {
@@ -995,68 +651,42 @@ export class PackingList extends State.Compound<PackingList>()("PackingList", {
 }) {
   static states = States.make(() => [Collecting, Ready])
 }
-
 export class Collecting extends State.Atomic<Collecting>()("Collecting", {
   items: Schema.Array(Schema.String),
 }) {
-  static rules = rules(this, ({ on }) => [
-    on(AddItem).update(Collecting, ({ target, event }) => ({
-      items: [...target.items, event.item],
-    })),
-    on(ClearItems).update(Collecting, () => ({ items: [] })),
-    on(FinishPacking, Ready),
-  ])
+  static rules = rules(this, ({ on }) => [on(FinishPacking, Ready)])
 }
-
-export class Ready extends State.Atomic<Ready>()("Ready") {
-  static rules = rules(this, ({ on }) => [
-    on(ReopenPacking, Collecting, ({ event }) => ({ items: event.items })),
-  ])
-}
+export class Ready extends State.Atomic<Ready>()("Ready") {}
 
 export const PackingListChart = Statechart.make(PackingList, {
-  accepts: [AddItem, ClearItems, FinishPacking, ReopenPacking],
+  accepts: FinishPacking,
   input: PackingListInput,
   init: ({ input }) => [
     new PackingList({ orderId: input.orderId }),
     new Collecting({ items: input.initialItems }),
   ],
-})`,
-  "packing-queries": `import * as Motive from "@radiantops/motive"
-import { Option } from "effect"
-import { Collecting, PackingList, PackingListChart } from "./packing-list.js"
+})
 
-const { Guard, Query } = Motive
-const collecting = Query.gen(function* () {
+export const order = { orderId: "order-123", initialItems: ["label", "seal"] }
+export const start = Simulator.make(PackingListChart, { input: order })
+
+export const collecting = Query.gen(function* () {
   return yield* Collecting
 })
-
-const itemCount = Query.map(collecting, (c) => c.items.length)
-
-const summary = Query.gen(function* () {
-  const { orderId } = yield* PackingList
-  const { items } = yield* Collecting
-  return \`\${orderId} · \${items.length} items\`
-})
-
+export const itemCount = Query.map(collecting, ({ items }) => items.length)
 export const count = PackingListChart.at(Collecting).select(itemCount)
+
+export const packingList = Query.gen(function* () {
+  return yield* PackingList
+})
+export const summary = Query.zipWith(
+  packingList,
+  collecting,
+  ({ orderId }, { items }) => \`\${orderId} · \${items.length} items\`,
+)
 export const label = PackingListChart.at(Collecting).select(summary)
-
-const first = Query.map(collecting, ({ items }) => Option.fromUndefinedOr(items[0]))
-export const firstItem = PackingListChart.at(Collecting).select(first)
 export const root = PackingListChart.at(PackingList).select()
-
-const hasItems = Query.map(collecting, (c) => c.items.length > 0)
-const collectingWithItems = Guard.and(Guard.active(Collecting), hasItems)
-export const readyToShip = PackingListChart.when(collectingWithItems).select(summary)
-
-export const orderStatus = PackingListChart.at(PackingList).select(
-  Query.gen(function* () {
-    const { orderId } = yield* PackingList
-    const activeItems = Option.map(yield* Query.option(Collecting), ({ items }) => items.length)
-    return { orderId, activeItems }
-  }),
-)`,
+export const ready = PackingListChart.at(Ready).select()`,
   reportAlternate: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 

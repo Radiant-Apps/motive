@@ -155,32 +155,37 @@ it("centers the active link once layout overflows, on mount and after navigation
   expect(frames.size).toBe(0)
 })
 
-it("renders both incident instruments on the server without the old host exercise", async () => {
-  const page = await render("/docs/operations/incidents-and-parking")
-  expect(page.querySelectorAll("[data-explorable]")).toHaveLength(2)
-  expect(page.querySelector(".ms-lesson-stage, .ms-exercises")).toBeNull()
-  expect(page.querySelectorAll(".ms-prose > section")).toHaveLength(6)
-  expect(page.querySelector(".ms-lesson-intro .ms-eyebrow")).toBeNull()
-  const copy = page.querySelector(".ms-lesson-article")!
-  expect(copy.textContent).not.toMatch(/\u2014|the guides|\*\*/iu)
-  for (const code of copy.querySelectorAll("code, pre")) code.remove()
-  expect(copy.textContent).not.toMatch(/\bStatechart\b/u)
+it("identifies the engine before the first parked instance query", () => {
+  const lesson = catalog.getLesson("operations/incidents-and-parking")!
+  const run = lesson.beats[0]!.createRuntime!()
+  onTestFinished(() => run.dispose?.())
+  expect(run.snapshot().readouts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ label: "Engine", value: "Cluster · SQLite" }),
+      expect.objectContaining({ label: "Instance status", value: "Not queried" }),
+    ]),
+  )
+  const parked = run.dispatch("List")
+  expect(lesson.exercises[0]!.check!(parked)).toBe(true)
+  expect(parked.readouts).toContainEqual(
+    expect.objectContaining({ label: "Instance status", value: "Parked · P7" }),
+  )
 })
 
 it("labels action groups, companion diagrams and reference links in the rendered guides", async () => {
-  const engines = await render("/docs/run-and-observe/engines")
-  expect(
-    [...engines.querySelectorAll("[data-explorable]")].map((panel) => panel.getAttribute("aria-label")),
-  ).toEqual(["Live Commit & Scope-Close Bench", "Worker Generation & Succession Lab"])
-  expect(engines.querySelector(".ms-lesson-action-group, article .ms-eyebrow")).toBeNull()
-  const effect = await render("/docs/effect-ui/overview")
-  expect(effect.querySelectorAll("[data-explorable]")).toHaveLength(3)
-  expect(effect.querySelector(".ms-lesson-action-group, article .ms-eyebrow")).toBeNull()
+  for (const [path, labels] of [
+    ["lint", ["Presets", "Rule repairs", "Chart event"]],
+    ["effect-ui", ["Read state", "Chart action"]],
+  ] as const) {
+    const page = await render("/docs/" + path + "/overview")
+    const groups = page.querySelectorAll('.ms-lesson-action-group[role="group"]')
+    expect([...groups].map((group) => group.getAttribute("aria-label"))).toEqual(labels)
+    expect([...groups].map((group) => group.querySelector(".ms-lesson-group-label")?.textContent)).toEqual(
+      labels,
+    )
+  }
   const routing = await render("/docs/recipes/nested-routing")
-  expect(routing.querySelector('[data-page-layout="hub"]')).not.toBeNull()
-  expect(routing.querySelector('[data-explorable="routing-lifetimes"]')).not.toBeNull()
-  expect(routing.querySelector('[data-explorable="routing-hydration"]')).not.toBeNull()
-  expect(routing.querySelector("article .ms-eyebrow")).toBeNull()
+  expect(routing.querySelectorAll('[data-diagrams="multi"] .ms-lesson-graph')).toHaveLength(2)
   expect(routing.querySelector(".ms-lesson-action-group")).toBeNull()
   const page = await render("/docs/reference/overview")
   expect(page.querySelector('[data-explorable="reference-symbol-explorer"]')).not.toBeNull()

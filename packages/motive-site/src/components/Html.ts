@@ -65,73 +65,25 @@ export function scrollRegion<Msg>(h: SiteView<Msg>, selection: string) {
   return h.el(tag).prop("selectionKey", selection)
 }
 
-/** Prefer identifier boundaries to a break in the middle of a word. */
-export function breakIdentifier<Msg>(h: SiteView<Msg>, value: string, camelCase = false) {
-  return value
-    .split(camelCase ? /(?<=[./_:,(-])|(?<=[a-z])(?=[A-Z])/u : /(?<=[./_:,(-])/u)
-    .flatMap((part, index) => (index ? [h.wbr, part] : [part]))
-}
-
-/** Give long identifiers break points without changing the text readers copy. */
-export function breakLongIdentifier<Msg>(h: SiteView<Msg>, code: string) {
-  if (!/\S{24}/u.test(code)) return code
-  return code
-    .split(/(?=<)|(?<=[,(])|(?<=[a-z])(?=[A-Z])|(?=\.[a-zA-Z])/u)
-    .flatMap((word, i) => (i ? [h.wbr, word] : [word]))
-}
-
 /** Keep unmatched or unsafe markup literal. Code spans take precedence over
  * links, and Effect UI escapes both the label and the attribute value. */
 export function renderInline<Msg>(
   h: SiteView<Msg>,
   text: string,
-  wrap?: "members" | "identifiers" | "camelCase",
   renderCode?: (h: SiteView<Msg>, code: string) => View.Content<Msg>,
 ): Array<string | View.Content<Msg>> {
   const parts: Array<string | View.Content<Msg>> = []
   let start = 0
-  for (const match of text.matchAll(
-    /`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)|\*\*([^*\n]+)\*\*|\*([^*`\n]+)\*/gu,
-  )) {
-    const [raw, code, label, href, strong, emphasis] = match
+  for (const match of text.matchAll(/`([^`\n]+)`|\[([^[\]\n]+)\]\(([^\s()]+)\)|\*\*([^*`\n]+)\*\*/gu)) {
+    const [raw, code, label, href, strong] = match
     if (match.index > start) parts.push(text.slice(start, match.index))
     start = match.index + raw.length
-    if (code && renderCode) {
-      parts.push(renderCode(h, code))
-    } else if (code) {
-      if (wrap === "camelCase") {
-        parts.push(h.code.class("ms-inline-code").children(breakLongIdentifier(h, code)))
-        continue
-      }
-      const identifier = /^\w{28,}$/u.test(code)
-      // Break qualified names without inserting invisible characters into copied code.
-      const qualified = wrap === "members" && code.includes(".")
-      const breaks = qualified ? /(?<=\.)(?=[A-Za-z_$])/u : identifier ? /(?<=[a-z])(?=[A-Z])/u : /(?<=\()/u
-      const content =
-        wrap === "identifiers" && code.length > 18 && !identifier
-          ? breakIdentifier(h, code, true)
-          : !qualified && code.length < 28
-            ? code
-            : code.split(breaks).flatMap((part, i) => (i ? [h.wbr, part] : [part]))
+    if (code && renderCode) parts.push(renderCode(h, code))
+    else if (code) parts.push(h.code.class("ms-inline-code").children(code))
+    else if (strong) parts.push(h.strong(renderInline(h, strong, renderCode)))
+    else if (href && label && safeLink(href)) {
       parts.push(
-        h.code
-          .class("ms-inline-code")
-          .attr("data-long-identifier", identifier ? "" : undefined)
-          .attr("data-short-code", wrap === "identifiers" && code.length < 24 ? "" : undefined)
-          .children(content),
-      )
-    } else if (strong) {
-      parts.push(h.strong(renderInline(h, strong, wrap, renderCode)))
-    } else if (emphasis) {
-      parts.push(h.em(emphasis))
-    } else if (href && label && safeLink(href)) {
-      parts.push(
-        h.a
-          .attrs({
-            href,
-            rel: href.startsWith("/") || href.startsWith("#") ? undefined : "noopener noreferrer",
-          })
-          .children(label),
+        h.a.attrs({ href, rel: href.startsWith("/") ? undefined : "noopener noreferrer" }).children(label),
       )
     } else parts.push(raw)
   }
@@ -140,7 +92,6 @@ export function renderInline<Msg>(
 }
 
 function safeLink(href: string) {
-  if (/^#[a-z][a-z0-9-]*$/u.test(href)) return true
   if (/[\p{Cc}\\<>"'`]/u.test(href)) return false
   if (href.startsWith("/") && !href.startsWith("//")) return URL.canParse(href, "https://motive.invalid")
   if (!/^https:\/\/[^/?#]/iu.test(href) || !URL.canParse(href)) return false

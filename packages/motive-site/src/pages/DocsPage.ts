@@ -2,8 +2,10 @@ import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
 import type { View } from "effect/ui"
 import { curriculumGroups, lessonHref, sectionLinks } from "../components/DocsSidebar.js"
 import { CodeFrame } from "../components/CodeFrame.js"
+import { DeployInstrument } from "../components/DeployInstrument.js"
 import { renderInline, type SiteView } from "../components/Html.js"
 import { plainText } from "../search/index.js"
+import { serverCode } from "../data/deployTargets.js"
 import {
   SiteRoute,
   type CurriculumGroupId,
@@ -30,127 +32,32 @@ function blockView<Msg>(
   key: string,
   heading: string,
   layout: NonNullable<LessonDefinition["pageLayout"]>,
-  lessonId: string,
 ): View.Content<Msg> {
-  const overview = lessonId === "run-and-observe/overview"
-  const wrapMembers = overview || lessonId === "run-and-observe/choose-an-engine"
-  const inline = (text: string, members = false) => {
-    if (lessonId === "resource-boundaries/scoped-acquisition-and-release" && block._tag !== "Table")
-      return renderInline(h, text, "members")
-    if (lessonId === "data-and-queries/queries")
-      return renderInline(h, text, undefined, (view, code) =>
-        view.code
-          .class("ms-inline-code")
-          .children(
-            code.length < 40
-              ? code
-              : code.split(/(?=\.\w)/u).flatMap((part, i) => (i ? [view.wbr, part] : [part])),
-          ),
-      )
-    if (lessonId === "deployment/overview")
-      return renderInline(h, text, undefined, (view, code) =>
-        view.code
-          .class("ms-inline-code")
-          .children(
-            code
-              .split(/(--[a-z][\w-]*)/u)
-              .map((part, index) => (index % 2 ? view.span.class("ms-cli-flag").children(part) : part)),
-          ),
-      )
-    if (
-      lessonId === "child-charts/child-mail-and-send" ||
-      lessonId === "child-charts/child-emissions" ||
-      lessonId === "components/parameterization-safety-and-identity" ||
-      lessonId === "recursive-systems/statechart-contract" ||
-      lessonId === "time/timers-and-arm" ||
-      lessonId === "operations/overview" ||
-      lessonId === "versioning-and-migrations/overview" ||
-      lessonId === "views-and-rpc/overview" ||
-      lessonId === "run-and-observe/engines" ||
-      lessonId === "run-and-observe/persistence-and-recovery" ||
-      lessonId === "run-and-observe/simulation-and-trace" ||
-      lessonId === "state-modeling/chart-and-instance" ||
-      lessonId === "state-modeling/atomic-states" ||
-      lessonId === "lint/overview" ||
-      lessonId === "understand/testing-simulation-and-conformance" ||
-      lessonId === "understand/state-topology-and-history" ||
-      lessonId === "capacity-and-settlement/contention-and-weighted-capacity" ||
-      lessonId === "observability/committed-inspection-and-provenance" ||
-      lessonId === "observability/explorer" ||
-      lessonId === "recipes/overview" ||
-      lessonId === "recipes/build-a-machine" ||
-      lessonId === "effect-ui/overview" ||
-      lessonId === "components/parameterized-component-factories" ||
-      lessonId === "recipes/nested-routing"
-    )
-      return renderInline(h, text, "identifiers")
-    if (
-      lessonId === "resource-boundaries/durable-keys-and-resource-input" ||
-      lessonId === "versioning-and-migrations/migrations" ||
-      lessonId === "events-and-transitions/on" ||
-      lessonId === "actions/entry" ||
-      lessonId === "actions/exit" ||
-      lessonId === "events-and-transitions/internal-descendant-transitions" ||
-      lessonId === "data-and-queries/query-gen"
-    )
-      return renderInline(h, text, "camelCase")
-    const renderCode = block._tag === "Table" ? block.renderCode : undefined
-    return renderInline<Msg>(h, text, members ? "members" : undefined, renderCode)
-  }
   switch (block._tag) {
-    case "Subheading":
-      const title = renderInline(h, block.text)
-      return h.h3
-        .attr("id", block.id)
-        .children(block.headingAlias ? h.span.attr("id", block.headingAlias).children(title) : title)
     case "Paragraph":
-      return h.p.attr("id", block.id).children(inline(block.text, wrapMembers))
+      return h.p(renderInline(h, block.text))
     case "Code":
+      if (block.code === serverCode) return DeployInstrument(h, { key, props: { home: false } })
       const figure = h.figure
         .key(key)
-        .children(CodeFrame(h, { ...block, key }), block.caption && h.figcaption(inline(block.caption)))
+        .children(
+          CodeFrame(h, { ...block, key }),
+          block.caption && h.figcaption(renderInline(h, block.caption)),
+        )
       const lines = block.code.split("\n").length
-      if (!block.filename || (block.expand ?? lines <= 20)) return figure
-      const full = h.details
+      if (block.expand || lines <= 20 || !block.filename) return figure
+      return h.details
         .class("ms-source-fold")
         .key(key)
-        .children(
-          h.summary(
-            lessonId === "run-and-observe/engines" && h.span("Full program · "),
-            lessonId === "deployment/overview" && block.language === "ts"
-              ? h.span
-                  .class("ms-file")
-                  .children(
-                    h.span.class("ms-file-type").attr("aria-hidden", "true").children("TS"),
-                    h.code(block.filename),
-                  )
-              : h.code(block.filename),
-            h.span(block.foldLabel ?? lines + " lines"),
-          ),
-          figure,
-        )
-      if (!block.excerpt) return full
-      const excerptKey = key + "-excerpt"
-      return h.div.key(key).children(
-        h.figure.key(excerptKey).children(
-          CodeFrame(h, {
-            key: excerptKey,
-            language: block.language,
-            code: block.excerpt,
-          }),
-        ),
-        full,
-      )
+        .children(h.summary(h.code(block.filename), h.span(lines + " lines")), figure)
     case "Callout":
       return h.aside
         .class("ms-callout")
         .attrs({ "data-tone": block.tone, "aria-label": block.tone })
-        .children(
-          h.strong(inline(block.title)),
-          block.text.split("\n\n").map((text) => h.p(inline(text))),
-        )
-    case "Table":
-      const table = h.div
+        .children(h.strong(renderInline(h, block.title)), h.p(renderInline(h, block.text)))
+    case "Table": {
+      const inline = (text: string) => renderInline<Msg>(h, text, block.renderCode)
+      return h.div
         .class("ms-table-scroll")
         .attrs({
           role: "region",
@@ -159,12 +66,10 @@ function blockView<Msg>(
         })
         .children(
           h.table.children(
-            block.caption && h.caption(inline(block.caption, overview)),
-            h.thead(
-              h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(inline(cell, overview)))),
-            ),
+            block.caption && h.caption(inline(block.caption)),
+            h.thead(h.tr(block.headers.map((cell) => h.th.attr("scope", "col").children(inline(cell))))),
             h.tbody(
-              block.rows.map((row, rowIndex) =>
+              block.rows.map((row) =>
                 h.tr(
                   row.map((cell, index) =>
                     h.td
@@ -172,37 +77,26 @@ function blockView<Msg>(
                         "data-column",
                         layout === "story" ? undefined : plainText(block.headers[index] ?? ""),
                       )
-                      .children(
-                        overview && index === 0 && cell === block.rows[rowIndex - 1]?.[0]
-                          ? h.span.class("ms-repeated-label").children(inline(cell, true))
-                          : lessonId === "deployment/overview" && block.headers[index] === "Proof status"
-                            ? h.span
-                                .attr("data-proof", cell === "Verified live" ? "live" : "preview")
-                                .children(cell)
-                            : inline(cell, overview),
-                      ),
+                      .children(inline(cell)),
                   ),
                 ),
               ),
             ),
           ),
         )
-      return block.foldLabel
-        ? h.details.class("ms-source-fold").key(key).children(h.summary(block.foldLabel), table)
-        : table
+    }
     case "List":
       return (block.ordered ? h.ol : h.ul).children(
         block.items.map((item) =>
-          h.li(
-            item.lead && h.strong(inline(item.lead, overview)),
-            item.lead && " ",
-            inline(item.detail, wrapMembers),
-            item.points && h.ul(item.points.map((point) => h.li(inline(point, wrapMembers)))),
-          ),
+          h.li(h.strong(renderInline(h, item.lead)), " ", renderInline(h, item.detail)),
         ),
       )
     case "Explorable":
       return block.render(h, key)
+    case "Demo": {
+      const { demo, title, question, options } = block
+      return block.view(h, { key, props: { demo, title, question, options } })
+    }
   }
 }
 
@@ -214,7 +108,7 @@ function workbenchLink<Msg>(h: SiteView<Msg>, scenario: WorkbenchScenarioId) {
       href: SiteRoute.Workbench.href({ search: { scenario } }),
       "aria-label": "Open " + name + " in Workbench",
     })
-    .children(scenario === "desk" ? "Open Desk in Workbench →" : "Open Workbench →")
+    .children("Open Workbench →")
 }
 
 const lessonUrl = ({ sectionId, slug }: LessonDefinition) => lessonHref(sectionId, slug)
@@ -230,12 +124,6 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
   const isAtlas = lesson.id === "understand/laws"
   const companion = lesson.companionScenario
   const workbench = companion === "migration" ? "incident" : companion
-  const workbenchSection = lesson.proseSections.find(
-    (section) => section.id === "rpc-transport-and-operations",
-  )
-  function workbenchAction<M>(view: SiteView<M>) {
-    return workbench && view.div.class("ms-doc-actions").children(workbenchLink(view, workbench))
-  }
   function renderProse<M>(view: SiteView<M>) {
     const cards = [
       ...BoundaryDiagramCards(view, lesson.boundaryCards ?? []),
@@ -244,26 +132,15 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
         : undefined,
     ]
     const sections = view.div.class("ms-prose").children(
-      lesson.opening?.map((text) => view.p(renderInline(view, text))),
       lesson.proseSections.map((section) =>
         view.section
           .key(section.id)
           .attr("id", section.id)
           .children(
-            section.heading &&
-              !(isAtlas && section.id === "atlas") &&
-              view.h2.attr("id", section.headingAlias).children(section.heading),
+            section.heading && !(isAtlas && section.id === "atlas") && view.h2(section.heading),
             section.blocks.map((block, i) =>
-              blockView(
-                view,
-                block,
-                lesson.id + ":" + section.id + ":" + i,
-                section.heading,
-                layout,
-                lesson.id,
-              ),
+              blockView(view, block, lesson.id + ":" + section.id + ":" + i, section.heading, layout),
             ),
-            section === workbenchSection && workbenchAction(view),
           ),
       ),
     )
@@ -295,7 +172,7 @@ export function DocsPage<Msg>(h: SiteView<Msg>, props: DocsProps<Msg>): View.Con
                 .class("ms-lesson-context")
                 .children(
                   lesson.terminology?.length ? TerminologyCard(h, lesson.terminology) : undefined,
-                  !workbenchSection && workbenchAction(h),
+                  workbench && h.div.class("ms-doc-actions").children(workbenchLink(h, workbench)),
                 ),
             ),
           InteractiveLesson(h, {
@@ -513,8 +390,7 @@ function sectionIndex<Msg>(h: SiteView<Msg>, catalog: SiteCatalog, section: Curr
                       .attr("href", lessonUrl(lesson))
                       .children(
                         h.h2(lesson.title),
-                        lesson.beats.length > 0 &&
-                          h.span.class("ms-guide-count").children(count(lesson.beats.length, "step")),
+                        h.span.class("ms-guide-count").children(count(lesson.beats.length, "step")),
                         arrow(h),
                         h.p(renderInline(h, lesson.summary || lesson.deck)),
                       )

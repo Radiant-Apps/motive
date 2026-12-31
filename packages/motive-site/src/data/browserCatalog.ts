@@ -1,18 +1,11 @@
 import { load } from "../lessons/identities/load.js"
-import type {
-  LessonDefinition,
-  PlaygroundExample,
-  SectionId,
-  SiteCatalog,
-  SiteRoute,
-} from "../contracts.js"
+import type { LessonDefinition, PlaygroundExample, SiteCatalog, SiteRoute } from "../contracts.js"
 import type { PublishedLesson } from "../lessons/authoring.js"
-import { curriculum, inLessonOrder, lessonId } from "../lessons/curriculum.js"
+import { curriculum } from "../lessons/curriculum.js"
 import { outline, extraPrograms } from "../lessons/outline.js"
 import { builtInPlaygroundExamples } from "../playground/PlaygroundExamples.js"
 
 type LessonId = (typeof outline)[number]["id"]
-const identityLoaders: Partial<Record<SectionId, () => Promise<{ default: Record<string, string> }>>> = load
 function group(load: () => Promise<readonly PublishedLesson[]>) {
   return async (id: LessonId) => {
     const publication = (await load()).find(({ lesson }) => lesson.id === id)
@@ -22,7 +15,7 @@ function group(load: () => Promise<readonly PublishedLesson[]>) {
 }
 const composition = group(async () => (await import("../lessons/wave2c/index.js")).wave2cLessons)
 const resources = group(async () => (await import("../lessons/wave2d/index.js")).wave2dLessons)
-const runtime = group(async () => (await import("../lessons/wave2e/index.js")).runtimeLessons)
+const runtime = group(async () => (await import("../lessons/wave2e/index.js")).wave2eLessons)
 const platform = group(async () => (await import("../lessons/wave2f/platform.js")).platformLessons())
 
 const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
@@ -58,17 +51,16 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
     (await import("../lessons/wave2b/targetlessOn.js")).targetlessOn,
   "events-and-transitions/always": async () => (await import("../lessons/wave2b/always.js")).always,
   "events-and-transitions/internal-descendant-transitions": async () =>
-    (await import("../lessons/wave2b/internalDescendantTransitions.js")).internalDescendantTransitions,
+    (await import("../lessons/wave2b/workspace.js")).internalDescendantTransitions,
   "events-and-transitions/reenter": async () => (await import("../lessons/wave2b/workspace.js")).reenter,
-  "actions/entry": async () => (await import("../lessons/wave2b/entry.js")).entry,
+  "actions/entry": async () => (await import("../lessons/wave2b/museum.js")).entry,
   "actions/exit": async () => (await import("../lessons/wave2b/museum.js")).exit,
   "actions/update": async () => (await import("../lessons/wave2b/update.js")).update,
   "actions/raise": async () => (await import("../lessons/wave2b/raise.js")).raise,
   "side-effects/emit": async () => (await import("../lessons/wave2b/emit.js")).emit,
   "side-effects/activities-and-invoke": async () => (await import("../lessons/activities.js")).activities,
   "side-effects/activity-done": async () => (await import("../lessons/wave2b/review.js")).activityDone,
-  "side-effects/activity-error": async () =>
-    (await import("../lessons/wave2b/activityError.js")).activityError,
+  "side-effects/activity-error": async () => (await import("../lessons/wave2b/review.js")).activityError,
   "time/timers-and-arm": async () => (await import("../lessons/wave2b/timersAndArm.js")).timersAndArm,
   "time/timer-inputs": async () => (await import("../lessons/wave2b/timerInputs.js")).timerInputs,
   "time/timer-done": async () => (await import("../lessons/wave2b/timerDone.js")).timerDone,
@@ -76,32 +68,22 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
     (await import("../lessons/wave2b/namedTimerOccurrences.js")).namedTimerOccurrences,
   "time/restart-and-cancel": async () =>
     (await import("../lessons/wave2b/restartAndCancel.js")).restartAndCancel,
-  "child-charts/child-charts-and-spawn": async () =>
-    (await import("../lessons/wave2c/childChartsAndSpawn.js")).childChartsAndSpawn,
+  "child-charts/child-charts-and-spawn": composition,
   "child-charts/child-inputs-and-lifecycle": composition,
   "child-charts/child-done": composition,
   "child-charts/child-error": composition,
-  "child-charts/child-mail-and-send": async () =>
-    (await import("../lessons/wave2c/childMailAndSend.js")).childMailAndSend,
-  "child-charts/child-emissions": async () =>
-    (await import("../lessons/wave2c/childEmissions.js")).childEmissions,
+  "child-charts/child-mail-and-send": composition,
+  "child-charts/child-emissions": composition,
   "child-charts/ports": composition,
-  "supervision/modeled-error-and-defect": async () =>
-    (await import("../lessons/supervision/modeledErrorAndDefect.js")).modeledErrorAndDefect,
+  "supervision/modeled-error-and-defect": composition,
   "supervision/activity-defect": composition,
-  "supervision/child-defect": async () =>
-    (await import("../lessons/supervision/childDefect.js")).childDefect,
+  "supervision/child-defect": composition,
   "supervision/causes-and-defect-channels": composition,
-  "supervision/retry-policies-and-exhaustion": async () =>
-    (await import("../lessons/supervision/retryPolicies.js")).retryPolicies,
-  "supervision/required-and-optional-defect-dispositions": async () =>
-    (await import("../lessons/supervision/defectDispositions.js")).defectDispositions,
-  "multiplicity/named-occurrences": async () =>
-    (await import("../lessons/wave2c/namedOccurrences.js")).namedOccurrences,
-  "multiplicity/fixed-families": async () =>
-    (await import("../lessons/wave2c/fixedFamilies.js")).fixedFamilies,
-  "multiplicity/dynamic-families": async () =>
-    (await import("../lessons/wave2c/dynamicFamilies.js")).dynamicFamilies,
+  "supervision/retry-policies-and-exhaustion": composition,
+  "supervision/required-and-optional-defect-dispositions": composition,
+  "multiplicity/named-occurrences": composition,
+  "multiplicity/fixed-families": composition,
+  "multiplicity/dynamic-families": composition,
   "multiplicity/keys-and-incarnation-identity": composition,
   "multiplicity/membership-epochs": composition,
   "multiplicity/member-outcomes-and-aggregate-barriers": composition,
@@ -111,81 +93,61 @@ const loaders: Record<LessonId, (id: LessonId) => Promise<PublishedLesson>> = {
   "run-and-observe/persistence-and-recovery": async () =>
     (await import("../lessons/persistence.js")).persistence,
   "versioning-and-migrations/migrations": async () => (await import("../lessons/migrations.js")).migrations,
-  "resource-boundaries/overview": async () =>
-    (await import("../lessons/wave2d/resourceOverview.js")).resourceOverview,
+  "resource-boundaries/overview": resources,
   "resource-boundaries/confidential-and-external-data": resources,
-  "resource-boundaries/durable-keys-and-resource-input": async () =>
-    (await import("../lessons/wave2d/durableKeys.js")).durableKeys,
+  "resource-boundaries/durable-keys-and-resource-input": resources,
   "resource-boundaries/durable-publication-with-resource-output": resources,
   "resource-boundaries/providers-and-requirement-closure": resources,
   "resource-boundaries/delegating-resource-authority-with-attenuation": resources,
-  "capacity-and-settlement/contention-and-weighted-capacity": async () =>
-    (await import("../lessons/wave2d/contention.js")).contention,
+  "capacity-and-settlement/contention-and-weighted-capacity": resources,
   "capacity-and-settlement/resource-settlement-and-retention": resources,
   "capacity-and-settlement/expiration-and-acknowledgement": resources,
-  "recursive-systems/overview": async () =>
-    (await import("../lessons/wave2d/recursiveOverview.js")).recursiveOverview,
-  "recursive-systems/statechart-contract": async () =>
-    (await import("../lessons/wave2d/statechartContract.js")).statechartContract,
-  "recursive-systems/depth-and-recursion-queries": async () =>
-    (await import("../lessons/wave2d/depthAndRecursionQueries.js")).depthAndRecursionQueries,
+  "recursive-systems/overview": resources,
+  "recursive-systems/statechart-contract": resources,
+  "recursive-systems/depth-and-recursion-queries": resources,
   "recursive-systems/child-lifecycle-and-restart": resources,
-  "recursive-systems/mutually-recursive-groups": async () =>
-    (await import("../lessons/wave2d/mutuallyRecursiveGroups.js")).mutuallyRecursiveGroups,
-  "recursive-systems/recursive-resource-propagation": async () =>
-    (await import("../lessons/wave2d/recursiveResourcePropagation.js")).recursiveResourcePropagation,
+  "recursive-systems/mutually-recursive-groups": resources,
+  "recursive-systems/recursive-resource-propagation": resources,
   "components/component-definitions-and-placements": resources,
   "components/repeated-placements-and-occurrence-identity": resources,
-  "components/parameterized-component-factories": async () =>
-    (await import("../lessons/wave2d/parameterizedComponentFactories.js")).parameterizedComponentFactories,
+  "components/parameterized-component-factories": resources,
   "components/parameterization-safety-and-identity": resources,
   "run-and-observe/overview": runtime,
   "run-and-observe/engines": runtime,
-  "run-and-observe/choose-an-engine": async () =>
-    (await import("../lessons/chooseAnEngine.js")).chooseAnEngine,
+  "run-and-observe/choose-an-engine": runtime,
   "run-and-observe/client-reads-and-timeline": runtime,
   "run-and-observe/selections-and-perspectives": runtime,
-  "run-and-observe/simulation-and-trace": async () =>
-    (await import("../lessons/wave2e/simulation-and-trace.js")).simulationAndTrace,
+  "run-and-observe/simulation-and-trace": runtime,
   "run-and-observe/virtual-time": runtime,
   "run-and-observe/activity-and-child-outcomes": runtime,
   "run-and-observe/model-checking": async () => (await import("../lessons/modelChecking.js")).modelChecking,
   "observability/overview": runtime,
-  "observability/committed-inspection-and-provenance": async () =>
-    (await import("../lessons/wave2e/committed-inspection.js")).committedInspection,
-  "observability/inspect-an-instance": async () =>
-    (await import("../lessons/wave2e/inspect-an-instance.js")).inspectInstance,
+  "observability/committed-inspection-and-provenance": runtime,
+  "observability/inspect-an-instance": runtime,
   "observability/provenance-causation-and-tracing": runtime,
-  "observability/explorer": async () => (await import("../lessons/wave2e/explorer.js")).explorer,
-  "operations/overview": async () => (await import("../lessons/operations/overview.js")).operationsOverview,
-  "operations/incidents-and-parking": async () =>
-    (await import("../lessons/operations/incidentsAndParking.js")).incidentsAndParking,
-  "versioning-and-migrations/overview": async () =>
-    (await import("../lessons/versioningOverview.js")).versioningOverview,
-  "understand/concepts": async () => (await import("../lessons/wave2f/concepts.js")).concepts,
+  "observability/explorer": runtime,
+  "operations/overview": runtime,
+  "operations/incidents-and-parking": runtime,
+  "versioning-and-migrations/overview": runtime,
+  "understand/concepts": platform,
   "understand/introduction": platform,
-  "understand/honest-comparison": async () =>
-    (await import("../lessons/wave2f/honest-comparison.js")).honestComparison,
+  "understand/honest-comparison": platform,
   "understand/macrostep": platform,
   "understand/macrosteps-and-atomic-publication": platform,
-  "understand/events-selection-and-refusal": async () =>
-    (await import("../lessons/wave2f/events-selection-and-refusal.js")).events,
+  "understand/events-selection-and-refusal": platform,
   "understand/state-topology-and-history": platform,
   "understand/completion-and-terminal-lifecycle": platform,
-  "understand/determinism-canonical-ir-and-identity": async () =>
-    (await import("../lessons/wave2f/determinism-canonical-ir-and-identity.js")).identity,
-  "understand/testing-simulation-and-conformance": async () =>
-    (await import("../lessons/wave2f/testing-simulation-and-conformance.js")).testing,
+  "understand/determinism-canonical-ir-and-identity": platform,
+  "understand/testing-simulation-and-conformance": platform,
   "understand/laws": async () => (await import("../lessons/wave2f/laws.js")).laws,
-  "understand/scxml-conformance": async () =>
-    (await import("../lessons/wave2f/scxml-conformance.js")).scxml,
-  "recipes/overview": async () => (await import("../lessons/wave2f/overview.js")).recipes,
-  "recipes/build-a-machine": async () => (await import("../lessons/wave2f/build-a-machine.js")).gallery,
-  "recipes/nested-routing": async () => (await import("../lessons/wave2f/nested-routing.js")).routing,
+  "understand/scxml-conformance": platform,
+  "recipes/overview": platform,
+  "recipes/build-a-machine": platform,
+  "recipes/nested-routing": platform,
   "reference/overview": platform,
-  "views-and-rpc/overview": async () => (await import("../lessons/wave2f/views-and-rpc.js")).viewsAndRpc,
-  "effect-ui/overview": async () => (await import("../lessons/wave2f/effect-ui.js")).effectUi,
-  "lint/overview": async () => (await import("../lessons/wave2f/lint.js")).lint,
+  "views-and-rpc/overview": platform,
+  "effect-ui/overview": platform,
+  "lint/overview": platform,
   "deployment/overview": async () => (await import("../lessons/deployment.js")).deployment,
 }
 
@@ -196,16 +158,12 @@ export function createBrowserCatalog() {
   const examples = new Map<string, PlaygroundExample>(
     builtInPlaygroundExamples.map((item) => [item.id, item]),
   )
-  const standalone = extraPrograms.filter(inLessonOrder)
-  for (const item of extraPrograms)
-    if (!inLessonOrder(item)) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
+  for (const item of extraPrograms) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
   const sourceIdentities: Record<string, string> = {}
   let lessonView: SiteCatalog["lessonView"]
   const lessons = new Map<string, LessonDefinition>()
   const pending = new Map<string, () => Promise<void>>()
   for (const { id, title, sectionId, slug, sections, examples: menu } of outline) {
-    for (const item of standalone)
-      if (item.lessonId === id) examples.set(item.id, { ...item, sourceCode: "", summary: "" })
     lessons.set(id, {
       id,
       title,
@@ -246,21 +204,16 @@ export function createBrowserCatalog() {
       const [publication, view, data] = await Promise.all([
         loaders[id](id),
         import("../components/InteractiveLesson.js"),
-        menu.length || extraPrograms.some((item) => item.lessonId === id && "lessonAnchor" in item)
-          ? identityLoaders[sectionId]?.()
-          : undefined,
+        load[sectionId](),
       ])
       lessonView = view
-      if (data) Object.assign(sourceIdentities, data.default)
+      Object.assign(sourceIdentities, data.default)
       if (publication.lesson.id !== id) throw new Error("Lesson manifest mismatch for " + id)
       lessons.set(id, publication.lesson)
       for (const example of publication.examples) examples.set(example.id, example)
-      if (extraPrograms.some((item) => item.lessonId === id && !examples.get(item.id)?.sourceCode)) {
-        const programs =
-          id === "side-effects/activities-and-invoke"
-            ? (await import("../lessons/activities.js")).activityExamples
-            : (await import("../lessons/wave2e/index.js")).wave2eExtraExamples
-        for (const example of programs) examples.set(example.id, example)
+      if (extraPrograms.some((item) => item.lessonId === id)) {
+        const { wave2eExtraExamples } = await import("../lessons/wave2e/index.js")
+        for (const example of wave2eExtraExamples) examples.set(example.id, example)
       }
       pending.delete(id)
     })
@@ -283,7 +236,7 @@ export function createBrowserCatalog() {
   function loader(route: SiteRoute) {
     switch (route._tag) {
       case "DocsLesson":
-        return pending.get(lessonId(route.params))
+        return pending.get(route.params.section + "/" + route.params.slug)
       case "DocsSection":
         return pending.get(curriculum.find((section) => section.id === route.params.section)?.landing ?? "")
       case "Playground":

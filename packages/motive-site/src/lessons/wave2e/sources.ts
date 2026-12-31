@@ -1,7 +1,28 @@
 // Generated from charts by wave2e.test.ts --update.
 export const sources = {
+  archive: `import { ReadModel } from "@radiantops/motive-ui"
+import { DateTime } from "effect"
+
+export function archive(chart: Parameters<typeof ReadModel.exportStatechart>[0], build: string) {
+  return { build, document: ReadModel.exportStatechart(chart) }
+}
+
+export function project(
+  artifact: ReturnType<typeof archive>,
+  selected: ReadModel.InspectStepRow,
+  predecessor?: ReadModel.InspectStepRow,
+) {
+  const model = ReadModel.projectStatechart(selected.chartName!, artifact.document)
+  return ReadModel.projectInspection({
+    model,
+    selected,
+    predecessor,
+    armingRows: [],
+    referenceTime: DateTime.makeUnsafe(selected.occurredAt),
+  })
+}
+`,
   capture: `import {
-  Activity,
   Provenance,
   Rules,
   Simulator,
@@ -11,59 +32,40 @@ export const sources = {
   States,
   Timer,
 } from "@radiantops/motive"
-import type { StepMeta } from "@radiantops/motive/driver"
-import { Effect, Layer, Option, Schema } from "effect"
+import type { Engine } from "@radiantops/motive/driver"
+import { Cause, Effect, Layer, Option, Schema } from "effect"
 
-export const Reserve = Schema.TaggedStruct("Reserve", { amountCents: Schema.Int })
-export const CheckRisk = Activity.make("CheckRisk", {
-  input: Schema.Struct({ amountCents: Schema.Int }),
-  success: Schema.Struct({ approved: Schema.Literal(true) }),
-})
+export const Reserve = Schema.TaggedStruct("Reserve", {})
 export const Hold = Timer.relative("Hold")
-
 const rules = Rules.of<typeof Capture>()
 export class Capture extends State.Compound<Capture>()("Capture") {
-  static states = States.make(() => [Open, Authorizing, Reserved, Expired])
+  static states = States.make(() => [Open, Reserved, Expired])
 }
 export class Open extends State.Atomic<Open>()("Open") {
-  static rules = rules(this, ({ on }) => [
-    on(Reserve, Authorizing, ({ event }) => ({ amountCents: event.amountCents })),
-  ])
+  static rules = rules(this, ({ on }) => [on(Reserve, Reserved)])
 }
-export class Authorizing extends State.Atomic<Authorizing>()("Authorizing", {
-  amountCents: Schema.Int,
-}) {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(CheckRisk, ({ state }) => ({ amountCents: state.amountCents })),
-    on(CheckRisk.Done, Reserved, ({ state }) => ({ amountCents: state.amountCents })),
-  ])
-}
-export class Reserved extends State.Atomic<Reserved>()("Reserved", {
-  amountCents: Schema.Int,
-}) {
+export class Reserved extends State.Atomic<Reserved>()("Reserved") {
   static rules = rules(this, ({ arm, on }) => [arm(Hold), on(Hold.Done, Expired)])
 }
 export class Expired extends State.Done<Expired>()("Expired") {}
 export const CaptureChart = Statechart.make(Capture, { accepts: Reserve })
 export const simulation = Simulator.make(CaptureChart, { name: "42", timers: { Hold: "10 seconds" } })
+export const target = { chartName: CaptureChart.name, instanceId: "42" }
 
-const BaseContext = Schema.Struct({
-  caseId: Schema.String,
-  desk: Schema.String,
-  route: Schema.Struct({ region: Schema.String }),
-})
-const DeskOverride = Schema.Struct({
-  desk: Schema.String,
-  route: Schema.Struct({ lane: Schema.Int }),
-})
+export function explain(origin: Engine.Provenance) {
+  if (origin._tag === "ExternalAdmission") return origin.admissionId
+  const { owner, seq, actionIndex } = origin
+  const instance = owner.chartName + "/" + owner.instanceId
+  return instance + " #" + seq + " · actionIndex " + actionIndex
+}
 
-export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
-  return send.pipe(
-    Provenance.annotateCorrelation(DeskOverride, {
+export function correlate<A, E, R>(effect: Effect.Effect<A, E, R>) {
+  return effect.pipe(
+    Provenance.annotateCorrelation(Schema.Unknown, {
       desk: "refunds",
       route: { lane: 2 },
     }),
-    Provenance.withCorrelation(BaseContext, {
+    Provenance.withCorrelation(Schema.Unknown, {
       caseId: "C7",
       desk: "sales",
       route: { region: "west" },
@@ -71,56 +73,53 @@ export function correlate<A, E, R>(send: Effect.Effect<A, E, R>) {
   )
 }
 
-export const runCaptureTrace = Effect.gen(function* () {
-  const observed: Array<{
-    stage: string
-    meta: StepMeta
-    ambient: Option.Option<Provenance.CorrelationEnvelope>
-    fromProvenance: Option.Option<Provenance.CorrelationEnvelope>
-  }> = []
-  const observe = (stage: string, meta: StepMeta, provenance: StatechartEngine.Provenance) =>
-    Effect.gen(function* () {
-      const ambient = yield* Provenance.CurrentCorrelation
-      const fromProvenance = Provenance.correlationOf(provenance)
-      observed.push({ stage, meta, ambient, fromProvenance })
-    })
+export const capture = Effect.gen(function* () {
+  const client = (yield* CaptureChart.client)(Statechart.id(target.instanceId))
+  yield* client.start()
+  yield* correlate(client.send.Reserve())
+  yield* client.awaitTerminal
+  const rows = (yield* client.timeline()).entries
+  const admission = rows[1]!.provenance
+  const firing = rows[2]!.provenance
+  return {
+    admission,
+    firing,
+    local: Provenance.correlationOf(firing),
+    copy: Provenance.correlationOf({ ...firing }),
+  }
+}).pipe(
+  Effect.provide(
+    CaptureChart.toLayer({ timers: { Hold: () => 10 } }).pipe(
+      Layer.provideMerge(StatechartEngine.layerMemory),
+    ),
+  ),
+  Effect.scoped,
+)
 
-  const context = yield* CaptureChart.toLayer({
-    activities: {
-      CheckRisk: ({ meta, provenance }) =>
-        Effect.as(observe("CheckRisk", meta, provenance), { approved: true as const }),
-    },
-    timers: {
-      Hold: ({ meta, provenance }) => Effect.as(observe("Hold", meta, provenance), "20 millis" as const),
-    },
-  }).pipe(
-    Layer.provideMerge(StatechartEngine.layerMemory),
-    Layer.build,
-    Provenance.withCorrelation(BaseContext, {
-      caseId: "REG-ONLY",
-      desk: "bootstrap",
-      route: { region: "unused" },
+export function attach(origin: Engine.Provenance) {
+  return correlate(
+    Effect.gen(function* () {
+      const fields = yield* Provenance.CurrentCorrelation
+      return Provenance.attachCorrelation(origin, fields)
     }),
   )
-
-  return yield* Effect.gen(function* () {
-    const client = (yield* CaptureChart.client)(Statechart.id("42"))
-    yield* client.start()
-    yield* correlate(client.send.Reserve({ amountCents: 4900 }))
-    yield* client.awaitTerminal
-    const { entries } = yield* client.timeline({ fromSeq: 1, limit: 10 })
-    const rows = entries.map((row) => ({
-      chartName: CaptureChart.name,
-      instanceId: "42",
-      seq: row.seq,
-      occurredAt: row.occurredAt,
-      event: row.event,
-      state: row.snapshot.configuration,
-      provenance: row.provenance,
-    }))
-    return { observed, rows }
-  }).pipe(Effect.provide(context))
-}).pipe(Effect.scoped)
+}
+// Supply the driver's evidence projection at the host boundary.
+export function redact(
+  origin: Engine.Provenance,
+  evidence: (cause: Cause.Cause<unknown>) => Engine.Evidence,
+) {
+  const token = "synthetic-only-42"
+  const failure = evidence(Cause.die(new Error(token)))
+  const storage = JSON.stringify({ provenance: origin, failure })
+  const telemetry = JSON.stringify({ chart: target.chartName, cause: origin._tag })
+  return {
+    storage,
+    telemetry,
+    safe: !storage.includes(token) && !telemetry.includes(token),
+    omitted: Option.isNone(Provenance.correlationOf({ ...origin })),
+  }
+}
 `,
   coordinator: `import { Activity, type Child, Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
 import { Cause, Effect, Result, Schema } from "effect"
@@ -255,137 +254,127 @@ export const compare = Effect.gen(function* () {
   return { saved, opened, locked, last, fork }
 })
 `,
-  reconstruct: `import { Provenance, type StatechartEngine } from "@radiantops/motive"
-import { Option } from "effect"
+  fulfillment: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
 
-interface Position {
-  readonly chartName: string
-  readonly instanceId: string
-  readonly seq: number
+export const Pick = Schema.TaggedStruct("Pick", {})
+export const Label = Schema.TaggedStruct("Label", {})
+export const Check = Activity.make("Check", { success: Schema.Void })
+const rules = Rules.of<typeof Fulfillment>()
+
+export class Fulfillment extends State.Compound<Fulfillment>()("Fulfillment") {
+  static states = States.make(() => [Processing])
 }
-export interface IndexedStep extends Position {
-  readonly provenance: StatechartEngine.Provenance
-}
-export type ChainLink =
-  | { kind: "Step"; row: IndexedStep; hasCorrelation: boolean }
-  | { kind: "PrunedAncestor"; target: Position; actionIndex: number }
-
-const keyOf = ({ chartName, instanceId, seq }: Position) => JSON.stringify([chartName, instanceId, seq])
-
-export function reconstructChain(rows: readonly IndexedStep[], start: Position) {
-  const byKey = new Map(rows.map((row) => [keyOf(row), row]))
-  const chain: ChainLink[] = []
-  const visited = new Set<string>()
-  let row = byKey.get(keyOf(start))
-  while (row && !visited.has(keyOf(row))) {
-    visited.add(keyOf(row))
-    chain.push({
-      kind: "Step",
-      row,
-      hasCorrelation: Option.isSome(Provenance.correlationOf(row.provenance)),
-    })
-    // On Cluster SQL, an Activity packet can end the walk here, even with every row retained.
-    if (row.provenance._tag === "ExternalAdmission") break
-    const { owner, seq, actionIndex } = row.provenance
-    const target: Position = { ...owner, seq }
-    row = byKey.get(keyOf(target))
-    if (!row) chain.push({ kind: "PrunedAncestor", target, actionIndex })
-  }
-  return chain
-}
-`,
-  risk: `import { Activity, Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
-import { Context, Effect, Layer, Schema } from "effect"
-import { RiskDeclined, sanitize } from "./sanitize.js"
-
-export class RiskGateway extends Context.Service<
-  RiskGateway,
-  {
-    readonly scoreHold: (input: {
-      readonly amountCents: number
-      readonly idempotencyKey: string
-    }) => Promise<{ readonly approved: boolean }>
-  }
->()("RiskGateway") {}
-
-export const CheckRiskSafe = Activity.make("CheckRisk", {
-  input: Schema.Struct({ amountCents: Schema.Int }),
-  success: Schema.Struct({ approved: Schema.Boolean }),
-  error: RiskDeclined,
-})
-
-export const scoreHold = ({
-  input,
-  idempotencyKey,
-}: {
-  input: { readonly amountCents: number }
-  idempotencyKey: string
-}) =>
-  Effect.gen(function* () {
-    const gateway = yield* RiskGateway
-    const result = yield* Effect.tryPromise({
-      try: () => gateway.scoreHold({ ...input, idempotencyKey }),
-      catch: sanitize,
-    }).pipe(Effect.orDie)
-    if (!result.approved) return yield* new RiskDeclined({ code: "DECLINED" })
-    return result
-  })
-
-const rules = Rules.of<typeof RiskReview>()
-class RiskReview extends State.Compound<RiskReview>()("RiskReview") {
-  static states = States.make(() => [Checking, Accepted, Declined, Unavailable])
-}
-class Checking extends State.Atomic<Checking>()("Checking") {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(CheckRiskSafe, () => ({ amountCents: 4900 })),
-    on(CheckRiskSafe.Done, Accepted),
-    on(CheckRiskSafe.Error, Declined),
-    on(CheckRiskSafe.Defect, Unavailable),
+export class Processing extends State.Atomic<Processing>()("Processing", {
+  units: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(2))),
+}) {
+  static rules = rules(this, ({ entry, invoke, on }) => [
+    entry().emit(Pick).emit(Label),
+    invoke(Check),
+    on(Check.Done),
   ])
 }
-class Accepted extends State.Done<Accepted>()("Accepted") {}
-class Declined extends State.Done<Declined>()("Declined") {}
-class Unavailable extends State.Done<Unavailable>()("Unavailable") {}
-
-const review = Statechart.make(RiskReview)
-const live = review.toLayer({ activities: { CheckRisk: CheckRiskSafe.of(scoreHold) } }).pipe(
-  Layer.provideMerge(StatechartEngine.layerMemory),
-  Layer.provide(
-    Layer.succeed(RiskGateway, {
-      scoreHold: () => Promise.reject(Object.assign(new Error("Synthetic failure"), { status: 502 })),
-    }),
-  ),
-)
-
-export const runReview = Effect.gen(function* () {
-  const client = (yield* review.client)(Statechart.id("42"))
-  yield* client.start()
-  return (yield* client.awaitTerminal).configuration
-}).pipe(Effect.provide(live), Effect.scoped)
+export const FulfillmentChart = Statechart.make(Fulfillment)
+export const target = { chartName: FulfillmentChart.name, instanceId: "42" }
 `,
-  sanitize: `import { Schema } from "effect"
+  notification: `import { Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Result, Schema } from "effect"
 
-export class RiskDeclined extends Schema.TaggedError<RiskDeclined, { readonly brand: unique symbol }>()(
-  "RiskDeclined",
-  {
-    code: Schema.Literal("DECLINED"),
-  },
-) {}
-
-export class SafeRiskDefect extends Schema.TaggedError<SafeRiskDefect, { readonly brand: unique symbol }>()(
-  "SafeRiskDefect",
-  {
-    code: Schema.Literals(["UPSTREAM_502", "UNKNOWN"]),
-    status: Schema.optionalKey(Schema.Int),
-  },
-) {}
-
-export function sanitize(raw: unknown) {
-  if (raw instanceof Error && "status" in raw && raw.status === 502) {
-    return new SafeRiskDefect({ code: "UPSTREAM_502", status: 502 })
-  }
-  return new SafeRiskDefect({ code: "UNKNOWN" })
+const Notify = Schema.TaggedStruct("Notify", {})
+const MailRequested = Schema.TaggedStruct("MailRequested", {})
+const rules = Rules.of<typeof Notification>()
+export class Notification extends State.Compound<Notification>()("Notification") {
+  static states = States.make(() => [Draft, Requested])
 }
+class Draft extends State.Atomic<Draft>()("Draft") {
+  static rules = rules(this, ({ on }) => [on(Notify, Requested).emit(MailRequested)])
+}
+class Requested extends State.Atomic<Requested>()("Requested") {}
+export const NotificationChart = Statechart.make(Notification, { accepts: Notify })
+export const investigate = Effect.gen(function* () {
+  const start = yield* Simulator.make(NotificationChart, { name: "42" })
+  const sent = Result.getOrThrow(start.send(Notify.make({})))
+  const step = sent.trace.at(-1)!.step!
+  const actionIndex = step.plan.findIndex((item) => item._tag === "Emit")
+  return { sent, actionIndex, seq: step.snapshot.seq }
+})
+`,
+  releases: `import { Migration, Simulator, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+const units = Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(2)))
+export class Order extends State.Compound<Order>()("Order") {
+  static states = States.make(() => [Packed])
+}
+export class Packed extends State.Atomic<Packed>()("Packed", { units }) {
+  static stableId = "parcel"
+}
+export const original = Statechart.make(Order)
+
+// Scope each revision separately so its original state tags remain literal.
+function rename(): Statechart.AnyStatechart {
+  class Order extends State.Compound<Order>()("Order") {
+    static states = States.make(() => [Boxed])
+  }
+  class Boxed extends State.Atomic<Boxed>()("Boxed", { units }) {
+    static stableId = "parcel"
+  }
+  return Statechart.make(Order)
+}
+function unmarked(): Statechart.AnyStatechart {
+  class Order extends State.Compound<Order>()("Order") {
+    static states = States.make(() => [Boxed])
+  }
+  class Boxed extends State.Atomic<Boxed>()("Boxed", { units }) {}
+  return Statechart.make(Order)
+}
+function changeField(): Statechart.AnyStatechart {
+  class Order extends State.Compound<Order>()("Order") {
+    static states = States.make(() => [Packed])
+  }
+  class Packed extends State.Atomic<Packed>()("Packed", { count: units }) {
+    static stableId = "parcel"
+  }
+  return Statechart.make(Order)
+}
+function expand(): Statechart.AnyStatechart {
+  class Order extends State.Compound<Order>()("Order") {
+    static states = States.make(() => [Packed])
+  }
+  class Packed extends State.Compound<Packed>()("Packed", { units }) {
+    static stableId = "parcel"
+    static states = States.make(() => [Sealed])
+  }
+  class Sealed extends State.Atomic<Sealed>()("Sealed") {}
+  return Statechart.make(Order)
+}
+export const variants = {
+  Rename: rename(),
+  Unmarked: unmarked(),
+  Field: changeField(),
+  Topology: expand(),
+}
+const stamp = { release: "1", build: "order-1" }
+function manifestOf(chart: Statechart.AnyStatechart): Migration.Manifest {
+  return Effect.runSync(Simulator.make(chart)).snapshot.program.manifest
+}
+export const before = Migration.versioned(manifestOf(original), stamp)
+export function compare(change: keyof typeof variants) {
+  const manifest = manifestOf(variants[change])
+  const after = Migration.versioned(manifest, {
+    release: "2",
+    build: "order-2-" + change,
+    readsMessagesFrom: [stamp],
+  })
+  return {
+    after,
+    same: Migration.canonical(before) === Migration.canonical(after),
+    forward: Migration.readsMessages(after, stamp),
+    rollback: Migration.readsMessages(before, after.lineage),
+  }
+}
+
+export default original
 `,
   serviceWindow: `import { Rules, Simulator, State, Statechart, States, Timer } from "@radiantops/motive"
 import { DateTime, Effect, Result, Schema } from "effect"

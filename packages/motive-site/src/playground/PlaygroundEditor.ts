@@ -206,6 +206,7 @@ export interface PlaygroundEditor {
 interface MountOptions {
   readonly assetBase: string
   readonly source: string
+  readonly siblings: Readonly<Record<string, string>>
   readonly filename: string
   readonly polarity: ResolvedPolarity
   readonly signal: AbortSignal
@@ -234,6 +235,9 @@ export async function mountPlaygroundEditor(
   const [{ started }] = await Promise.all([language, stylesheet])
   options.signal.throwIfAborted()
   const folder = "/workspace/" + ++revision + "/"
+  const siblings = Object.entries(options.siblings).map(([file, code]) =>
+    monaco.typescript.typescriptDefaults.addExtraLib(code, monaco.Uri.file(folder + file).toString()),
+  )
   const uri = monaco.Uri.file(folder + options.filename)
   const model = monaco.editor.createModel(options.source, "typescript", uri)
   model.updateOptions({
@@ -287,6 +291,7 @@ export async function mountPlaygroundEditor(
     changes.dispose()
     editor.dispose()
     model.dispose()
+    for (const file of siblings) file.dispose()
   }
   options.signal.addEventListener("abort", dispose, { once: true })
   let deadline: number | undefined

@@ -1,5 +1,382 @@
 // Generated from charts by wave2d.test.ts --update.
 export const sources = {
+  capacity01: `import { Activity, Resource, Rules, Simulator, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Resize = Schema.TaggedStruct("Resize", { capacity: Schema.Int })
+const RenderPool = Resource.make("RenderPool", { key: Schema.String, resource: Schema.String })
+const HoldRenderPool = Activity.make("HoldRenderPool", {
+  input: Schema.Struct({ pool: RenderPool.Input }),
+  success: Schema.Void,
+})
+const rules = Rules.of<typeof Studio>()
+export class Studio extends State.Atomic<Studio>()("Studio", { capacity: Schema.Int }) {
+  static rules = rules(this, ({ invoke, provide, on }) => [
+    provide(RenderPool, {
+      capacity: ({ state }) => Resource.Capacity.make(state.capacity),
+      exclusive: true,
+    }),
+    invoke(HoldRenderPool, () => ({ pool: RenderPool.acquire("gpu", { permits: 2 }) })),
+    on(HoldRenderPool.Done),
+    on(HoldRenderPool.Error),
+    on(Resize).update(Studio, ({ event }) => ({ capacity: event.capacity })),
+  ])
+}
+export const chart = Statechart.make(Studio, {
+  accepts: [Resize],
+  input: Resource.Capacity,
+  init: ({ input }) => [new Studio({ capacity: input })],
+})
+export const probe = (permits: number) => RenderPool.acquire("gpu", { permits })
+
+export const simulation = Simulator.make(chart, { input: 2 })
+`,
+  capacity02: `import type { ResourceScheduling } from "@radiantops/motive/driver"
+import { Activity, Resource, Rules, Simulator, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Resize = Schema.TaggedStruct("Resize", { capacity: Schema.Int })
+const Classes: ResourceScheduling.Classes<"interactive" | "background"> = Resource.ServiceClass.make([
+  "interactive",
+  "background",
+])
+const RenderPool = Resource.make("RenderPool", { key: Schema.String, resource: Schema.String }).classify(
+  Classes,
+)
+const Render = Activity.make("Render", {
+  input: Schema.Struct({ pool: RenderPool.Input.pipe(Resource.wait) }),
+  success: Schema.Void,
+})
+export const Hold = Render.as("Hold")
+const Export = Render.as("Export")
+const Preview = Render.as("Preview")
+const Scrub = Render.as("Scrub")
+export const policies = [
+  Resource.Discipline.fifo,
+  Resource.Discipline.strictPriority,
+  Resource.Discipline.boundedPriority({ maximumOvertakes: 1 }),
+  Resource.Discipline.weightedFair({ weights: { interactive: 3, background: 1 } }),
+] as const
+export function studio(
+  discipline: (typeof policies)[number],
+): Statechart.AnyStatechart & { readonly input: typeof Resource.Capacity } {
+  const rules = Rules.of<typeof Studio>()
+  class Studio extends State.Atomic<Studio>()("Studio", { capacity: Schema.Int }) {
+    static rules = rules(this, ({ invoke, provide, on }) => [
+      provide(RenderPool, { capacity: ({ state }) => Resource.Capacity.make(state.capacity), discipline }),
+      invoke(Hold, () => ({
+        pool: RenderPool.acquire("holder", { permits: 2, serviceClass: "background" }),
+      })),
+      invoke(Export, () => ({
+        pool: RenderPool.acquire("export", { permits: 2, serviceClass: "background" }),
+      })),
+      invoke(Preview, () => ({
+        pool: RenderPool.acquire("preview", { permits: 2, serviceClass: "interactive" }),
+      })),
+      invoke(Scrub, () => ({
+        pool: RenderPool.acquire("scrub", { permits: 2, serviceClass: "interactive" }),
+      })),
+      on(Hold.Done),
+      on(Hold.Error),
+      on(Export.Done),
+      on(Export.Error),
+      on(Preview.Done),
+      on(Preview.Error),
+      on(Scrub.Done),
+      on(Scrub.Error),
+      on(Resize).update(Studio, ({ event }) => ({ capacity: event.capacity })),
+    ])
+  }
+  return Statechart.make(Studio, {
+    accepts: [Resize],
+    input: Resource.Capacity,
+    init: ({ input }) => [new Studio({ capacity: input })],
+  })
+}
+export const chart = studio(policies[0])
+
+export const simulation = Simulator.make(chart, { input: 2 })
+`,
+  capacity03: `import { Activity, Resource, Rules, Simulator, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Try = Schema.TaggedStruct("Try", {})
+export const Queue = Schema.TaggedStruct("Queue", {})
+export const Cancel = Schema.TaggedStruct("Cancel", {})
+export const Pause = Schema.TaggedStruct("Pause", {})
+export const RenderPool = Resource.make("RenderPool", { key: Schema.String, resource: Schema.String })
+const Hold = Activity.make("Hold", {
+  input: Schema.Struct({ pool: RenderPool.Input }),
+  success: Schema.Never,
+})
+const FailFast = Activity.make("FailFast", {
+  input: Schema.Struct({ pool: RenderPool.Input }),
+  success: Schema.Void,
+})
+const Wait = Activity.make("Wait", {
+  input: Schema.Struct({ pool: RenderPool.Input.pipe(Resource.wait) }),
+  success: Schema.Void,
+})
+const rules = Rules.of<typeof Studio>()
+export class Studio extends State.Compound<Studio>()("Studio", {
+  capacity: Schema.Int,
+  reason: Schema.optionalKey(Schema.String),
+}) {
+  static states = States.make(() => [Idle, Trying, Queued])
+  static rules = rules(this, ({ invoke, provide, on }) => [
+    provide(RenderPool, { capacity: ({ state }) => Resource.Capacity.make(state.capacity) }),
+    invoke(Hold, request),
+    on(Hold.Error),
+    on(Pause).update(Studio, () => ({ capacity: 0 })),
+  ])
+}
+class Idle extends State.Atomic<Idle>()("Idle") {
+  static rules = rules(this, ({ on }) => [on(Try, Trying), on(Queue, Queued)])
+}
+class Trying extends State.Atomic<Trying>()("Trying") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(FailFast, request),
+    on(FailFast.Done, Idle),
+    on(FailFast.Error, Idle).update(Studio, ({ event }) => ({ reason: event.error.reason })),
+  ])
+}
+class Queued extends State.Atomic<Queued>()("Queued") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Wait, request),
+    on(Wait.Done, Idle),
+    on(Wait.Error, Idle),
+    on(Cancel, Idle),
+  ])
+}
+const request = () => ({ pool: RenderPool.acquire("gpu") })
+export const chart = Statechart.make(Studio, {
+  accepts: [Try, Queue, Cancel, Pause],
+  input: Resource.Capacity,
+  init: ({ input }) => [new Studio({ capacity: input })],
+})
+
+export const simulation = Simulator.make(chart, { input: 1 })
+`,
+  contract01: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Begin = Schema.TaggedStruct("Begin", {})
+export const Ancestry = Schema.Array(Schema.Struct({ chartName: Schema.String, instanceId: Schema.String }))
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Ancestry,
+  error: Schema.Never,
+  accepts: [Begin],
+  recursive: { maximumDepth: 3 },
+})
+export const sites: readonly { readonly name: string; readonly mode: string }[] = [
+  Self,
+  Self.as("Next"),
+  Self.each("Leaves"),
+  Self.batch("Batch"),
+]
+const rules = Rules.of<typeof WorkNode>()
+export class WorkNode extends State.Compound<WorkNode>()("WorkNode") {
+  static states = States.make(() => [Ready, Complete])
+}
+class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = rules(this, ({ on }) => [on(Begin, Complete, Query.ancestry)])
+}
+class Complete extends State.Done<Complete>()("Complete", Ancestry) {}
+export const chart = Self.make(WorkNode)
+`,
+  contract02: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Begin = Schema.TaggedStruct("Begin", {})
+export const Ancestry = Schema.Array(Schema.Struct({ chartName: Schema.String, instanceId: Schema.String }))
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Ancestry,
+  error: Schema.Never,
+  accepts: [Begin],
+  recursive: { maximumDepth: 3 },
+})
+const Children = Self.each("Children")
+export const familyName = Children.name
+const rules = Rules.of<typeof WorkNode>()
+export const wrongName = Statechart.contract({
+  name: "Other",
+  output: Ancestry,
+  error: Schema.Never,
+  accepts: [Begin],
+})
+export const wrongOutput = Statechart.contract({
+  name: "WorkNode",
+  output: Schema.String,
+  error: Schema.Never,
+  accepts: [Begin],
+})
+export class WorkNode extends State.Compound<WorkNode>()("WorkNode") {
+  static states = States.make(() => [Ready, Complete])
+}
+class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = rules(this, ({ on }) => [on(Begin, Complete, Query.ancestry)])
+}
+class Complete extends State.Done<Complete>()("Complete", Ancestry) {}
+export const chart = Self.make(WorkNode)
+`,
+  contract03: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Begin = Schema.TaggedStruct("Begin", {})
+export const Ancestry = Schema.Array(Schema.Struct({ chartName: Schema.String, instanceId: Schema.String }))
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Ancestry,
+  error: Schema.Never,
+  accepts: [Begin],
+  recursive: { maximumDepth: 3 },
+})
+const Children = Self.each("Children")
+export const descendants = Query.gen(function* () {
+  const depth = yield* Self.depth
+  return depth < 3 ? ["depth-" + (depth + 1)] : []
+})
+const rules = Rules.of<typeof WorkNode>()
+export class WorkNode extends State.Compound<WorkNode>()("WorkNode") {
+  static states = States.make(() => [Ready, Delegating, Complete])
+}
+class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = rules(this, ({ on, always }) => [
+    on(Begin, Delegating),
+    always(Delegating).when(Query.map(Self.depth, (depth) => depth > 0)),
+  ])
+}
+class Delegating extends State.Atomic<Delegating>()("Delegating") {
+  static rules = rules(this, ({ spawn, on, always }) => [
+    spawn(Children, descendants),
+    always(Complete, Query.ancestry).when(Query.map(Self.depth, (depth) => depth === 3)),
+    on(Children.MemberDone, Complete, ({ event }) => event.value),
+  ])
+}
+class Complete extends State.Done<Complete>()("Complete", Ancestry) {}
+export const chart = Self.make(WorkNode)
+`,
+  contract04: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Begin = Schema.TaggedStruct("Begin", {})
+export const Ancestry = Schema.Array(Schema.Struct({ chartName: Schema.String, instanceId: Schema.String }))
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Ancestry,
+  error: Schema.Never,
+  accepts: [Begin],
+  recursive: { maximumDepth: 3 },
+})
+const Children = Self.each("Children")
+export const descendants = Query.gen(function* () {
+  const depth = yield* Self.depth
+  return depth < 3 ? ["depth-" + (depth + 1)] : []
+})
+const rules = Rules.of<typeof WorkNode>()
+export class WorkNode extends State.Compound<WorkNode>()("WorkNode") {
+  static states = States.make(() => [Ready, Delegating, Complete])
+}
+class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = rules(this, ({ on, always }) => [
+    on(Begin, Delegating),
+    always(Delegating).when(Query.map(Self.depth, (depth) => depth > 0)),
+  ])
+}
+class Delegating extends State.Atomic<Delegating>()("Delegating") {
+  static rules = rules(this, ({ spawn, on, always }) => [
+    spawn(Children, descendants),
+    always(Complete, Query.ancestry).when(Query.map(Self.depth, (depth) => depth === 3)),
+    on(Children.MemberDone, Complete, ({ event }) => event.value),
+  ])
+}
+class Complete extends State.Done<Complete>()("Complete", Ancestry) {}
+export const chart = Self.make(WorkNode)
+export const result = chart.at(Complete).select()
+`,
+  depth01: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Schema.Never,
+  error: Schema.Never,
+  recursive: { maximumDepth: 3 },
+})
+export const optional = Query.option(Self.depth)
+export const total = Query.ancestryDepth
+class WorkNode extends State.Atomic<WorkNode>()("WorkNode") {}
+export const worker = Self.make(WorkNode)
+const rules = Rules.of<typeof Wrapper>()
+class Wrapper extends State.Atomic<Wrapper>()("Wrapper") {
+  static rules = rules(this, ({ spawn }) => [spawn(worker)])
+}
+export const chart = Statechart.make(Wrapper)
+export default chart
+`,
+  depth02: `import { Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Begin = Schema.TaggedStruct("Begin", {})
+export const Ancestry = Schema.Array(Schema.Struct({ chartName: Schema.String, instanceId: Schema.String }))
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Ancestry,
+  error: Schema.Never,
+  accepts: [Begin],
+  recursive: { maximumDepth: 3 },
+})
+const Children = Self.each("Children")
+export const descendants = Query.gen(function* () {
+  const depth = yield* Self.depth
+  return depth < 3 ? ["depth-" + (depth + 1)] : []
+})
+const rules = Rules.of<typeof WorkNode>()
+export const lineage = Query.all([Self.depth, Query.ancestryDepth, Query.instanceId])
+export class WorkNode extends State.Compound<WorkNode>()("WorkNode") {
+  static states = States.make(() => [Ready, Delegating, Complete])
+}
+class Ready extends State.Atomic<Ready>()("Ready") {
+  static rules = rules(this, ({ on, always }) => [
+    on(Begin, Delegating),
+    always(Delegating).when(Query.map(Self.depth, (depth) => depth > 0)),
+  ])
+}
+class Delegating extends State.Atomic<Delegating>()("Delegating") {
+  static rules = rules(this, ({ spawn, on, always }) => [
+    spawn(Children, descendants),
+    always(Complete, Query.ancestry).when(Query.map(Self.depth, (depth) => depth === 3)),
+    on(Children.MemberDone, Complete, ({ event }) => event.value),
+  ])
+}
+class Complete extends State.Done<Complete>()("Complete", Ancestry) {}
+export const chart = Self.make(WorkNode)
+`,
+  depth03: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  output: Schema.Never,
+  error: Schema.Never,
+  recursive: { maximumDepth: 3 },
+})
+export const Children: ReturnType<typeof Self.batch<"Children">> = Self.batch("Children")
+const request = Query.map(Self.depth, (depth) => ["depth-" + (depth + 1)])
+const rules = Rules.of<typeof WorkNode>()
+export class WorkNode extends State.Atomic<WorkNode>()("WorkNode", {
+  // A defect is often an Error, which Schema.Unknown cannot save.
+  fault: Schema.optionalKey(Schema.Defect()),
+  aggregate: Schema.optionalKey(Schema.Boolean),
+}) {
+  static rules = rules(this, ({ spawn, on }) => [
+    spawn(Children, request),
+    on(Children.MemberDefect).update(WorkNode, ({ event }) => ({ fault: event.defect })),
+    on(Children.Done).update(WorkNode, () => ({ aggregate: true })),
+  ])
+}
+export const chart = Self.make(WorkNode)
+`,
   expiry01: `import { Activity, Resource, Rules, Simulator, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -190,6 +567,180 @@ export const options = { timers: { Retention: 100 } }
 export const prepared = { code: "code-1" }
 
 export const simulation = Simulator.make(chart, options)
+`,
+  factory01: `import { Component, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Approve = Schema.TaggedStruct("Approve", {})
+
+const Approval = Component.make(() => {
+  const rules = Rules.of<typeof Approval>()
+  class Approval extends State.Compound<Approval>()("Approval") {
+    static states = States.make(() => [Pending, Approved])
+  }
+  class Pending extends State.Atomic<Pending>()("Pending") {
+    static rules = rules(this, ({ on }) => [on(Approve, Approved)])
+  }
+
+  class Approved extends State.Atomic<Approved>()("Approved") {}
+  return Approval
+})
+class Order extends State.Compound<Order>()("Order") {
+  static states = States.make(() => [OrderApproval])
+}
+class OrderApproval extends Approval.as<OrderApproval>()("OrderApproval") {}
+export const chart = Statechart.make(Order, { accepts: [Approve] })
+`,
+  factory02: `import { Component, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Approve = Schema.TaggedStruct("Approve", {})
+
+export const Confirm = Schema.TaggedStruct("Confirm", {})
+export const ApprovalMode = Schema.Literals(["standard", "escalated"])
+type ApprovalMode = typeof ApprovalMode.Type
+function standard() {
+  return Component.make(() => {
+    const rules = Rules.of<typeof Approval>()
+    class Approval extends State.Compound<Approval>()("Approval") {
+      static states = States.make(() => [Pending, Approved])
+    }
+    class Pending extends State.Atomic<Pending>()("Pending") {
+      static rules = rules(this, ({ on }) => [on(Approve, Approved)])
+    }
+
+    class Approved extends State.Atomic<Approved>()("Approved") {}
+    return Approval
+  })
+}
+function escalated() {
+  return Component.make(() => {
+    const rules = Rules.of<typeof Approval>()
+    class Approval extends State.Compound<Approval>()("Approval") {
+      static states = States.make(() => [Pending, Escalated, Approved])
+    }
+    class Pending extends State.Atomic<Pending>()("Pending") {
+      static rules = rules(this, ({ on }) => [on(Approve, Escalated)])
+    }
+    class Escalated extends State.Atomic<Escalated>()("Escalated") {
+      static rules = rules(this, ({ on }) => [on(Confirm, Approved)])
+    }
+    class Approved extends State.Atomic<Approved>()("Approved") {}
+    return Approval
+  })
+}
+
+export function approval(mode: "standard"): ReturnType<typeof standard>
+export function approval(mode: "escalated"): ReturnType<typeof escalated>
+export function approval(mode: ApprovalMode) {
+  return mode === "standard" ? standard() : escalated()
+}
+
+export function assemble(value: unknown): Statechart.AnyStatechart {
+  const mode = Schema.decodeUnknownSync(ApprovalMode)(value)
+  if (mode === "standard") {
+    const Approval = approval(mode)
+
+    class Order extends State.Compound<Order>()("Order") {
+      static states = States.make(() => [OrderApproval])
+    }
+    class OrderApproval extends Approval.as<OrderApproval>()("OrderApproval") {}
+    return Statechart.make(Order, { accepts: [Approve] })
+  }
+  const Approval = approval(mode)
+
+  class Order extends State.Compound<Order>()("Order") {
+    static states = States.make(() => [OrderApproval])
+  }
+  class OrderApproval extends Approval.as<OrderApproval>()("OrderApproval") {}
+  return Statechart.make(Order, { accepts: [Approve, Confirm] })
+}
+export const chart = assemble("standard")
+
+export default chart
+`,
+  factory03: `import { Component, type StatechartEngine, Rules, State, Statechart, States } from "@radiantops/motive"
+import { type Effect, Schema } from "effect"
+
+export const Approve = Schema.TaggedStruct("Approve", {})
+export const Assign = Schema.TaggedStruct("Assign", { reviewer: Schema.String })
+export const Confirm = Schema.TaggedStruct("Confirm", {})
+export const ApprovalMode = Schema.Literals(["standard", "escalated"])
+type ApprovalMode = typeof ApprovalMode.Type
+function standard() {
+  return Component.make(() => {
+    const rules = Rules.of<typeof Approval>()
+    class Approval extends State.Compound<Approval>()("Approval", {
+      reviewer: Schema.optionalKey(Schema.String),
+    }) {
+      static states = States.make(() => [Pending, Approved])
+    }
+    class Pending extends State.Atomic<Pending>()("Pending") {
+      static rules = rules(this, ({ on }) => [on(Approve, Approved)])
+    }
+
+    class Approved extends State.Atomic<Approved>()("Approved") {}
+    return Approval
+  })
+}
+function escalated() {
+  return Component.make(() => {
+    const rules = Rules.of<typeof Approval>()
+    class Approval extends State.Compound<Approval>()("Approval", {
+      reviewer: Schema.optionalKey(Schema.String),
+    }) {
+      static states = States.make(() => [Pending, Escalated, Approved])
+    }
+    class Pending extends State.Atomic<Pending>()("Pending") {
+      static rules = rules(this, ({ on }) => [on(Approve, Escalated)])
+    }
+    class Escalated extends State.Atomic<Escalated>()("Escalated") {
+      static rules = rules(this, ({ on }) => [on(Confirm, Approved)])
+    }
+    class Approved extends State.Atomic<Approved>()("Approved") {}
+    return Approval
+  })
+}
+
+export function approval(mode: "standard"): ReturnType<typeof standard>
+export function approval(mode: "escalated"): ReturnType<typeof escalated>
+export function approval(mode: ApprovalMode) {
+  return mode === "standard" ? standard() : escalated()
+}
+
+type ApprovalChart = Statechart.AnyStatechart & {
+  register(): Effect.Effect<void, StatechartEngine.RegisterError, StatechartEngine.StatechartEngine>
+}
+export function assemble(value: unknown): ApprovalChart {
+  const mode = Schema.decodeUnknownSync(ApprovalMode)(value)
+  if (mode === "standard") {
+    const Approval = approval(mode)
+    const host = Rules.of<typeof Order>()
+    class Order extends State.Compound<Order>()("Order") {
+      static states = States.make(() => [OrderApproval])
+    }
+    class OrderApproval extends Approval.as<OrderApproval>()("OrderApproval") {
+      static rules = host(this, ({ on }) => [
+        on(Assign).update(OrderApproval, ({ event }) => ({ reviewer: event.reviewer })),
+      ])
+    }
+    return Statechart.make(Order, { accepts: [Approve, Assign] })
+  }
+  const Approval = approval(mode)
+  const host = Rules.of<typeof Order>()
+  class Order extends State.Compound<Order>()("Order") {
+    static states = States.make(() => [OrderApproval])
+  }
+  class OrderApproval extends Approval.as<OrderApproval>()("OrderApproval") {
+    static rules = host(this, ({ on }) => [
+      on(Assign).update(OrderApproval, ({ event }) => ({ reviewer: event.reviewer })),
+    ])
+  }
+  return Statechart.make(Order, { accepts: [Approve, Confirm, Assign] })
+}
+export const chart = assemble("escalated")
+
+export default chart
 `,
   identity01: `import { Component, Migration, Rules, State, Statechart, States } from "@radiantops/motive"
 import { compile } from "@radiantops/motive/driver"
@@ -599,6 +1150,203 @@ export const fireLeft = (sim: Simulator.Simulator<typeof chart>) => sim.fireTime
 export const fireRight = (sim: Simulator.Simulator<typeof chart>) =>
   sim.fireTimer(Right.Waiting.timers.Pulse)
 `,
+  input01: `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const SourceDocument = Resource.make("SourceDocument", {
+  key: Schema.NonEmptyString,
+  resource: Schema.Struct({ title: Schema.String, body: Schema.String }),
+})
+const Input = Schema.Struct({ document: SourceDocument.Input })
+export const IndexDocument = Activity.make("IndexDocument", { input: Input, success: Schema.Int })
+export const Producer = Resource.ProducerSchemaOf(Input)
+export const Durable = Resource.DurableSchemaOf(Input)
+export const Handler = Resource.HandlerSchemaOf(Input)
+export type Claim = Activity.ActivityProducerInputOf<typeof IndexDocument>
+export type Saved = Activity.ActivityDurableInputOf<typeof IndexDocument>
+export type Acquired = Activity.ActivityInputOf<typeof IndexDocument>
+export const claim: Claim = { document: SourceDocument.acquire("doc-42") }
+const rules = Rules.of<typeof Indexer>()
+class Indexer extends State.Atomic<Indexer>()("Indexer") {
+  static rules = rules(this, ({ provide, invoke, on }) => [
+    provide(SourceDocument),
+    invoke(IndexDocument, () => claim),
+    on(IndexDocument.Done),
+    on(IndexDocument.Error),
+  ])
+}
+export const chart = Statechart.make(Indexer)
+export const sample = { title: "Launch notes", body: "Keep the draft outside the saved chart frame." }
+export const hooks = SourceDocument.of({
+  acquire: () => Effect.succeed(sample),
+  release: () => Effect.void,
+  releaseGrant: () => Effect.void,
+})
+`,
+  input02: `import { Activity, Resource, Rules, Simulator, State, Statechart } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const SourceDocument = Resource.make("SourceDocument", {
+  key: Schema.NonEmptyString,
+  resource: Schema.Struct({ title: Schema.String, body: Schema.String }),
+})
+const Input = Schema.Struct({ documents: Schema.Array(Schema.Struct({ source: SourceDocument.Input })) })
+export const IndexDocuments = Activity.make("IndexDocuments", { input: Input, success: Schema.Int })
+export function produce(permits: number) {
+  return {
+    documents: [
+      { source: SourceDocument.acquire("doc-42") },
+      { source: SourceDocument.acquire("doc-42", { permits }) },
+    ],
+  }
+}
+const rules = Rules.of<typeof Indexer>()
+class Indexer extends State.Atomic<Indexer>()("Indexer", { permits: Schema.Int }) {
+  static rules = rules(this, ({ provide, invoke, on }) => [
+    provide(SourceDocument),
+    invoke(IndexDocuments, ({ state }) => produce(state.permits)),
+    on(IndexDocuments.Done),
+    on(IndexDocuments.Error),
+  ])
+}
+export const chart = Statechart.make(Indexer, {
+  input: Schema.Int,
+  init: ({ input }) => [new Indexer({ permits: input })],
+})
+export const sample = { title: "Launch notes", body: "Keep the draft outside the saved chart frame." }
+export const hooks = SourceDocument.of({
+  acquire: () => Effect.succeed(sample),
+  release: () => Effect.void,
+  releaseGrant: () => Effect.void,
+})
+
+export const simulation = Simulator.make(chart, { input: 1 })
+`,
+  mutual01: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+const boundary = { output: Schema.Never, error: Schema.Never }
+export const recursive = { maximumDepth: 2 }
+export const members = { Planner: boundary, Executor: boundary }
+const declare = {
+  Planner: Statechart.contract({ name: "Planner", ...boundary }),
+  Executor: Statechart.contract({ name: "Executor", ...boundary }),
+}
+let peers: typeof declare
+const plan = Rules.of<typeof Planner>()
+export class Planner extends State.Atomic<Planner>()("Planner") {
+  static rules = plan(this, ({ spawn }) => [
+    spawn(
+      peers.Executor.each("Runs"),
+      Query.map(peers.Planner.depth, (depth) => (depth < 2 ? ["execute"] : [])),
+    ),
+  ])
+}
+const execute = Rules.of<typeof Executor>()
+export class Executor extends State.Atomic<Executor>()("Executor") {
+  static rules = execute(this, ({ spawn }) => [
+    spawn(
+      peers.Planner.each("Plans"),
+      Query.map(peers.Executor.depth, (depth) => (depth < 2 ? ["plan"] : [])),
+    ),
+  ])
+}
+export const group = Statechart.contract({ recursive, members }, (handles) => {
+  peers = handles
+  const { Planner: planner, Executor: executor } = handles
+  return { Planner: planner.make(Planner), Executor: executor.make(Executor) }
+})
+export const chart = group.Planner
+
+export default chart
+`,
+  mutual02: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+const boundary = { output: Schema.Never, error: Schema.Never }
+export const recursive = { maximumDepth: 2 }
+export const members = { Planner: boundary, Executor: boundary }
+const declare = {
+  Planner: Statechart.contract({ name: "Planner", ...boundary }),
+  Executor: Statechart.contract({ name: "Executor", ...boundary }),
+}
+const Bridge = Statechart.contract({ name: "Wrapper", ...boundary })
+let peers: typeof declare
+const plan = Rules.of<typeof Planner>()
+export class Planner extends State.Atomic<Planner>()("Planner") {
+  static rules = plan(this, ({ spawn }) => [
+    spawn(
+      Bridge.each("Detours"),
+      Query.map(Query.ancestryDepth, (depth) => (depth === 0 ? ["wrapped"] : [])),
+    ),
+    spawn(
+      peers.Executor.each("Runs"),
+      Query.map(peers.Planner.depth, (depth) => (depth < 2 ? ["execute"] : [])),
+    ),
+  ])
+}
+const execute = Rules.of<typeof Executor>()
+export class Executor extends State.Atomic<Executor>()("Executor") {
+  static rules = execute(this, ({ spawn }) => [
+    spawn(
+      peers.Planner.each("Plans"),
+      Query.map(peers.Executor.depth, (depth) => (depth < 2 ? ["plan"] : [])),
+    ),
+  ])
+}
+const wrap = Rules.of<typeof Wrapper>()
+class Wrapper extends State.Atomic<Wrapper>()("Wrapper") {
+  static rules = wrap(this, ({ spawn }) => [spawn(group.Executor)])
+}
+export const group = Statechart.contract({ recursive, members }, (handles) => {
+  peers = handles
+  const { Planner: planner, Executor: executor } = handles
+  return { Planner: planner.make(Planner), Executor: executor.make(Executor) }
+})
+export const wrapper = Bridge.make(Wrapper)
+
+export const chart = group.Planner
+export default chart
+`,
+  mutual03: `import { Query, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+const boundary = { output: Schema.Never, error: Schema.Never }
+export const recursive = { maximumDepth: 2 }
+export const members = { Planner: boundary, Executor: boundary }
+const declare = {
+  Planner: Statechart.contract({ name: "Planner", ...boundary }),
+  Executor: Statechart.contract({ name: "Executor", ...boundary }),
+}
+let peers: typeof declare
+const plan = Rules.of<typeof Planner>()
+export class Planner extends State.Atomic<Planner>()("Planner") {
+  static rules = plan(this, ({ spawn }) => [
+    spawn(
+      peers.Executor.each("Runs"),
+      Query.map(peers.Planner.depth, (depth) => (depth < 2 ? ["execute"] : [])),
+    ),
+  ])
+}
+const execute = Rules.of<typeof Executor>()
+export class Executor extends State.Atomic<Executor>()("Executor") {
+  static rules = execute(this, ({ spawn }) => [
+    spawn(
+      peers.Planner.each("Plans"),
+      Query.map(peers.Executor.depth, (depth) => (depth < 2 ? ["plan"] : [])),
+    ),
+  ])
+}
+export const group = Statechart.contract({ recursive, members }, (handles) => {
+  peers = handles
+  const { Planner: planner, Executor: executor } = handles
+  return { Planner: planner.make(Planner), Executor: executor.make(Executor) }
+})
+export const chart = group.Planner
+
+export const registrations: readonly [
+  ReturnType<typeof group.Planner.register>,
+  ReturnType<typeof group.Executor.register>,
+] = [group.Planner.register(), group.Executor.register()]
+export default chart
+`,
   output01: `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
@@ -774,6 +1522,40 @@ export function store(calls: string[]) {
       }),
   })
   return { hooks, visible, staged }
+}
+`,
+  overview01: `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const DraftFile = Resource.make("DraftFile", {
+  key: Schema.NonEmptyString,
+  resource: Schema.Struct({ text: Schema.String, bearer: Schema.String, handle: Schema.Unknown }),
+})
+export const PublishedCopy = Resource.make("PublishedCopy", {
+  key: Schema.NonEmptyString,
+  material: Schema.Struct({ text: Schema.String }),
+  resource: Schema.String,
+})
+export const CopyDraft = Activity.make("CopyDraft", {
+  input: Schema.Struct({ document: DraftFile.Input }),
+  success: Schema.Struct({ copy: PublishedCopy.Output }),
+})
+const rules = Rules.of<typeof Copier>()
+export class Copier extends State.Atomic<Copier>()("Copier", { copy: Schema.optionalKey(Schema.String) }) {
+  static rules = rules(this, ({ provide, invoke, on }) => [
+    provide(DraftFile),
+    provide(PublishedCopy),
+    invoke(CopyDraft, () => ({ document: DraftFile.acquire("draft.md") })),
+    on(CopyDraft.Done).update(Copier, ({ event }) => ({ copy: event.value.copy })),
+    on(CopyDraft.Error),
+  ])
+}
+export const chart = Statechart.make(Copier)
+export function openDraft(key: string) {
+  return { text: "Draft for review", bearer: "sample-token", handle: { read: () => key } }
+}
+export function stage(draft: ReturnType<typeof openDraft>) {
+  return { text: draft.text.trim() }
 }
 `,
   playback01: `import { Rules, State, Statechart, States } from "@radiantops/motive"
@@ -979,6 +1761,273 @@ export function count(draft: { readonly text: string }) {
   return draft.text.trim().split(/\\s+/u).length
 }
 export const projection = chart.at(Counting).select()
+`,
+  propagate01: `import { Activity, Query, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Pool = Resource.make("Pool", { key: Schema.String, resource: Schema.String }).attenuate({
+  scope: Schema.String,
+  allows: ({ scope, claim }) => claim.key.startsWith(scope),
+  narrows: ({ parent, child }) => child.startsWith(parent),
+})
+
+// A named alternative must be forwarded explicitly at every spawn.
+const PoolSlot = Pool.slot("PoolSlot")
+export const named = Statechart.contract({
+  name: "WorkNode",
+  input: Schema.String,
+  output: Schema.Never,
+  error: Schema.Never,
+  recursive: { maximumDepth: 2 },
+  slots: [{ slot: PoolSlot, resources: [Pool.Input] }],
+})
+const UsePool = Activity.make("UsePool", {
+  input: Schema.Struct({ lease: Pool.Input.pipe(Resource.wait) }),
+  success: Schema.String,
+})
+
+const maximumDepth = 2
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  input: Schema.String,
+  output: Schema.Never,
+  error: Schema.Never,
+  recursive: { maximumDepth },
+  resources: [Pool.Input],
+})
+const Descendants = Self.each("Descendants")
+const rules = Rules.of<typeof WorkNode>()
+class WorkNode extends State.Compound<WorkNode>()("WorkNode", { key: Schema.String }) {
+  static states = States.make(() => [Branch, Leaf])
+}
+class Branch extends State.Atomic<Branch>()("Branch") {
+  static rules = rules(this, ({ spawn, always }) => [
+    spawn(
+      Descendants,
+      Query.map(Self.depth, (depth) =>
+        depth < maximumDepth
+          ? Object.fromEntries(
+              depth === 0
+                ? [["relay", "public/relay"]]
+                : [
+                    ["left", "public/a"],
+                    ["right", "public/b"],
+                  ],
+            )
+          : {},
+      ),
+    ).attenuate(
+      Pool,
+      Query.map(Self.depth, (depth) => (depth === 0 ? "public" : "public/")),
+    ),
+    always(Leaf).when(Query.map(Self.depth, (depth) => depth === maximumDepth)),
+  ])
+}
+class Leaf extends State.Atomic<Leaf>()("Leaf", { result: Schema.optionalKey(Schema.String) }) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(
+      UsePool,
+      Query.gen(function* () {
+        return { lease: Pool.acquire((yield* WorkNode).key) }
+      }),
+    ),
+    on(UsePool.Done).update(Leaf, ({ event }) => ({ result: event.value })),
+    on(UsePool.Error),
+  ])
+}
+export const worker = Self.make(WorkNode, { init: ({ input }) => [new WorkNode({ key: input })] })
+const host = Rules.of<typeof Owner>()
+class Owner extends State.Atomic<Owner>()("Owner") {
+  static rules = host(this, ({ provide, spawn }) => [
+    provide(Pool, { capacity: 1 }),
+
+    spawn(worker, () => "root").attenuate(Pool, ""),
+  ])
+}
+export const chart = Statechart.make(Owner)
+export default chart
+`,
+  propagate02: `import { Activity, Query, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Pool = Resource.make("Pool", { key: Schema.String, resource: Schema.String }).attenuate({
+  scope: Schema.String,
+  allows: ({ scope, claim }) => claim.key.startsWith(scope),
+  narrows: ({ parent, child }) => child.startsWith(parent),
+})
+
+const UsePool = Activity.make("UsePool", {
+  input: Schema.Struct({ lease: Pool.Input.pipe(Resource.wait) }),
+  success: Schema.String,
+})
+const PoolSlot = Pool.slot("PoolSlot")
+const maximumDepth = 2
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  input: Schema.String,
+  output: Schema.Never,
+  error: Schema.Never,
+  recursive: { maximumDepth },
+
+  slots: [{ slot: PoolSlot, resources: [Pool.Input] }],
+})
+const Descendants = Self.each("Descendants")
+const rules = Rules.of<typeof WorkNode>()
+class WorkNode extends State.Compound<WorkNode>()("WorkNode", { key: Schema.String }) {
+  static states = States.make(() => [Branch, Leaf])
+}
+class Branch extends State.Atomic<Branch>()("Branch") {
+  static rules = rules(this, ({ spawn, always }) => [
+    spawn(
+      Descendants,
+      Query.map(Self.depth, (depth) =>
+        depth < maximumDepth
+          ? Object.fromEntries(
+              depth === 0
+                ? [["relay", "public/relay"]]
+                : [
+                    ["left", "public/a"],
+                    ["right", "public/b"],
+                  ],
+            )
+          : {},
+      ),
+    )
+      .bind(Self.PoolSlot, Self.PoolSlot)
+      .attenuate(
+        Self.PoolSlot,
+        Query.map(Self.depth, (depth) => (depth === 0 ? "public" : "public/")),
+      ),
+    always(Leaf).when(Query.map(Self.depth, (depth) => depth === maximumDepth)),
+  ])
+}
+class Leaf extends State.Atomic<Leaf>()("Leaf", { result: Schema.optionalKey(Schema.String) }) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(
+      UsePool,
+      Query.gen(function* () {
+        return { lease: Pool.acquire((yield* WorkNode).key) }
+      }),
+    ).using(Self.PoolSlot),
+    on(UsePool.Done).update(Leaf, ({ event }) => ({ result: event.value })),
+    on(UsePool.Error),
+  ])
+}
+export const worker = Self.make(WorkNode, { init: ({ input }) => [new WorkNode({ key: input })] })
+const host = Rules.of<typeof Owner>()
+class Owner extends State.Atomic<Owner>()("Owner") {
+  static rules = host(this, ({ provide, spawn }) => [
+    provide(Pool, { capacity: 1 }),
+
+    spawn(worker, () => "root")
+      .bind(worker.PoolSlot, Pool)
+      .attenuate(worker.PoolSlot, ""),
+  ])
+}
+export const chart = Statechart.make(Owner)
+export default chart
+`,
+  propagate03: `import { Activity, Query, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Pool = Resource.make("Pool", { key: Schema.String, resource: Schema.String }).attenuate({
+  scope: Schema.String,
+  allows: ({ scope, claim }) => claim.key.startsWith(scope),
+  narrows: ({ parent, child }) => child.startsWith(parent),
+})
+export const Report = Resource.make("Report", { key: Schema.String, resource: Schema.String })
+const host = Rules.of<typeof Owner>()
+const PoolSlot = Pool.slot("PoolSlot")
+class Owner extends State.Atomic<Owner>()("Owner") {
+  static rules = host(this, ({ provide, spawn }) => [
+    provide(Pool, { capacity: 1 }),
+    provide(Report),
+    spawn(worker, () => "root")
+      .bind(worker.PoolSlot, Pool)
+      .attenuate(worker.PoolSlot, ""),
+  ])
+}
+const UsePool = Activity.make("UsePool", {
+  input: Schema.Struct({ lease: Pool.Input.pipe(Resource.wait) }),
+  success: Schema.Struct({ report: Report.Output }),
+})
+const maximumDepth = 2
+export const Self = Statechart.contract({
+  name: "WorkNode",
+  input: Schema.String,
+  output: Schema.Never,
+  error: Schema.Never,
+  recursive: { maximumDepth },
+  resources: [Report.Output],
+  slots: [{ slot: PoolSlot, resources: [Pool.Input] }],
+})
+export const Descendants: ReturnType<typeof Self.each<"Descendants">> = Self.each("Descendants")
+const rules = Rules.of<typeof WorkNode>()
+class WorkNode extends State.Compound<WorkNode>()("WorkNode", { key: Schema.String }) {
+  static states = States.make(() => [Branch, Leaf])
+}
+class Branch extends State.Atomic<Branch>()("Branch") {
+  static rules = rules(this, ({ spawn, always }) => [
+    spawn(
+      Descendants,
+      Query.map(Self.depth, (depth) =>
+        depth < maximumDepth
+          ? Object.fromEntries(
+              depth === 0
+                ? [["relay", "public/relay"]]
+                : [
+                    ["left", "public/a"],
+                    ["right", "public/b"],
+                  ],
+            )
+          : {},
+      ),
+    )
+      .bind(Self.PoolSlot, Self.PoolSlot)
+      .attenuate(
+        Self.PoolSlot,
+        Query.map(Self.depth, (depth) => (depth === 0 ? "public" : "public/")),
+      ),
+    always(Leaf).when(Query.map(Self.depth, (depth) => depth === maximumDepth)),
+  ])
+}
+class Leaf extends State.Atomic<Leaf>()("Leaf", { result: Schema.optionalKey(Schema.String) }) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(
+      UsePool,
+      Query.gen(function* () {
+        return { lease: Pool.acquire((yield* WorkNode).key) }
+      }),
+    ).using(Self.PoolSlot),
+    on(UsePool.Done).update(Leaf, ({ event }) => ({ result: event.value.report })),
+    on(UsePool.Error),
+  ])
+}
+export const worker = Self.make(WorkNode, { init: ({ input }) => [new WorkNode({ key: input })] })
+export const chart = Statechart.make(Owner)
+export default chart
+export const leases = Pool.of({
+  acquire: ({ key }) => Effect.succeed(key),
+  release: () => Effect.void,
+  releaseGrant: () => Effect.void,
+})
+export function store(calls: string[]) {
+  return Report.of({
+    prepare: ({ material }) =>
+      Effect.sync(() => {
+        calls.push("prepare " + material)
+        return "report/" + material
+      }),
+    abandon: ({ path }) =>
+      Effect.sync(() => {
+        calls.push("abandon " + path.join("."))
+      }),
+    settle: ({ key }) =>
+      Effect.sync(() => {
+        calls.push("settle " + key)
+      }),
+  })
+}
 `,
   provider01: `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -1483,6 +2532,88 @@ export const chart = Statechart.make(Owner, {
 export default chart
 
 export const simulation = Simulator.make(chart, { input: handbook })
+`,
+  tree01: `import { Activity, Query, Resource, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Pool = Resource.make("Pool", { key: Schema.String, resource: Schema.String }).attenuate({
+  scope: Schema.String,
+  allows: ({ scope, claim }) => claim.key.startsWith(scope),
+  narrows: ({ parent, child }) => child.startsWith(parent),
+})
+
+const UsePool = Activity.make("UsePool", {
+  input: Schema.Struct({ lease: Pool.Input.pipe(Resource.wait) }),
+  success: Schema.String,
+})
+const PoolSlot = Pool.slot("PoolSlot")
+export function build(
+  maximumDepth: number,
+  breadth: number,
+  capacity: number,
+  prefix: string,
+): {
+  chart: Statechart.AnyStatechart
+  worker: Statechart.AnyStatechart
+} {
+  const Self = Statechart.contract({
+    name: "WorkNode",
+    input: Schema.String,
+    output: Schema.Never,
+    error: Schema.Never,
+    recursive: { maximumDepth },
+
+    slots: [{ slot: PoolSlot, resources: [Pool.Input] }],
+  })
+  const Descendants = Self.each("Descendants")
+  const rules = Rules.of<typeof WorkNode>()
+  class WorkNode extends State.Compound<WorkNode>()("WorkNode", { key: Schema.String }) {
+    static states = States.make(() => [Branch, Leaf])
+  }
+  class Branch extends State.Atomic<Branch>()("Branch") {
+    static rules = rules(this, ({ spawn, always }) => [
+      spawn(
+        Descendants,
+        Query.map(Self.depth, (depth) =>
+          depth < maximumDepth
+            ? Object.fromEntries(
+                Array.from({ length: breadth }, (_, i) => [String(i), i === 0 ? "public/a" : "private/b"]),
+              )
+            : {},
+        ),
+      )
+        .bind(Self.PoolSlot, Self.PoolSlot)
+        .attenuate(Self.PoolSlot, prefix),
+      always(Leaf).when(Query.map(Self.depth, (depth) => depth === maximumDepth)),
+    ])
+  }
+  class Leaf extends State.Atomic<Leaf>()("Leaf", { result: Schema.optionalKey(Schema.String) }) {
+    static rules = rules(this, ({ invoke, on }) => [
+      invoke(
+        UsePool,
+        Query.gen(function* () {
+          return { lease: Pool.acquire((yield* WorkNode).key) }
+        }),
+      ).using(Self.PoolSlot),
+      on(UsePool.Done).update(Leaf, ({ event }) => ({ result: event.value })),
+      on(UsePool.Error),
+    ])
+  }
+  const worker = Self.make(WorkNode, { init: ({ input }) => [new WorkNode({ key: input })] })
+  const host = Rules.of<typeof Owner>()
+  class Owner extends State.Atomic<Owner>()("Owner") {
+    static rules = host(this, ({ provide, spawn }) => [
+      provide(Pool, { capacity: Resource.Capacity.make(capacity) }),
+
+      spawn(worker, () => "root")
+        .bind(worker.PoolSlot, Pool)
+        .attenuate(worker.PoolSlot, ""),
+    ])
+  }
+  return { chart: Statechart.make(Owner), worker }
+}
+export const { chart, worker } = build(1, 1, 1, "public/")
+export default chart
 `,
   voucher01: `import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"

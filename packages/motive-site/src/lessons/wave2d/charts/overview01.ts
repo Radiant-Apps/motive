@@ -1,67 +1,33 @@
-import {
-  Activity,
-  Resource,
-  Rules,
-  State,
-  Statechart,
-  States,
-} from "@radiantops/motive"
+import { Activity, Resource, Rules, State, Statechart } from "@radiantops/motive"
 import { Schema } from "effect"
 
-export const Submit = Schema.TaggedStruct("Submit", { key: Schema.NonEmptyString })
-export const Cancel = Schema.TaggedStruct("Cancel", {})
-
-const Receipt = Schema.Struct({ revision: Schema.NonEmptyString })
-export const Submission = Resource.make("Submission", {
+export const DraftFile = Resource.make("DraftFile", {
   key: Schema.NonEmptyString,
-  resource: Schema.Struct({ text: Schema.String }),
-}).pipe(Resource.eraseOnAcknowledged(Receipt))
-
-export const Transcript = Resource.make("Transcript", {
+  resource: Schema.Struct({ text: Schema.String, bearer: Schema.String, handle: Schema.Unknown }),
+})
+export const PublishedCopy = Resource.make("PublishedCopy", {
   key: Schema.NonEmptyString,
-  material: Schema.Struct({ encryptedBlob: Schema.String }),
-  resource: Schema.Struct({ body: Schema.String }),
+  material: Schema.Struct({ text: Schema.String }),
+  resource: Schema.String,
 })
-
-export const AppendMessage = Activity.make("AppendMessage", {
-  input: Schema.Struct({ submission: Submission.Input }),
-  success: Schema.Struct({ head: Transcript.Output }),
+export const CopyDraft = Activity.make("CopyDraft", {
+  input: Schema.Struct({ document: DraftFile.Input }),
+  success: Schema.Struct({ copy: PublishedCopy.Output }),
 })
-
-const rules = Rules.of<typeof Thread>()
-
-export class Thread extends State.Compound<Thread>()("Thread", {
-  head: Schema.optionalKey(Schema.NonEmptyString),
-}) {
-  static states = States.make(() => [Idle, Appending])
-  static rules = rules(this, ({ provide }) => [
-    provide(Submission),
-    provide(Transcript),
+const rules = Rules.of<typeof Copier>()
+export class Copier extends State.Atomic<Copier>()("Copier", { copy: Schema.optionalKey(Schema.String) }) {
+  static rules = rules(this, ({ provide, invoke, on }) => [
+    provide(DraftFile),
+    provide(PublishedCopy),
+    invoke(CopyDraft, () => ({ document: DraftFile.acquire("draft.md") })),
+    on(CopyDraft.Done).update(Copier, ({ event }) => ({ copy: event.value.copy })),
+    on(CopyDraft.Error),
   ])
 }
-
-class Idle extends State.Atomic<Idle>()("Idle") {
-  static rules = rules(this, ({ on }) => [
-    on(Submit, Appending, ({ event }) => ({ submission: event.key })),
-  ])
+export const chart = Statechart.make(Copier)
+export function openDraft(key: string) {
+  return { text: "Draft for review", bearer: "sample-token", handle: { read: () => key } }
 }
-
-export class Appending extends State.Atomic<Appending>()("Appending", {
-  submission: Schema.NonEmptyString,
-}) {
-  static rules = rules(this, ({ invoke, on }) => [
-    invoke(AppendMessage, ({ state }) => ({
-      submission: Submission.acquire(state.submission),
-    })),
-    on(AppendMessage.Done, Idle)
-      .update(Thread, ({ event }) => ({ head: event.value.head }))
-      .acknowledge(Submission, ({ state, event }) => ({
-        key: state.submission,
-        evidence: { revision: event.value.head },
-      })),
-    on(AppendMessage.Error, Idle),
-    on(Cancel, Idle),
-  ])
+export function stage(draft: ReturnType<typeof openDraft>) {
+  return { text: draft.text.trim() }
 }
-
-export const ThreadChart = Statechart.make(Thread, { accepts: [Submit, Cancel] })

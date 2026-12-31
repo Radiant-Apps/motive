@@ -1,28 +1,33 @@
-import { providersAndRequirementClosure } from "./providersAndRequirementClosure.js"
-import { depthAndRecursionQueries } from "./depthAndRecursionQueries.js"
 import type { LessonBeatSnapshot, LessonDefinition } from "../../contracts.js"
 import { defineLesson, type PublishedLesson } from "../authoring.js"
 import { valueOf } from "../runtime.js"
-import { durableKeys } from "./durableKeys.js"
-import { confidentialData } from "./confidentialData.js"
+import { inputs } from "./inputs.js"
 import { outputs } from "./outputs.js"
-import { delegatingResourceAuthority } from "./delegatingResourceAuthority.js"
-import { contention } from "./contention.js"
+import { authority } from "./authority.js"
+import { capacity } from "./capacity.js"
 import { settlement } from "./settlement.js"
 import { expiry } from "./expiry.js"
 import { sources } from "./sources.js"
-import { statechartContract } from "./statechartContract.js"
+import { recursion } from "./recursion.js"
 import { restart } from "./restart.js"
+import { propagation } from "./propagation.js"
 import { placements } from "./placements.js"
-import { parameterization } from "./parameterization.js"
+import { factories } from "./factories.js"
 const labs = {
+  ...recursion,
   ...restart,
+  ...propagation,
   ...placements,
+  ...factories,
+  ...inputs,
   ...outputs,
+  ...authority,
+  ...capacity,
+  ...settlement,
   ...expiry,
 }
 type Step = {
-  readonly program: keyof typeof labs
+  readonly program: keyof typeof sources
   readonly title: string
   readonly body: string
   readonly focus: readonly string[]
@@ -69,8 +74,200 @@ function shows(fields: Readonly<Record<string, string>>) {
 }
 
 export const wave2dLessons: readonly PublishedLesson[] = [
-  confidentialData,
-  durableKeys,
+  page({
+    id: "resource-boundaries/overview",
+    title: "Resource Boundaries",
+    deck: "Keep process-local handles and sensitive payloads outside durable checkpoints by storing only canonical resource keys.",
+    summary:
+      "Compare Resource.Input and Resource.Output, simulate a process crash mid-copy, and reacquire the draft from its saved grant.",
+    keywords: ["checkpoint", "grant", "process loss", "file handle", "staging"],
+    symbols: ["DraftFile.Input", "PublishedCopy.Output", "Resource.make"],
+    diagnostics: [],
+    boundaryCards: [
+      {
+        title: "Resource.Input vs. Resource.Output",
+        columns: [
+          {
+            title: "Input",
+            items: ["Store a durable key claim", "Acquire a process-local handle inside the handler"],
+          },
+          {
+            title: "Output",
+            items: ["Stage handler output out of band", "Commit a durable key and confirm publication"],
+          },
+        ],
+        caption:
+          "A replacement process can reopen a draft from its grant or finish a committed publication.",
+      },
+    ],
+    proseSections: [
+      {
+        id: "overview-boundary",
+        heading: "Recovering handles after a process restart",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "When a process restarts mid-copy, the replacement uses the persisted grant to ask the provider for a fresh handle, and only a committed output key identifies the published copy. Keeping handles behind a `Resource` keeps them out of checkpoints, while bearer tokens and secrets must also stay out of resource keys, state fields, and logs.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "overview01",
+        title: "Input and Output across a simulated process restart",
+        body: "Select `Input` or `Output` and simulate a process loss before publication. The local handle and staging buffer disappear, while the durable `draft.md` grant lets the replacement process reacquire the draft.",
+        focus: ["document: DraftFile.Input", "copy: PublishedCopy.Output"],
+        prompt: "Simulate process loss and reacquire the draft.",
+        expected: "`Process` is `Reacquired` and `Original grant` stays `Held`.",
+        check: shows({ Process: "Reacquired", "Original grant": "Held" }),
+      },
+    ],
+  }),
+  page({
+    id: "resource-boundaries/confidential-and-external-data",
+    title: "Confidential & External Data",
+    deck: "Pass confidential documents through Resource.Input so handlers can read them without writing their contents into durable snapshots.",
+    summary:
+      "Contrast an ordinary state field against an acquired DraftFile.Input and scan the serialized outputs for a synthetic sentinel.",
+    keywords: ["confidential", "sentinel", "draft.md", "snapshot", "CountWords"],
+    symbols: ["DraftFile.Input", "provide", "DraftFile.toLayer", "ResourceProtocol.acquisition"],
+    diagnostics: ["ResourceRequirementsNotClosed"],
+    proseSections: [
+      {
+        id: "private-boundary",
+        heading: "What the sentinel scan checks",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "Ordinary state fields are always persisted in checkpoints; adding a `Resource` field elsewhere does not redact them. Scanning all four serialized surfaces (the pre- and post-count snapshots, admitted claims, committed count, and public selection) verifies that private material stays out of durable state.",
+          },
+          {
+            _tag: "Callout",
+            tone: "warning",
+            title: "Resource boundaries are opt-in per field",
+            text: "Zero matches across those four serialized surfaces confirms `DraftFile.Input` kept this draft out of persisted state. It cannot protect text copied into ordinary state fields, error payloads, or logs.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "private01",
+        title: "Ordinary state fields persist verbatim",
+        body: "Save the sample text into an ordinary `unsafeText` field and compare it with `CountWords`'s `DraftFile.Input` claim. Both snapshots record the claim, while `unsafeText` writes the sentinel directly into the snapshot.",
+        focus: ["unsafeText: Schema", "document: DraftFile.Input"],
+        prompt: "Save the sample text in ordinary state.",
+        expected: "`Snapshot matches` reports `1` sentinel.",
+        check: shows({ "Snapshot matches": "1" }),
+      },
+      {
+        program: "private02",
+        title: "Mount a provider to satisfy the requirement",
+        body: "The word counter declares a `DraftFile.Input` requirement. Mount `DraftFiles` on `Counting` to drop `chart.resourceRequirements` to `0` before acquiring any file.",
+        focus: ["provide(DraftFiles)", "DraftFile.acquire"],
+        prompt: "Mount `DraftFiles` on `Counting`.",
+        expected: "`chart.resourceRequirements` is `0` and `Claim` is `draft.md`.",
+        check: shows({ "chart.resourceRequirements": "0", Claim: "draft.md" }),
+      },
+      {
+        program: "private03",
+        title: "Acquire, count, and scan durable surfaces",
+        body: "Run `CountWords` through `DraftFile.toLayer` on a five-word draft containing the sentinel, then inspect the scan across all four serialized representations.",
+        focus: ["acquire:", "DraftFile.toLayer"],
+        prompt: "Count the document words and scan all four durable surfaces.",
+        expected: "`Word count` is `5` and `Durable matches` is `0`.",
+        check: shows({ "Word count": "5", "Durable matches": "0" }),
+      },
+    ],
+  }),
+  page({
+    id: "resource-boundaries/durable-keys-and-resource-input",
+    title: "Durable Keys and Resource.Input",
+    deck: "One Resource.Input schema projects to three distinct types: a producer claim, a durable checkpoint record, and an acquired handler value.",
+    summary:
+      "Inspect all three schema projections for doc-42 and see how matching keys coalesce while conflicting permit requests fail.",
+    keywords: ["SourceDocument", "coalescing", "aliases", "field paths", "projections"],
+    symbols: [
+      "Resource.ProducerSchemaOf",
+      "Resource.DurableSchemaOf",
+      "Resource.HandlerSchemaOf",
+      "Resource.recursive",
+    ],
+    diagnostics: ["ResourceClaimConflict", "ResourceMarkerWrongDirection"],
+    proseSections: [
+      {
+        id: "input-boundary",
+        heading: "Three projections of a single Resource.Input field",
+        blocks: [
+          {
+            _tag: "Table",
+            headers: ["Stage", "Projection helper", "Runtime shape"],
+            rows: [
+              [
+                "Rule producer",
+                "`Resource.ProducerSchemaOf`",
+                '`{ _tag: "ResourceClaim", resource, key, permits, serviceClass? }`',
+              ],
+              [
+                "Durable checkpoint",
+                "`Resource.DurableSchemaOf`",
+                "`{ key, permits, contention, serviceClass? }`",
+              ],
+              ["Activity handler", "`Resource.HandlerSchemaOf`", "Decoded `resource` value"],
+            ],
+          },
+          {
+            _tag: "Paragraph",
+            text: "Nest `Input` inside structs, arrays, tuples, records, or unions, and wrap recursive schemas in `Resource.recursive` so marker paths stay discoverable. Placing an `Output` marker in an Activity input fails with `ResourceMarkerWrongDirection`. Compatible claims for the same key coalesce into one grant while keeping separate field paths.",
+          },
+          {
+            _tag: "Code",
+            filename: "projections.ts",
+            language: "ts",
+            caption: "One `Document.Input` field projects to producer, checkpoint, and handler types.",
+            code: `import { Activity, Resource } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const Document = Resource.make("Document", {
+  key: Schema.NonEmptyString,
+  resource: Schema.Struct({ body: Schema.String }),
+})
+const Read = Activity.make("Read", {
+  input: Schema.Struct({ source: Document.Input }),
+  success: Schema.Int,
+})
+export type Request = Activity.ActivityProducerInputOf<typeof Read>
+export type Saved = Activity.ActivityDurableInputOf<typeof Read>
+export type Local = Activity.ActivityInputOf<typeof Read>`,
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "input01",
+        title: "Inspect producer, checkpoint, and handler shapes",
+        body: "The rule producer emits a `ResourceClaim`, admission persists the key/permits/contention record, and acquiring `doc-42` delivers the decoded `title` and `body` object to the handler.",
+        focus: ["Resource.ProducerSchemaOf", "Resource.DurableSchemaOf", "Resource.HandlerSchemaOf"],
+        prompt: "Acquire `doc-42`.",
+        expected: '`Handler` receives `{ document: { title: "Launch notes", body: ... } }`.',
+        check: shows({
+          Handler:
+            '{"document":{"title":"Launch notes","body":"Keep the draft outside the saved chart frame."}}',
+        }),
+      },
+      {
+        program: "input02",
+        title: "Coalescing matching keys and rejecting permit conflicts",
+        body: "Inspect both `documents` entries sharing one grant, then request two permits on the second alias for the same key to trigger `ResourceClaimConflict` without disturbing the prior valid grant.",
+        focus: ["documents: Schema.Array", "SourceDocument.acquire"],
+        prompt: "Select `documents.1.source` and request two permits.",
+        expected: "`Admission` reports `ResourceClaimConflict` while `Grants` stays `1`.",
+        check: shows({ Field: "documents.1.source", Admission: "ResourceClaimConflict", Grants: "1" }),
+      },
+    ],
+  }),
   page({
     id: "resource-boundaries/durable-publication-with-resource-output",
     title: "Durable Publication with Resource.Output",
@@ -164,10 +361,299 @@ export const wave2dLessons: readonly PublishedLesson[] = [
       },
     ],
   }),
-  providersAndRequirementClosure,
-  delegatingResourceAuthority,
-  contention,
-  settlement,
+  page({
+    id: "resource-boundaries/providers-and-requirement-closure",
+    title: "Providers and Requirement Closure",
+    deck: "Close every chart.resourceRequirements entry with a dominating ancestor provider, an explicit .bind() slot, or an authorized cross-root pool.",
+    summary:
+      "Start an unclosed leaf chart, disambiguate two providers with .bind(), and inspect cross-root claimant authorization.",
+    keywords: ["provider", "dominance", "named slot", "ModelPool", "authorization"],
+    symbols: ["chart.resourceRequirements", "ModelPool.slot", ".using", ".bind", "Pools.authorize"],
+    diagnostics: ["ResourceRequirementsNotClosed", "AmbiguousResourceProvider"],
+    proseSections: [
+      {
+        id: "provider-boundary",
+        heading: "How open resource requirements resolve",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "An unresolved entry in `chart.resourceRequirements` bubbles up the child tree until a single active ancestor provider or an explicit `.bind(...)` slot closes it. The child pins that provider route when spawned. For cross-root providers, `Pools.authorize` checks both `consumerRoot` and the requesting `claimant` on every admission.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "provider01",
+        title: "Unclosed requirements fail at startup",
+        body: "Inspect `chart.resourceRequirements` to see the open `source`, `direction`, and `mount`. Starting the leaf directly as a root fails immediately with `ResourceRequirementsNotClosed`.",
+        focus: ["chart.resourceRequirements", "invoke(CompletePrompt"],
+        prompt: "Try starting the open leaf as a root chart.",
+        expected: "`Start` fails with `ResourceRequirementsNotClosed`.",
+        check: shows({ Start: "ResourceRequirementsNotClosed" }),
+      },
+      {
+        program: "provider02",
+        title: "Disambiguate multiple providers with .bind()",
+        body: "An exclusive sibling cannot satisfy `Working`, and two active ancestor providers are `Ambiguous`. Use `.bind(...)` through `Relay` to wire `WorkerCompletion` to an explicit provider slot.",
+        focus: [".using(WorkerCompletion)", ".bind("],
+        prompt: "Use `.bind()` when two providers are available.",
+        expected: "`Implicit or named` is `bind` and `Resolution` is `Closed`.",
+        check: shows({ "Implicit or named": "bind", Resolution: "Closed" }),
+      },
+      {
+        program: "provider03",
+        title: "Authorize by actual claimant across roots",
+        body: '`Application` provides `ModelPool` locally. When `Job` binds to a separate `PoolChart`, both `Job` and its `Sandbox` child share `consumerRoot: "Job"`, yet `Pools.authorize` inspects `claimant` and denies `Sandbox`.',
+        focus: ["Pools.authorize", "Pools.instance"],
+        prompt: "Request the model as `Sandbox`.",
+        expected:
+          "`consumerRoot` is `Job`, `claimant` is `Sandbox`, and `Authorization` is `Unauthorized`.",
+        check: shows({ consumerRoot: "Job", claimant: "Sandbox", Authorization: "Unauthorized" }),
+      },
+    ],
+  }),
+  page({
+    id: "resource-boundaries/delegating-resource-authority-with-attenuation",
+    title: "Delegating Resource Authority with Attenuation",
+    deck: "Narrow resource permissions when spawning children using .attenuate(), rejecting widening at spawn time and unauthorized claims as modeled errors.",
+    summary:
+      "Attenuate prefix, permit count, and service class across child spawns and verify both spawn-time and claim-time checks.",
+    keywords: ["delegation", "attenuation", "scope", "prefix", "tier"],
+    symbols: [".classify", ".attenuate", "narrows", "allows", "Resource.Unavailable"],
+    diagnostics: ["ResourceScopeMustNarrow", "ChildInputMustBeAttenuated"],
+    proseSections: [
+      {
+        id: "scope-boundary",
+        heading: "Spawn-time narrowing vs. claim-time enforcement",
+        blocks: [
+          {
+            _tag: "Table",
+            headers: ["Stage", "Policy predicate", "On failure"],
+            rows: [
+              [
+                "Child spawn (delegation)",
+                "`narrows({ parent, child })`",
+                "Rejects spawn with `ResourceScopeMustNarrow` (or `ChildInputMustBeAttenuated` if omitted)",
+              ],
+              [
+                "Claim admission (usage)",
+                "`allows({ scope, claim })`",
+                'Modeled Activity failure: `ResourceUnavailable` with `reason: "Unauthorized"`',
+              ],
+            ],
+          },
+          {
+            _tag: "Paragraph",
+            text: "An out-of-scope claim under a valid delegation is a modeled `ResourceUnavailable` error (never a supervisory defect) that routes to `Read.Error` before opening any document. Attenuation applies only to inputs because output keys do not exist before `prepare()`.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "scope01",
+        title: "Define the parent resource scope",
+        body: "The root grants prefix `acme/`, up to two permits, and `normal` service class. `DocumentStore.attenuate` checks all three dimensions via `narrows` and `allows`.",
+        focus: [".attenuate({", "allows:", "narrows:"],
+        prompt: "Inspect the initial `Reader` binding.",
+        expected: "`Reader` is `Running` with `handbook.md` inside scope.",
+        check: shows({ Reader: "Running" }),
+      },
+      {
+        program: "scope02",
+        title: "Reject scope widening when spawning a child",
+        body: "Delegate `acme/public/` through `Middle`, then try widening the prefix, requesting three permits, or requesting `urgent` service (`ResourceScopeMustNarrow`), or dropping the scope (`ChildInputMustBeAttenuated`).",
+        focus: ["spawn(reader", "spawn(middle"],
+        prompt: "Try delegating `urgent` service to `Middle`.",
+        expected: "`Middle boot` fails with `ResourceScopeMustNarrow`.",
+        check: shows({ "Middle boot": "ResourceScopeMustNarrow" }),
+      },
+      {
+        program: "scope03",
+        title: "Handle unauthorized claims on Activity.Error",
+        body: "Read `handbook.md` and then `payroll.md` under the narrowed scope. Reading outside the prefix (or requesting extra permits or `urgent` service) returns modeled `ResourceUnavailable` (`Unauthorized`) to `Read.Error`.",
+        focus: ["on(Read.Error)", "DocumentStore.acquire"],
+        prompt: "Request `payroll.md` from the narrowed reader.",
+        expected: "`Failure` is `ResourceUnavailable` and `Reader result` is `Unauthorized`.",
+        check: shows({ Failure: "ResourceUnavailable", "Reader result": "Unauthorized" }),
+      },
+    ],
+  }),
+  page({
+    id: "capacity-and-settlement/contention-and-weighted-capacity",
+    title: "Contention and Weighted Capacity",
+    deck: "Enforce per-key exclusivity, weighted permit pools, and durable wait queues across four scheduling disciplines.",
+    summary:
+      "Compare exclusive keys, permit limits, fail-fast vs. queued claims, and FIFO, strict priority, bounded priority, and weighted fair scheduling.",
+    keywords: ["wait", "FailFast", "weighted permits", "priority", "fairness", "GPU"],
+    symbols: [
+      "Resource.Capacity",
+      "Resource.wait",
+      "Resource.ServiceClass.make",
+      "Resource.Discipline",
+      "ResourceScheduling.acquire",
+    ],
+    diagnostics: ["ResourceClaimConflict", "MultipleWaitingResourceClaims"],
+    proseSections: [
+      {
+        id: "capacity-boundary",
+        heading: "Scheduling disciplines on a shared provider ledger",
+        blocks: [
+          {
+            _tag: "Table",
+            headers: ["Discipline", "Selection rule", "Trade-off"],
+            rows: [
+              [
+                "`fifo`",
+                "Lowest arrival `order` first",
+                "Prevents starvation. Every request waits for the ones that came before it.",
+              ],
+              [
+                "`strictPriority`",
+                "Highest declared service class, then arrival order",
+                "Active holders keep their grants; lower-priority classes can starve under sustained high-priority load.",
+              ],
+              [
+                "`boundedPriority`",
+                "Priority ordering up to `maximumOvertakes` per waiter",
+                "Limits priority inversion by preventing a waiter from being overtaken indefinitely.",
+              ],
+              [
+                "`weightedFair`",
+                "Earliest virtual finish, then arrival order",
+                "Classes with work waiting share the permits by weight. How long a job holds its permits does not count.",
+              ],
+            ],
+          },
+          {
+            _tag: "Paragraph",
+            text: "Every discipline preserves head-of-line ordering: a waiter blocked on permits or an `exclusive: true` key holds back requests behind it. If small jobs should never wait behind large ones, split them onto independent pools, or drop `Resource.wait` and retry `Busy` failures with `.retry(...)`.",
+          },
+          {
+            _tag: "Paragraph",
+            text: "Each request gets a virtual finish when it arrives. Start at the latest live finish in its class. For a new class, use the earliest finish across all live requests, including holders. An empty pool starts at zero. Add `permits / weight`. The earliest finish wins, with ties in arrival order.",
+          },
+          {
+            _tag: "Paragraph",
+            text: "The `background` holder finishes at 2. The two permits for `interactive` job `preview` add 2/3, giving 8/3. Compare the finishes when you grow capacity to 4. Releasing a holder or cancelling a waiter leaves every surviving finish unchanged.",
+          },
+          {
+            _tag: "Paragraph",
+            text: "Every claimant of a provider (including descendants and cross-root consumers) shares one ledger observable via `client.observe(Chart.resource(Provider).ledger)`. It shows the settings of the pool, and the key, permits, status and claimant of each request. Setting capacity to `0` pauses new grants while letting active holders finish.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "capacity01",
+        title: "Permit capacity vs. exclusive keys",
+        body: "The current holder uses both permits on `gpu`. Probing 3 permits returns `ExceedsCapacity`; raising capacity to 4 still returns `Busy` for `gpu` because `exclusive: true` blocks concurrent claims on the same key.",
+        focus: ["Resource.Capacity.make", "exclusive: true"],
+        prompt: "Raise capacity to 4 and probe the `gpu` key again.",
+        expected: "`Held` is `2 of 4` and `Probe` is `Busy`.",
+        check: shows({ Held: "2 of 4", Probe: "Busy" }),
+      },
+      {
+        program: "capacity02",
+        title: "Compare all four disciplines on the same queue",
+        body: "The holder and `export` are `background`; `preview` and `scrub` are `interactive`. Pause capacity at `0`, grow to `4`, and release the holder to compare `fifo`, `strictPriority`, `boundedPriority`, and `weightedFair` side by side.",
+        focus: ["Resource.wait", "boundedPriority", "weightedFair"],
+        prompt: "Pause capacity at `0`, then raise it to `4`.",
+        expected: "`Capacity` is `4` and `FIFO permits held` is `4`.",
+        check: shows({ Capacity: "4", "FIFO permits held": "4" }),
+      },
+      {
+        program: "capacity03",
+        title: "Fail fast vs. queue and withdraw",
+        body: "Run `FailFast` while the pool is busy to see immediate `Busy` with zero handler runs. Then queue with `Resource.wait` and cancel out of `Queued` to withdraw cleanly without releasing a grant.",
+        focus: ["on(FailFast.Error", "on(Cancel"],
+        prompt: "Run `FailFast`, queue a waiting claim, and exit `Queued`.",
+        expected:
+          "`FailFast` is `Busy`, `Waiting` is `0`, `Withdrawn` is `Yes`, and `Grants released` is `0`.",
+        check: shows({ FailFast: "Busy", Waiting: "0", Withdrawn: "Yes", "Grants released": "0" }),
+      },
+    ],
+  }),
+  page({
+    id: "capacity-and-settlement/resource-settlement-and-retention",
+    title: "Resource Settlement and Retention",
+    deck: "Separate releasing a grant from consuming the underlying resource key with Resource.retain and Resource.consumeOnSuccess.",
+    summary:
+      "Compare retaining a voucher by default, consuming it on Activity success before Done, and keeping it intact on error or cancellation.",
+    keywords: ["voucher", "retention", "consumption", "receipt", "cancellation"],
+    symbols: ["Resource.retain", "Resource.consumeOnSuccess", "releaseGrant", "settle"],
+    diagnostics: [],
+    applicationsHeading: "Settlement ordering",
+    applications: [
+      {
+        eyebrow: "Late deliveries",
+        title: "Ordering out-of-order settlements",
+        body: "Single-use vouchers are never re-created, so delete-only stores need no version check. Stores that overwrite values or re-create deleted keys should gate writes with `order`.",
+        href: "/docs/capacity-and-settlement/expiration-and-acknowledgement#settlement-order",
+      },
+    ],
+    proseSections: [
+      {
+        id: "voucher-boundary",
+        heading: "Grant release vs. key consumption",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: 'Providers only consume a resource on a committed `Consume` settlement (`{ _tag: "Consume", key, grant, commit, path }`). `Resource.retain` is the default and skips retention settlement. Providers with concurrent external readers still enforce single-use externally while deduplicating retries by commit ID.',
+          },
+          {
+            _tag: "Callout",
+            tone: "warning",
+            title: "Closing a grant does not delete the resource",
+            text: "Local `release` and durable `releaseGrant` end an attempt's access to the handle. Only `Resource.consumeOnSuccess` issues a committed `Consume` disposition, and only when the Activity succeeds.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "voucher01",
+        title: "Retain on success (default)",
+        body: 'Redeem `voucher-1` for 25 credits under `Resource.retain`. `release` and `releaseGrant("Succeeded")` run with zero `Consume` commits, leaving the voucher intact.',
+        focus: ["Resource.retain", "releaseGrant:"],
+        prompt: "Redeem the voucher under `Resource.retain`.",
+        expected:
+          "`Credit` is `25`, `Voucher` is `Intact`, `releaseGrant` is `Succeeded`, and `Consume commits` is `0`.",
+        check: shows({
+          Credit: "25",
+          Voucher: "Intact",
+          releaseGrant: "Succeeded",
+          "Consume commits": "0",
+        }),
+      },
+      {
+        program: "voucher02",
+        title: "Consume on success before Done delivers",
+        body: "Adding `Receipt.Output` holds the attempt in `Publishing`. Redeem the voucher, replay `Consume` under the same commit ID to verify deduplication, and confirm the receipt to deliver `Done`.",
+        focus: ["Resource.consumeOnSuccess", "receipt: Receipt.Output"],
+        prompt: "Redeem and replay `Consume` while the receipt is still in `Publishing`.",
+        expected:
+          "`Voucher` is `Consumed`, `Activity` is `Publishing`, `Consume commits` is `1`, and `Replays` is `1`.",
+        check: shows({ Voucher: "Consumed", Activity: "Publishing", "Consume commits": "1", Replays: "1" }),
+      },
+      {
+        program: "voucher03",
+        title: "Keep the voucher on failure or cancellation",
+        body: "Reject with `RedemptionFailed` or cancel the attempt. Both run `releaseGrant` (`Failed` or `Cancelled`) without issuing `Consume`, so the voucher stays intact.",
+        focus: ["on(Redeem.Error)", "on(Cancel"],
+        prompt: "Reject the redemption with `RedemptionFailed`.",
+        expected: "`releaseGrant` is `Failed`, `Voucher` stays `Intact`, and `Consume commits` is `0`.",
+        check: shows({
+          releaseGrant: "Failed",
+          Failure: "RedemptionFailed",
+          Voucher: "Intact",
+          "Consume commits": "0",
+        }),
+      },
+    ],
+  }),
   page({
     id: "capacity-and-settlement/expiration-and-acknowledgement",
     title: "Expiration and Acknowledgement",
@@ -328,8 +814,181 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  statechartContract,
-  depthAndRecursionQueries,
+  page({
+    id: "recursive-systems/overview",
+    title: "Recursive Systems",
+    deck: "Bound recursive machine trees with four independent limits: depth (maximumDepth), fan-out breadth, pool capacity, and resource attenuation.",
+    summary:
+      "Adjust depth, breadth, capacity, and scope prefix on one recursive WorkNode definition and watch active, waiting, and denied leaves respond.",
+    keywords: ["maximumDepth", "breadth", "capacity", "attenuation"],
+    symbols: ["Statechart.contract", "Resource.Capacity", ".attenuate"],
+    diagnostics: [],
+    proseSections: [
+      {
+        id: "tree-boundary",
+        heading: "Four independent limits",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "The root `WorkNode` starts at depth `0`. Each branch chooses its own child count (breadth), and only leaf nodes request permits from the pool. `maximumDepth` bounds nesting depth alone; unauthorized keys fail even on an empty pool, and raising capacity only unblocks authorized leaves.",
+          },
+        ],
+      },
+    ],
+    boundaryCards: [
+      {
+        title: "Static definition vs. runtime instance tree",
+        columns: [
+          {
+            title: "Definition Graph",
+            items: ["One `Owner` and one `WorkNode`", "One `Descendants` family referencing `WorkNode`"],
+          },
+          {
+            title: "Runtime Instance Tree",
+            items: [
+              "A distinct instance ID for every spawned child",
+              "Each node maintains its own state, work, and terminal result",
+            ],
+          },
+        ],
+        caption: "`maximumDepth` limits chain length; breadth limits sibling count per parent.",
+      },
+    ],
+    steps: [
+      {
+        program: "tree01",
+        title: "Vary depth, breadth, capacity, and scope",
+        body: "Each control rebuilds the tree (`/root/0` is the root worker's first child). Set breadth to `2`, allow both keys in the scope, and check how many leaves queue before raising capacity.",
+        focus: ["recursive: { maximumDepth", "length: breadth", "capacity: Resource", "Slot, prefix"],
+        prompt: "Keep depth `1` and `1` permit while allowing both keys across `2` branches.",
+        expected: "`Workers` is `3`, `Waiting` is `1`, and `Denied` is `0`.",
+        check: shows({ Workers: "3", Waiting: "1", Denied: "0" }),
+      },
+    ],
+  }),
+  page({
+    id: "recursive-systems/statechart-contract",
+    title: "Statechart.contract",
+    deck: "Declare a forward reference with Statechart.contract so a state machine can spawn instances of itself before its root class is defined.",
+    summary:
+      "Create a Self contract handle, verify single-closure checks, and bubble a four-node ancestry result back to the root.",
+    keywords: ["closure", "ancestry", "lineage", "family"],
+    symbols: ["Statechart.contract", "Self.each", "Self.make", "Query.ancestry", "Children.MemberDone"],
+    diagnostics: ["ContractRootNameMustMatch", "ContractOutputMustMatchClosure", "ContractMayCloseOnce"],
+    proseSections: [
+      {
+        id: "contract-boundary",
+        heading: "How contract closure works",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "`Statechart.contract` fixes a recursive chart's `input`, `output`, `error`, `accepts`, `emits`, and resource contract up front. Calling `Self.make(WorkNode)` verifies those promises once (`ContractMayCloseOnce`) and returns the runnable chart with `client`, `register`, and `toLayer`.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "contract01",
+        title: "Declare the forward handle",
+        body: "Define an `Ancestry` schema of `{ chartName, instanceId }` entries, inspect the child references `Self` can construct before closure, then close `WorkNode` and send `Begin`.",
+        focus: ["Self = Statechart.contract", "Ancestry = Schema.Array"],
+        prompt: "Close `WorkNode` and send `Begin`.",
+        expected: "`State` reaches `Complete` with its own ancestry.",
+        check: shows({ State: "Complete" }),
+      },
+      {
+        program: "contract02",
+        title: "Verify contract closure diagnostics",
+        body: '`Children = Self.each("Children")` exposes member channels before `WorkNode` is closed. Try a mismatched root name, mismatched output schema, or double closure to inspect `ContractRootNameMustMatch`, `ContractOutputMustMatchClosure`, and `ContractMayCloseOnce`.',
+        focus: ["Children = Self.each", "wrongOutput"],
+        prompt: "Attempt to close the valid handle a second time.",
+        expected: "`Closure` reports `ContractMayCloseOnce`.",
+        check: shows({ Closure: "ContractMayCloseOnce" }),
+      },
+      {
+        program: "contract03",
+        title: "Stop recursion with Self.depth",
+        body: "Guard child spawning on `Self.depth < 3`. At depth 3, the family returns `[]` and the leaf completes immediately with `Query.ancestry` while its parent waits.",
+        focus: ["depth < 3", "always(Complete"],
+        prompt: "Spawn down to depth 3 where `Next keys` is empty.",
+        expected: "`Next keys` is `[]` and `Completed` is `1`.",
+        check: shows({ "Next keys": "[]", Completed: "1" }),
+      },
+      {
+        program: "contract04",
+        title: "Propagate the leaf result back to the root",
+        body: "Deliver `Children.MemberDone` one hop at a time from depth 3 back to depth 0 and watch all four instances complete with the same four-entry lineage.",
+        focus: ["Self.make(WorkNode)", "on(Children.MemberDone"],
+        prompt: "Descend three levels and deliver all three replies back up.",
+        expected: "`Completed` is `4` and `Root` is `Done`.",
+        check: shows({ Completed: "4", Root: "Done" }),
+      },
+    ],
+  }),
+  page({
+    id: "recursive-systems/depth-and-recursion-queries",
+    title: "Depth & Recursion Queries",
+    deck: "Distinguish total ancestry depth (Query.ancestryDepth) from recursive group depth (Self.depth) and inspect RecursiveDepthExceeded refusals.",
+    summary:
+      "Compare depth counters inside a Wrapper parent, finish cleanly at depth 3, and inspect a refused depth-4 spawn request.",
+    keywords: ["wrapper", "ancestry", "refusal", "generation"],
+    symbols: ["Query.ancestryDepth", "Self.depth", "Query.option", "Children.MemberDefect", "Exit.die"],
+    diagnostics: ["ContractDepthRequiresRecursiveGroup", "RecursiveDepthExceeded"],
+    proseSections: [
+      {
+        id: "depth-boundary",
+        heading: "What happens when a spawn exceeds maximumDepth",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: 'The parent allocates a work `ref` before checking the depth limit. When the spawn exceeds `maximumDepth`, that slot settles immediately as refused with `Exit.die({ _tag: "RecursiveDepthExceeded", chart, maximumDepth, depth })`.',
+          },
+          {
+            _tag: "Callout",
+            tone: "guarantee",
+            title: "Refused slots never spawn a child instance",
+            text: "The parent receives `MemberDefect` with the member key, incident, and defect. Inspect the retained member row for the allocated `ref`. No child started, so `childOption` returns `None`. On a `.batch` family, a depth refusal also suppresses aggregate `.Done`.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "depth01",
+        title: "Wrapper depth vs. group-local Self.depth",
+        body: "In `Wrapper` (outside the recursive group), strict `Self.depth` throws `ContractDepthRequiresRecursiveGroup` while `Query.option(Self.depth)` returns `None`. Inside `WorkNode`, `Query.ancestryDepth` is `1` while `Self.depth` starts at `0`.",
+        focus: ["Query.option(Self.depth)", "Query.ancestryDepth"],
+        prompt: "Enter `WorkNode` under `Wrapper`.",
+        expected: "`Ancestry depth` is `1` and `Optional depth` is `Some(0)`.",
+        check: shows({ "Ancestry depth": "1", "Optional depth": "Some(0)" }),
+      },
+      {
+        program: "depth02",
+        title: "Clean base case at depth 3",
+        body: "Stopping at `depth < 3` completes all four instances with zero depth refusals.",
+        focus: ["depth < 3", "Query.ancestry"],
+        prompt: "Complete all four instances at depth 0 through 3.",
+        expected: "`Completed` is `4` and `Refusals` is `0`.",
+        check: shows({ Completed: "4", Refusals: "0" }),
+      },
+      {
+        program: "depth03",
+        title: "Trigger RecursiveDepthExceeded at depth 4",
+        body: "This batch always requests another child. After three valid spawns, the depth-4 request settles with `RecursiveDepthExceeded`, emits `MemberDefect`, creates no child instance, and suppresses aggregate `Done`.",
+        focus: ["on(Children.MemberDefect", "on(Children.Done"],
+        prompt: "Advance to the depth-4 refusal.",
+        expected:
+          "`Member` is `Settled`, `Outcome` is `MemberDefect`, `Child birth` is `None`, and `Aggregate Done` is `Suppressed`.",
+        check: shows({
+          Member: "Settled",
+          Outcome: "MemberDefect",
+          "Child birth": "None",
+          "Aggregate Done": "Suppressed",
+        }),
+      },
+    ],
+  }),
   page({
     id: "recursive-systems/child-lifecycle-and-restart",
     title: "Child Lifecycle & Restart",
@@ -405,6 +1064,117 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
           "Parent reference": "Same",
           "Child identity": "Fresh",
         }),
+      },
+    ],
+  }),
+  page({
+    id: "recursive-systems/mutually-recursive-groups",
+    title: "Mutually Recursive Groups",
+    deck: "Close mutually recursive charts together in one Statechart.contract group so consecutive hops share a single maximumDepth limit.",
+    summary:
+      "Validate group closure rules for Planner and Executor, compare a detour through Wrapper, and step through a depth-2 mutual chain.",
+    keywords: ["Planner", "Executor", "wrapper", "mutual", "recursion"],
+    symbols: ["Statechart.contract", "recursive", "members", "maximumDepth"],
+    diagnostics: [
+      "RecursiveGroupNeedsMembers",
+      "ContractGroupMustCloseEveryMember",
+      "ContractGroupMustCloseOwnMember",
+      "RecursiveDepthMustBeNatural",
+    ],
+    proseSections: [
+      {
+        id: "mutual-boundary",
+        heading: "Group closure and shared depth accounting",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "A group contract passes every peer handle into one builder and checks that every member closes its own handle (`ContractGroupMustCloseOwnMember`) with none omitted (`ContractGroupMustCloseEveryMember`). Register both charts with the engine; consecutive hops between `Planner` and `Executor` share one `maximumDepth` counter.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "mutual01",
+        title: "Group closure validation",
+        body: "Declare `Planner` and `Executor` with `maximumDepth: 2`. Test an empty group, an omitted closure, swapped charts, or a negative limit to inspect each diagnostic.",
+        focus: ["members =", "maximumDepth: 2"],
+        prompt: "Return swapped charts from the group builder.",
+        expected: "`Group check` reports `ContractGroupMustCloseOwnMember`.",
+        check: shows({ "Group check": "ContractGroupMustCloseOwnMember" }),
+      },
+      {
+        program: "mutual02",
+        title: "Non-member children reset consecutive group depth",
+        body: "Spawning `Executor` through an unrelated `Wrapper` child resets the consecutive group-depth counter to `0` while total `Ancestry depth` keeps increasing to `2`.",
+        focus: ["Bridge.each", "peers.Executor.each"],
+        prompt: "Spawn `Executor` through `Wrapper`.",
+        expected: "`Ancestry depth` is `2` while `Group depth` resets to `0`.",
+        check: shows({ "Ancestry depth": "2", "Group depth": "0" }),
+      },
+      {
+        program: "mutual03",
+        title: "Run Planner → Executor → Planner",
+        body: "`Statechart.contract({ recursive, members }, ...)` closes both charts together. Step through `Planner → Executor → Planner` to watch shared `Group depth` increment `0 → 1 → 2`.",
+        focus: ["group = Statechart.contract", "planner.make(Planner)"],
+        prompt: "Spawn `Executor` and its child `Planner`.",
+        expected: "`Lineage` is `Planner → Executor → Planner` and `Group depth` is `0 → 1 → 2`.",
+        check: shows({ Lineage: "Planner → Executor → Planner", "Group depth": "0 → 1 → 2" }),
+      },
+    ],
+  }),
+  page({
+    id: "recursive-systems/recursive-resource-propagation",
+    title: "Recursive Resource Propagation",
+    deck: "Forward named resource slots down recursive child edges with .bind() while sharing one ancestor provider's capacity and publication ledger.",
+    summary:
+      "Verify contract resource declarations, forward and attenuate PoolSlot through a relay, and publish two reports under single-permit contention.",
+    keywords: ["delegation", "scope", "forwarding", "contention", "publication"],
+    symbols: ["Pool.Input", "PoolSlot", ".bind", ".attenuate", "Report.Output"],
+    diagnostics: [
+      "ContractResourcesMustMatchClosure",
+      "ContractSlotsMustMatchClosure",
+      "ResourceRequirementsNotClosed",
+    ],
+    proseSections: [
+      {
+        id: "propagate-boundary",
+        heading: "Forwarding named slots down recursive trees",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "An unnamed requirement resolves automatically to a dominating ancestor provider, whereas a named slot requires explicit `.bind(Self.PoolSlot, Self.PoolSlot)` forwarding at every recursive edge. Attenuation narrows scope along the chain while the single ancestor provider owns the permit ledger and `prepare`/`abandon`/`settle` output protocol.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "propagate01",
+        title: "Match contract resource and slot declarations",
+        body: "Compare `WorkNode` with a free `Pool.Input` against the named `PoolSlot` variant, then omit a resource or slot from a contract to see `ContractResourcesMustMatchClosure` and `ContractSlotsMustMatchClosure`.",
+        focus: ["resources: [Pool.Input]", "Pool.Input.pipe"],
+        prompt: "Omit `PoolSlot` from the named contract declaration.",
+        expected: "`Closure` reports `ContractSlotsMustMatchClosure`.",
+        check: shows({ Closure: "ContractSlotsMustMatchClosure" }),
+      },
+      {
+        program: "propagate02",
+        title: "Forward and attenuate PoolSlot across edges",
+        body: "The first edge delegates `public` and the second narrows to `public/`. Drop `.bind(Self.PoolSlot, ...)` on the leaf spawn to see the refusal, then restore it.",
+        focus: [".bind(Self.PoolSlot", 'depth === 0 ? "public"'],
+        prompt: "Drop and then restore the leaf slot binding.",
+        expected: "`Route` is `Restored` and `Leaf boot` is `Accepted`.",
+        check: shows({ Route: "Restored", "Leaf boot": "Accepted" }),
+      },
+      {
+        program: "propagate03",
+        title: "Contend for one permit and publish both reports",
+        body: "Two recursive leaves compete for one permit at the ancestor provider. `prepare` the first report, commit or abandon its manifest, and watch the grant release wake the waiting sibling before `settle` publishes each key.",
+        focus: ["provide(Pool", "prepare:", "abandon:", "settle:"],
+        prompt: "Publish both leaf reports in order.",
+        expected: "`Published` lists `report/public/a, report/public/b`.",
+        check: shows({ Published: "report/public/a, report/public/b" }),
       },
     ],
   }),
@@ -541,5 +1311,158 @@ export const settle = ({ _tag, provider, key, order, grant, path, evidence }: Ca
       },
     ],
   }),
-  parameterization,
+  page({
+    id: "components/parameterized-component-factories",
+    title: "Parameterized Component Factories",
+    deck: "Use factory functions for finite structural variants and typed state fields for runtime data like the assigned reviewer.",
+    summary:
+      "Validate structural modes with Schema before chart assembly, compare standard vs. escalated overloads, and update reviewers at runtime.",
+    keywords: ["approval", "topology", "reviewer", "factory", "overload"],
+    symbols: ["Schema.Literals", "Schema.decodeUnknownSync", "Component.make", "Assign", ".update"],
+    diagnostics: ["SchemaError"],
+    proseSections: [
+      {
+        id: "factory-boundary",
+        heading: "Structural parameters vs. runtime state",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: 'Validate finite structural options with `Schema.decodeUnknownSync(ApprovalMode)` before calling `Statechart.make`. Literal function overloads preserve exact variant types so `Escalated` exists statically only in `"escalated"` mode. Per-instance values such as `reviewer` belong in state data updated by `Assign`.',
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "factory01",
+        title: "Fixed two-state Approval component",
+        body: "The base `Approval` component has `Pending` and `Approved`. Placed as `OrderApproval` inside `Order`, it accepts `Approve`.",
+        focus: ["const Approval = Component.make", "on(Approve, Approved)"],
+        prompt: "Send `Approve` to complete the order.",
+        expected: "`State` transitions to `Approved`.",
+        check: shows({ State: "Approved" }),
+      },
+      {
+        program: "factory02",
+        title: "Validate factory parameters before assembly",
+        body: "Select `escalated` to include `Escalated` and `Confirm`. Select `urgent` to see `Schema.decodeUnknownSync` reject the unsupported mode before building a chart.",
+        focus: ["Schema.decodeUnknownSync", "function approval(mode:"],
+        prompt: "Try building the invalid `urgent` mode.",
+        expected: "`Assembly` reports `SchemaError · no chart`.",
+        check: shows({ Assembly: "SchemaError · no chart" }),
+      },
+      {
+        program: "factory03",
+        title: "Store runtime data in state fields",
+        body: "Assign `Ada` or `Grace` via `Assign` and `.update(OrderApproval, ...)` while the order runs. Because `reviewer` lives on `OrderApproval`, transitioning between `Pending` and `Escalated` preserves it without changing topology.",
+        focus: [".update(OrderApproval", "reviewer: Schema.optionalKey"],
+        prompt: "Approve in `escalated` mode and assign `Grace`.",
+        expected: "`State` is `Escalated` and `Reviewer` is `Grace`.",
+        check: shows({ State: "Escalated", Reviewer: "Grace" }),
+      },
+    ],
+  }),
+  page({
+    id: "components/parameterization-safety-and-identity",
+    title: "Parameterization Safety and Identity",
+    deck: "Check deterministic canonical manifests across factory rebuilds, record release lineage with Migration.versioned, and resolve the five placement conflicts.",
+    summary:
+      "Compare canonical manifests from fresh factory calls, track an escalated release bump, and trigger and fix each placement conflict.",
+    keywords: ["compatibility", "deterministic", "factory", "identity", "migration"],
+    symbols: ["compile", "Migration.canonical", "Migration.versioned"],
+    diagnostics: [
+      "SiblingTagsMustBeDistinct",
+      "EventAddressConflict",
+      "ConflictingDefinition",
+      "HostArmMustNotShadowDefinitionArm",
+      "StateMountsAtMostOnce",
+    ],
+    proseSections: [
+      {
+        id: "identity-boundary",
+        heading: "Canonical manifests and placement collisions",
+        blocks: [
+          {
+            _tag: "Paragraph",
+            text: "`Statechart.make` validates the machine. To inspect its manifest, import `compile` from `@radiantops/motive/driver`. `Migration.canonical(compile(chart).manifest)` serializes state paths, mounts, event addresses, and slots in a stable order. Two machines with identical manifests can still have different guards or transitions.",
+          },
+          {
+            _tag: "Table",
+            headers: ["Diagnostic", "Collision", "Fix"],
+            rows: [
+              [
+                "`SiblingTagsMustBeDistinct`",
+                "Two sibling states share a tag",
+                "Give each placement a distinct tag",
+              ],
+              [
+                "`StateMountsAtMostOnce`",
+                "One state class mounted twice",
+                "Place a `Component` twice via `.as(...)`",
+              ],
+              [
+                "`EventAddressConflict`",
+                "Two schemas claim the same event address",
+                "Share one schema or qualify with `namespace(...)`",
+              ],
+              [
+                "`ConflictingDefinition`",
+                "Two distinct Activity definitions share one tag",
+                "Reuse a single shared Activity definition",
+              ],
+              [
+                "`HostArmMustNotShadowDefinitionArm`",
+                "Host rule shadows a Component's own rule",
+                "Use a distinct host event or non-overlapping guard",
+              ],
+            ],
+          },
+          {
+            _tag: "Callout",
+            tone: "note",
+            title: "Equal Component root names are valid",
+            text: "Placing one Component twice, or mounting two separately constructed definitions under distinct qualified placement tags, is valid in 0.1.3. Collisions occur only when state tags, event addresses, or Activity definitions conflict.",
+          },
+        ],
+      },
+    ],
+    steps: [
+      {
+        program: "identity01",
+        title: "Inspect the canonical manifest",
+        body: "Decode `standard` and inspect `Migration.canonical(compile(chart).manifest)` to locate the accepted `Approve` address and approval state paths.",
+        focus: ["compile(chart).manifest", "Migration.canonical"],
+        prompt: "Reveal the canonical manifest.",
+        expected: "`Canonical` includes `OrderApproval.Pending`.",
+        check: (s) => valueOf(s, "Canonical")?.includes("OrderApproval.Pending") === true,
+      },
+      {
+        program: "identity02",
+        title: "Deterministic manifests across fresh factory calls",
+        body: "Rebuild `standard` from fresh class declarations. Keep clocks, randomness, and mutable state out of factory functions so the canonical manifest stays identical even when class references differ.",
+        focus: ["const fresh = assemble", "Migration.canonical(compile(fresh)"],
+        prompt: "Rebuild `standard` from fresh classes.",
+        expected: "`Same root` is `false` while `Same representation` is `true`.",
+        check: shows({ "Same root": "false", "Same representation": "true" }),
+      },
+      {
+        program: "identity03",
+        title: "Track release changes with Migration.versioned",
+        body: "Switch to `escalated`: `OrderApproval.Escalated` and `Confirm` enter the manifest, and `Migration.versioned` names the release and the build. List another release in `readsMessagesFrom` only if this one can read its messages.",
+        focus: ["Migration.versioned"],
+        prompt: "Switch to the `escalated` build.",
+        expected: "`Added path` is `OrderApproval.Escalated` and `Release` is `2`.",
+        check: shows({ "Added path": "OrderApproval.Escalated", Release: "2" }),
+      },
+      {
+        program: "identity04",
+        title: "Isolate and repair placement conflicts",
+        body: "Reusing `Approval` twice and mounting two separate definitions at distinct placements both succeed. Test and repair each conflict: duplicate sibling, reused class, competing event schema, duplicate `RecordVote` Activity, and shadowed host rule.",
+        focus: ["const second =", "class Right extends second"],
+        prompt: "Trigger duplicate `RecordVote` and repair it with one shared Activity.",
+        expected: "`Probe` reports `ConflictingDefinition` and `Repair` is `Accepted`.",
+        check: shows({ Probe: "ConflictingDefinition", Repair: "Accepted" }),
+      },
+    ],
+  }),
 ]

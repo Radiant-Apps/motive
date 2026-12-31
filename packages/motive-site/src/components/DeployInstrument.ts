@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Html, HtmlHead } from "effect/ui/html"
-import { type Explorable, type SourceHighlightRange } from "../contracts.js"
+import { SiteRoute, type SourceHighlightRange } from "../contracts.js"
 import { deployTargetIds, deployTargets, serverCode, type DeployTargetId } from "../data/deployTargets.js"
 import { CodeFrame } from "./CodeFrame.js"
 import type { SiteView } from "./Html.js"
@@ -12,13 +12,14 @@ const terms = ["SqlClient", "Storage", "Replicas", "Fencing", "Wake", "Transport
 const targetSpecifier =
   /^(?:import .* from |\s+)"(?:@alchemy\.run\/|@radiantops\/motive-alchemy\/(?!platform)|alchemy\/Command|\.\/vault\.ts)/u
 
-// The shared live Layer and stack state bound the target-specific declarations.
+// Mark only the lines that change between plans. A blank line ends a host
+// declaration and the shared state property ends the provider expression.
 function highlights(code: string): SourceHighlightRange[] {
   const ranges: SourceHighlightRange[] = []
   let block: string | undefined
   const lines = code.split("\n")
   for (const [index, line] of lines.entries()) {
-    if (line.startsWith("const live =") || line.trim() === "state,") block = undefined
+    if (!line || line.trim() === "state,") block = undefined
     if (/^const (host|origin) = /u.test(line)) block = "Configuration"
     if (line.includes("providers: Motive.providers(")) block = "Providers"
     const targetImport =
@@ -40,7 +41,7 @@ function invariant<Msg>(h: SiteView<Msg>) {
         h.span
           .class("ms-file")
           .children(h.span.class("ms-file-type").attr("aria-hidden", "true").children("TS"), "server.ts"),
-        h.span.class("ms-iae-fixed").children("0 lines changed"),
+        fixed,
       ),
       CodeFrame(h, { filename: "server.ts", code: serverCode, headerAction: fixed }),
     )
@@ -92,7 +93,7 @@ function tabs(h: SiteView<DeployTargetId>, current: DeployTargetId) {
           )
           .children(
             id === "neon"
-              ? h.span(label)
+              ? h.span(h.span.class("ms-iae-qualifier").children("Fly + "), "Neon")
               : h.span(name, h.span.class("ms-iae-qualifier").children(label.slice(name.length))),
           )
       }),
@@ -100,147 +101,60 @@ function tabs(h: SiteView<DeployTargetId>, current: DeployTargetId) {
 }
 
 function ledger<Msg>(h: SiteView<Msg>, id: DeployTargetId) {
-  const { resources, guarantees, secretBoundary } = deployTargets[id]
-  const value = (text: string) =>
-    text
-      .split(" · ")
-      .flatMap((part, i) => (i ? [h.span.class("ms-iae-divider").children(" · "), part] : [part]))
-  return h.div.class("ms-iae-ledger").children(
-    h.div
-      .class("ms-iae-resources")
-      .children(
-        h.strong("Planned Alchemy Resources"),
-        h.ul.children(
-          resources.map(([kind, detail, badge]) =>
-            h.li.children(
-              h.code(kind),
-              h.span(value(detail)),
-              badge &&
-                (typeof badge === "string"
-                  ? h.span.class("ms-iae-badge").children(badge)
-                  : h.code.class("ms-iae-badge").children(badge.code)),
+  const { resources, guarantees } = deployTargets[id]
+  return h.div
+    .class("ms-iae-ledger")
+    .children(
+      h.div
+        .class("ms-iae-resources")
+        .children(
+          h.strong("Planned Alchemy Resources"),
+          h.ul.children(
+            resources.map(([kind, detail, badge]) =>
+              h.li.children(
+                h.code(kind),
+                h.span(detail),
+                badge &&
+                  (typeof badge === "string"
+                    ? h.span.class("ms-iae-badge").children(badge)
+                    : h.code.class("ms-iae-badge").children(badge.code)),
+              ),
             ),
           ),
         ),
-      ),
-    h.div.class("ms-iae-guarantees").children(
-      h.strong("Storage, Fencing, Wake & Secrets"),
-      h.dl.children(
-        terms.map((term) => h.div.children(h.dt(term), h.dd(value(guarantees[term])))),
-        h.div.children(h.dt("Secrets"), h.dd(secretBoundary)),
-      ),
-    ),
-  )
+      h.div
+        .class("ms-iae-guarantees")
+        .children(
+          h.strong("Storage, Fencing & Wake Behavior"),
+          h.dl.children(terms.map((term) => h.div.children(h.dt(term), h.dd(guarantees[term])))),
+        ),
+    )
 }
 
 export const deployStyles = `@layer motive-workbench, site-tokens, site-base, site-layout, site-components;
 @layer site-components {
-  @scope ([data-lesson="deployment/overview"]) {
-    :is([data-iae-invariant], .ms-source-fold) > summary {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
-      padding: 10px 12px; background: var(--ms-surface);
-    }
-    :is([data-iae-invariant], .ms-source-fold) > summary::before {
-      content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
-      transform: rotate(-45deg); color: var(--ms-ink-muted);
-    }
-    :is([data-iae-invariant], .ms-source-fold)[open] > summary::before { transform: rotate(45deg); }
-    .ms-lesson-prose .ms-source-fold {
-      max-inline-size: var(--ms-measure); position: relative;
-      & summary { min-block-size: 43px; }
-      & summary .ms-file { margin: 0; color: var(--ms-ink); font-size: 12px; }
-      & summary .ms-file-type { margin: 0; font-size: 12px; color: var(--ms-accent); }
-      & summary > span:last-child { margin-inline-start: auto; }
-      &[open] summary {
-        position: absolute; z-index: 1; inset: 0 5rem auto 0; background: transparent;
-        border-color: transparent;
-      }
-      &[open] summary > span:last-child, &[open] .ms-code-head .ms-file { display: none; }
-      &[open] .ms-code-head { justify-content: flex-end; }
-      &[open] figure { margin-block-start: 0; }
-    }
-    @media (max-width: 560px) {
-      .ms-lesson-prose .ms-source-fold[open] summary { inset-inline-end: 3rem; }
-    }
-    :scope .ms-lesson-article .ms-inline-code { margin-inline: 0; padding-inline: .18em; }
-    :scope .ms-lesson-prose .ms-prose code.ms-inline-code {
-      overflow-wrap: break-word; word-break: normal; box-decoration-break: slice;
-    }
-    #rpc-transport-and-operations li .ms-inline-code { display: inline-block; max-inline-size: 100%; }
-    .ms-cli-flag { white-space: nowrap; }
-    @media (width < 360px) {
-      .ms-lesson-prose .ms-prose code.ms-inline-code { font-size: 12.5px; }
-    }
-    .ms-prose figure .ms-code-scroll { container: ms-source / scroll-state; }
-    .ms-prose figure .ms-code-scroll pre { inline-size: max-content; }
-    .ms-prose figure .ms-code-scroll .ms-source {
-      white-space: pre; overflow-wrap: normal; text-indent: 0; padding-inline-start: 0;
-    }
-    #target-operations-matrix td:first-child .ms-inline-code {
-      display: block; margin-block-start: 3px; background: none; padding: 0;
-      font: 500 12px/1.5 var(--ms-mono); color: var(--ms-ink-muted);
-    }
-    @media (width >= 640px) {
-      #target-operations-matrix td:first-child { min-inline-size: 17ch; }
-    }
-  }
   @scope ([data-motive-site]) to (.site-workbench, .motive-wb, [data-motive-chart]) {
     .ms-iae {
       container: ms-iae / inline-size; background: var(--ms-surface);
-      display: grid; grid-template-columns: minmax(0, 1fr) auto;
       border: 1px solid var(--ms-hairline); border-radius: var(--ms-radius);
       font: 400 13px/1.5 var(--ms-font); font-variant-numeric: tabular-nums lining-nums;
       text-wrap: wrap; scroll-margin-block-start: calc(var(--ms-header) + 12px);
     }
+    .ms-home > .ms-iae { margin-block-start: clamp(60px, 7vw, 100px); box-shadow: var(--ms-shadow); }
     .ms-prose .ms-iae { margin-block: 1.5rem; }
-    .ms-iae > * { grid-column: 1 / -1; }
     .ms-iae-head {
-      display: flex; align-items: center; gap: 10px; padding: 6px 14px;
-      border-block-end: 1px solid var(--ms-hairline);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      padding: 15px 18px; gap: 4px 16px;
     }
-    .ms-iae-head code { font: 500 12px/1.5 var(--ms-mono); color: var(--ms-ink-muted); }
-    [data-lesson="deployment/overview"] .ms-prose {
-      /* Keep one measure across the different heading, body and callout font sizes. */
-      --ms-measure: 750px;
-      & h2 { max-inline-size: var(--ms-measure); }
-      & h2 + h3 { margin-block-start: 1.5rem; }
-    }
-    @media (width < 640px) {
-      #target-operations-matrix .ms-table-scroll table {
-        display: block; font-size: 14px;
-        & thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-        & tbody { display: grid; gap: 12px; }
-        & tr {
-          display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px;
-          padding: 14px; background: var(--ms-surface); border: 1px solid var(--ms-hairline); border-radius: var(--ms-inner);
-        }
-        & td[data-column] { display: block; min-width: 0; border: 0; padding: 0; }
-        & td:first-child { font-size: 16px; font-weight: 620; text-wrap: balance; }
-        & td:nth-child(-n+2)::before { content: none; }
-        & td:nth-child(n+3) { grid-column: 1 / -1; }
-        & td:nth-child(3) { padding-block-start: 10px; border-block-start: 1px solid var(--ms-hairline); }
-        & td:nth-child(n+3)::before {
-          display: block; content: attr(data-column) / ""; color: var(--ms-ink-muted);
-          font-size: 12px; font-weight: 555;
-        }
-      }
-    }
-    [data-lesson="deployment/overview"] .ms-lesson-prose { margin-block-start: 24px; }
-    @media (width < 1024px) {
-      [data-lesson="deployment/overview"] .ms-lesson-context {
-        grid-row: auto; grid-column: 1 / -1; justify-self: start;
-      }
-    }
-    [data-lesson="deployment/overview"] [data-proof] {
-      display: inline-block; white-space: nowrap;
-      font-weight: 560; font-size: 12px; padding: 3px 9px; border-radius: 16px;
-      color: var(--ms-ok); background: var(--ms-ok-soft);
-    }
-    [data-lesson="deployment/overview"] [data-proof="preview"] { color: var(--ms-warn); background: var(--ms-warn-soft); }
+    .ms-iae-head > div { display: grid; gap: 3px; }
+    .ms-iae .ms-iae-head .ms-eyebrow { margin: 0; text-transform: none; letter-spacing: 0; }
+    .ms-iae-head h2 { font-size: clamp(23px, 2.2cqi, 30px); letter-spacing: -.035em; }
+    .ms-iae-head strong { font-size: 16px; font-weight: 620; letter-spacing: -.015em; }
+    .ms-iae-head a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 560; text-decoration: none; }
+    .ms-iae-head a:hover { text-decoration: underline; }
     .ms-iae-tabs {
-      display: flex; overflow-x: auto; scrollbar-width: thin;
-      background: var(--ms-canvas); border-block-end: 1px solid var(--ms-hairline);
-      border-radius: var(--ms-radius) var(--ms-radius) 0 0;
+      display: flex; flex-wrap: wrap; position: sticky; top: var(--ms-header); z-index: 1;
+      background: var(--ms-canvas); border-block: 1px solid var(--ms-hairline);
     }
     .ms-iae-tabs button {
       flex: 1 0 auto; min-height: 40px; padding: 7px 14px 5px; color: var(--ms-ink-muted);
@@ -248,10 +162,6 @@ export const deployStyles = `@layer motive-workbench, site-tokens, site-base, si
       border: 0; border-block-end: 2px solid transparent; border-radius: 0;
       scroll-margin-block-start: var(--ms-header); font-variant-numeric: tabular-nums lining-nums;
       transition: color 110ms ease, background-color 110ms ease;
-    }
-    @container ms-iae (min-width: 1080px) {
-      .ms-iae-tabs { grid-column: 1; border-start-end-radius: 0; }
-      .ms-iae-head { grid-column: 2; inline-size: 260px; border-inline-start: 1px solid var(--ms-hairline); }
     }
     .ms-iae-tabs button:hover { background: var(--ms-well); color: var(--ms-ink); }
     .ms-iae-tabs button[aria-selected="true"] {
@@ -262,18 +172,31 @@ export const deployStyles = `@layer motive-workbench, site-tokens, site-base, si
     .ms-iae-plan { grid-template-areas: "server stack" "ledger ledger"; }
     [data-iae-target] { grid-area: stack; background: var(--ms-code-bg); }
     [data-iae-invariant] { grid-area: server; background: var(--ms-code-bg); position: relative; }
+    [data-iae-invariant] > summary {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+      padding: 10px 12px; background: var(--ms-surface);
+    }
+    [data-iae-invariant] > summary::before {
+      content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+      transform: rotate(-45deg); color: var(--ms-ink-muted);
+    }
+    [data-iae-invariant][open] > summary::before { transform: rotate(45deg); }
     [data-iae-invariant] > summary:focus-visible { outline-offset: -3px; }
     @supports selector(details::details-content) {
       @container ms-iae (width > 860px) {
-        .ms-iae [data-iae-invariant] > summary { display: none; }
+        /* Only the two-column layout differs from the keyboard order in the markup. */
+        .ms-iae-plan { reading-flow: grid-rows; }
+        [data-iae-invariant] > summary { display: none; }
         [data-iae-invariant]::details-content { content-visibility: visible; }
       }
     }
     [data-iae-target], .ms-iae-ledger > div + div { border-inline-start: 1px solid var(--ms-hairline); }
     .ms-iae .ms-iae-plan .ms-code-frame { margin: 0; border: 0; border-radius: 0; }
     .ms-iae .ms-code-scroll { max-block-size: none; line-height: 18px; padding-block: 10px; }
+    .ms-iae .ms-code-scroll pre { inline-size: 100%; }
     .ms-iae .ms-code-scroll pre > code { display: block; }
     .ms-iae .ms-code-line { block-size: auto; min-block-size: 18px; transition: none; }
+    .ms-iae .ms-source { white-space: pre-wrap; overflow-wrap: anywhere; }
     .ms-iae-fixed, .ms-iae-badge {
       display: inline-flex; align-items: center; width: fit-content; background: var(--ms-ok-soft);
       color: var(--ms-ok); border-radius: var(--ms-key); padding: 2px 6px; font-size: 12px; font-weight: 550;
@@ -298,19 +221,17 @@ export const deployStyles = `@layer motive-workbench, site-tokens, site-base, si
       margin-inline-start: auto; background: var(--ms-well); color: var(--ms-ink); line-height: 16px;
     }
     .ms-iae-guarantees dl > div { justify-content: space-between; }
-    @media (max-height: 960px) {
+    @media (max-height: 840px) {
       @container ms-iae (min-width: 861px) {
-        .ms-iae .ms-code-head { min-height: 36px; padding-block: 2px; }
-        .ms-iae .ms-code-scroll { padding-block: 4px; line-height: 16px; }
-        .ms-iae .ms-code-line { min-block-size: 16px; }
-        .ms-iae-ledger > div { padding: 8px 16px; }
-        .ms-iae-ledger strong { margin-block-end: 4px; }
+        .ms-iae-head { padding-block: 9px; }
+        .ms-iae .ms-code-scroll { padding-block: 6px; }
+        .ms-iae-ledger > div { padding-block: 7px; }
         .ms-iae-resources li, .ms-iae-guarantees dl > div { padding-block: 3px; }
       }
     }
     @container ms-iae (max-width: 860px) {
       .ms-iae-plan, .ms-iae-ledger { grid-template-columns: minmax(0, 1fr); }
-      .ms-iae-plan { grid-template-areas: "server" "stack" "ledger"; }
+      .ms-iae-plan { grid-template-areas: "stack" "ledger" "server"; }
       [data-iae-target] { border-inline-start: 0; }
       [data-iae-invariant], .ms-iae-ledger > div + div {
         border-inline-start: 0; border-block-start: 1px solid var(--ms-hairline);
@@ -322,46 +243,25 @@ export const deployStyles = `@layer motive-workbench, site-tokens, site-base, si
         position: absolute; inset-block-start: 0; inset-inline-end: 0; border: 0; background: transparent;
       }
       [data-iae-invariant] .ms-code-head :is(.ms-file, .ms-iae-fixed) { display: none; }
-      .ms-iae-tabs button { min-height: 40px; padding-inline: 12px; }
+      .ms-iae-tabs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+      .ms-iae-tabs button {
+        grid-column: span 3; min-height: 36px; font-size: 12px; padding-inline: 4px; white-space: normal;
+      }
+      .ms-iae-tabs button:nth-child(n+5) { grid-column: span 4; }
       .ms-iae-resources li { padding-block: 7px; }
     }
-    @container ms-iae (width < 640px) {
-      .ms-iae-tabs { flex-wrap: wrap; gap: 6px; padding: 8px; }
-      .ms-iae-tabs button {
-        flex: 1 0 21%; min-height: 36px; padding: 5px 4px;
-        border: 1px solid var(--ms-border); border-radius: var(--ms-key);
-      }
-      .ms-iae-tabs button[aria-selected="true"] { border-color: currentColor; }
-      .ms-iae-qualifier { display: none; }
-      .ms-iae-guarantees dl > div { display: grid; grid-template-columns: 8.5em minmax(0,1fr); align-items: baseline; }
-      .ms-iae-guarantees dd { text-align: start; }
-      .ms-iae-resources li { display: grid; grid-template-columns: minmax(0,1fr) auto; }
-      .ms-iae-resources li > span:first-of-type { grid-column: 1; }
-      .ms-iae .ms-iae-badge { grid-column: 2; grid-row: 1 / 3; }
-      .ms-iae-divider { display: block; font-size: 0; line-height: 0; }
-    }
     @container ms-iae (max-width: 520px) {
+      .ms-iae-qualifier { display: none; }
       [data-iae-invariant][open] > summary { padding-inline-end: 44px; }
     }
-    /* Soft-wrap at token boundaries without changing the source copied or compiled. */
-    @container ms-code (max-width: 460px) {
-      .ms-iae .ms-code-scroll pre { inline-size: 100%; }
-      .ms-iae .ms-source {
-        white-space: pre-wrap; overflow-wrap: anywhere; padding-inline-start: 2ch; text-indent: -2ch;
-      }
-      .ms-iae .ms-source [data-token="string"] {
-        display: inline-block; vertical-align: top; max-inline-size: 100%; text-indent: 0;
-      }
-    }
     @container ms-iae (max-width: 440px) {
-      .ms-iae-ledger > div { padding: 12px; }
+      .ms-iae-head, .ms-iae-ledger > div { padding: 12px; }
       .ms-iae .ms-code-line { column-gap: 7px; padding-inline: 4px 6px; }
       .ms-iae-resources li { gap: 4px 10px; }
+      .ms-iae .ms-iae-badge { margin-inline-start: 0; }
     }
     @container ms-iae (max-width: 340px) {
       .ms-iae-ledger > div { padding-block: 5px; }
-      .ms-iae-resources li > code:first-child { grid-column: 1 / -1; }
-      .ms-iae .ms-iae-badge { grid-row: 2; }
       .ms-iae-ledger strong { margin-block-end: 3px; }
       .ms-iae-resources li, .ms-iae-guarantees dl > div { padding-block: 2px; gap: 1px 6px; line-height: 17px; }
       .ms-iae-resources code, .ms-iae-guarantees dd { line-height: 1.35; }
@@ -372,9 +272,9 @@ export const deployStyles = `@layer motive-workbench, site-tokens, site-base, si
   }
 }`
 
-const Plan = Html.component({
-  name: "DeploymentPlanExplorer",
-  props: Schema.Struct({}),
+export const DeployInstrument = Html.component({
+  name: "MotiveDeployInstrument",
+  props: Schema.Struct({ home: Schema.Boolean }),
   model: Target,
   message: Target,
   restore: false,
@@ -384,30 +284,31 @@ const Plan = Html.component({
   head: () => [HtmlHead.style(deployStyles)],
   view(h, id) {
     const target = deployTargets[id]
-    const live = target.proofStatus === "verified-live"
     return h.section
       .class("ms-iae")
-      .attrs({
-        "aria-label": "Deployment Plan Explorer",
-        "data-iae": "",
-        "data-explorable": "deployment-plan",
-      })
+      .attrs({ "aria-label": "Infrastructure as Effects", "data-iae": "" })
       .children(
-        tabs(h, id),
         h.div
           .class("ms-iae-head")
-          .attr("aria-live", "polite")
           .children(
-            h.span
-              .attr("data-proof", live ? "live" : "preview")
-              .children(live ? "Verified live" : "Preview"),
-            h.code(target.subpaths.join(" · ")),
+            h.div.children(
+              h.span.class("ms-eyebrow").children("@radiantops/motive-alchemy"),
+              h.props.home ? h.h2("Infrastructure as Effects") : h.strong("Desk deployment plan"),
+            ),
+            h.props.home &&
+              h.a
+                .attr(
+                  "href",
+                  SiteRoute.DocsLesson.href({ params: { section: "deployment", slug: "overview" } }) +
+                    "#infrastructure-as-effects",
+                )
+                .children("Deployment guide →"),
           ),
+        tabs(h, id),
         h.div
           .class("ms-iae-plan")
           .attrs({ id: h.id("plan"), role: "tabpanel", "aria-labelledby": h.id("target", id) })
           .children(
-            h.lazy(invariant<DeployTargetId>),
             h.div.attr("data-iae-target", id).children(
               CodeFrame(h, {
                 code: target.code,
@@ -418,15 +319,8 @@ const Plan = Html.component({
               }),
             ),
             ledger(h, id),
+            h.lazy(invariant<DeployTargetId>),
           ),
       )
   },
 })
-
-export const DeploymentPlanExplorer: Explorable = {
-  _tag: "Explorable",
-  title: "Deployment Plan Explorer",
-  outcome:
-    "Compare seven compiled alchemy.run.ts stacks around the same server.ts, with planned resources, storage, fencing, deadline wakes, and secrets.",
-  render: (h, key) => Plan(h, { key, props: {} }),
-}

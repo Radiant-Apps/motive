@@ -2,9 +2,7 @@ import {
   Component,
   type Frame,
   HistoryDefault,
-  Query,
   Rules,
-  Selection,
   type RootInstanceId,
   type SendResult,
   Simulator,
@@ -236,7 +234,7 @@ function ticket() {
     init: ({ input }) => [new Ticket(input)],
   })
   const input = { ticketId: "T-42" }
-  const scenario = describe({
+  return describe({
     id: "ticket",
     title: "Ticket",
     summary: "Resume restores the assignee saved in deep history.",
@@ -274,12 +272,6 @@ function ticket() {
         }
       }),
   })
-  const banner = chart.at(Assigned).select(
-    Query.gen(function* () {
-      return { id: (yield* Ticket).ticketId, who: (yield* Assigned).assignee }
-    }),
-  )
-  return { ...scenario, readBanner: (frame: Frame) => Selection.option(banner, frame) }
 }
 
 function desk() {

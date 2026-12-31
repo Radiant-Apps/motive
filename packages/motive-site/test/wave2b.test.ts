@@ -1,4 +1,3 @@
-import { entrySnippet, entrySource } from "./entrySnippet.js"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -38,25 +37,8 @@ const lessonIds = [
   "time/restart-and-cancel",
 ]
 const triples = ["always", "update", "raise", "timers-and-arm"]
-const references = [
-  "event-schemas",
-  "on",
-  "match",
-  "internal-descendant-transitions",
-  "entry",
-  "exit",
-  "update",
-  "emit",
-  "activity-done",
-  "activity-error",
-  "timer-done",
-  "named-timer-occurrences",
-]
-const payment = readFileSync(join(site, "src/demos/activityError/payment.ts"), "utf8")
-const standalone = ["exit", "update", "emit", "event-schemas", "timers-and-arm", "named-timer-occurrences"]
 const exampleIds = lessonIds.flatMap((id) => {
   const slug = id.split("/")[1]!
-  if (references.includes(slug) && !standalone.includes(slug)) return []
   return (triples.includes(slug) ? ["01", "02", "03"] : ["01", "02"]).map((n) => slug + "-" + n)
 })
 function runtime(id: string) {
@@ -77,62 +59,43 @@ function play(id: string, ...actions: string[]) {
 it("publishes each checked module verbatim under its frozen Playground ID", () => {
   expect(wave2bLessons).toHaveLength(19)
   expect(wave2bLessons.map((item) => item.lesson.id)).toEqual(lessonIds)
-  expect(
-    wave2bLessons.filter(({ lesson }) => lesson.exercises.length > 0).map((item) => item.lesson.slug),
-  ).toEqual(Object.keys(proofs))
-  expect(examples).toHaveLength(28)
+  expect(wave2bLessons.map((item) => item.lesson.slug)).toEqual(Object.keys(proofs))
+  expect(examples).toHaveLength(42)
   expect(examples.map((item) => item.id)).toEqual(exampleIds)
-  expect(Object.keys(sources)).toHaveLength(28)
+  expect(Object.keys(sources)).toHaveLength(42)
   expect(readdirSync(join(root, "charts")).sort()).toEqual(
     Object.keys(sources)
       .map((key) => key + ".ts")
       .sort(),
   )
   for (const { lesson, examples: programs } of wave2bLessons) {
-    const size = triples.includes(lesson.slug) ? 3 : 2
-    const count = standalone.includes(lesson.slug) || references.includes(lesson.slug) ? 0 : size
-    expect(lesson.pageLayout === "reference").toBe(references.includes(lesson.slug))
-    expect(programs).toHaveLength(standalone.includes(lesson.slug) ? size : count)
+    const count = triples.includes(lesson.slug) ? 3 : 2
+    expect(programs).toHaveLength(count)
     expect(lesson.beats).toHaveLength(count)
-    for (const [index, program] of programs.entries()) {
+    for (const [index, beat] of lesson.beats.entries()) {
       const id = lesson.slug + "-0" + (index + 1)
       const key = id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
       const source = readFileSync(join(root, "charts", key + ".ts"), "utf8").trimEnd()
       expect(sources).toHaveProperty(key, source)
+      expect(beat.playgroundExampleId).toBe(id)
+      expect(beat.sourceCode).toBe(source)
+      const program = programs[index]!
       expect(program.id).toBe(id)
       expect(program.mode).toBe("browser")
       expect(program.sourceCode).toBe(source)
+      expect(program.chart).toBe(beat.chart)
+      expect(program.beatId).toBe(beat.id)
       expect(program.lessonId).toBe(lesson.id)
       expect(source).toMatch(/^import /u)
-      expect(Statechart.isStatechart(program.chart)).toBe(true)
-      expect(issues(program.chart!)).toEqual([])
-      const beat = lesson.beats[index]
-      expect(program.beatId).toBe(beat?.id)
-      if (!beat) continue
-      expect(beat.playgroundExampleId).toBe(id)
-      expect(beat.sourceCode).toBe(source)
-      expect(program.chart).toBe(beat.chart)
+      expect(Statechart.isStatechart(beat.chart)).toBe(true)
+      expect(issues(beat.chart!)).toEqual([])
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)
       expect(end).toBeGreaterThanOrEqual(focus)
-      const excerpt = beat.sourceCode.split("\n").slice(start, end).join("\n")
+      const excerpt = source.split("\n").slice(start, end).join("\n")
       expect(ts.transpileModule(excerpt, { reportDiagnostics: true }).diagnostics).toEqual([])
     }
-  }
-})
-
-it("keeps the three original timer Playground programs available outside the new labs", () => {
-  const { lesson, examples: programs } = wave2bLessons.find(
-    ({ lesson }) => lesson.slug === "timers-and-arm",
-  )!
-  expect(lesson).toMatchObject({ pageLayout: "hub", beats: [], exercises: [] })
-  for (const [i, program] of programs.entries()) {
-    expect(program.beatId).toBeUndefined()
-    expect(program.sourceCode).toBe(
-      readFileSync(join(root, "charts", "timersAndArm0" + (i + 1) + ".ts"), "utf8").trimEnd(),
-    )
-    expect(issues(program.chart!)).toEqual([])
   }
 })
 
@@ -146,15 +109,6 @@ it("keeps all lesson modules and control variants clean under the chart style ru
   for (const file of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (file.isFile()) check(file.name, readFileSync(join(file.parentPath, file.name), "utf8"))
   }
-  check("payment.ts", payment)
-  const inspectors = join(site, "src/demos/eventSchemas")
-  for (const name of readdirSync(inspectors)) check(name, readFileSync(join(inspectors, name), "utf8"))
-  for (const { lesson } of wave2bLessons) {
-    for (const block of lesson.proseSections.flatMap((section) => section.blocks)) {
-      if (block._tag === "Code" && block.language === "ts")
-        check(block.filename ?? lesson.slug + ".ts", entrySnippet(block.filename, block.code))
-    }
-  }
   for (const example of examples) check(example.id + ".ts", example.sourceCode)
 })
 
@@ -163,18 +117,12 @@ it.each(["typescript-ts6", "typescript"])(
   (compiler) => {
     const dir = mkdtempSync(join(site, ".wave2b-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
-    writeFileSync(join(dir, "payment.ts"), payment)
-    writeFileSync(join(dir, "probe.ts"), entrySource("probe"))
     for (const example of examples) writeFileSync(join(dir, example.id + ".ts"), example.sourceCode)
     for (const { lesson } of wave2bLessons) {
       const blocks = lesson.proseSections.flatMap((section) => section.blocks)
       for (const [index, block] of blocks.entries()) {
         if (block._tag === "Code" && block.language === "ts")
-          writeFileSync(
-            // Preserve relative imports between exhibits, such as the Session binding.
-            join(dir, block.filename ?? lesson.slug + "-prose-" + index + ".ts"),
-            entrySnippet(block.filename, block.code),
-          )
+          writeFileSync(join(dir, lesson.slug + "-prose-" + index + ".ts"), block.code)
       }
     }
     writeFileSync(
@@ -221,12 +169,13 @@ it("proves each exercise through its controls and forgets the result on reset", 
   // Single-action exercises need a different, valid attempt to prove failure.
   const alternatives: Record<string, string> = {
     always: "cycle",
+    update: "platform",
     raise: "reverse",
+    "activity-done": "approved-42",
+    "activity-error": "unavailable",
   }
   for (const { lesson } of wave2bLessons) {
-    expect(lesson.exercises.length > 0).toBe(
-      lesson.pageLayout !== "hub" && !references.includes(lesson.slug),
-    )
+    expect(lesson.exercises.length).toBeGreaterThan(0)
     for (const exercise of lesson.exercises) {
       const owner = lesson.beats.find((beat) => beat.id === exercise.beatId)
       if (!exercise.check || !owner?.createRuntime) throw new Error(lesson.id)
@@ -244,6 +193,52 @@ it("proves each exercise through its controls and forgets the result on reset", 
       expect(exercise.check(run.reset())).toBe(false)
     }
   }
+})
+
+it("distinguishes a decoded send, a decoding failure and an unknown public tag", () => {
+  const one = runtime("event-schemas-01")
+  expect(valueOf(one.dispatch("Refresh"), "Response")).toBe("Handled")
+  const reload = one.dispatch("Reload")
+  expect(valueOf(reload, "Schema error")).toContain("Refresh")
+  expect(valueOf(reload, "Response")).toBe("No send")
+  const ping = one.dispatch("Ping")
+  expect(valueOf(ping, "Decoded")).toBe('{"_tag":"Ping"}')
+  expect(valueOf(ping, "Declared accepts")).toBe("Refresh")
+  expect(valueOf(ping, "Response")).toContain("EventTagMustBelongToChartAlphabet")
+  expect(ping.trace).toHaveLength(2)
+  const two = runtime("event-schemas-02")
+  expect(valueOf(two.dispatch("trim"), "Decoded")).toBe('{"_tag":"ChangeMessage","message":"Platform 4"}')
+  for (const id of ["empty", "number"]) {
+    const invalid = two.dispatch(id)
+    expect(valueOf(invalid, "Schema error")).toContain("message")
+    expect(valueOf(invalid, "Board.message")).toBe("Platform 4")
+    expect(invalid.seq).toBe(2)
+  }
+  expect(valueOf(two.dispatch("Ping"), "Response")).toContain("EventTagMustBelongToChartAlphabet")
+})
+
+it("selects only the active listener and first eligible branch", () => {
+  expect(play("on-01", "UnlockDoor").trace.at(-1)).toMatchObject({ outcome: "Refused", seq: 1 })
+  expect(
+    play("on-02", "UnlockDoor", "UnlockDoor")
+      .trace.slice(1)
+      .map((row) => row.outcome),
+  ).toEqual(["Handled", "Refused"])
+  expect(play("match-01", "0000").trace.at(-1)?.outcome).toBe("Refused")
+  expect(play("match-01", "0000", "1234").activePaths).toContain("Unlocked")
+  const keypad = runtime("match-02")
+  expect(keypad.dispatch("0000").trace.at(-1)).toMatchObject({
+    outcome: "Handled",
+    activePaths: ["", "Denied"],
+  })
+  keypad.dispatch("NewAttempt")
+  expect(keypad.dispatch("9999").activePaths).toContain("Maintenance")
+  const swapped = keypad.dispatch("swap")
+  expect(swapped.activePaths).toContain("Unlocked")
+  expect(issues(destinationOf(swapped.trace.at(-1))!)).toEqual([])
+  keypad.dispatch("NewAttempt")
+  expect(keypad.dispatch("1234").activePaths).toContain("Unlocked")
+  expect(keypad.dispatch("swap").activePaths).toContain("Unlocked")
 })
 
 it("separates a refusal, a targetless receipt, a self-target and reentry", () => {
@@ -283,15 +278,58 @@ it("traces transient entries, commits stable heads and isolates a failed cycle",
 })
 
 it("retains a parent across child navigation and replaces it only on explicit reentry", () => {
-  const profile = play("reenter-01", "SaveDraft", "SelectProfile")
-  expect(valueOf(profile, "Exited")).toBe("Workspace.Overview")
-  expect(valueOf(profile, "Workspace.draft")).toBe('"Q3 plan"')
-  expect(valueOf(profile, "Workspace entries")).toBe("1")
-  expect(valueOf(profile, "DraftTimer ref now")).toBe(valueOf(profile, "DraftTimer ref at start"))
+  for (const id of [
+    "internal-descendant-transitions-01",
+    "internal-descendant-transitions-02",
+    "reenter-01",
+  ]) {
+    const profile = play(id, "SaveDraft", "SelectProfile")
+    expect(valueOf(profile, "Exited")).toBe("Workspace.Overview")
+    expect(valueOf(profile, "Workspace.draft")).toBe('"Q3 plan"')
+    expect(valueOf(profile, "Workspace entries")).toBe("1")
+    expect(valueOf(profile, "DraftTimer ref now")).toBe(valueOf(profile, "DraftTimer ref at start"))
+  }
+  expect(
+    play("internal-descendant-transitions-01", "SelectProfile", "SelectProfile").trace.at(-1)?.outcome,
+  ).toBe("Refused")
   const restarted = play("reenter-02", "SaveDraft", "SelectProfile")
   expect(valueOf(restarted, "Exited")).toBe("Workspace.Overview → Workspace")
   expect(valueOf(restarted, "Entered")).toBe("Workspace → Workspace.Profile")
   expect(valueOf(restarted, "DraftTimer ref now")).not.toBe(valueOf(restarted, "DraftTimer ref at start"))
+})
+
+it("counts initial entry and saves the local note on either departure", () => {
+  expect(valueOf(play("entry-01", "VisitGiftShop", "EnterGallery"), "Gallery entries")).toBe("0")
+  const lobby = play("entry-02", "EnterGallery", "ReturnToLobby")
+  expect(valueOf(lobby, "Lobby entries now")).toBe("2")
+  expect(valueOf(lobby, "Gallery entries")).toBe("1")
+  const plain = play("exit-01", "EnterGallery", "WriteNote", "StepOutside")
+  expect(valueOf(plain, "Gallery exits")).toBe("0")
+  expect(valueOf(plain, "Museum.lastNote")).toBe('""')
+  for (const route of ["ReturnToLobby", "StepOutside"]) {
+    const gallery = runtime("exit-02")
+    gallery.dispatch("EnterGallery")
+    const inside = gallery.dispatch("WriteNote")
+    expect(valueOf(inside, "Gallery.note")).toBe('"Blue vase"')
+    expect(valueOf(inside, "Gallery exits")).toBe("0")
+    const outside = gallery.dispatch(route)
+    expect(valueOf(outside, "Gallery.note")).toBe("Absent")
+    expect(valueOf(outside, "Museum.lastNote")).toBe('"Blue vase"')
+    expect(valueOf(outside, "Gallery exits")).toBe("1")
+  }
+})
+
+it("patches only selected fields and folds against the preceding update", () => {
+  const bare = play("update-01", "platform")
+  expect(bare.trace.at(-1)?.outcome).toBe("Handled")
+  expect(valueOf(bare, "Sign.message")).toBe("Welcome")
+  const patch = play("update-02", "platform")
+  expect(valueOf(patch, "Sign.message")).toBe("Platform 4")
+  expect(valueOf(patch, "Sign.revision")).toBe("0")
+  expect(valueOf(patch, "Sign.foldedMessage")).toBe('""')
+  const fold = play("update-03", "platform", "boarding")
+  expect(valueOf(fold, "Sign.foldedMessage")).toBe('"Now boarding"')
+  expect(valueOf(fold, "Sign.revision")).toBe("2")
 })
 
 it("drains raised events in order against the new configuration", () => {
@@ -314,12 +352,104 @@ it("drains raised events in order against the new configuration", () => {
   expect(valueOf(queue.dispatch("original"), "Last send · microsteps")).toBe("3")
 })
 
-it("publishes Activity.Done as an explorable reference without Playground steps", () => {
-  const { lesson } = wave2bLessons.find(({ lesson }) => lesson.slug === "activity-done")!
-  expect(lesson).toMatchObject({ pageLayout: "reference", beats: [], exercises: [] })
-  const blocks = lesson.proseSections.flatMap((section) => section.blocks)
-  expect(blocks.filter((block) => block._tag === "Explorable")).toHaveLength(1)
-  expect(blocks.filter((block) => block._tag === "Code" && block.language === "ts")).toHaveLength(2)
+it("separates approval, planned intent, live delivery and receipt deduplication", () => {
+  const plain = play("emit-01", "Approve")
+  expect(plain.activePaths).toContain("Approved")
+  expect(valueOf(plain, "Emit intents")).toBe("0")
+  expect(valueOf(plain, "Handler calls")).toBe("0")
+
+  const run = runtime("emit-02")
+  const unbound = run.dispatch("unbound")
+  const bound = run.dispatch("bound")
+  for (const approved of [unbound, bound]) {
+    expect(approved.activePaths).toContain("Approved")
+    expect(valueOf(approved, "Live order")).toBe("Approved")
+    expect(valueOf(approved, "Emit intents")).toBe("1")
+    expect(JSON.parse(valueOf(approved, "decision.plan")!)).toMatchObject([
+      {
+        _tag: "Emit",
+        event: { _tag: "ReceiptRequested", orderId: "order-42" },
+        origin: { phase: "transition" },
+      },
+    ])
+  }
+  expect(valueOf(unbound, "Handler calls")).toBe("0")
+  expect(valueOf(unbound, "Delivered order ID")).toBe("None")
+  expect(valueOf(bound, "Delivered order ID")).toBe("order-42")
+  expect(valueOf(unbound, "Receipts issued")).toBe("0")
+  expect(valueOf(bound, "Handler calls")).toBe("1")
+  expect(valueOf(bound, "Receipts issued")).toBe("1")
+  expect(valueOf(bound, "redelivery")).toBe("fresh")
+  const key = valueOf(bound, "idempotencyKey")
+  expect(key).toMatch(/^[0-9a-f]{64}$/)
+  const replay = run.dispatch("redeliver")
+  expect(valueOf(replay, "redelivery")).toBe("redriven")
+  expect(valueOf(replay, "idempotencyKey")).toBe(key)
+  expect(valueOf(replay, "Handler calls")).toBe("2")
+  expect(valueOf(replay, "Receipts issued")).toBe("1")
+  expect(replay.trace).toEqual(bound.trace)
+  expect(valueOf(run.reset(), "Handler calls")).toBe("0")
+})
+
+it("observes both success payloads and retains only the field copied into Accepted", () => {
+  for (const id of ["activity-done-01", "activity-done-02"]) {
+    const run = runtime(id)
+    expect(valueOf(run.snapshot(), "Mounted activities")).toBe("1")
+    expect(valueOf(run.snapshot(), "ReviewOrder.input")).toBe('{"orderId":"order-42"}')
+    for (const code of ["approved-42", "approved-99"]) {
+      const accepted = run.dispatch(code)
+      expect(accepted.activePaths).toContain("Accepted")
+      expect(accepted.trace.at(-1)?.trigger).toBe("ReviewOrder.Done")
+      expect(valueOf(accepted, "Mounted activities")).toBe("0")
+      expect(valueOf(accepted, "event.value.approvalCode")).toBe(code)
+      expect(valueOf(accepted, "Accepted.approvalCode")).toBe(id.endsWith("01") ? "None retained" : code)
+    }
+  }
+})
+
+it("keeps the modeled error, cause and destination fields distinct", () => {
+  for (const id of ["activity-error-01", "activity-error-02"]) {
+    const run = runtime(id)
+    for (const [choice, reason] of [
+      ["unavailable", "risk service unavailable"],
+      ["limited", "provider rate limited"],
+    ] as const) {
+      const failed = run.dispatch(choice)
+      expect(failed.activePaths).toContain("NeedsReview")
+      expect(failed.trace.at(-1)?.trigger).toBe("ReviewOrder.Error")
+      expect(valueOf(failed, "Mounted activities")).toBe("0")
+      expect(valueOf(failed, "event.error._tag")).toBe("ReviewUnavailable")
+      expect(valueOf(failed, "event.error.reason")).toBe(reason)
+      expect(valueOf(failed, "event.cause")).toBe("Fail")
+      expect(valueOf(failed, "NeedsReview.reason")).toBe(id.endsWith("01") ? "None retained" : reason)
+    }
+    const accepted = run.dispatch("approved-42")
+    expect(accepted.activePaths).toContain("Accepted")
+    expect(valueOf(accepted, "event.error.reason")).toBe("None")
+    expect(valueOf(accepted, "NeedsReview.reason")).toBe("Absent")
+  }
+})
+
+it("distinguishes a host command, a spent timer and exit before expiry", () => {
+  const plain = play("timers-and-arm-01", "BeginWaiting", "Expire")
+  expect(plain.activePaths).toContain("Expired")
+  expect(valueOf(plain, "Mounted timers")).toBe("0")
+  expect(valueOf(plain, "Virtual clock")).toBe("0 ms")
+  const half = play("timers-and-arm-02", "BeginWaiting", "800")
+  expect(valueOf(half, "Mounted timers")).toBe("1")
+  expect(valueOf(half, "Resolved deadline")).toBe("1600 ms")
+  expect(valueOf(half, "Virtual clock")).toBe("800 ms")
+  const spent = play("timers-and-arm-02", "BeginWaiting", "1600", "1600")
+  expect(spent.activePaths).toContain("Waiting")
+  expect(valueOf(spent, "Mounted timers")).toBe("0")
+  expect(spent.trace.slice(-2).map((row) => row.outcome)).toEqual(["Step", "Noop"])
+  const completed = play("timers-and-arm-03", "BeginWaiting", "800", "Complete", "1000", "retired")
+  expect(valueOf(completed, "Virtual clock")).toBe("1800 ms")
+  expect(valueOf(completed, "Mounted timers")).toBe("0")
+  expect(completed.activePaths).toContain("Completed")
+  expect(completed.trace.at(-2)).toMatchObject({ seq: 3, outcome: "Noop" })
+  expect(completed.trace.at(-1)).toMatchObject({ seq: 3, outcome: "Stale", summary: "NotArmed" })
+  expect(play("timers-and-arm-03", "BeginWaiting", "1600").activePaths).toContain("Expired")
 })
 
 it("captures timer input once, then rereads the policy on explicit restart", () => {
@@ -342,6 +472,65 @@ it("captures timer input once, then rereads the policy on explicit restart", () 
   expect(run.dispatch("1200").activePaths).toContain("Waiting")
   expect(valueOf(run.dispatch("RestartDeadline"), "Resolved deadline")).toBe("3600 ms")
   expect(run.dispatch("2400").activePaths).toContain("Expired")
+})
+
+it("spends a void Done exactly once with or without a target", () => {
+  for (const [id, target] of [
+    ["timer-done-01", "Waiting"],
+    ["timer-done-02", "Expired"],
+  ] as const) {
+    const run = runtime(id)
+    const waiting = run.dispatch("BeginWaiting")
+    const fired = run.dispatch("1300")
+    expect(valueOf(waiting, "Resolved deadline")).toBe("1300 ms")
+    expect(fired.seq).toBe(waiting.seq + 1)
+    expect(fired.activePaths).toContain(target)
+    expect(valueOf(fired, "Mounted timers")).toBe("0")
+    expect(valueOf(fired, "IdleDeadline.Done payload")).toBe("void (undefined)")
+    expect(valueOf(fired, "Retired ref")).toBe(valueOf(waiting, "Current ref"))
+    const duplicate = run.dispatch("retired")
+    expect(duplicate.activePaths).toEqual(fired.activePaths)
+    expect(duplicate.trace.at(-1)).toMatchObject({
+      trigger: "fireTimer",
+      outcome: "Stale",
+      summary: "NotArmed",
+      seq: fired.seq,
+    })
+  }
+})
+
+it("shares the Deadline binding while the two named occurrences race independently", () => {
+  const single = runtime("named-timer-occurrences-01")
+  expect(valueOf(single.dispatch("BeginWaiting"), "Resolved deadline")).toBe("1400 ms")
+  expect(single.dispatch("1400").activePaths).toContain("Expired")
+  const pair = runtime("named-timer-occurrences-02")
+  const both = pair.dispatch("BeginWaiting")
+  expect(valueOf(both, "Mounted timers")).toBe("2")
+  expect(valueOf(both, "Reminder ref")).not.toBe(valueOf(both, "Expiration ref"))
+  expect(valueOf(both, "Reminder deadline")).toBe("800 ms")
+  expect(valueOf(both, "Expiration deadline")).toBe("1900 ms")
+  const reminded = pair.dispatch("800")
+  expect(reminded.activePaths).toContain("Waiting")
+  expect(valueOf(reminded, "Reminder")).toBe("Fired")
+  expect(valueOf(reminded, "Expiration")).toBe("Armed")
+  expect(valueOf(reminded, "Expiration ref")).toBe(valueOf(both, "Expiration ref"))
+  expect(valueOf(reminded, "Mounted timers")).toBe("1")
+  expect(valueOf(reminded, "Last Waiting.reminded")).toBe("true")
+  const expired = pair.dispatch("1900")
+  expect(expired.activePaths).toContain("Expired")
+  expect(valueOf(expired, "Expiration")).toBe("Fired")
+  expect(valueOf(expired, "Last Waiting.reminded")).toBe("true")
+  const swapped = pair.dispatch("swap")
+  expect(valueOf(swapped, "Virtual clock")).toBe("0 ms")
+  expect(valueOf(swapped, "Reminder deadline")).toBe("1900 ms")
+  expect(valueOf(swapped, "Expiration deadline")).toBe("800 ms")
+  const early = pair.dispatch("800")
+  expect(early.activePaths).toContain("Expired")
+  expect(valueOf(early, "Mounted timers")).toBe("0")
+  expect(valueOf(early, "Reminder")).toBe("Canceled")
+  expect(valueOf(early, "Expiration")).toBe("Fired")
+  expect(valueOf(early, "Last Waiting.reminded")).toBe("false")
+  expect(pair.dispatch("1900").trace.at(-1)?.outcome).toBe("Noop")
 })
 
 it("rejects a superseded ref, expires its replacement and rearms after cancellation", () => {

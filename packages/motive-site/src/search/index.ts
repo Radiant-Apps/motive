@@ -45,7 +45,7 @@ export type SearchEntry = typeof Entry.Type
 export function plainText(text: string) {
   return text
     .replace(/!?\[([^\]\n]+)\]\([^\n)]*\)/gu, "$1")
-    .replace(/^\s*(?:#{1,6}|[-*+]|\d+\.)\s+/gmu, " ")
+    .replace(/(?:^|\s)(?:#{1,6}|[-*+]|\d+\.)\s+/gu, " ")
     .replace(/[`*]|__|~~/gu, "")
     .replace(/\s+/gu, " ")
     .trim()
@@ -53,7 +53,6 @@ export function plainText(text: string) {
 
 function blockText(block: DocBlock): string {
   switch (block._tag) {
-    case "Subheading":
     case "Paragraph":
       return block.text
     case "Callout":
@@ -63,9 +62,11 @@ function blockText(block: DocBlock): string {
     case "Table":
       return [block.caption, ...block.headers, ...block.rows.flat()].filter(Boolean).join(" ")
     case "List":
-      return block.items.flatMap(({ lead, detail, points }) => [lead, detail, ...(points ?? [])]).join(" ")
+      return block.items.map(({ lead, detail }) => lead + " " + detail).join(" ")
     case "Explorable":
       return block.title + " " + block.outcome
+    case "Demo":
+      return [block.title, block.question, block.outcome].join(" ")
   }
 }
 
@@ -166,11 +167,7 @@ export function buildSearchIndex(catalog: SiteCatalog): SearchIndex {
   }
   function sections(href: string, context: string, entries: readonly DocSection[]) {
     for (const section of entries) {
-      const anchor =
-        href === "/docs/resource-boundaries/scoped-acquisition-and-release"
-          ? (section.headingAlias ?? section.id)
-          : section.id
-      const url = href + "#" + encodeURIComponent(anchor)
+      const url = href + "#" + encodeURIComponent(section.id)
       const code = section.blocks.flatMap((block) => (block._tag === "Code" ? [block.code] : []))
       add(
         {
@@ -201,7 +198,6 @@ export function buildSearchIndex(catalog: SiteCatalog): SearchIndex {
       body: [
         lesson.deck,
         lesson.summary,
-        ...(lesson.opening ?? []),
         ...(lesson.terminology?.map(({ term, definition }) => term + " " + definition) ?? []),
         ...(lesson.applications?.map(({ title, body }) => title + " " + body) ?? []),
         ...(lesson.boundaryCards?.flatMap(({ title, columns, caption }) => [

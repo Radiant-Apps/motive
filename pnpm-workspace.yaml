@@ -10,8 +10,3 @@ overrides:
 minimumReleaseAgeExclude:
   - "three@0.188.0"
   - "@types/three@0.188.0"
-
-# XState's inferred machine configs allow explicit undefined on these optional
-# keys. Align its StateSchema constraint under exactOptionalPropertyTypes.
-patchedDependencies:
-  xstate@5.33.5: patches/xstate-5.33.5.patch

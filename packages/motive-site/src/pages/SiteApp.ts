@@ -19,7 +19,6 @@ import { savedTheme, storageKey } from "../theme/preference.js"
 import { routerService } from "../router.js"
 import { siteThemeColor } from "../theme/index.js"
 import { plainText } from "../search/index.js"
-import { lessonId } from "../lessons/curriculum.js"
 import { DocsPage, DocsIndex } from "./DocsPage.js"
 import { thesis } from "../components/MarbleMachine.js"
 import { HomePage } from "./HomePage.js"
@@ -226,7 +225,7 @@ type DocumentationRoute = Extract<SiteRoute, { _tag: "DocsSection" | "DocsLesson
 function documentation(catalog: SiteCatalog, route: DocumentationRoute) {
   const section = catalog.curriculum.find(({ id }) => id === route.params.section)
   if (!section) return
-  const id = route._tag === "DocsSection" ? section.landing : lessonId(route.params)
+  const id = route._tag === "DocsSection" ? section.landing : section.id + "/" + route.params.slug
   const lesson = catalog.getLesson(id)
   if (route._tag === "DocsLesson" && !lesson) return
   return { section, lesson }

@@ -93,8 +93,6 @@ export function coreWorkspace(dir: string, pkg = "motive") {
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
-    // pnpm checks every workspace patch even when its package is absent.
-    "patches",
     "tsconfig.base.json",
     "tsconfig.json",
     "vitest.config.ts",

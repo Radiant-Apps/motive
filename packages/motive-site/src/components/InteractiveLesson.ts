@@ -508,8 +508,7 @@ function editorial(h: SiteView<Message>, lesson: LessonDefinition, current: numb
                 type: "button",
                 "data-select-beat": beat.id,
                 tabindex: selected ? "0" : "-1",
-                "aria-current":
-                  selected && (lesson.beats.length > 1 || lesson.exercises.length > 0) ? "step" : undefined,
+                "aria-current": selected ? "step" : undefined,
                 "aria-controls": h.id("stage"),
               })
               .on("click", select(index))
@@ -1137,27 +1136,6 @@ function stage(
     )
 }
 
-// The router can finish its fragment scroll before a lazy lesson mounts.
-function restoreProseAnchor(lesson: LessonDefinition, anchor: string) {
-  if (!anchor || typeof window === "undefined") return
-  if (
-    lesson.proseSections.some(
-      ({ id, headingAlias, blocks }) =>
-        id === anchor ||
-        headingAlias === anchor ||
-        blocks.some(
-          (block) =>
-            ("id" in block && block.id === anchor) ||
-            (block._tag === "Subheading" && block.headingAlias === anchor),
-        ),
-    )
-  )
-    window.requestAnimationFrame(() => {
-      if (window.location.hash.slice(1) === anchor)
-        document.getElementById(anchor)?.scrollIntoView({ block: "start" })
-    })
-}
-
 function initialTab(beat: LessonBeat | undefined): typeof Tab.Type {
   return beat?.chart || beat?.relatedCharts?.length || beat?.createRuntime ? "Topology" : "Source"
 }
@@ -1199,11 +1177,7 @@ export const InteractiveLesson = Component.provide(
       const { model, props } = $
       const { beats } = props.lesson
       const beat = beats[model.index]
-      if (!beat) {
-        if (action._tag === "Live" && typeof window !== "undefined")
-          restoreProseAnchor(props.lesson, window.location.hash.slice(1))
-        return model
-      }
+      if (!beat) return model
       switch (action._tag) {
         case "Live": {
           // Hydration decodes the model separately from init commands. Attach
@@ -1233,7 +1207,16 @@ export const InteractiveLesson = Component.provide(
               : action.index
           const next = beats[index]
           if (!next) {
-            if (action._tag === "Anchor") restoreProseAnchor(props.lesson, action.id)
+            // The router can finish its fragment scroll before a lazy lesson
+            // has mounted. Restore a known prose target without changing beats.
+            if (
+              typeof window !== "undefined" &&
+              action._tag === "Anchor" &&
+              props.lesson.proseSections.some(({ id }) => id === action.id)
+            )
+              window.requestAnimationFrame(() =>
+                document.getElementById(action.id)?.scrollIntoView({ block: "start" }),
+              )
             return model
           }
           // A same-route href also emits on changes. Do not reveal our own selection twice.
@@ -1297,7 +1280,7 @@ export const InteractiveLesson = Component.provide(
     view(h, { session, index, tab, copy, live, hovered, expanded, previous }) {
       const { lesson, renderProse } = h.props
       const beat = lesson.beats[index]
-      if (!beat) return h.div.class("ms-lesson-body").children(renderProse?.(h))
+      if (!beat) return h.div.children(renderProse?.(h))
       const snapshot = session.get(beat)?.snapshot()
       const stableNested = lesson.beats.some(
         (item) => item.chart && !item.relatedCharts?.length && chartLayoutKind(item.chart) === "nested",

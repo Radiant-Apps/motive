@@ -4,6 +4,7 @@ import type { ResolvedPolarity } from "@radiantops/motive-workbench/Contracts"
 import { Schema } from "effect"
 import { Route, type View } from "effect/ui"
 import type { SiteView } from "./components/Html.js"
+import type { LiveDemo } from "./components/LiveDemo.js"
 import { curriculum } from "./lessons/curriculum.js"
 
 export const ScenarioId = Schema.Literals(["ticket", "send", "desk", "migration"])
@@ -62,19 +63,10 @@ export interface Explorable {
 
 export type DocBlock =
   | Explorable
-  | {
-      readonly _tag: "Subheading"
-      readonly id?: string
-      readonly headingAlias?: string
-      readonly text: string
-    }
-  | { readonly _tag: "Paragraph"; readonly id?: string; readonly text: string }
+  | { readonly _tag: "Paragraph"; readonly text: string }
   | {
       readonly _tag: "Code"
       readonly expand?: boolean
-      readonly foldLabel?: string
-      readonly excerpt?: string
-      readonly revealLine?: number
       readonly filename?: string
       readonly language: "ts" | "bash" | "sql"
       readonly code: string
@@ -88,7 +80,6 @@ export type DocBlock =
     }
   | {
       readonly _tag: "Table"
-      readonly foldLabel?: string
       readonly renderCode?: <Msg>(h: SiteView<Msg>, code: string) => View.Content<Msg>
       readonly caption?: string
       readonly headers: ReadonlyArray<string>
@@ -97,15 +88,21 @@ export type DocBlock =
   | {
       readonly _tag: "List"
       readonly ordered?: boolean
-      readonly items: ReadonlyArray<{
-        readonly lead?: string
-        readonly detail: string
-        readonly points?: readonly string[]
-      }>
+      readonly items: ReadonlyArray<{ readonly lead: string; readonly detail: string }>
+    }
+  | {
+      /** Runs on the page. The lesson brings the view, so no other page loads it. */
+      readonly _tag: "Demo"
+      readonly view: typeof LiveDemo
+      readonly demo: "migration"
+      readonly title: string
+      readonly question: string
+      readonly options: ReadonlyArray<string>
+      /** What the run shows, for search and llms.txt, which cannot run it. */
+      readonly outcome: string
     }
 
 export interface DocSection {
-  readonly headingAlias?: string
   readonly id: string
   readonly heading: string
   readonly blocks: ReadonlyArray<DocBlock>
@@ -241,7 +238,6 @@ export interface LessonExercise {
 }
 
 export interface LessonDefinition extends CurriculumPageRef {
-  readonly opening?: readonly string[]
   readonly pageLayout?: "story" | "hub" | "explorer" | "reference"
   readonly sectionId: SectionId
   readonly deck: string
@@ -269,8 +265,6 @@ export interface PlaygroundExample {
   readonly chart?: Statechart.AnyStatechart
   readonly lessonId?: string
   readonly beatId?: string
-  /** Return target for a standalone program on a prose page. */
-  readonly lessonAnchor?: string
 }
 
 export interface SiteCatalog {
