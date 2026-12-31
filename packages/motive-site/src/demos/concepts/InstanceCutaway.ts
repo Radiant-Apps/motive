@@ -82,23 +82,17 @@ function view(bench: Bench, [x, y, z]: Spot): Part {
 
 const provider = { x: 1.45, z: -0.85, hx: 1.6, hz: 1.35, tall: 1.3 }
 /** `lead` is the line a key comes in on. It ends behind the housing. */
-function ledger(bench: Bench, [x, y, z]: Spot, lead: Part = []): Part {
+function providerPlate(bench: Bench, [x, y, z]: Spot, lead: Part = []): Part {
   const { iso, fit } = bench
   const token = { x: x - 1.62, z: z + 1.95, hx: 1.26, hz: 0.6, r: 0.16 }
   const housing = { x: x + provider.x, z: z + provider.z, hx: provider.hx, hz: provider.hz, r: 0.28 }
   const lid: Spot = [housing.x, y + provider.tall, housing.z]
   const wire = x + 0.6
   return [
-    ...plate(bench, [x, y, z], "Ledger", 3.5, 3.1, 0.95),
+    ...plate(bench, [x, y, z], "Provider", 3.5, 3.1, 0.95),
     ...lead,
     ...iso.shadow(housing, y),
     ...iso.solid({ ...housing, y, h: provider.tall, material: "steel" }),
-    iso.engrave(
-      "Provider",
-      [housing.x - housing.hx + 0.36, y + 0.42, housing.z + housing.hz],
-      0.6,
-      "iso-engraving iso-on-steel",
-    ),
     iso.ring(lid, 0.78, "iso-seam"),
     fit.glow(lid, 1.05),
     iso.ring(lid, 0.42, "iso-bezel"),
@@ -149,12 +143,13 @@ const wide = (h: SiteView<never>) =>
       ...snapshot(bench, [0, level, 0]),
       ...iso.solid({ x: 0.78, z: 3.95, hx: 0.42, hz: 0.76, y: 0.42, h: 0.28, r: 0.06, material: "brass" }),
       ...half(5.5, 0.5),
+      iso.rule("iso-wire", [4.7, level, key], [seam, level, key]),
       iso.face("iso-glass", [seam, -0.2, 3.5], [seam, -0.2, -3.5], [seam, 2.3, -3.5], [seam, 2.3, 3.5]),
       ...half(6.6, 0.6),
-      ...ledger(
+      ...providerPlate(
         bench,
         [10.7, level, 0.3],
-        [iso.rule("iso-wire", [4.7, level, key], [10.7 + provider.x, level, key])],
+        [iso.rule("iso-wire", [seam + 0.05, level, key], [10.7 + provider.x, level, key])],
       ),
       ...view(bench, [1.5, 0.7, 7.4]),
     ]
@@ -167,7 +162,7 @@ const stacked = (h: SiteView<never>) =>
     const [middle, sheet, floor] = [-7.7, -13.1, -17] as const
     const rod = (x: number, z: number) => iso.rule("iso-rod", [x, -0.8, z], [x, middle, z])
     return [
-      ...ledger(bench, [0, floor, 0]),
+      ...providerPlate(bench, [0, floor, 0]),
       iso.rule(
         "iso-wire",
         [provider.x, floor + provider.tall, provider.z],

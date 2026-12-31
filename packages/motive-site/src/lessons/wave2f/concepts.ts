@@ -34,9 +34,9 @@ const bannerCode = `export const banner = TicketChart.at(Assigned).select(
       who: (yield* Assigned).assignee,
     }
   }),
-)
+)`
 
-export const TicketView = View.make(TicketChart)
+const viewCode = `export const TicketView = View.make(TicketChart)
   .withView("banner", banner, { schema: BannerSchema, error: Schema.Never })
   .withSend([Assign, Pause, Resume, Resolve])`
 
@@ -45,7 +45,7 @@ const { lesson } = defineLesson({
   title: "Core Concepts",
   examplePrefix: "concepts",
   pageLayout: "reference",
-  deck: "A Motive state machine is a tree of typed states that own their data, their running work, and who can read them.",
+  deck: "A Motive state machine is a tree of typed states that own their data, their rules, and their running work.",
   summary:
     "How Motive models states as Effect Schemas and lifetime boundaries, runs pure atomic macrosteps, checks reads at compile time with at(State).select(...), and separates Snapshots, Views, and Resource ledgers.",
   keywords: [
@@ -171,31 +171,38 @@ const { lesson } = defineLesson({
     },
     {
       id: "who-knows",
-      heading: "Definitions, instances, Views, and ledgers",
+      heading: "Definitions, instances, Views, and Resources",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "A `Statechart` definition is pure data with no runtime attached. Bind handlers and storage through Effect `Layer`s to run the exact same chart in memory, in a browser SharedWorker over IndexedDB, or durably across Effect Cluster runners on SQLite or PostgreSQL.",
+          text: "A `Statechart` definition is pure data with no runtime attached. Bind handlers, storage, and Resource providers through Effect `Layer`s to run the exact same machine in memory, in a browser SharedWorker over IndexedDB, or durably across Effect Cluster runners on SQLite or PostgreSQL.",
         },
         instanceCutaway,
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "view.ts",
+          expand: true,
+          code: viewCode,
+        },
         {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "Snapshot:",
+              lead: "Snapshot and Resource ledger:",
               detail:
-                "The authoritative active path, typed state fields, and monotonic sequence number produced by one committed macrostep.",
+                'Durable committed state holding the active path, typed fields, sequence number, timer deadlines, and Resource keys (like `"stripe-prod"`) alongside their grant and queue ledger.',
             },
             {
               lead: "View:",
               detail:
-                "A narrowed public surface (`View.make`) for browsers and remote callers that exposes only chosen projections and accepted commands.",
+                'A narrowed public surface (`View.make`) for browsers and remote callers that exposes only chosen projections (`view.read("banner")`) and accepted commands.',
             },
             {
-              lead: "Resource ledger:",
+              lead: "Resource provider:",
               detail:
-                "Tracks live provider grants, capacity queues, and post-commit publication independently so credentials and external handles never enter a checkpoint.",
+                "An in-memory Effect `Layer` across the durability boundary that opens a granted key into a live handle or credential during an Activity so secrets never enter a checkpoint.",
             },
           ],
         },
