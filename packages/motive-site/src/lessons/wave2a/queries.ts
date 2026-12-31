@@ -1,272 +1,140 @@
-import { packingListLab, stationLab } from "../../demos/QueriesHubExplorable.js"
+import { Selection } from "@radiantops/motive"
+import { Effect, Option, Result } from "effect"
 import { defineLesson, excerpt } from "../authoring.js"
+import { action, evidence, experiment, readout, valueOf } from "../runtime.js"
+import { FinishPacking, PackingListChart, count, label, ready, root, start } from "./charts/packingList.js"
 import { sources } from "./sources.js"
 
-function snippet(start: string, end?: string) {
-  return {
-    _tag: "Code",
-    filename: "packing-queries.ts",
-    language: "ts",
-    code: excerpt(sources["packing-queries"], start, end),
-  } as const
+function show<A>(option: Option.Option<A>, format: (a: A) => string) {
+  return Option.isSome(option) ? "Some(" + format(option.value) + ")" : "None"
 }
 
+function selections(compare: boolean) {
+  return experiment(
+    () => Effect.runSync(start),
+    (run) => {
+      const { snapshot } = run
+      const items = Selection.option(count, snapshot)
+      return evidence(
+        run,
+        [action("FinishPacking")],
+        [
+          readout("Item count", show(items, String), Option.isSome(items) ? "active" : "neutral"),
+          ...(compare
+            ? [
+                readout(
+                  "PackingList",
+                  show(
+                    Selection.option(root, snapshot),
+                    ({ state, substate }) => state.orderId + " · " + substate._tag,
+                  ),
+                ),
+                readout("Collecting · summary", show(Selection.option(label, snapshot), String)),
+                readout(
+                  "Ready",
+                  show(Selection.option(ready, snapshot), (state) => state._tag),
+                ),
+              ]
+            : []),
+        ],
+      )
+    },
+    (run) => Result.getOrThrow(run.send(FinishPacking.make({}))),
+  )
+}
+
+const program = sources.packingList
 export const queries = defineLesson({
   id: "data-and-queries/queries",
   title: "Queries",
   examplePrefix: "queries",
-  pageLayout: "reference",
-  deck: "Write a Query to describe what to read, anchor it with a perspective to get a Selection, and run it against snapshots or clients without losing the difference between an empty value and an inactive state.",
+  deck: "Derive values from active states with pure Queries and Selection.option instead of duplicating derived fields.",
   summary:
-    "Reading state in Motive follows one pipeline: State facet → Query → Perspective → Selection → Option.",
-  keywords: [
-    "perspective",
-    "strict read",
-    "selection",
-    "presence",
-    "PackingList",
-    "Collecting",
-    "Some(None)",
-    "PackingStation",
-  ],
-  symbols: [
-    "Query.gen",
-    "Query.map",
-    "Query.zipWith",
-    "Query.zip",
-    "Query.option",
-    "Query.substate",
-    "Query.substates",
-    "Query.compound",
-    "Query.parallel",
-    "Guard.and",
-    "Guard.active",
-    "chart.at",
-    "chart.when",
-    "Selection.option",
-    "client.read",
-    "client.observe",
-  ],
+    "Compute an item count and an order summary from PackingList, and see them return None once Collecting exits.",
+  keywords: ["perspective", "strict read", "selection", "presence", "PackingList", "Collecting"],
+  symbols: ["Query.gen", "Query.map", "Query.zipWith", "chart.at", "Selection.option"],
   diagnostics: ["StrictReadMustBeProvablyActive"],
-  beats: [],
-  exercises: [],
-  proseSections: [
+  beats: [
     {
-      id: "query-perspective-selection",
-      heading: "",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Reading state in Motive follows one pipeline: **State facet → Query → Perspective → Selection → Option**. A `Query` describes what to derive from active state facets, a perspective (`chart.at(...)` or `chart.when(...)`) proves at compile time which states are active, and a runner (`Selection.option`, `client.read`, or `client.observe`) skips the query and returns `None` whenever the anchor is inactive.",
-        },
-        {
-          _tag: "Code",
-          filename: "packing-overview.ts",
-          language: "ts",
-          expand: true,
-          code: `import { Query, Selection, type SnapshotOf } from "@radiantops/motive"
-import { Collecting, PackingListChart } from "./packing-list.js"
-
-const itemCount = Query.gen(function* () {
-  return (yield* Collecting).items.length
-})
-const p = PackingListChart.at(Collecting)
-const count = p.select(itemCount)
-
-// Collecting active with 2 items -> Some(2)
-// Collecting active with []      -> Some(0)
-// Ready active (Collecting gone) -> None
-export function readCount(snapshot: SnapshotOf<typeof PackingListChart>) {
-  return Selection.option(count, snapshot)
-}`,
-        },
-        {
-          _tag: "Paragraph",
-          text: "Because `Selection.option` wraps presence in an outer `Option`, an active state with an empty value (`Some(0)` or `Some(None)`) never collides with an inactive branch (`None`). If you already know which helper you need, jump to [the guide map below](#when-to-use-each-piece).",
-        },
-      ],
+      chart: PackingListChart,
+      createRuntime: selections(false),
+      program: excerpt(program, "import", "export const packingList"),
+      source: excerpt(program, "export const order", "export const packingList"),
+      focus: ["Query.map(collecting", "at(Collecting).select(itemCount)"],
+      title: "Derive a count with Query.map",
+      body: "Yield `Collecting` inside `Query.gen`, then transform it with `Query.map` to count its items. `Selection.option` returns `Some(2)` while collecting and `None` once you finish packing.",
     },
     {
+      chart: PackingListChart,
+      createRuntime: selections(true),
+      program,
+      source: excerpt(program, "export const collecting"),
+      focus: ["Query.zipWith(", "at(Collecting).select(summary)"],
+      title: "Combine parent and child reads with Query.zipWith",
+      body: "Because `Collecting` is a child of `PackingList`, anchoring at `Collecting` guarantees both are active. Combine them with `Query.zipWith`, then send `FinishPacking` and compare the root, summary, and `Ready` readouts.",
+    },
+  ],
+  proseSections: [
+    {
       id: "a-perspective-proves-presence",
-      heading: "How a Query becomes a Selection",
+      heading: "How selections run against a snapshot",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Start with a small state machine where `PackingList` holds `orderId` for the whole order, `Collecting` holds `items` only while picking is open, and `Ready` replaces `Collecting` once packing finishes.",
-        },
-        {
-          _tag: "Code",
-          filename: "packing-list.ts",
-          language: "ts",
-          code: sources["packing-list"],
+          text: "A Query describes a pure, synchronous read. Anchoring it with `PackingListChart.at(Collecting)` tells TypeScript which states are guaranteed to be active. Pass Query values to combinators, or yield state classes directly inside `Query.gen`.",
         },
         {
           _tag: "Paragraph",
-          text: "Now write the `Query` values once. You can write a multi-state read with `Query.gen`, or transform an existing query with `Query.map`:",
-        },
-        snippet("import", "export const count ="),
-        {
-          _tag: "Paragraph",
-          text: "Neither `itemCount` nor `summary` is bound to a snapshot yet. To read them from outside the state machine, anchor them at a perspective:",
-        },
-        snippet("export const count =", "const hasItems ="),
-        {
-          _tag: "Paragraph",
-          text: "Because `Collecting` is a child of `PackingList`, anchoring at `Collecting` proves both `Collecting` and `PackingList` are active. That lets `summary` read both states strictly with no null checks.",
+          text: "`Selection.option` checks whether the anchor state is active before running the projection. When inactive, it returns `None` immediately; when `Collecting` is active with zero items, it returns `Some(0)`.",
         },
         {
           _tag: "Paragraph",
-          text: 'If you need a condition stronger than "this state is active", use `chart.when(...)` with a structural guard instead of `chart.at(...)`:',
+          text: "Calling `.select()` with no argument on a compound state returns the parent and its active child. Use `Query.substate` for just the active child, or `Query.substates` for all immediate regions of a parallel state.",
         },
-        snippet("const hasItems =", "export const orderStatus ="),
-        {
-          _tag: "Paragraph",
-          text: "`Guard.and` passes proofs left to right, so `Guard.active(Collecting)` proves `Collecting` active for both `hasItems` and `summary`. Unlike `chart.at(...)`, `chart.when(...)` always takes an explicit query in `.select(query)` and requires a structural guard that proves at least one active state.",
-        },
-        { _tag: "Paragraph", text: "Once you have a `Selection`, you run it the same way everywhere:" },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "**With a snapshot in hand:** call `Selection.option(count, snapshot)` in a simulator, test, or migration. If you already narrowed the snapshot with `const p = PackingListChart.at(Collecting); if (p.isPresent(snapshot))`, you can call `count(snapshot)` directly and get `number` without the `Option` wrapper.",
-            },
-            {
-              detail:
-                "**With a live client (one-shot):** `client.read(count)` returns `Effect<Option<number>, SnapshotError>`.",
-            },
-            {
-              detail:
-                "**With a live client (reactive stream):** `client.observe(count)` returns a `Stream` of `Option<number>` starting from the current snapshot and updating on each commit.",
-            },
-          ],
-        },
-        packingListLab,
-        { _tag: "Subheading", text: "Reading state shapes without writing a custom Query" },
-        {
-          _tag: "Paragraph",
-          text: "You do not always need `Query.gen`. Calling `.select()` with no argument on `chart.at(S)` (or on `chart` itself, which is shorthand for `chart.at(Root)`) builds a `Selection` that reads the state's natural shape automatically:",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "**Atomic, Done, or Error state:** `PackingListChart.at(Ready).select()` produces a `Selection` that reads `Ready` directly.",
-            },
-            {
-              detail:
-                "**Compound state:** `PackingListChart.at(PackingList).select()` produces a `Selection` that reads `{ state: PackingList, substate: Collecting | Ready }`, the same shape as `Query.compound(PackingList)`.",
-            },
-            {
-              detail:
-                "**Parallel state:** `StationChart.at(PackingStation).select()` produces a `Selection` that reads `{ state: PackingStation, substates: {\u00a0Picking,\u00a0Labeling\u00a0}\u00a0}`, the same shape as `Query.parallel(PackingStation)`.",
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "When you only want the child or regions without the parent fields, use `Query.substate(PackingList)` (which reads `Collecting | Ready`) or `Query.substates(PackingStation)` (which reads `{\u00a0Picking,\u00a0Labeling\u00a0}`). Every one of those four hierarchy reads (`substate`, `compound`, `substates`, `parallel`) is a single-subject reference, so you can also wrap it in `Query.option(...)` when the parent might be inactive.",
-        },
-        stationLab,
       ],
     },
     {
       id: "test-the-read",
-      heading: "Why Ready and the root cannot run a Collecting query",
+      heading: "Why Ready cannot run a Collecting summary",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "TypeScript checks every strict read at `.select(...)` against the states your anchor guarantees:",
+          text: "A parent can stay active after its child exits, and a sibling like `Ready` is mutually exclusive with `Collecting`. Neither anchor guarantees `Collecting` is present, so TypeScript rejects a strict read unless you anchor at `Collecting` or wrap the read in `Query.option(Collecting)`.",
         },
         {
-          _tag: "List",
-          ordered: true,
-          items: [
-            { detail: "Start at the anchor state and walk up through all its ancestors." },
-            {
-              detail:
-                "Walk down through every mandatory child (all regions of a `Parallel` state, or the lone child of a single-child `Compound` state).",
-            },
-            { detail: "Stop whenever there is a choice." },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "In this machine, `PackingList` is a compound choice between `Collecting` and `Ready`. Anchoring at `PackingList` proves only `PackingList`, not `Collecting`. Anchoring at `Ready` proves `Ready` and `PackingList`, and `Ready` is mutually exclusive with `Collecting`. Neither anchor can justify `yield* Collecting`, so TypeScript rejects both `PackingListChart.at(PackingList).select(summary)` and `PackingListChart.at(Ready).select(summary)` with `StrictReadMustBeProvablyActive` (try both in the anchor switcher above).",
+          _tag: "Code",
+          filename: "queries-invalid.ts",
+          language: "ts",
+          code:
+            program +
+            `
+
+// StrictReadMustBeProvablyActive<"Collecting", "perspective">
+// export const illegal = PackingListChart.at(Ready).select(summary)`,
+          caption: "Uncomment the last line to see which strict read fails.",
         },
         {
           _tag: "Paragraph",
-          text: "When you hit `StrictReadMustBeProvablyActive`, you always have one of two clean fixes depending on what the caller actually wants:",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              detail:
-                "**If the consumer should disappear when `Collecting` exits:** move the anchor down to `PackingListChart.at(Collecting).select(summary)`. `Selection.option` handles absence by returning `None`.",
-            },
-            {
-              detail:
-                "**If the consumer stays alive across `Collecting` and `Ready`:** keep the anchor at `PackingList` and wrap the branch read in `Query.option(Collecting)`:",
-            },
-          ],
-        },
-        snippet("export const orderStatus ="),
-        {
-          _tag: "Paragraph",
-          text: "`orderStatus` compiles at the root and returns `activeItems: Some(2)`, `Some(0)`, or `None` as `Collecting` empties and exits.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "One important rule on `Query.option(...)`: wrap the individual state or hierarchy read (`Query.option(Collecting)` or `Query.option(Query.substate(PackingList))`), not a composed `Query.gen` or `Query.map`. A composed query can read several states and run arbitrary code, so it has no single subject to be absent.",
+          text: "Try returning the first item instead of the count. What does an empty collection return? Add a customer name to the root and include it in the summary.",
         },
       ],
     },
+  ],
+  exercises: [
     {
-      id: "when-to-use-each-piece",
-      heading: "Which piece should I reach for?",
-      blocks: [
-        {
-          _tag: "Table",
-          headers: ["Guide", "Primary API", "When to reach for it"],
-          rows: [
-            [
-              "[Query.gen](/docs/data-and-queries/query-gen)",
-              "`Query.gen`, `Query.event`",
-              "Read several states cleanly in one generator block.",
-            ],
-            [
-              "[Query.fn](/docs/data-and-queries/query-fn)",
-              "`Query.fn`",
-              "Pass call-site or event arguments without storing them in state.",
-            ],
-            [
-              "[Typestate Queries](/docs/data-and-queries/query-option)",
-              "`Query.option`, `Query.optionEach`",
-              "Handle states that may be inactive and separate `None` from `Some(None)`.",
-            ],
-            [
-              "[Composing Queries](/docs/data-and-queries/composing-queries)",
-              "`Query.map`, `flatMap`, `zip`, `all`",
-              "Transform or combine small existing queries without boilerplate.",
-            ],
-            [
-              "[Selections & Perspectives](/docs/run-and-observe/selections-and-perspectives)",
-              "`chart.at`, `chart.when`, `client.observe`",
-              "Run reactive selections on live clients and render them in UI.",
-            ],
-            [
-              "[Data & Facets](/docs/data-and-queries/data-and-facets)",
-              "`State.Atomic`, `State.Compound`",
-              "Decide which state should own a field before querying it.",
-            ],
-          ],
-        },
-      ],
+      beatId: "beat-1",
+      prompt: "Transition out of Collecting so the item count returns None.",
+      expected: "`FinishPacking` moves to `Ready` and `Item count` becomes `None`.",
+      check: (s) => valueOf(s, "Item count") === "None",
+    },
+    {
+      beatId: "beat-2",
+      prompt: "Finish packing and locate the order ID in the remaining reads.",
+      expected: "The root now shows Ready. The strict child summary is absent.",
+      check: (s) =>
+        valueOf(s, "PackingList") === "Some(order-123 · Ready)" &&
+        valueOf(s, "Collecting · summary") === "None" &&
+        valueOf(s, "Ready") === "Some(Ready)",
     },
   ],
 })

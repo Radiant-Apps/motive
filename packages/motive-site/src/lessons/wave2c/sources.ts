@@ -117,6 +117,136 @@ export function inspect(cause: Cause.Cause<unknown>) {
   return { first: Cause.findErrorOption(cause), fails: Cause.hasFails(cause), dies: Cause.hasDies(cause) }
 }
 `,
+  childDefect01: `import { Activity, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const RenderEdition = Activity.make("RenderEdition", { success: Schema.Never })
+const render = Rules.of<typeof RenderJob>()
+export class RenderJob extends State.Atomic<RenderJob>()("RenderJob") {
+  static rules = render(this, ({ invoke }) => [invoke(RenderEdition)])
+}
+export const RenderJobChart = Statechart.make(RenderJob)
+
+const Renderer = RenderJobChart.as("Renderer")
+const publish = Rules.of<typeof Publication>()
+export class Publication extends State.Atomic<Publication>()("Publication") {
+  static rules = publish(this, ({ spawn, on }) => [spawn(Renderer), on(Renderer.Defect)])
+}
+export const PublicationChart = Statechart.make(Publication)
+
+export default PublicationChart
+`,
+  childDefect02: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const RenderEdition = Activity.make("RenderEdition", { success: Schema.Never })
+const render = Rules.of<typeof RenderJob>()
+export class RenderJob extends State.Atomic<RenderJob>()("RenderJob") {
+  static rules = render(this, ({ invoke }) => [invoke(RenderEdition)])
+}
+export const RenderJobChart = Statechart.make(RenderJob)
+
+const Renderer = RenderJobChart.as("Renderer")
+const publish = Rules.of<typeof Publication>()
+export class Publication extends State.Atomic<Publication>()("Publication") {
+  static rules = publish(this, ({ spawn }) => [spawn(Renderer)])
+}
+export const PublicationChart = Statechart.make(Publication)
+
+const Publisher = PublicationChart.as("Publisher")
+const rules = Rules.of<typeof Workspace>()
+export class Workspace extends State.Compound<Workspace>()("Workspace") {
+  static states = States.make(() => [Working, Halted])
+}
+export class Working extends State.Atomic<Working>()("Working") {
+  static rules = rules(this, ({ spawn, on }) => [
+    spawn(Publisher),
+    on(Publisher.Defect, Halted, ({ event }) => ({
+      incidentId: event.incident.incidentId,
+      origin: event.incident.origin,
+    })),
+  ])
+}
+export class Halted extends State.Atomic<Halted>()("Halted", {
+  incidentId: Schema.String,
+  origin: Schema.String,
+}) {}
+export const WorkspaceChart = Statechart.make(Workspace)
+
+export default WorkspaceChart
+`,
+  dispositions01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Publish = Activity.make("Publish", { success: Schema.String, error: Schema.String })
+
+const rules = Rules.of<typeof Release>()
+export class Release extends State.Compound<Release>()("Release") {
+  static states = States.make(() => [Publishing, Live, NeedsChanges, Blocked])
+}
+export class Publishing extends State.Atomic<Publishing>()("Publishing") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Publish),
+    on(Publish.Done, Live),
+    on(Publish.Error, ({ match }) =>
+      match
+        .when(
+          ({ event }) => event.error === "typo",
+          (then) => then(NeedsChanges),
+        )
+        .orElse((then) => then(Blocked)),
+    ),
+  ])
+}
+export class Live extends State.Atomic<Live>()("Live") {}
+export class NeedsChanges extends State.Atomic<NeedsChanges>()("NeedsChanges") {}
+export class Blocked extends State.Atomic<Blocked>()("Blocked") {}
+
+export const ReleaseChart = Statechart.make(Release)
+`,
+  dispositions02: `import { Activity, Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Publish = Activity.make("Publish", { success: Schema.String, error: Schema.String })
+export const Index = Activity.make("Index", { success: Schema.Never })
+const rules = Rules.of<typeof Release>()
+export class Release extends State.Compound<Release>()("Release") {
+  static states = States.make(() => [Publishing, Live, NeedsChanges, Blocked, Halted, IndexOffline])
+  static rules = rules(this, ({ on }) => [on(State.defect(Release), IndexOffline)])
+}
+export class Publishing extends State.Atomic<Publishing>()("Publishing") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Publish),
+    on(Publish.Done, Live),
+    on(Publish.Error, ({ match }) =>
+      match
+        .when(
+          ({ event }) => event.error === "typo",
+          (then) => then(NeedsChanges),
+        )
+        .orElse((then) => then(Blocked)),
+    ),
+    invoke(Index),
+    on(Publish.Defect, Halted),
+  ])
+}
+export class Live extends State.Atomic<Live>()("Live") {}
+export class NeedsChanges extends State.Atomic<NeedsChanges>()("NeedsChanges") {}
+export class Blocked extends State.Atomic<Blocked>()("Blocked") {}
+export class Halted extends State.Atomic<Halted>()("Halted") {}
+export class IndexOffline extends State.Atomic<IndexOffline>()("IndexOffline") {}
+export const ReleaseChart = Statechart.make(Release)
+export const resolveIncident = (incidentId: string, choice: "redrive" | "interrupt") =>
+  Effect.gen(function* () {
+    const ops = yield* StatechartEngine.StatechartOps
+    const incident = (yield* ops.listParked(ReleaseChart.name)).find(
+      (item) => item.incidentId === incidentId,
+    )
+    if (!incident) return
+    const request = { target: incident.target, expectedIncidentId: incident.incidentId }
+    return choice === "redrive" ? yield* ops.redriveParked(request) : yield* ops.interruptParked(request)
+  })
+`,
   done01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -189,6 +319,64 @@ export class Published extends State.Atomic<Published>()("Published", RenderResu
 export const PublicationChart = Statechart.make(Publication)
 
 export default PublicationChart
+`,
+  dynamic01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const OpenDocuments = Schema.TaggedStruct("OpenDocuments", { keys: Schema.Array(Schema.String) })
+export const WatchDocument = Activity.make("WatchDocument", { input: Schema.String, success: Schema.Void })
+export const Watchers = WatchDocument.batch("Watchers")
+
+const rules = Rules.of<typeof Workspace>()
+export class Workspace extends State.Compound<Workspace>()("Workspace") {
+  static states = States.make(() => [Watching])
+}
+export class Watching extends State.Atomic<Watching>()("Watching", {
+  desired: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(["guide"]))),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Watchers, ({ state }) => new Map(state.desired.map((key) => [key, key + ".md"]))),
+    on(OpenDocuments).update(Watching, ({ event }) => ({ desired: event.keys })),
+    on(Watchers.Done),
+  ])
+}
+export const WorkspaceChart = Statechart.make(Workspace, { accepts: [OpenDocuments] })
+`,
+  dynamic02: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const OpenDocuments = Schema.TaggedStruct("OpenDocuments", { keys: Schema.Array(Schema.String) })
+export const Stop = Schema.TaggedStruct("Stop", {})
+export const StartEmpty = Schema.TaggedStruct("StartEmpty", {})
+export const WatchDocument = Activity.make("WatchDocument", { input: Schema.String, success: Schema.Void })
+export const Watchers = WatchDocument.each("Watchers")
+
+const rules = Rules.of<typeof Workspace>()
+export class Workspace extends State.Compound<Workspace>()("Workspace") {
+  static states = States.make(() => [Watching, Paused])
+}
+export class Watching extends State.Atomic<Watching>()("Watching", {
+  desired: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(["guide"]))),
+  events: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Watchers, ({ state }) => new Map(state.desired.map((key) => [key, key + ".md"]))),
+    on(OpenDocuments).update(Watching, ({ event }) => ({ desired: event.keys })),
+    on(Stop, Paused),
+    on(Watchers.MemberAdded).update(Watching, ({ state, event }) => ({
+      events: [...state.events, "MemberAdded " + event.key],
+    })),
+    on(Watchers.MemberRemoved).update(Watching, ({ state, event }) => ({
+      events: [...state.events, "MemberRemoved " + event.key],
+    })),
+    on(Watchers.Empty).update(Watching, ({ state }) => ({ events: [...state.events, "Empty"] })),
+    on(Watchers.Settled).update(Watching, ({ state }) => ({ events: [...state.events, "Settled"] })),
+  ])
+}
+export class Paused extends State.Atomic<Paused>()("Paused") {
+  static rules = rules(this, ({ on }) => [on(StartEmpty, Watching, () => ({ desired: [] }))])
+}
+export const WorkspaceChart = Statechart.make(Workspace, { accepts: [OpenDocuments, Stop, StartEmpty] })
 `,
   emissions01: `import { StatechartEngine, Rules, State, Statechart } from "@radiantops/motive"
 import { Layer, Effect, Schema } from "effect"
@@ -446,6 +634,70 @@ export class NeedsRevision extends State.Atomic<NeedsRevision>()("NeedsRevision"
 export const PublicationChart = Statechart.make(Publication)
 
 export default PublicationChart
+`,
+  fixed01: `import { Activity, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const DeliverPackage = Activity.make("DeliverPackage", {
+  input: Schema.String,
+  success: Schema.Void,
+})
+export const Alpha = DeliverPackage.as("Alpha")
+export const Beta = DeliverPackage.as("Beta")
+export const Gamma = DeliverPackage.as("Gamma")
+
+const rules = Rules.of<typeof Shipping>()
+export class Shipping extends State.Atomic<Shipping>()("Shipping") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Alpha, () => "alpha"),
+    invoke(Beta, () => "beta"),
+    invoke(Gamma, () => "gamma"),
+    on(Alpha.Done),
+    on(Beta.Done),
+    on(Gamma.Done),
+  ])
+}
+export const ShippingChart = Statechart.make(Shipping)
+`,
+  fixed02: `import { Activity, Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Edit = Schema.TaggedStruct("Edit", { keys: Schema.Array(Schema.String) })
+export const Rearm = Schema.TaggedStruct("Rearm", {})
+export const DeliverPackage = Activity.make("DeliverPackage", {
+  input: Schema.String,
+  success: Schema.Void,
+})
+export const Deliveries = DeliverPackage.batch("Deliveries")
+
+const rules = Rules.of<typeof Shipping>()
+export class Shipping extends State.Compound<Shipping>()("Shipping", {
+  desired: Schema.Array(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(["alpha", "beta", "gamma"])),
+  ),
+}) {
+  static states = States.make(() => [Delivering])
+  static rules = rules(this, ({ on }) => [
+    on(Edit).update(Shipping, ({ event }) => ({ desired: event.keys })),
+  ])
+}
+export class Delivering extends State.Atomic<Delivering>()("Delivering", {
+  receipts: Schema.NullOr(Schema.Array(Schema.String)).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(
+      Deliveries,
+      Query.gen(function* () {
+        return (yield* Shipping).desired.map((key) => [key, key] as const)
+      }),
+    ),
+    on(Deliveries.Done).update(Delivering, ({ event }) => ({ receipts: Object.keys(event.value) })),
+    on(Rearm, Delivering).reenter(),
+  ])
+}
+export const ShippingChart = Statechart.make(Shipping, { accepts: [Edit, Rearm] })
 `,
   identity01: `import { Activity, Rules, State, Statechart } from "@radiantops/motive"
 import { Schema } from "effect"
@@ -744,6 +996,189 @@ export const ExportJobChart = Statechart.make(ExportJob, { accepts: [ExportDocum
 
 export default ExportJobChart
 `,
+  modeled01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const ReviewUnavailable = Schema.TaggedStruct("ReviewUnavailable", { message: Schema.String })
+
+export const ReviewOrder = Activity.make("ReviewOrder", { success: Schema.Never, error: ReviewUnavailable })
+const rules = Rules.of<typeof Review>()
+export class Review extends State.Compound<Review>()("Review") {
+  static states = States.make(() => [Checking, NeedsReview])
+}
+export class Checking extends State.Atomic<Checking>()("Checking") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(ReviewOrder),
+    on(ReviewOrder.Error, NeedsReview, ({ event }) => ({ error: event.error, cause: event.cause })),
+  ])
+}
+export class NeedsReview extends State.Atomic<NeedsReview>()("NeedsReview", {
+  error: ReviewUnavailable,
+  cause: Schema.Cause(ReviewUnavailable, Schema.Defect()),
+}) {}
+
+export const ReviewChart = Statechart.make(Review)
+`,
+  modeled02: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const ReviewUnavailable = Schema.TaggedStruct("ReviewUnavailable", { message: Schema.String })
+
+export const ReviewOrder = Activity.make("ReviewOrder", { success: Schema.Never, error: ReviewUnavailable })
+const rules = Rules.of<typeof Review>()
+export class Review extends State.Compound<Review>()("Review") {
+  static states = States.make(() => [Checking, NeedsReview, Halted])
+}
+export class Checking extends State.Atomic<Checking>()("Checking") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(ReviewOrder),
+    on(ReviewOrder.Error, NeedsReview, ({ event }) => ({ error: event.error, cause: event.cause })),
+    on(ReviewOrder.Defect, Halted, ({ event }) => ({ incident: event.incident, defect: event.defect })),
+  ])
+}
+export class NeedsReview extends State.Atomic<NeedsReview>()("NeedsReview", {
+  error: ReviewUnavailable,
+  cause: Schema.Cause(ReviewUnavailable, Schema.Defect()),
+}) {}
+export class Halted extends State.Atomic<Halted>()("Halted", {
+  // A defect is often an Error, which Schema.Unknown cannot save.
+  incident: Schema.Struct({
+    incidentId: Schema.String,
+    origin: Schema.String,
+    cause: Schema.Cause(Schema.Defect(), Schema.Defect()),
+  }),
+  defect: Schema.Defect(),
+}) {}
+
+export const ReviewChart = Statechart.make(Review)
+`,
+  named01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const RestartHero = Schema.TaggedStruct("RestartHero", {})
+
+export const RenderAsset = Activity.make("RenderAsset", {
+  input: Schema.Struct({ asset: Schema.String }),
+  success: Schema.String,
+})
+
+const rules = Rules.of<typeof Artwork>()
+export class Artwork extends State.Compound<Artwork>()("Artwork") {
+  static states = States.make(() => [Hero])
+}
+export class Hero extends State.Atomic<Hero>()("Hero", {
+  file: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(RenderAsset, () => ({ asset: "hero" })),
+    on(RenderAsset.Done).update(Hero, ({ event }) => ({ file: event.value })),
+    on(RestartHero, Hero).reenter(),
+  ])
+}
+
+export const ArtworkChart = Statechart.make(Artwork, { accepts: [RestartHero] })
+export const bindings = {
+  activities: {
+    RenderAsset: RenderAsset.of(({ input }) => Effect.succeed(input.asset + ".png")),
+  },
+}
+`,
+  named02: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const RestartHero = Schema.TaggedStruct("RestartHero", {})
+export const RestartThumbnail = Schema.TaggedStruct("RestartThumbnail", {})
+
+export const RenderAsset = Activity.make("RenderAsset", {
+  input: Schema.Struct({ asset: Schema.String }),
+  success: Schema.String,
+})
+export const Thumbnail = RenderAsset.as("Thumbnail")
+
+const rules = Rules.of<typeof Artwork>()
+export class Artwork extends State.Parallel<Artwork>()("Artwork") {
+  static states = States.make(() => [Cover, Gallery])
+}
+export class Cover extends State.Compound<Cover>()("Cover") {
+  static states = States.make(() => [Hero])
+}
+export class Hero extends State.Atomic<Hero>()("Hero", {
+  file: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(RenderAsset, () => ({ asset: "hero" })),
+    on(RenderAsset.Done).update(Hero, ({ event }) => ({ file: event.value })),
+    on(RestartHero, Hero).reenter(),
+  ])
+}
+export class Gallery extends State.Compound<Gallery>()("Gallery") {
+  static states = States.make(() => [Preview])
+}
+export class Preview extends State.Atomic<Preview>()("Preview", {
+  file: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(""))),
+}) {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Thumbnail, () => ({ asset: "thumbnail" })),
+    on(Thumbnail.Done).update(Preview, ({ event }) => ({ file: event.value })),
+    on(RestartThumbnail, Preview).reenter(),
+  ])
+}
+
+export const ArtworkChart = Statechart.make(Artwork, { accepts: [RestartHero, RestartThumbnail] })
+export const bindings = {
+  activities: {
+    RenderAsset: RenderAsset.of(({ input }) => Effect.succeed(input.asset + ".png")),
+  },
+}
+`,
+  ports01: `import { Port, Rules, State, Statechart } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Gateway = Port.make("Gateway", {
+  authorize: Port.activity({ success: Schema.String }),
+  audit: Port.emit({ receipt: Schema.String }),
+})
+
+const rules = Rules.of<typeof Order>()
+export class Order extends State.Atomic<Order>()("Order") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Gateway.authorize),
+    on(Gateway.authorize.Done).emit(Gateway.audit, ({ event }) => ({ receipt: event.value })),
+  ])
+}
+export const OrderChart = Statechart.make(Order)
+`,
+  ports02: `import { type Activity, Port, Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Gateway = Port.make("Gateway", {
+  authorize: Port.activity({ success: Schema.String }),
+  audit: Port.emit({ receipt: Schema.String }),
+})
+export const Deposit = Gateway.authorize.as("Deposit")
+export const Balance = Gateway.authorize.as("Balance")
+const rules = Rules.of<typeof Order>()
+export class Order extends State.Atomic<Order>()("Order") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Deposit),
+    invoke(Balance),
+    on(Deposit.Done).emit(Gateway.audit, ({ event }) => ({ receipt: "accepted " + event.value })),
+    on(Balance.Done).emit(Gateway.audit, ({ event }) => ({ receipt: "accepted " + event.value })),
+  ])
+}
+export const OrderChart = Statechart.make(Order)
+export function handlers(prefix: string, record: (receipt: string) => void) {
+  return Gateway.of({
+    authorize: ({ address, emit }: Activity.Arguments<typeof Gateway.authorize.spec>) =>
+      Effect.gen(function* () {
+        const receipt = prefix + "-" + address.occurrence
+        yield* emit(Gateway.audit, { receipt: "issued " + receipt })
+        return receipt
+      }),
+    audit: ({ event }) => Effect.sync(() => record(event.receipt)),
+  })
+}
+`,
   ports03: `import { type StatechartEngine, type Activity, Port, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 
@@ -943,6 +1378,166 @@ export const RolloutChart = Statechart.make(Rollout, {
 })
 
 export default RolloutChart
+`,
+  retry01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const ChargeCard = Activity.make("ChargeCard", { success: Schema.String, error: Schema.String })
+
+const rules = Rules.of<typeof Payment>()
+export class Payment extends State.Compound<Payment>()("Payment") {
+  static states = States.make(() => [Charging, Paid, Declined])
+}
+export class Charging extends State.Atomic<Charging>()("Charging") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(ChargeCard),
+    on(ChargeCard.Done, Paid, ({ event }) => ({ receipt: event.value })),
+    on(ChargeCard.Error, Declined, ({ event }) => ({ lastFailure: event.error })),
+  ])
+}
+export class Paid extends State.Atomic<Paid>()("Paid", { receipt: Schema.String }) {}
+export class Declined extends State.Atomic<Declined>()("Declined", { lastFailure: Schema.String }) {}
+
+export const PaymentChart = Statechart.make(Payment)
+`,
+  retry02: `import { Activity, Retry, Rules, Runtime, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const ChargeCard = Activity.make("ChargeCard", { success: Schema.String, error: Schema.String })
+export const RetryOnce = Retry.make("RetryOnce")
+const rules = Rules.of<typeof Payment>()
+export class Payment extends State.Compound<Payment>()("Payment") {
+  static states = States.make(() => [Charging, Paid, Declined])
+}
+export class Charging extends State.Atomic<Charging>()("Charging") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(ChargeCard).retry(RetryOnce),
+    on(ChargeCard.Done, Paid, ({ event }) => ({ receipt: event.value })),
+    on(ChargeCard.Error, Declined, ({ event }) => ({ lastFailure: event.error })),
+  ])
+}
+export class Paid extends State.Atomic<Paid>()("Paid", { receipt: Schema.String }) {}
+export class Declined extends State.Atomic<Declined>()("Declined", { lastFailure: Schema.String }) {}
+
+export const PaymentChart = Statechart.make(Payment)
+export const retryOnce = () => ({ times: 1 })
+export const paymentBindings = (record: (attempt: number, key: string) => void) => ({
+  activities: {
+    ChargeCard: ChargeCard.of(({ idempotencyKey }) =>
+      Effect.gen(function* () {
+        const attempt = yield* Runtime.CurrentAttempt
+        record(attempt, idempotencyKey)
+        return attempt === 1 ? yield* Effect.fail("busy") : "receipt-42"
+      }),
+    ),
+  },
+  retries: { RetryOnce: retryOnce },
+})
+`,
+  retry03: `import { Activity, Retry, Rules, Runtime, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const ChargeCard = Activity.make("ChargeCard", { success: Schema.String, error: Schema.String })
+export const RetryOnce = Retry.make("RetryOnce")
+const rules = Rules.of<typeof Payment>()
+export class Payment extends State.Compound<Payment>()("Payment") {
+  static states = States.make(() => [Charging, Paid, Declined, Halted])
+}
+export class Charging extends State.Atomic<Charging>()("Charging") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(ChargeCard).retry(RetryOnce),
+    on(ChargeCard.Done, Paid, ({ event }) => ({ receipt: event.value })),
+    on(ChargeCard.Error, Declined, ({ event }) => ({ lastFailure: event.error })),
+    on(ChargeCard.Defect, Halted),
+  ])
+}
+export class Paid extends State.Atomic<Paid>()("Paid", { receipt: Schema.String }) {}
+export class Declined extends State.Atomic<Declined>()("Declined", { lastFailure: Schema.String }) {}
+export class Halted extends State.Atomic<Halted>()("Halted") {}
+export const PaymentChart = Statechart.make(Payment)
+export const retryOnce = () => ({ times: 1 })
+export const paymentBindings = (record: (attempt: number, key: string) => void) => ({
+  activities: {
+    ChargeCard: ChargeCard.of(({ idempotencyKey }) =>
+      Effect.gen(function* () {
+        const attempt = yield* Runtime.CurrentAttempt
+        record(attempt, idempotencyKey)
+        return yield* Effect.fail(attempt === 1 ? "busy" : "card declined")
+      }),
+    ),
+  },
+  retries: { RetryOnce: retryOnce },
+})
+`,
+  spawn01: `import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const CheckRecord = Activity.make("CheckRecord", { success: Schema.String })
+const rules = Rules.of<typeof Onboarding>()
+export class Onboarding extends State.Compound<Onboarding>()("Onboarding") {
+  static states = States.make(() => [Verifying, Approved])
+}
+export class Verifying extends State.Atomic<Verifying>()("Verifying") {
+  static rules = rules(this, ({ invoke, on }) => [invoke(CheckRecord), on(CheckRecord.Done, Approved)])
+}
+export class Approved extends State.Atomic<Approved>()("Approved") {}
+export const OnboardingChart = Statechart.make(Onboarding)
+`,
+  spawn02: `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Verify = Schema.TaggedStruct("Verify", { record: Schema.String })
+const identityRules = Rules.of<typeof IdentityCheck>()
+
+export class IdentityCheck extends State.Compound<IdentityCheck>()("IdentityCheck") {
+  static states = States.make(() => [Checking, Verified])
+}
+export class Checking extends State.Atomic<Checking>()("Checking") {
+  static rules = identityRules(this, ({ on }) => [on(Verify, Verified, ({ event }) => event.record)])
+}
+export class Verified extends State.Done<Verified>()("Verified", Schema.String) {}
+export const IdentityCheckChart = Statechart.make(IdentityCheck, { accepts: [Verify] })
+
+const Verification = IdentityCheckChart.as("Verification")
+const rules = Rules.of<typeof Onboarding>()
+export class Onboarding extends State.Compound<Onboarding>()("Onboarding") {
+  static states = States.make(() => [Verifying])
+}
+export class Verifying extends State.Atomic<Verifying>()("Verifying") {
+  static rules = rules(this, ({ spawn, on }) => [spawn(Verification), on(Verification.Done)])
+}
+
+export const OnboardingChart = Statechart.make(Onboarding)
+
+export default OnboardingChart
+`,
+  spawn03: `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+export const Verify = Schema.TaggedStruct("Verify", { record: Schema.String })
+const identityRules = Rules.of<typeof IdentityCheck>()
+
+export class IdentityCheck extends State.Compound<IdentityCheck>()("IdentityCheck") {
+  static states = States.make(() => [Checking, Verified])
+}
+export class Checking extends State.Atomic<Checking>()("Checking") {
+  static rules = identityRules(this, ({ on }) => [on(Verify, Verified, ({ event }) => event.record)])
+}
+export class Verified extends State.Done<Verified>()("Verified", Schema.String) {}
+export const IdentityCheckChart = Statechart.make(IdentityCheck, { accepts: [Verify] })
+
+const Verification = IdentityCheckChart.as("Verification")
+const rules = Rules.of<typeof Onboarding>()
+export class Onboarding extends State.Compound<Onboarding>()("Onboarding") {
+  static states = States.make(() => [Verifying, Approved])
+}
+export class Verifying extends State.Atomic<Verifying>()("Verifying") {
+  static rules = rules(this, ({ spawn, on }) => [spawn(Verification), on(Verification.Done, Approved)])
+}
+export class Approved extends State.Atomic<Approved>()("Approved") {}
+export const OnboardingChart = Statechart.make(Onboarding)
+
+export default OnboardingChart
 `,
   views01: `import { Activity, Query, Rules, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"

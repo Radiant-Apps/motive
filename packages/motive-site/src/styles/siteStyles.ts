@@ -221,11 +221,7 @@ ${siteThemeCss}
     }
     @media (forced-colors: active) {
       :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-      .ms-mark, .ms-nav, .ms-file-type { --ms-accent: CanvasText; }
       .ms-nav [aria-current="page"] { text-decoration: underline 2px; }
-      .ms-header button, .ms-copy, .ms-reset {
-        --ms-accent: ButtonText; color: ButtonText; background: ButtonFace; border: 1px solid ButtonText;
-      }
       .ms-palette-option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
       .ms-button, .ms-palette { border-color: ButtonText; }
       .ms-button:is(.ms-primary, [data-variant="primary"]) {
@@ -1038,22 +1034,13 @@ ${machineStyles}
     .ms-lesson-panel .ms-code-frame { border: 0; border-radius: 0; }
     .ms-lesson-panel[data-panel="Source"] { display: flex; flex-direction: column; }
     .ms-lesson-source, .ms-lesson-source .ms-code-scroll { min-block-size: 0; min-inline-size: 0; max-inline-size: 100%; }
-    .ms-lesson-source .ms-code-scroll { max-block-size: none; padding-block: 6px; font-size: 12.5px; overflow-x: auto; container: ms-source / scroll-state; }
-    @container ms-source scroll-state(scrollable: x) {
-      .ms-code-scroll pre { display: grid; }
-      .ms-code-scroll pre > code { grid-area: 1 / 1; }
-      .ms-code-scroll pre::before, .ms-code-scroll pre::after {
-        grid-area: 1 / 1; width: 24px; position: sticky; z-index: 1; pointer-events: none;
-      }
-    }
-    @container ms-source scroll-state(scrollable: left) {
-      .ms-code-scroll pre::before {
-        content: ""; justify-self: start; left: 0; background: linear-gradient(to right, var(--ms-code-bg), transparent);
-      }
-    }
-    @container ms-source scroll-state(scrollable: right) {
-      .ms-code-scroll pre::after {
-        content: ""; justify-self: end; right: 0; background: linear-gradient(to left, var(--ms-code-bg), transparent);
+    .ms-lesson-source .ms-code-scroll { max-block-size: none; padding-block: 6px; font-size: 12.5px; overflow-x: auto; container-type: scroll-state; }
+    @container scroll-state(scrollable: right) {
+      .ms-lesson-source pre { display: grid; }
+      .ms-lesson-source pre > code { grid-area: 1 / 1; }
+      .ms-lesson-source pre::after {
+        content: ""; grid-area: 1 / 1; justify-self: end; width: 24px; position: sticky; right: 0;
+        z-index: 1; pointer-events: none; background: linear-gradient(to left, var(--ms-code-bg), transparent);
       }
     }
     .ms-lesson-source .ms-code-scroll pre { inline-size: max-content; }
@@ -1174,6 +1161,8 @@ ${machineStyles}
       font-size: 12px; font-weight: 555; color: var(--ms-ink-muted);
       border-block-end-color: var(--ms-border); padding-block: 10px;
     }
+    .ms-lesson-prose .ms-prose:has(.ms-iae) { max-inline-size:none; }
+    .ms-lesson-prose .ms-prose:has(.ms-iae) > section > :not(.ms-iae) { max-inline-size:var(--ms-measure); }
     .ms-lesson-prose .ms-iae :is(figure,ul) { max-inline-size:none; }
     .ms-prose { max-inline-size: var(--ms-measure); line-height: 1.5; text-wrap: pretty; }
     .ms-prose :is(p,ul,ol,figure,table,.ms-callout,.ms-code-frame) { margin-block: 1em; }
@@ -1181,7 +1170,6 @@ ${machineStyles}
     .ms-prose li + li { margin-block-start: .6em; }
     .ms-prose li::marker { color: var(--ms-ink-muted); }
     .ms-prose :is(td,th) { padding: 10px 8px; }
-    .ms-prose :is(p,li) a { padding-block: 3px; }
     .ms-prose td a { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; min-block-size: 24px; padding-block: 3px; }
     .ms-prose figcaption { color: var(--ms-ink-muted); font-size: 13px; }
     .ms-prose .ms-code-frame { text-wrap: wrap; }
@@ -1328,12 +1316,7 @@ ${machineStyles}
     @media (forced-colors: active) {
       .ms-code-line[data-highlight] { border-inline-start-color: Highlight; }
       .ms-lesson-article .ms-inline-code { padding-inline: 0; }
-      .ms-lesson-page a[href] { --ms-accent: LinkText; }
-      .ms-lesson-page :is(.ms-pagination, .ms-prose) a[href] { color: LinkText; text-decoration: underline; }
-      .ms-lesson-page .ms-doc-section a[aria-current] {
-        --ms-accent: CanvasText; background: Canvas; border-inline-start-color: CanvasText;
-        text-decoration: underline 2px; text-underline-offset: .2em;
-      }
+      .ms-reset { border-color: ButtonText; }
     }
   }
 }

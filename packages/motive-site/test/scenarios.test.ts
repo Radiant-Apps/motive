@@ -88,40 +88,22 @@ it("publishes verified lesson companions and the complete deployment reference",
       expect(section.id.trim().length).toBeGreaterThan(0)
       expect(sectionIds.has(section.id)).toBe(false)
       sectionIds.add(section.id)
-      const voucherAnchor =
-        doc.id === "capacity-and-settlement/resource-settlement-and-retention" &&
-        /^beat-[123]$/u.test(section.id)
-      const unheaded =
-        voucherAnchor ||
-        (doc.id === "run-and-observe/activity-and-child-outcomes" && /^beat-[23]$/u.test(section.id)) ||
-        (doc.id === "child-charts/ports" && (section.id === "gateway" || section.id === "beat-1")) ||
-        (doc.id === "reference/overview" && section.id === "explorer") ||
-        (doc.id === "events-and-transitions/event-schemas" && section.id === "events") ||
-        (doc.id === "actions/entry" && section.id === "ticket-chart") ||
-        (doc.id === "actions/update" && section.id === "incident") ||
-        (doc.id === "time/timers-and-arm" && section.id === "checkout") ||
-        (doc.id === "data-and-queries/data-and-facets" && section.id === "state-scoped-data") ||
-        (doc.id === "data-and-queries/queries" && section.id === "query-perspective-selection") ||
-        (doc.id === "observability/provenance-causation-and-tracing" && section.id === "channels") ||
-        (doc.id === "resource-boundaries/delegating-resource-authority-with-attenuation" &&
-          /^beat-[123]$/u.test(section.id)) ||
-        (doc.id === "supervision/required-and-optional-defect-dispositions" &&
-          section.id === "supervise-a-release")
-      expect(section.heading).toMatch(unheaded ? /^$/u : /\S/u)
-      expect(section.blocks.length === 0).toBe(voucherAnchor)
+      const explorer = doc.id === "reference/overview" && section.id === "explorer"
+      expect(section.heading).toMatch(explorer ? /^$/u : /\S/u)
+      expect(section.blocks.length).toBeGreaterThan(0)
       for (const block of section.blocks) {
         const text =
-          "text" in block
+          block._tag === "Paragraph" || block._tag === "Callout"
             ? block.text
             : block._tag === "Code"
               ? block.code
               : block._tag === "Table"
                 ? block.rows.flat().join(" ")
-                : block._tag === "Explorable"
-                  ? block.title + " " + block.outcome
-                  : block.items
-                      .flatMap(({ lead, detail, points }) => [lead, detail, ...(points ?? [])])
-                      .join(" ")
+                : block._tag === "Demo"
+                  ? block.question + " " + block.outcome
+                  : block._tag === "Explorable"
+                    ? block.title + " " + block.outcome
+                    : block.items.map((item) => item.lead + " " + item.detail).join(" ")
         for (const forbidden of ["Motive.machine", "@motive/", "@effect/schema"]) {
           expect(text).not.toContain(forbidden)
         }
@@ -132,26 +114,27 @@ it("publishes verified lesson companions and the complete deployment reference",
   const deployment = catalog.getLesson("deployment/overview")!
   const deploymentText = deployment.proseSections
     .flatMap((section) =>
-      section.blocks.flatMap((block) =>
-        block._tag === "List"
-          ? block.items.map(({ lead, detail }) => [lead, detail].join(" "))
-          : "text" in block
-            ? block.text
-            : block._tag === "Code"
-              ? block.code
-              : "",
+      section.blocks.map((block) =>
+        block._tag === "Paragraph" || block._tag === "Callout"
+          ? block.text
+          : block._tag === "Code"
+            ? block.code
+            : "",
       ),
     )
     .join("\n")
-  expect(deploymentText).toContain("ClusterStatechartEngine")
+  expect(deploymentText).toContain("ClusterStatechartEngine.layerSingle")
   expect(deploymentText).toContain("StatechartStorage")
   expect(deploymentText).toContain("SqlClient")
   expect(deployment.proseSections.map(({ id }) => id)).toEqual([
+    "standalone-starters",
     "infrastructure-as-effects",
-    "app-descriptor-and-node-host",
-    "single-sqlclient-architecture",
-    "cloud-bindings-and-browser-sessions",
+    "interchangeable-targets",
+    "task-role-binding",
+    "worker-caller",
+    "browser-sessions",
     "sandbox-vault",
+    "single-sqlclient-architecture",
     "target-operations-matrix",
     "rpc-transport-and-operations",
   ])
@@ -164,8 +147,7 @@ it("publishes verified lesson companions and the complete deployment reference",
     "Desk.make(",
     "yield* AWS.S3.PutObject(bucket)",
     "s3:PutObject",
-    "TicketDesk.make(",
-    "const desk = yield* TicketDesk",
+    "const desk = yield* Desk",
     "const client = yield* desk.connect()",
     "Browser.connect(",
     "Node.serveGateway(",
@@ -174,16 +156,10 @@ it("publishes verified lesson companions and the complete deployment reference",
     "Sandbox.modal(",
     "MultiWriterDatabase",
     "beforeServe",
-    "memory: false",
-    "Restart the Node runner",
-    "local stack state with encrypted `Redacted` secrets",
+    "RemovalPolicy.protect()",
+    "/var/lib/postgresql",
+    "directConnectionString",
     "D1 or Durable Objects",
-    "allowInsecureLoopback",
-    "Verified live",
-    "Preview means typechecked and planned offline",
-    "maxRequestSize",
-    "migrationSources",
-    "Node.purgeTree",
   ])
     expect(deploymentText).toContain(fact)
   expect(deploymentText).not.toMatch(/has yet to ship|planned Wave 3|\/var\/lib\/postgresql\/data/u)

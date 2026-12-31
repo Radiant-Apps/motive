@@ -1,9 +1,15 @@
 import { Selection, type OccurrenceMember } from "@radiantops/motive"
 import { Delivery } from "@radiantops/motive/driver"
-import { Cause, Exit, Option, Schema } from "effect"
+import { Cause, Exit, Option, Result, Schema } from "effect"
 import { demonstration } from "../authoring.js"
 import { readout } from "../runtime.js"
 import { lab, control, Run, type Chart } from "./lab.js"
+import * as named01 from "./charts/named01.js"
+import * as named02 from "./charts/named02.js"
+import * as fixed01 from "./charts/fixed01.js"
+import * as fixed02 from "./charts/fixed02.js"
+import * as dynamic01 from "./charts/dynamic01.js"
+import * as dynamic02 from "./charts/dynamic02.js"
 import * as identity01 from "./charts/identity01.js"
 import * as identity02 from "./charts/identity02.js"
 import * as identity03 from "./charts/identity03.js"
@@ -23,6 +29,191 @@ function roster(members: readonly OccurrenceMember[]) {
 }
 function outstanding(run: Run) {
   return run.frame.activities.filter((member) => member.status === "Running")
+}
+
+function artwork(m: typeof named01 | typeof named02) {
+  return demonstration(
+    m.ArtworkChart,
+    lab(m.ArtworkChart, (run) => {
+      const binding =
+        "Thumbnail" in m
+          ? named02.ArtworkChart.registration(m.bindings)
+          : named01.ArtworkChart.registration(m.bindings)
+      return () => {
+        const at = (name: string) =>
+          run.frame.activities.find((member) => run.frame.program.mounts[member.mount]!.name === name)
+        const hero = at(m.RenderAsset.name)
+        const thumbnail = "Thumbnail" in m ? at(m.Thumbnail.name) : undefined
+        return {
+          rows: [
+            readout("Implementation", "activities." + m.RenderAsset.tag),
+            readout("Hero", Option.getOrThrow(run.frame.at(m.Hero)).file || "Running"),
+            readout("Hero ref", hero?.ref ?? "—"),
+            ...("Thumbnail" in m
+              ? [
+                  readout("Thumbnail", Option.getOrThrow(run.frame.at(m.Preview)).file || "Running"),
+                  readout("Thumbnail ref", thumbnail?.ref ?? "—"),
+                ]
+              : []),
+          ],
+          controls: [
+            control("hero", "Render hero", !!hero, () => run.execute(hero!, binding), "resolve"),
+            control("restartHero", "Restart hero", true, () =>
+              run.accept(run.sim.send(m.RestartHero.make({}))),
+            ),
+            ...("Thumbnail" in m
+              ? [
+                  control(
+                    "thumbnail",
+                    "Render thumbnail",
+                    !!thumbnail,
+                    () => run.execute(thumbnail!, binding),
+                    "resolve",
+                  ),
+                  control("restartThumbnail", "Restart thumbnail", true, () =>
+                    run.accept(run.sim.send(m.RestartThumbnail.make({}))),
+                  ),
+                ]
+              : []),
+          ],
+        }
+      }
+    }),
+  )
+}
+
+const singles = demonstration(
+  fixed01.ShippingChart,
+  lab(fixed01.ShippingChart, (run) => () => {
+    const sites = [fixed01.Alpha, fixed01.Beta, fixed01.Gamma]
+    const pending = run.frame.activities.map((member) => run.frame.program.mounts[member.mount]!.name)
+    return {
+      rows: sites.map((site) => readout(site.name, pending.includes(site.name) ? "Running" : "Delivered")),
+      controls: sites.map((site) =>
+        control(
+          site.name,
+          "Deliver " + site.name,
+          pending.includes(site.name),
+          () => run.accept(run.sim.resolve(site, undefined), site.name + ".Done"),
+          "resolve",
+        ),
+      ),
+    }
+  }),
+)
+
+const batch = demonstration(
+  fixed02.ShippingChart,
+  lab(fixed02.ShippingChart, (run) => {
+    let result = "Armed"
+    const edit = (keys: string[]) => {
+      run.accept(run.sim.send(fixed02.Edit.make({ keys })))
+      result = "Edited"
+    }
+    return () => {
+      const desired = Option.getOrThrow(run.frame.at(fixed02.Shipping)).desired
+      const receipts = Option.getOrThrow(run.frame.at(fixed02.Delivering)).receipts
+      const next = outstanding(run)[0]
+      return {
+        rows: [
+          readout("Desired", list(desired)),
+          readout("Captured", roster(run.frame.activities)),
+          readout("Outstanding", roster(outstanding(run))),
+          readout("Deliveries.Done", receipts ? (receipts.length ? list(receipts) : "{}") : "Pending"),
+          readout("Capture", result),
+        ],
+        controls: [
+          control("edit", "Request beta and delta", true, () => edit(["beta", "delta"])),
+          control("empty", "Clear request", true, () => edit([])),
+          control("duplicate", "Request alpha twice", true, () => edit(["alpha", "alpha"])),
+          control("rearm", "Rearm deliveries", true, () => {
+            const response = run.sim.send(fixed02.Rearm.make({}))
+            if (Result.isFailure(response)) result = response.failure._tag
+            else {
+              run.accept(response)
+              result = "Armed"
+            }
+          }),
+          control(
+            "deliver",
+            next ? "Deliver " + next.key : "Deliver next",
+            !!next,
+            () =>
+              run.accept(
+                run.sim.resolve(fixed02.Deliveries, undefined, { key: next!.key! }),
+                "Deliver " + next!.key,
+              ),
+            "resolve",
+          ),
+        ],
+      }
+    }
+  }),
+)
+
+function documents(m: typeof dynamic01 | typeof dynamic02) {
+  return demonstration(
+    m.WorkspaceChart,
+    lab(m.WorkspaceChart, (run) => {
+      let previous = "∅"
+      const capture = () => {
+        previous = roster(run.frame.activities)
+      }
+      const open = (keys: readonly string[]) => {
+        capture()
+        run.accept(run.sim.send(m.OpenDocuments.make({ keys })))
+      }
+      return () => {
+        const state = Option.getOrThrow(run.frame.at(m.Watching))
+        const desired = state.desired
+        const pending = outstanding(run)
+        return {
+          rows: [
+            readout("Desired", list(desired)),
+            readout("Previous roster", previous),
+            readout("Mounted", roster(run.frame.activities)),
+            readout("Outstanding", roster(pending)),
+            ...("events" in state ? [readout("Lifecycle", state.events.join(" → ") || "—")] : []),
+          ],
+          controls: [
+            control("open", "Open changelog", !desired.includes("changelog"), () =>
+              open([...desired, "changelog"]),
+            ),
+            control("close", "Close guide", desired.includes("guide"), () =>
+              open(desired.filter((key) => key !== "guide")),
+            ),
+            control(
+              "both",
+              "Open guide and spec",
+              !desired.includes("guide") || !desired.includes("spec"),
+              () => open([...new Set([...desired, "guide", "spec"])]),
+            ),
+            control("clear", "Close all", !!desired.length, () => open([])),
+            control(
+              "finish",
+              "Finish all watchers",
+              !!pending.length,
+              () => {
+                capture()
+                for (const { key } of pending)
+                  run.accept(run.sim.resolve(m.Watchers, undefined, { key: key! }), "Finish " + key)
+              },
+              "resolve",
+            ),
+            ...("StartEmpty" in m
+              ? [
+                  control("empty", "Start Watching empty", true, () => {
+                    capture()
+                    run.accept(run.sim.send(m.Stop.make({})))
+                    run.accept(run.sim.send(m.StartEmpty.make({})))
+                  }),
+                ]
+              : []),
+          ],
+        }
+      }
+    }),
+  )
 }
 
 function identity(m: typeof identity01 | typeof identity02 | typeof identity03) {
@@ -341,6 +532,12 @@ function views(m: typeof views01 | typeof views02) {
 }
 
 export const multiplicity = {
+  named01: artwork(named01),
+  named02: artwork(named02),
+  fixed01: singles,
+  fixed02: batch,
+  dynamic01: documents(dynamic01),
+  dynamic02: documents(dynamic02),
   identity01: identity(identity01),
   identity02: identity(identity02),
   identity03: identity(identity03),

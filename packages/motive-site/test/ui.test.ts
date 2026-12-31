@@ -346,7 +346,7 @@ it.each([
   ["/docs/data-and-queries/query-option", ["ticket"]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["send"]],
   ["/docs/run-and-observe/persistence-and-recovery", ["send"]],
-  ["/docs/versioning-and-migrations/migrations", []],
+  ["/docs/versioning-and-migrations/migrations", ["incident"]],
   ["/docs/deployment/overview", ["desk"]],
   ["/404", [""]],
 ] as const)("pre-renders precise Workbench destinations on %s", async (path, destinations) => {
@@ -357,7 +357,7 @@ it.each([
   const links = [...host.querySelectorAll('main a[href^="/workbench"]')]
   expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-label")])).toEqual(
     destinations.map((id) => [
-      id === "desk" ? "Open Desk in Workbench →" : "Open Workbench →",
+      "Open Workbench →",
       id ? "/workbench?scenario=" + id : "/workbench",
       id ? "Open " + id.charAt(0).toUpperCase() + id.slice(1) + " in Workbench" : null,
     ]),
@@ -379,7 +379,7 @@ it("switches compiled plans without changing server.ts in the deployment guide",
   expect(text(".ms-iae-resources")).not.toContain("/var/lib/postgresql")
   expect(text(".ms-iae-guarantees")).toContain("PG 18.4 · /var/lib/postgresql")
   expect(text(".ms-iae-resources")).toContain("Redacted")
-  expect(text(".ms-code-head .ms-iae-fixed")).toBe("0 lines changed in server.ts")
+  expect(text(".ms-iae-fixed")).toBe("0 lines changed in server.ts")
   expect(host.querySelectorAll('.ms-iae [role="tab"]')).toHaveLength(7)
   expect(host.querySelectorAll(".ms-iae .ms-copy")).toHaveLength(2)
   const highlights = new Map<string, string>()
@@ -401,14 +401,7 @@ it("switches compiled plans without changing server.ts in the deployment guide",
     expect(code("[data-iae-target]")).toContain("DeskLive.pipe(Layer.provide(host))")
     expect(code("[data-iae-target]")).toContain("yield* Desk.resource")
     expect(host.querySelectorAll(".ms-iae-resources li").length).toBeLessThanOrEqual(6)
-    expect(host.querySelectorAll(".ms-iae-guarantees dt")).toHaveLength(7)
-    const live = id === "docker" || id === "local"
-    expect(text(live ? '[data-proof="live"]' : '[data-proof="preview"]')).toBe(
-      live ? "Verified live" : "Preview",
-    )
-    expect(text(".ms-iae-head code")).toBe(deployTargets[id].subpaths.join(" · "))
-    expect(text(".ms-iae-head")).not.toContain(deployTargets[id].label)
-    expect(text(".ms-iae-guarantees")).toContain(deployTargets[id].secretBoundary)
+    expect(host.querySelectorAll(".ms-iae-guarantees dt")).toHaveLength(6)
     highlights.set(id, highlighted)
     expect(get('.ms-iae [role="tabpanel"]').getAttribute("aria-labelledby")).toBe(get(tab(id)).id)
     expect(host.querySelectorAll('.ms-iae [role="tab"][tabindex="0"]')).toHaveLength(1)
@@ -416,8 +409,6 @@ it("switches compiled plans without changing server.ts in the deployment guide",
     expect(text(".ms-iae-resources")).toContain(deployTargets[id].resources[0]![0])
     expect(text(".ms-iae-guarantees")).toContain(deployTargets[id].guarantees.Storage)
   }
-  expect(text(".ms-iae")).not.toContain("Stays in Your Infrastructure")
-  expect(text("#target-operations-matrix")).toContain("Your infra owns")
   expect(highlights.get("local")).toContain("Motive.providers(Command.providers())")
   expect(highlights.get("local")).toContain("Database.sqlite(")
   expect(highlights.get("docker")).toContain("Docker.postgres(")
@@ -444,48 +435,6 @@ it("switches compiled plans without changing server.ts in the deployment guide",
   click(".ms-theme-toggle")
   await expect.poll(() => get("[data-motive-site]").dataset.polarity).toBe("dark")
   expect(selected()).toBe("sandbox")
-})
-
-it("shows each browser session boundary", async () => {
-  const { host, click, text } = await mount("/docs/deployment/overview", { catalog: createSiteCatalog() })
-  const tracer = '[data-explorable="gateway-boundary"]'
-  expect(text(tracer)).not.toContain("Offline simulation")
-  expect(host.querySelectorAll(tracer + " button")).toHaveLength(5)
-  expect(text(tracer)).not.toContain("Local loopback")
-  expect(text(tracer + ' [data-hop="3"]')).toContain("Edge.gateway")
-  expect(text(tracer + ' [data-hop="3"]')).toContain("Verify x-motive-gateway-token")
-  expect(text(tracer + ' [data-hop="4"]')).toContain("Motive.expose")
-  expect(text(tracer + ' [data-hop="4"]')).not.toContain("gateway")
-  const trace = () => text(tracer + " .dp-output")
-  for (const [index, expected] of [
-    "101 Switching Protocols",
-    "403 Forbidden",
-    "x-motive-gateway-token: [forged]",
-    "401 Unauthorized",
-    "RequestTooLarge",
-  ].entries()) {
-    click(tracer + " button:nth-child(" + (index + 1) + ")")
-    await expect.poll(trace).toContain(expected)
-    expect(text(tracer + ' [data-hop="1"] code')).toBe("Browser.connect")
-    expect(text(tracer + ' [data-hop="1"] > div:first-of-type')).toBe(
-      index === 4 ? "5 MiB RPC send on open socket" : "Host: app.example.com",
-    )
-    const headers = index === 2 ? ["Authorization: [forged]", "x-motive-gateway-token: [forged]"] : []
-    for (const selector of ['[data-hop="1"] .dp-forged span', '[data-hop="2"] s']) {
-      expect([...host.querySelectorAll(tracer + " " + selector)].map((el) => el.textContent)).toEqual(
-        headers,
-      )
-    }
-    expect(host.querySelector(tracer + ' [data-hop="3"]')?.textContent).not.toContain("[forged]")
-    const reached = [4, 2, 4, 2, 1][index]!
-    expect(text(tracer + ' [data-hop="4"]').includes("Authorization: Bearer [verified member]")).toBe(
-      reached === 4,
-    )
-    expect(host.querySelectorAll(tracer + ' [data-reached="true"]')).toHaveLength(reached)
-    expect(
-      [...host.querySelectorAll(tracer + " [data-stop]")].map((el) => el.getAttribute("data-hop")),
-    ).toEqual(reached === 4 ? [] : [String(reached + 1)])
-  }
 })
 
 it("shows each type error on the homepage, then the lines that repair it", async () => {
@@ -722,7 +671,7 @@ it("invites the homepage's visitors into the Workbench twice, once at a live tic
 it("navigates published lessons with matching desktop and mobile outlines and live examples", async () => {
   const { click, host, text, get } = await mount("/docs/start/getting-started")
   for (const lesson of lessons) {
-    const href = "/docs/" + lesson.sectionId + "/" + lesson.slug
+    const href = "/docs/" + lesson.id
     click('.ms-doc-nav [href="' + href + '"]')
     await expect.poll(() => text("h1")).toBe(lesson.title)
     for (const nav of [".ms-doc-nav", ".ms-doc-index"]) {
@@ -730,7 +679,7 @@ it("navigates published lessons with matching desktop and mobile outlines and li
       expect(get(nav + ' .ms-outline a[href="#reads"]').textContent).toBe("Compare the reads")
     }
     expect(host.querySelector(".ms-lesson-intro .ms-eyebrow")).toBeNull()
-    expect(text("#perspective p")).toContain("unassigned")
+    expect(text(".ms-prose p")).toContain("unassigned")
     expect(text(".ms-prose figure figcaption")).toContain("perspective")
     expect(host.querySelectorAll(".ms-prose .ms-copy")).toHaveLength(4)
     expect(host.querySelectorAll(".ms-callout[data-tone]")).toHaveLength(3)
@@ -738,13 +687,10 @@ it("navigates published lessons with matching desktop and mobile outlines and li
     expect(host.querySelectorAll("tbody tr")).toHaveLength(2)
     expect(text(".ms-prose ol strong")).toBe("Assign.")
     expect(text(".ms-prose ul strong")).toBe("Resume.")
-    expect(Boolean(host.querySelector(".ms-lesson"))).toBe(lesson.beats.length > 0)
     const first = lesson.beats[0]
-    expect(Boolean(host.querySelector(".ms-lesson-stage"))).toBe(Boolean(first))
-    expect(Boolean(host.querySelector(".ms-lesson-playground"))).toBe(Boolean(first))
-    expect(host.querySelector<HTMLElement>(".ms-lesson")?.dataset.beat).toBe(first?.id)
+    expect(host.querySelector(".ms-lesson")?.getAttribute("data-beat")).toBe(first ? "beat-1" : undefined)
     expect(host.querySelector(".ms-lesson-playground")?.getAttribute("href")).toBe(
-      first && "/playground?example=" + first.playgroundExampleId,
+      first ? "/playground?example=" + first.playgroundExampleId : undefined,
     )
     expect(Boolean(host.querySelector(".ms-lesson-topology [data-motive-chart]"))).toBe(Boolean(first))
     expect(Boolean(host.querySelector(".ms-doc-actions .ms-fork"))).toBe(Boolean(lesson.companionScenario))
@@ -754,70 +700,6 @@ it("navigates published lessons with matching desktop and mobile outlines and li
   expect(get('.ms-pagination [rel="next"]').getAttribute("href")).toBe("/docs/lint/overview")
 })
 
-it("hydrates all three live comparisons and discards their traces on reset", async () => {
-  const { click, text, host } = await mount("/docs/understand/honest-comparison", { catalog })
-  expect(host.querySelectorAll("[data-explorable]")).toHaveLength(3)
-  const drive = async (panel: string, command: string, answer: string) => {
-    const selector = '[data-explorable="' + panel + '"]'
-    click(selector + ' [data-command="' + command + '"]')
-    await expect.poll(() => text(selector + '[aria-busy="false"]')).toContain(answer)
-  }
-  await drive("growth", "Assign", '"Ada"')
-  await drive("growth", "CodePlain Effect", "Hide live code")
-  expect(host.querySelector(".hc-pane .ms-code-frame")).toBeNull()
-  expect(text(".hc-pane + .hc-drawer .ms-file")).toContain("flat.ts")
-  await drive("growth", "CodeMotive", "flatChart.ts")
-  expect(text(".hc-drawer + .hc-pane + .hc-drawer .ms-file")).toContain("flatChart.ts")
-  click('[data-explorable="growth"] [data-command="CodeMotive"]')
-  await expect.poll(() => host.querySelectorAll(".hc-drawer")).toHaveLength(1)
-  click('[data-explorable="growth"] [data-command="CodePlain Effect"]')
-  await expect.poll(() => host.querySelector(".hc-drawer")).toBeNull()
-  await drive("growth", "Rung2", "manualTimers")
-  await drive("growth", "Assign", "5m 00s remaining")
-  await drive("growth", "Advance5", "Fired")
-  await drive("growth", "Pause", "Paused")
-  expect(text('[data-explorable="growth"] .hc-pane:last-child')).toContain("Fired")
-  await drive("procedure", "Fail", "Refund charge-42")
-  expect(text('[data-explorable="procedure"]')).toContain("ReserveInventory · failed")
-  await drive("procedure", "Replay", "Continued active handler at #2 Reserving")
-  expect(text('[data-explorable="procedure"]')).toContain("Live wait (memory engine)")
-  expect(text('[data-explorable="procedure"]')).toContain("Order · Run 2")
-  await drive("procedure", "Reset", "Charge → Reserve → Notify")
-  await drive("procedure", "Ticket", "ticket-cmd-1")
-  await drive("procedure", "Ada", "Assign · seq 2")
-  await drive("procedure", "Pause", "Pause · seq 3")
-  await drive("procedure", "Illegal", "Resolve · seq 3")
-  expect(text('[data-explorable="procedure"]')).toContain("Refused")
-  await drive("procedure", "Linear", "Run Workflow / Machine")
-  const proof = () => text('[role="region"][aria-label="Live assignee read proof"]')
-  expect(proof()).toContain("TicketChart.at(Unassigned)")
-  expect(proof()).toContain("StrictReadMustBeProvablyActive")
-  expect(host.querySelector('[data-command="Assigned"],[data-command="Paused"]')).toBeNull()
-  await drive("context", "Pause", "TicketChart.at(Paused)")
-  expect(text(".hc-proof-lead")).toBe(
-    "Live query proof for Paused. Click Resume above to restore Unassigned from DeepHistory, or toggle the XState context style.",
-  )
-  await drive("context", "Resume", "TicketChart.at(Unassigned)")
-  await drive("context", "Assign", "(yield* Assigned).assignee → string")
-  expect(proof()).toContain('Some("Ada")')
-  await drive("context", "Pause", "TicketChart.at(Paused)")
-  expect(text(".hc-proof-lead")).toBe(
-    "Live query proof for Paused. Click Resume above to restore Assigned from DeepHistory, or toggle the XState context style.",
-  )
-  expect(proof()).toContain("still populated while Paused")
-  expect(proof()).toContain("StrictReadMustBeProvablyActive")
-  await drive("context", "manual", '"savedAssignee": "Ada"')
-  expect(proof()).not.toContain("still populated")
-  await drive("context", "Resume", "TicketChart.at(Assigned)")
-  await drive("context", "Advance", "Fired (1×)")
-  await drive("context", "Resolve", "TicketChart.at(Resolved)")
-  expect(proof()).toContain("still populated after Resolved")
-  await drive("growth", "Reset", "Unassigned")
-  await drive("context", "Reset", "TicketChart.at(Unassigned)")
-  expect(proof()).toContain("TicketChart.at(Unassigned)")
-  expect(text("article")).not.toMatch(/Refund charge-42|savedAssignee/u)
-})
-
 it("opens, filters, dismisses and follows palette destinations", async () => {
   const { get, click, key, search, text } = await mount("/missing-page")
   expect(get('main a[href="/"]')).toBeTruthy()
@@ -825,10 +707,7 @@ it("opens, filters, dismisses and follows palette destinations", async () => {
   key("Escape", {}, escape)
   await expect.poll(() => get(".ms-palette").hasAttribute("open")).toBe(false)
   expect(text("h1")).toBe("Page not found")
-  await search("docs deployment", false, 6)
-  const identity = "/docs/components/parameterization-safety-and-identity"
-  expect(get('[role="option"][data-href="' + identity + '"]')).toBeTruthy()
-  expect(get('[role="option"][data-href^="/docs/data-and-queries/data-and-facets"]')).toBeTruthy()
+  await search("docs deployment", false, 3)
   click('[role="option"]')
   await expect.poll(() => text("h1")).toBe("Infrastructure as Effects")
   expect(document.title).toBe("Infrastructure as Effects · Motive Docs")
@@ -1062,89 +941,4 @@ it("keeps the visit interactive when localStorage is unavailable", async () => {
   } finally {
     storage.mockRestore()
   }
-})
-
-it("hydrates the crash workbench, replays a live preparation and keeps cancellation separate", async () => {
-  const { get, click, text, key, host } = await mount("/docs/resource-boundaries/overview", { catalog })
-  const control = (name: string) => '.cs [data-action="' + name + '"]'
-  const run = get(".cs")
-  const power = control("power")
-  expect(run.dataset.phase).toBe("3")
-  expect(host.querySelector(".ms-lesson, .ms-exercises, .cs-worker .cs-calls")).toBeNull()
-  expect(get("#three-shapes figcaption a").getAttribute("href")).toBe(
-    "/playground?example=resource-boundaries-01",
-  )
-  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
-  click("#three-shapes .ms-copy")
-  await expect
-    .poll(() => write.mock.lastCall?.[0])
-    .toBe(catalog.getPlaygroundExample("resource-boundaries-01")!.sourceCode)
-  expect(text(".cs-store")).toContain('Stored ("Meet at 5pm")')
-  expect(text(".cs-store")).toContain("Queued")
-  expect(text(".cs-calls")).toContain("P1")
-  click(control("json"))
-  await expect.poll(() => text(".cs-json")).toContain("sub-a")
-  expect(get(".cs-world .cs-checkpoint .cs-scan + .cs-json")).toBe(get(".cs-json"))
-  expect(get(".cs-world .cs-store")).toBe(get(".cs-store"))
-  expect(get(".cs-world .cs-outbox")).toBe(get(".cs-outbox"))
-  const saved = text(".cs-json")
-  expect(saved).not.toContain("rev-42")
-  expect(saved).not.toContain("Meet at 5pm")
-  click(power)
-  await expect.poll(() => text(power)).toContain("Boot Process #2")
-  expect(text(".cs-memory")).toContain("Memory cleared")
-  expect(text(".cs-calls")).toContain("Process #1 SIGKILL")
-  expect(text(".cs-json")).toBe(saved)
-  key("k", {}, get(power))
-  await expect.poll(() => text(".cs-calls")).toContain("rev-42 · reused")
-  expect(text(".cs-calls")).toContain("P2")
-  expect(text(".cs-calls")).not.toContain("abandon")
-  click(control("cancel"))
-  await expect.poll(() => text(".cs-calls")).toContain("abandon")
-  expect(text(".cs-checkpoint")).toContain("Idle")
-  expect(text(".cs-store")).toContain("Stored")
-  expect(get(power).hasAttribute("disabled")).toBe(true)
-  click(control("4"))
-  await expect.poll(() => text(".cs-outbox")).toContain("Publish")
-  expect(text(".cs-json")).toContain("rev-42")
-  expect(text(".cs-outbox")).toContain("Transcript · Publish rev-42 · order 1")
-  click(control("cancel"))
-  await expect.poll(() => text(".cs-status")).toContain("Published · Stale")
-  expect(text(".cs-status")).toContain("AppendMessage.Done was suppressed as stale")
-  expect(text(control("4"))).toContain("Exited")
-  expect(text(".cs-checkpoint")).not.toContain("Stale")
-  expect(text(".cs-checkpoint")).toContain("Unset")
-  expect(text(".cs-checkpoint")).toContain("sub-a · Released · order 1")
-  expect(text(".cs-memory")).toContain("Effect scope closed")
-  expect(text(".cs-calls")).toContain("Publish")
-  expect(text(".cs-calls")).not.toMatch(/Acknowledge|abandon/u)
-  expect(text(".cs-store")).toContain("Visible")
-  expect(get(power).hasAttribute("disabled")).toBe(true)
-  click(control("Producer"))
-  await expect.poll(() => text(".cs-types")).toContain("Submission.acquire(state.submission)")
-  expect(text(".cs-types")).not.toContain("Submission.source")
-  click(control("Handler"))
-  await expect.poll(() => run.dataset.lens).toBe("Handler")
-  expect(text(".cs-types")).toContain("encryptedBlob")
-  key("m", {}, get(control("Handler")))
-  await expect.poll(() => run.dataset.mode).toBe("Service")
-  expect(text(".cs-store")).toContain("Erased")
-  expect(text(".cs-store")).toContain("Queued")
-  const unsafe = () =>
-    Array.from(run.querySelectorAll(".cs-store [data-unsafe] code"), (el) => el.textContent)
-  expect(unsafe()).toEqual(["sub-a", "rev-42"])
-  click(control("2"))
-  await expect.poll(() => text(".cs-store")).toContain("Locked")
-  expect(unsafe()).toEqual(["sub-a"])
-  click(control("4"))
-  await expect.poll(() => text(".cs-store")).toContain("Erased")
-  click(power)
-  await expect.poll(() => run.dataset.killed).toBe("true")
-  click(power)
-  await expect.poll(() => text(".cs-memory")).toContain("Blocked")
-  expect(text('.cs-rail [data-blocked="true"]')).toContain("Erased")
-  expect(get(power).hasAttribute("disabled")).toBe(true)
-  key("k", {}, get(control("Service")))
-  await nextFrame()
-  expect(run.dataset.killed).toBe("false")
 })

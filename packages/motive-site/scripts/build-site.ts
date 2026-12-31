@@ -89,12 +89,12 @@ async function browserBundle(input: Readonly<Record<string, string>>) {
     {
       name: "lazy-playground",
       resolveId(id: string) {
-        if (/(?:^|\/)(?:monaco-editor|typescript-ts6|typescript|oxc-parser)(?:\/|$)/u.test(id))
+        if (/(?:^|\/)(?:monaco-editor|typescript-ts6|typescript)(?:\/|$)/u.test(id))
           throw new Error("Editor dependency in eager browser bundle: " + id)
       },
     },
     {
-      name: "lazy-site-dependencies",
+      name: "lazy-three",
       generateBundle(_, output) {
         for (const chunk of Object.values(output))
           if (chunk.type === "chunk") statics.set(chunk.fileName, chunk)
@@ -102,32 +102,15 @@ async function browserBundle(input: Readonly<Record<string, string>>) {
     },
   ])
   const reached = new Set<string>()
-  const visit = (name: string, page: boolean) => {
+  const visit = (name: string) => {
     if (reached.has(name)) return
     reached.add(name)
     const chunk = statics.get(name)!
     if (chunk.moduleIds.some((id) => /[\\/]three[\\/]/u.test(id)))
       throw new Error("3D dependency in eager browser bundle: " + name)
-    if (page && chunk.moduleIds.some((id) => /[\\/]motive-browser[\\/]/u.test(id)))
-      throw new Error("IndexedDB engine in eager browser bundle: " + name)
-    chunk.imports.forEach((file) => visit(file, page))
+    chunk.imports.forEach(visit)
   }
-  for (const chunk of statics.values())
-    if (chunk.name === "site" || chunk.facadeModuleId === join(site, "dist/lessons/migrations.js"))
-      visit(chunk.fileName, true)
-  for (const chunk of statics.values()) if (chunk.isEntry) visit(chunk.fileName, false)
-  if (input.site === join(site, "dist/client/entry.js")) {
-    const chunks = [...statics.values()]
-    const owners = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]xstate[\\/]/u.test(id)))
-    const [comparison] = owners
-    if (
-      owners.length !== 1 ||
-      !comparison?.isDynamicEntry ||
-      !comparison.facadeModuleId?.endsWith(join("wave2f", "honest-comparison.js")) ||
-      chunks.some((chunk) => chunk.imports.includes(comparison.fileName))
-    )
-      throw new Error("XState must only ship inside the lazy honest-comparison lesson.")
-  }
+  for (const chunk of statics.values()) if (chunk.isEntry) visit(chunk.fileName)
   return { files, names, statics }
 }
 
@@ -275,12 +258,6 @@ export async function buildSite({ outDir = join(site, "dist-site") } = {}) {
   for (const name of await readdir(join(rootDir, "assets")).catch(() => []))
     if (/\.(?:js|css|json)$/u.test(name)) await rm(join(rootDir, "assets", name))
   const canonicalRoutePath = (route: import("../dist/contracts.js").SiteRoute) => {
-    if (route._tag === "DocsLesson") {
-      const { section, slug } = route.params
-      const lesson = catalog.getLesson(section + "/" + slug)
-      if (lesson && lesson.slug !== slug)
-        return SiteRoute.DocsLesson.href({ params: { section, slug: lesson.slug } })
-    }
     if (route._tag !== "DocsSection") return undefined
     const landing = catalog.getLesson(
       catalog.curriculum.find(({ id }) => id === route.params.section)?.landing ?? "",

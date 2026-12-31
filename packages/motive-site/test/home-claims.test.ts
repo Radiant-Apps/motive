@@ -4,7 +4,7 @@ import ts from "typescript-ts6"
 import { describe, expect, it } from "vitest"
 import { checkTypeChecks, diagnose } from "../scripts/type-checks.ts"
 import { typeChecks, underlined } from "../src/data/typeChecks.js"
-import { serialize } from "../src/lessons/wave2d/serialize.js"
+import { serialize } from "../src/lessons/wave2d/inputs.js"
 
 describe("the three type errors on the homepage", () => {
   it("quotes TypeScript exactly, and quotes nothing when the mistake is gone", () => {

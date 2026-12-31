@@ -1,354 +1,225 @@
-import { OperatorSurfaceGate } from "../../demos/viewsRpc/OperatorBoundaryExplorable.js"
-import { CustomerViewBoundary, KeyedSends } from "../../demos/viewsRpc/ViewBoundaryExplorable.js"
+import { Simulator } from "@radiantops/motive"
+import { Effect, Option, Result } from "effect"
 import { defineLesson } from "../authoring.js"
+import { action, evidence, experiment, readout, valueOf } from "../runtime.js"
+import { chart, compare } from "./charts/badge.js"
+import { delivery } from "./lab.js"
 import { sources } from "./sources.js"
 
-export const viewsAndRpc = defineLesson({
-  id: "views-and-rpc/overview",
-  title: "Views & RPC",
-  examplePrefix: "views-and-rpc",
-  pageLayout: "hub",
-  deck: "Serve narrow, server-defined Views over Effect RPC or unary HTTP. Confirm writes with `receipt.position`, enforce two-layer authorization, and keep operator recovery off customer endpoints.",
-  summary:
-    "Follow a support ticket from a private note to a quiet assignee stream, a positioned read, and a revoked subscription. Compare keyed sends and operator policies on the wire.",
-  keywords: [
-    "causal reads",
-    "observation",
-    "streaming",
-    "WebSocket",
-    "NDJSON",
-    "authorization",
-    "unary HTTP",
-    "revocation",
-    "redaction",
-    "PrimaryKey",
-  ],
-  symbols: [
-    "View.make",
-    "View.bind",
-    "View.client",
-    "ViewRpc.make",
-    "ViewRpc.allowAll",
-    "ViewRpc.deriveEventPrimaryKey",
-    "ViewRpc.EventPrimaryKeyHeader",
-    "ViewHttpApi.make",
-    "ViewHttpApi.makeOps",
-    "ViewHttpApi.layerOpsHttpApi",
-    "InspectRpc.toLayer",
-    "OpsRpc.toLayer",
-    "OpsRpc.client",
-  ],
-  diagnostics: [
-    "PositionMismatch",
-    "AccessDenied",
-    "ViewRefused",
-    "InvalidView",
-    "EventRefused",
-    "ProviderIdentityHeaderViolation",
-    "Conflict",
-    "ReceiptExpired",
-    "ViewCodecMustMatchSelection",
-    "ViewSendMustBePublic",
-  ],
-  beats: [],
-  exercises: [],
-  proseSections: [
-    {
-      id: "view-surface",
-      heading: "Why Views instead of raw snapshots",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "A customer needs the `assignee` badge on a support ticket. If you forward `client.snapshot` or `client.changes` to the browser, you also send the team's private notes. Each `LogNote` updates `internalNote` in the full state machine snapshot. The customer's `assignee` View stays the same, so no new View update crosses the wire.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'A handled `client.send` already returns just the outcome and position. To keep private fields on the server when customers read or subscribe, start with `View.make(TicketChart)`. This **View surface** exposes nothing by default. Add projections with `.withView(...)` and public commands with `.withSend(...)`. Clients read a View by name and get `Option<A>`. On this surface, handled writes return `{ _tag: "Handled", position }` and unhandled ones fail with `View.EventRefused`.',
-        },
-        CustomerViewBoundary,
-        {
-          _tag: "Code",
-          filename: "ticket-view-surface.ts",
-          language: "ts",
-          expand: false,
-          code: sources.ticketView,
-        },
-      ],
-    },
-    {
-      id: "causal-reads",
-      heading: "Deduplicated streams and causal reads with receipt.position",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: 'Now here is the part that usually trips people up at first. `observe` deduplicates consecutive equal encoded values with `Stream.changesWith`. Suppose `Ticket` is at `#2` with assignee `"Sam"`, and an agent sends `LogNote` or reassigns to `"Sam"` again. The state machine commits `#3`. Your open `observe("assignee")` stream stays completely quiet because the encoded value is still `{ _tag: "Some", value: "Sam" }`.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "So how do you confirm that `#3` actually committed from a second client or after an SSR handoff? Pass `{ after: receipt.position }` to wait for `seq >= 3` before projecting. Add `positioned: true` to get `{ value, position }` back instead of just `Option<A>`. You do not even have to thread `after` manually on the **same bound handle**. Each handle from `View.bind`, `View.client`, or the group returned by `ViewRpc.make` remembers the highest `position.seq` its sends acknowledged. Replaying an older keyed command never lowers that floor.",
-        },
-        {
-          _tag: "Code",
-          filename: "causal-read.ts",
-          language: "ts",
-          expand: true,
-          code: `import { View } from "@radiantops/motive"
-import { Effect } from "effect"
-import { ticketView } from "./ticket-view-surface.js"
-
-// With T-42 already started on the server:
-export const confirm = (canRead: () => boolean) => Effect.gen(function* () {
-  const surface = ticketView(canRead)
-  const writer = yield* View.client(surface, "T-42")
-  const reader = yield* View.client(surface, "T-42")
-  const receipt = yield* writer.send.LogNote({ note: "Credit approved" })
-  return yield* reader.read("assignee", {
-    after: receipt.position,
-    positioned: true,
-  })
-})`,
-        },
-        {
-          _tag: "List",
-          items: [
-            {
-              lead: "Wrong position.",
-              detail:
-                "You get `PositionMismatch` if `after` names a different state machine or instance, or `seq` is not a positive safe integer.",
-            },
-            {
-              lead: "Unreachable position.",
-              detail:
-                "The state machine reached a terminal state before hitting `after.seq`, so even an open `observe` fails with `PositionMismatch`.",
-            },
-            {
-              lead: "Timed out.",
-              detail:
-                "A unary `read` gives you `PositionMismatch` after waiting 30 seconds by default (`readAfterTimeoutMillis`). The deadline covers waiting for the position. `observe` has no deadline.",
-            },
-          ],
-        },
-      ],
-    },
-    {
-      id: "authorization",
-      heading: "Two-layer authorization, revocation, and error withholding",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "Authorization has two layers, and they protect different things. Can this caller open a stream for this ticket? Can they still see the next frame five minutes later?",
-        },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Request policy.",
-              detail:
-                "`ViewRpc.Policy` runs at ingress before touching the engine on `read`, `observe`, and `send`. Check `operation`, `chartName`, `payload`, and the headers, or verify a bearer token in Effect `RpcMiddleware`. With `group.middleware(Authenticate)`, you can supply a `Principal` in context for the life of the call and stream. Failing with `AccessDenied`, returning `false` inside the Effect, or throwing all collapse to `AccessDenied`. The exception goes only to the server log. Use `ViewRpc.allowAll` for explicitly open access.",
-            },
-            {
-              lead: "Per-frame authorization.",
-              detail:
-                '`.withView`\'s `authorize({ id, position })` callback runs inside `View.deliver` on every eligible commit **before projection and before equal-value deduplication**. Revoke access and then let `LogNote` commit `#3`. Even though `"assignee"` never changed, the check runs at `#3` and closes the stream with `AccessRevoked`. The wire carries `ViewRefused` and the client decodes your typed error.',
-            },
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "Errors stay scoped to the target, too. If a customer `send` hits a `ChildArmingDefect`, a `ResourceProviderUnavailable`, or a foreign `StorageError`, the server logs the details and returns a target-scoped `StorageError` (`RelatedMachineUnavailable`). A parked ancestor becomes a target-scoped `InstanceParked`, and uncaught handler defects turn into `StorageError` instead of shipping stack traces or tearing down sibling streams on a shared WebSocket.",
-        },
-        {
-          _tag: "Callout",
-          tone: "warning",
-          title: "Fail with your View error inside `.withView`'s `authorize`; do not return `false`",
-          text: "Inside `ViewRpc.Policy`, `InspectRpc.Authorize`, and `OpsRpc.Policy`, `Effect.succeed(false)` produces `AccessDenied`. Inside a View's per-frame `authorize`, it produces `InvalidView` because only your code can construct a value of the View's declared `error` schema.",
-        },
-      ],
-    },
-    {
-      id: "transports-and-keys",
-      heading: "Transports, unary HTTP, and keyed command assertions",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "`ViewRpc.make(surface)` gives you an ordinary Effect `RpcGroup` on `.group`. The RPC tag (`Statechart/Ticket/read`, `observe`, or `send`) picks the state machine. You can merge groups with `ticketRpc.group.merge(deskRpc.group)` and serve them together.",
-        },
-        {
-          _tag: "Table",
-          headers: ["Adapter & import", "Wire protocol", "Streaming", "Request limits & auth notes"],
-          rows: [
-            [
-              "`ViewRpc.make(surface)` over WebSocket",
-              '`RpcServer.layerHttp({ group, path: "/rpc", protocol: "websocket" })` with `RpcSerialization.layerJson`',
-              "Multiplex reads, sends, and any number of observations on one socket.",
-              "Use `ViewRpc.Policy` and optional `RpcMiddleware`. One socket avoids browser HTTP/1.1 connection limits.",
-            ],
-            [
-              "`ViewRpc.make(surface)` over HTTP",
-              '`protocol: "http"` with `RpcSerialization.layerNdjson`',
-              "One open HTTP request per active `observe` stream.",
-              "Same policy and middleware. Handy behind proxies that block WebSockets.",
-            ],
-            [
-              "`ViewHttpApi.make(surface)` from `@radiantops/motive-rpc/http`",
-              "Unary JSON `POST` under `/statecharts/<name>`. An empty surface throws `EmptyHttpApi`.",
-              "Only `/read` and `/send`. The subpath keeps `HttpApi` out of RPC-only builds.",
-              "The body limit defaults to 4 MiB. Override it with `{ maxBodyBytes }`. The check runs before authorization even without `Content-Length`. Pass an independent policy to `http.toLayer(policy)`. RPC middleware does not cover these routes.",
-            ],
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "If your command implements Effect `PrimaryKey`, the bound RPC client sends `messageId` automatically. Here `ApproveCredit` uses `creditId`: replaying the same command returns the original `Handled` position, changing the amount under that key returns `Conflict`, and retrying past the retention window returns `ReceiptExpired`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "A gateway can assert the same key in `ViewRpc.EventPrimaryKeyHeader` (`x-motive-event-primary-key`) using `ViewRpc.deriveEventPrimaryKey(address, key)`. Because the SHA-256 digest includes the full qualified event address, `Legal/Approve` and `Editorial/Approve` with the same ID never alias. A mismatched header, or a key header on an unkeyed event, fails with `ProviderIdentityHeaderViolation`.",
-        },
-        KeyedSends,
-        {
-          _tag: "Table",
-          headers: ["HTTP", "What happened on the unary route"],
-          rows: [
-            ["`400`", "Malformed event, unknown event address, oversized key, or invalid key assertion."],
-            ["`403`", "`AccessDenied` or `ViewRefused`."],
-            ["`404`", "Unknown View or instance that has not started."],
-            ["`409`", "`EventRefused`, `Conflict`, `InstanceEnded`, or `PositionMismatch` on `/read`."],
-            ["`410`", "`ReceiptExpired`. The replay window has closed."],
-            ["`413`", "Request larger than `maxBodyBytes`, including chunked bodies."],
-            [
-              "`500`",
-              "Server failure, including `PositionMismatch` on `/send`. The command may already have committed.",
-            ],
-          ],
-        },
-        {
-          _tag: "Code",
-          language: "ts",
-          filename: "ticket-endpoints.ts",
-          expand: false,
-          code: `import { ViewRpc } from "@radiantops/motive-rpc"
+// Keep host-only imports in the copied program. The browser exercises the
+// identical Board and projection locally, without opening a socket.
+export const hostSource =
+  sources.badge.slice(0, sources.badge.indexOf("const live =")) +
+  `
+import { InspectRpc, OpsRpc, ViewRpc } from "@radiantops/motive-rpc"
 import * as ViewHttpApi from "@radiantops/motive-rpc/http"
-import { Layer } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
-import { ticketView } from "./ticket-view-surface.js"
 
 export function endpoints(
   canRead: () => boolean,
   rpcAccess: ViewRpc.Policy<never>,
   httpAccess: ViewRpc.Policy<never>,
 ) {
-  const surface = ticketView(canRead)
-  const rpc = ViewRpc.make(surface)
-  const { group } = rpc
-  const http = ViewHttpApi.make(surface, { maxBodyBytes: 4 * 1024 * 1024 })
-  const handlers = rpc.toLayer(rpcAccess)
+  const surface = policy(canRead)
+  const board = ViewRpc.make(surface)
+  const http = ViewHttpApi.make(surface)
+  const group = board.group
   return {
-    socket: RpcServer.layerHttp({ group, path: "/rpc", protocol: "websocket" })
-      .pipe(Layer.provide(RpcSerialization.layerJson), Layer.provide(handlers)),
-    stream: RpcServer.layerHttp({ group, path: "/stream", protocol: "http" })
-      .pipe(Layer.provide(RpcSerialization.layerNdjson), Layer.provide(handlers)),
-    api: http.api,
+    rpc: board.toLayer(rpcAccess),
     unary: http.toLayer(httpAccess),
+    api: http.api,
+    socket: RpcServer.layerHttp({ group, path: "/rpc", protocol: "websocket" })
+      .pipe(Layer.provide(RpcSerialization.layerJson)),
+    stream: RpcServer.layerHttp({ group, path: "/stream", protocol: "http" })
+      .pipe(Layer.provide(RpcSerialization.layerNdjson)),
   }
 }
 
-export const creditHeaders = (creditId: string) => ({
-  [ViewRpc.EventPrimaryKeyHeader]: ViewRpc.deriveEventPrimaryKey("ApproveCredit", creditId),
-})`,
+// Use this only for a keyed event, never for Board's unkeyed Publish.
+export const assertion = (address: string, key: string) =>
+  ViewRpc.deriveEventPrimaryKey(address, key)
+
+export function operations<I, M>(
+  inspect: Effect.Effect<InspectRpc.Reader, never, I>,
+  mailbox: OpsRpc.Outbox<I, M>["mailbox"],
+  allowRead: InspectRpc.Authorize<never>,
+  policy: OpsRpc.Policy<never>,
+) {
+  return {
+    inspection: InspectRpc.toLayer(inspect, allowRead),
+    // Use "engine" in place of { inspect, mailbox } to rely on the engine’s row checks alone.
+    commands: OpsRpc.toLayer(policy, { inspect, mailbox }),
+  }
+}`
+
+const transports = [
+  ["socket", "WebSocket", "JSON · multiplexed observations"],
+  ["stream", "HTTP stream", "NDJSON · one request per observation"],
+  ["unary", "Unary HTTP", "JSON · read and send only"],
+] as const
+function board(host: boolean) {
+  const actions = host
+    ? transports.map(([id, label]) => action(id, label, "preset"))
+    : [
+        action("equal", "Publish Open again"),
+        action("change", "Publish Closed"),
+        action("revoke", "Revoke and publish Open"),
+        action("wrong", "Read another board’s position"),
+      ]
+  return experiment(
+    () => ({
+      run: Effect.runSync(Simulator.make(chart, { name: "main" })),
+      id: "",
+      result: undefined as Effect.Success<ReturnType<typeof compare>> | undefined,
+    }),
+    ({ run, id, result }) => {
+      if (!result) return evidence(run, actions, [readout("Badge", "Open #1")])
+      const { before, frame, receipt, observed, stream, read } = result
+      const transport = transports.find(([key]) => key === id)
+      return delivery(before, frame, "Publish", actions, [
+        ...(transport ? [readout("Transport", transport[1]), readout("Protocol", transport[2])] : []),
+        readout("Receipt", receipt._tag + " #" + receipt.position.seq),
+        readout(
+          "Positioned read",
+          Result.isFailure(read)
+            ? read.failure._tag
+            : Option.getOrThrow(read.success.value) + " #" + read.success.position.seq,
+        ),
+        ...(id === "unary"
+          ? []
+          : [
+              readout("Observed", observed.join(" → ")),
+              ...(Result.isFailure(stream) ? [readout("Stream failure", stream.failure._tag)] : []),
+            ]),
+      ])
+    },
+    (state, id) => ({
+      ...state,
+      id,
+      result: Effect.runSync(
+        compare(host || id === "change" ? "Closed" : "Open", id === "revoke", id === "wrong"),
+      ),
+    }),
+  )
+}
+
+export const viewsAndRpc = defineLesson({
+  id: "views-and-rpc/overview",
+  title: "Views & RPC",
+  examplePrefix: "views-and-rpc",
+  deck: "Project authorized Views over WebSocket, NDJSON HTTP streams, or unary HTTP, and confirm writes with positioned causal reads.",
+  summary:
+    "Compare deduplicated View observations against positioned reads after a same-value write, then compare RPC and HTTP transports.",
+  keywords: ["causal reads", "observation", "streaming", "WebSocket", "NDJSON", "authorization"],
+  symbols: [
+    "View.make",
+    "View.bind",
+    "View.client",
+    "ViewRpc.make",
+    "ViewRpc.deriveEventPrimaryKey",
+    "InspectRpc.toLayer",
+    "OpsRpc.toLayer",
+    "ViewHttpApi.make",
+  ],
+  diagnostics: ["PositionMismatch", "AccessDenied", "ProviderIdentityHeaderViolation"],
+  beats: [
+    {
+      title: "Confirm a write even when the projected value is unchanged",
+      body: "`View.make` pairs a `Selection` with a codec and exposes commands via `withSend`. Click `Publish Open again`: the observer suppresses the duplicate `Open`, while `Positioned read` confirms `#2`. Then test `Revoke and publish Open` (`AccessDenied`) and `Read another board's position` (`PositionMismatch`).",
+      note: "Per-frame `authorize` runs before projection even when the encoded value did not change.",
+      source: sources.badge,
+      chart,
+      focus: ["View.make(chart)", "reader.read", "reader.observe"],
+      createRuntime: board(false),
+    },
+    {
+      title: "Compare WebSocket, HTTP NDJSON, and Unary HTTP transports",
+      body: "Select each transport to see how `Publish` (`Closed`) flows over the wire: WebSocket multiplexes continuous observations, HTTP NDJSON streams one request per observation, and unary HTTP supports request/response `read` and `send` only.",
+      note: "Runs in-process in your browser to illustrate each transport without opening network connections.",
+      source: hostSource,
+      chart,
+      mode: "host",
+      filename: "board-rpc.ts",
+      focus: ["ViewRpc.make", "ViewHttpApi.make", "OpsRpc.toLayer"],
+      createRuntime: board(true),
+    },
+  ],
+  proseSections: [
+    {
+      id: "receipt-floor",
+      heading: "Causal reads with receipt.position",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: '`View.bind` takes an engine directly, while `View.client` resolves it from Effect services. A handled command returns `{ _tag: "Handled", position }`. Pass that receipt to any reader via `read("badge", { after: receipt.position, positioned: true })` to wait for that commit or later.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "`observe` deduplicates equal encoded values when they can be compared, so a same-value write increments the sequence without emitting again. Revoking `authorize` rejects the next delivery with `AccessDenied` before projection; passing a foreign coordinate or a floor past termination fails with `PositionMismatch`.",
         },
       ],
     },
     {
-      id: "operator-surfaces",
-      heading: "Keeping inspection and operator recovery off customer surfaces",
+      id: "routes",
+      heading: "Transports and route authorization",
       blocks: [
         {
-          _tag: "Paragraph",
-          text: "Finally, keep operator endpoints completely separate from customer Views. Give the customer app, the cold inspection tool, and the recovery console separate credentials. Even a read-only connection can return stored records you would never put in a browser payload.",
-        },
-        {
           _tag: "Table",
-          headers: ["Surface", "What it serves", "What to check"],
+          headers: ["Adapter", "Transport", "Authorization"],
           rows: [
             [
-              "Customer `ViewRpc` or `ViewHttpApi`",
-              "Your declared Views and public commands.",
-              "Request policy and per-frame authorization. Add a server-side View if a component needs a new field.",
+              "`ViewRpc.make`",
+              "WebSocket JSON (multiplexed streams) or HTTP NDJSON (one stream per request).",
+              "Authenticate at ingress and check operation + instance in the RPC policy.",
             ],
             [
-              "Cold `InspectRpc.toLayer(StatechartInspect, authorize)`",
-              "`headCheckpoint`, `members`, `steps`, `outboxPending`, `instancesByStatus`, and `parkJournal`.",
-              "Use a read-only SQL connection. No state machine registrations or entity wakes. Restrict access to unredacted stored rows.",
+              "`@radiantops/motive-rpc/http`",
+              "`ViewHttpApi.make` serves unary JSON `POST` `read` and `send` (no live streams).",
+              "Attach an independent HTTP policy; RPC middleware does not cover HTTP routes.",
             ],
             [
-              "Privileged `OpsRpc.toLayer(policy, delivery?)`",
-              "`listParked`, `disposition`, `incident`, `redriveParked`, `interruptParked`, and opt-in `redriveOutbox`.",
-              "Check target and row authority independently, wire `redactIncident` before exposing incidents, and keep operator credentials off customer surfaces.",
+              "`InspectRpc.toLayer`",
+              "Read-only access to persisted checkpoints, steps, and duties.",
+              "Authorize separately from customer Views; a read-only database role suffices.",
+            ],
+            [
+              "`OpsRpc.toLayer`",
+              "Incident listing and operational redrive/interrupt commands.",
+              'Authorize the target and each named row. Supply `redactIncident` for incident lookup. Enable outbox redrive with `"engine"` or add an inspection check with `{ inspect, mailbox }`.',
             ],
           ],
         },
-        OperatorSurfaceGate,
         {
-          _tag: "List",
-          items: [
-            {
-              lead: "Target and row gating.",
-              detail:
-                "`authorize` checks the target, and runs again before disclosing a redrive or interrupt error that names another instance. `authorizeRow` checks each explicit `dutyId` on `redriveParked` and each `rowId` on `redriveOutbox`. An unqualified wake skips `authorizeRow`, so gate wake authority in `authorize`.",
-            },
-            {
-              lead: "Outbox redrive opt-in.",
-              detail:
-                'Pass `"engine"` to enable outbox redrive over RPC, or `{ inspect, mailbox }` for an extra pending-row check.',
-            },
-            {
-              lead: "Incident redaction.",
-              detail:
-                "Omit `redactIncident` and every `incident` lookup fails with `AccessDenied` before touching the engine. Supply it and it also runs on every `listParked` row. Motive validates the result against `Engine.Incident`, strips undeclared fields, and rejects a changed `target` or `incidentId`. Redaction only narrows operator replies; it does not scrub storage, `InspectRpc`, or logs. See [Operations](/docs/operations/overview) for the recovery runbooks.",
-            },
-          ],
+          _tag: "Paragraph",
+          text: "Waking an instance's outbox can drain other due work on that target. `authorizeRow` checks each named pending row, and callers lacking wake authority should be rejected in `authorize`.",
         },
         {
-          _tag: "Code",
-          language: "ts",
-          filename: "operator-surfaces.ts",
-          expand: false,
-          code: `import { InspectRpc, OpsRpc } from "@radiantops/motive-rpc"
-import * as ViewHttpApi from "@radiantops/motive-rpc/http"
-import { StatechartInspect } from "@radiantops/motive-storage"
-import { Effect } from "effect"
-import { TicketChart } from "./ticket-view-surface.js"
-
-// Supply independent credential checks for inspection, targets, and rows.
-export function operations(
-  inspect: InspectRpc.Authorize<never>,
-  target: OpsRpc.Policy<never>["authorize"],
-  row: OpsRpc.Policy<never>["authorizeRow"],
-) {
-  const policy: OpsRpc.Policy<never> = {
-    authorize: (request, headers) => target(request, headers),
-    authorizeRow: (request, headers) => row(request, headers),
-    redactIncident: (record) => Effect.succeed({
-      ...record,
-      cause: record.cause.map(({ kind, index }) => ({ kind, index })),
-      duties: record.duties.map((duty) => ({
-        ...duty,
-        destination: "[redacted]",
-      })),
-    }),
-  }
-  const http = ViewHttpApi.makeOps(TicketChart)
-  return {
-    inspection: InspectRpc.toLayer(StatechartInspect, inspect),
-    commands: OpsRpc.toLayer(policy, "engine"),
-    api: http.api,
-    unary: http.toLayer(policy),
-  }
-}`,
+          _tag: "Paragraph",
+          text: "For keyed commands, derive the gateway assertion with `ViewRpc.deriveEventPrimaryKey(address, key)`. Conflicting assertions or passing a key on unkeyed events produce `ProviderIdentityHeaderViolation`.",
         },
       ],
+    },
+  ],
+  exercises: [
+    {
+      beatId: "beat-1",
+      prompt: "Click `Publish Open again`.",
+      expected: "`Positioned read` confirms `Open #2` while `Observed` stays `Open #1`.",
+      check: (s) => valueOf(s, "Positioned read") === "Open #2" && valueOf(s, "Observed") === "Open #1",
+    },
+    {
+      beatId: "beat-1",
+      prompt: "Click `Revoke and publish Open`.",
+      expected: "Both `Stream failure` and `Positioned read` report `AccessDenied`.",
+      check: (s) =>
+        valueOf(s, "Stream failure") === "AccessDenied" && valueOf(s, "Positioned read") === "AccessDenied",
+    },
+    {
+      beatId: "beat-2",
+      prompt: "Select `WebSocket`.",
+      expected: "`Transport` is `WebSocket` and `Observed` streams `Open #1 → Closed #2`.",
+      check: (s) =>
+        valueOf(s, "Transport") === "WebSocket" && valueOf(s, "Observed") === "Open #1 → Closed #2",
     },
   ],
 })

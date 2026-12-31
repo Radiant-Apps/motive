@@ -46,13 +46,8 @@ export function tabList<Msg, const Id extends Msg & string>(
                       : key === "ArrowRight"
                         ? ids[(index + 1) % ids.length]
                         : undefined
-              if (next && typeof document !== "undefined") {
-                const tab = document.getElementById(h.id("tab", next))
-                tab?.focus({ preventScroll: true })
-                const strip = tab?.parentElement
-                if (strip && strip.scrollWidth > strip.clientWidth)
-                  tab?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" })
-              }
+              if (next && typeof document !== "undefined")
+                document.getElementById(h.id("tab", next))?.focus({ preventScroll: true })
               return next
             },
             { preventDefault: true },

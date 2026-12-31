@@ -234,21 +234,18 @@ describe("catalog search", () => {
     expect(hits[0]).toMatchObject({
       group: "Docs",
       detail: "Typestate Queries · Docs",
-      href: path + "#strict-vs-optional",
+      href: path + "#beat-2",
     })
     const excerpt = hits[0]!.excerpt.map(({ text }) => text).join("")
-    expect(excerpt).toContain("Query.option(Assigned)")
-    expect(excerpt).toContain("requires proof")
+    expect(excerpt).toContain("Query.option(Collecting)")
+    expect(excerpt).toMatch(/^Step 02 · Move the anchor up to Packing/u)
     expect(hits.filter((item) => item.group === "Playground").map((item) => item.href)).toEqual([
       "/playground?example=strict-read",
-      // The standalone Ticket also uses Query.option(Assigned). Its three
-      // bookmarked programs share one search result.
-      "/playground?example=client-reads-and-timeline-01",
     ])
-    expect(searchSite(catalog, "playground Query.option")[0]?.href).toBe("/playground?example=strict-read")
+    expect(searchSite(catalog, "playground Query.option")[0]?.href).toBe("/playground?example=packing-02")
     expect(searchSite(catalog, "call").some((item) => item.href === "/playground?example=call")).toBe(true)
-    expect(searchSite(catalog, "Why Selection.option returns Option<Option<A>>")[0]?.href).toBe(
-      path + "#nested-option",
+    expect(searchSite(catalog, "Anchor at the parent and read the child optionally")[0]?.href).toBe(
+      path + "#beat-2",
     )
     const call = searchSite(catalog, "playground call")
     expect(call.filter(({ href }) => href.includes("example=call"))).toHaveLength(1)
@@ -635,7 +632,6 @@ describe("repeat site build", () => {
         getStaticRoutes(catalog)
           .filter((path) => path !== "/404")
           .map((path) => {
-            if (path === "/docs/understand/concepts") return "/docs/understand/core-concepts"
             const parsed = SiteRoute.parse(path)
             if (Option.isSome(parsed) && parsed.value._tag === "DocsSection") {
               const sectionId = parsed.value.params.section
@@ -666,13 +662,11 @@ describe("repeat site build", () => {
     expect(sectionHtml).toContain(`<meta property="og:url" content="${origin}/docs/start/getting-started">`)
   })
 
-  it("links the Back example to the Nested Routing lifetime comparison", async () => {
+  it("links the Back exercise directly to the interactive Nested Routing step", async () => {
     const html = await readFile(join(outDir, "docs/recipes/overview/index.html"), "utf8")
     const page = new DOMParser().parseFromString(html, "text/html")
     const row = Array.from(page.querySelectorAll("#jobs tr")).find((tr) => tr.textContent.includes("Back"))
-    expect(row?.querySelector("a")?.getAttribute("href")).toBe(
-      "/docs/recipes/nested-routing#three-lifetimes",
-    )
+    expect(row?.querySelector("a")?.getAttribute("href")).toBe("/docs/recipes/nested-routing#beat-1")
     expect(row?.textContent).not.toContain("Playground")
   })
 

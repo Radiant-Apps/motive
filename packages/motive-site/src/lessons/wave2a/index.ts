@@ -1,4 +1,3 @@
-import { atomic } from "../atomic.js"
 import type { PublishedLesson } from "../authoring.js"
 import { chartAndInstance } from "./chart-and-instance.js"
 import { compoundStates } from "./compound-states.js"
@@ -15,7 +14,6 @@ import { deepHistory } from "./deep-history.js"
 
 export const wave2aLessons: readonly PublishedLesson[] = [
   chartAndInstance,
-  atomic,
   compoundStates,
   parallelStates,
   dataAndFacets,

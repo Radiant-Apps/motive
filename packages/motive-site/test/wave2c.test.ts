@@ -7,18 +7,18 @@ import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Deferred, Effect, Exit, Option, Stream } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
-import { syllabus, paths, standalonePrograms } from "./exercisePaths.js"
+import { syllabus, paths } from "./exercisePaths.js"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
-import { modeledErrorAndDefect } from "../src/lessons/supervision/modeledErrorAndDefect.js"
-import { childDefect } from "../src/lessons/supervision/childDefect.js"
-import { fixedFamilies } from "../src/lessons/wave2c/fixedFamilies.js"
 import { wave2cLessons } from "../src/lessons/wave2c/index.js"
 import { sources } from "../src/lessons/wave2c/sources.js"
 import * as gateway from "../src/lessons/wave2c/charts/ports03.js"
-import * as retained from "./fixtures/spawn02.js"
-import * as retired from "./fixtures/spawn03.js"
-import { namedOccurrences } from "../src/lessons/wave2c/namedOccurrences.js"
+import * as recovered from "../src/lessons/wave2c/charts/retry02.js"
+import * as exhausted from "../src/lessons/wave2c/charts/retry03.js"
+import * as retained from "../src/lessons/wave2c/charts/spawn02.js"
+import * as retired from "../src/lessons/wave2c/charts/spawn03.js"
+import * as artwork from "../src/lessons/wave2c/charts/named02.js"
+import * as shipping from "../src/lessons/wave2c/charts/fixed02.js"
 import * as identity from "../src/lessons/wave2c/charts/identity03.js"
 import * as queue from "../src/lessons/wave2c/charts/epochs02.js"
 import * as rollout from "../src/lessons/wave2c/charts/regions03.js"
@@ -30,7 +30,7 @@ const programs = wave2cLessons.flatMap(({ lesson, examples }, i) => {
   const [id, base] = syllabus[i]!
   return lesson.beats.map((beat, index) => {
     const number = String(index + 1).padStart(2, "0")
-    const key = (base + number) as keyof typeof paths
+    const key = (base + number) as keyof typeof sources
     return { lesson, beat, example: examples[index]!, key, id, exampleId: id.split("/")[1] + "-" + number }
   })
 })
@@ -51,8 +51,7 @@ function literal(value: string) {
 it("derives the entire source catalog verbatim from the compiled chart modules", async () => {
   const folder = join(root, "charts")
   const files = readdirSync(folder).sort()
-  const keys = [...programs.map((p) => p.key), ...standalonePrograms]
-  expect(files).toEqual(keys.map((key) => key + ".ts").sort())
+  expect(files).toEqual(programs.map((p) => p.key + ".ts").sort())
   const generated =
     "// Generated from charts by wave2c.test.ts --update.\nexport const sources = {\n" +
     files
@@ -77,12 +76,12 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the composition lessons and their browser programs in reading order", () => {
+it("publishes the canonical twenty lessons and forty-six browser programs in reading order", () => {
   expect(wave2cLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(18)
+  expect(programs).toHaveLength(46)
   for (const [i, { lesson, examples }] of wave2cLessons.entries()) {
     expect(lesson.beats).toHaveLength(syllabus[i]![2])
-    expect(examples.filter((e) => e.beatId)).toHaveLength(lesson.beats.length)
+    expect(examples).toHaveLength(lesson.beats.length)
     expect(lesson.exercises.map((e) => e.beatId)).toEqual(lesson.beats.map((beat) => beat.id))
   }
 })
@@ -141,19 +140,8 @@ it.each(["typescript-ts6", "typescript"])(
   (compiler) => {
     const dir = mkdtempSync(join(import.meta.dirname, "../.wave2c-"))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
-    const files = new Map(
-      wave2cLessons.flatMap(({ examples }) =>
-        examples.map((example) => [example.id + ".ts", example.sourceCode] as const),
-      ),
-    )
-    // The incremental Ports excerpts compile together in docs-compile.test.ts.
-    for (const { lesson } of [
-      ...wave2cLessons.filter(({ lesson }) => lesson.id !== "child-charts/ports"),
-      modeledErrorAndDefect,
-      childDefect,
-      fixedFamilies,
-      namedOccurrences,
-    ])
+    const files = new Map(programs.map(({ example }) => [example.id + ".ts", example.sourceCode]))
+    for (const { lesson } of wave2cLessons)
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
@@ -161,7 +149,7 @@ it.each(["typescript-ts6", "typescript"])(
           expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
-    expect(files.size).toBeGreaterThan(programs.length)
+    expect(files.size).toBeGreaterThan(46)
     for (const [name, text] of files) writeFileSync(join(dir, name), text)
     writeFileSync(
       join(dir, "tsconfig.json"),
@@ -220,13 +208,119 @@ it("saves only reasons that crossed the terminal boundary", () => {
   run.dispatch("escalate")
   expect(valueOf(run.dispatch("deliver"), "Saved reasons")).toBe("2")
 })
-it("distinguishes an inactive Activity slot from a remount", () => {
+it("keeps held mail addressed to its retired recipient", () => {
+  const run = start("mail03")
+  const held = run.dispatch("export")
+  expect(valueOf(held, "Envelope")).toBe("Render · guide-42")
+  expect(valueOf(run.dispatch("replace"), "Child instance")).not.toBe(valueOf(held, "Child instance"))
+  expect(valueOf(run.dispatch("release"), "Mail")).toBe("Retired recipient")
+  expect(valueOf(run.snapshot(), "Child state")).toBe("Waiting")
+  run.dispatch("export")
+  expect(valueOf(run.dispatch("release"), "Child state")).toBe("Rendering")
+})
+it("commits each subscribed position once and starts a fresh cursor on replacement", () => {
+  const run = start("emissions02")
+  run.dispatch("emit")
+  run.dispatch("emit")
+  const gap = run.dispatch("second")
+  expect(valueOf(gap, "Delivery")).toBe("Gap")
+  expect(gap.seq).toBe(1)
+  const one = run.dispatch("first")
+  expect(valueOf(one, "Parent progress")).toBe("40%")
+  const duplicate = run.dispatch("first")
+  expect(valueOf(duplicate, "Delivery")).toBe("Duplicate")
+  expect(duplicate.seq).toBe(one.seq)
+  const two = run.dispatch("second")
+  expect(valueOf(two, "childThrough")).toBe("2")
+  const retried = run.dispatch("retry")
+  expect(valueOf(retried, "Attempt")).toBe("2")
+  expect(valueOf(retried, "childThrough")).toBe("0")
+  expect(valueOf(retried, "Child instance")).not.toBe(valueOf(two, "Child instance"))
+  run.dispatch("emit")
+  expect(valueOf(run.dispatch("first"), "childThrough")).toBe("1")
+  const restarted = run.dispatch("restart")
+  expect(valueOf(restarted, "Attempt")).toBe("1")
+  expect(valueOf(restarted, "childThrough")).toBe("0")
+  expect(valueOf(restarted, "Child instance")).not.toBe(valueOf(two, "Child instance"))
+})
+it("distinguishes an inactive Activity slot, an unexpected interruption and cancellation", () => {
   const rendering = start("activity01")
   rendering.dispatch("die")
   const refreshed = rendering.dispatch("refresh")
   expect(valueOf(refreshed, "State")).toBe("Rendering")
   expect(valueOf(refreshed, "Render")).toBe("Retired")
-  expect(valueOf(rendering.dispatch("restart"), "Render")).toBe("Running")
+  const run = start("causes02")
+  expect(valueOf(run.dispatch("interrupt"), "Defect")).toBe("ActivityInterruptedWithoutCancellation")
+  expect(valueOf(run.snapshot(), "Evidence")).toBe("0 Interrupt")
+  run.reset()
+  expect(valueOf(run.dispatch("cancel"), "Channel")).toBe("—")
+  run.reset()
+  expect(valueOf(run.dispatch("reverse"), "Evidence")).toBe("0 Die · 1 Fail")
+  expect(valueOf(run.snapshot(), "State")).toBe("Halted")
+})
+it("shows occurrence references and the supervising handler’s fresh incident ID", () => {
+  const run = start("childDefect02")
+  run.dispatch("die")
+  run.dispatch("renderer")
+  const last = run.dispatch("publisher")
+  const id = valueOf(last, "Publisher incident")
+  expect(id).toMatch(/^incident-[0-9a-f-]{36}$/u)
+  expect(new Set([valueOf(last, "RenderEdition ref"), valueOf(last, "Renderer ref"), id, "—"]).size).toBe(4)
+  run.reset()
+  run.dispatch("die")
+  run.dispatch("renderer")
+  expect(valueOf(run.dispatch("publisher"), "Publisher incident")).not.toBe(id)
+})
+it("delays the modeled result and bypasses retry for defects", () => {
+  const run = start("retry03")
+  const first = run.dispatch("charge")
+  expect(valueOf(first, "State")).toBe("Charging")
+  expect(valueOf(first, "ChargeCard")).toBe("Retrying")
+  const second = run.dispatch("retry")
+  expect(valueOf(second, "idempotencyKey")).toBe(valueOf(first, "idempotencyKey"))
+  expect(valueOf(first, "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 1")
+  expect(valueOf(second, "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 2")
+  const wire = "Wire key with attempt"
+  expect(valueOf(second, wire)).not.toBe(valueOf(first, wire))
+  expect(run.dispatch("charge").trace.map((t) => t.trigger)).toEqual([
+    "Start",
+    "ChargeCard.WaitRetry",
+    "Retry",
+    "ChargeCard.Error",
+  ])
+  run.reset()
+  const key = valueOf(run.snapshot(), "idempotencyKey")
+  expect(valueOf(run.dispatch("defect"), "State")).toBe("Halted")
+  expect(valueOf(run.snapshot(), "Attempt")).toBe("1")
+  expect(valueOf(run.snapshot(), "idempotencyKey")).toBe(key)
+  expect(valueOf(run.snapshot(), "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 1")
+  expect(valueOf(run.snapshot(), wire)).toBe(valueOf(first, wire))
+  expect(valueOf(run.snapshot(), "Policy evaluations")).toBe("0")
+  run.reset()
+  const attempt1 = run.dispatch("charge")
+  const attempt1Key = valueOf(attempt1, "idempotencyKey")
+  run.dispatch("retry")
+  const secondDefect = run.dispatch("defect")
+  expect(valueOf(secondDefect, "State")).toBe("Halted")
+  expect(valueOf(secondDefect, "ChargeCard")).toBe("Retired")
+  expect(valueOf(secondDefect, "Attempt")).toBe("2")
+  expect(valueOf(secondDefect, "idempotencyKey")).toBe(attempt1Key)
+  expect(valueOf(secondDefect, "includeAttempt")).toBe("ChargeCard · gen 1 · attempt 2")
+  expect(valueOf(secondDefect, wire)).toBe(valueOf(second, wire))
+  expect(valueOf(secondDefect, "Policy evaluations")).toBe("1")
+})
+it("selects the guarded remedy, the fallback, the exact supervisor and its scope", () => {
+  const run = start("dispositions02")
+  for (const [action, state] of [
+    ["done", "Live"],
+    ["typo", "NeedsChanges"],
+    ["other", "Blocked"],
+    ["die", "Halted"],
+    ["index", "IndexOffline"],
+  ] as const) {
+    run.reset()
+    expect(valueOf(run.dispatch(action), "State")).toBe(state)
+  }
 })
 
 for (const kind of ["fixed", "instance"] as const) {
@@ -249,6 +343,48 @@ for (const kind of ["fixed", "instance"] as const) {
           ["Deposit", "Balance"]
             .flatMap((part) => ["issued ", "accepted "].map((phase) => phase + prefix + "-" + part))
             .sort(),
+        )
+      }).pipe(Effect.provide(StatechartEngine.layerMemory), Effect.timeout("4 seconds")),
+    )
+  })
+}
+
+for (const path of ["success", "exhaustion", "defect"] as const) {
+  it("uses the live payment policy for " + path, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const calls: Array<[number, string]> = []
+        const record = (attempt: number, key: string) => calls.push([attempt, key])
+        if (path === "success") yield* recovered.PaymentChart.register(recovered.paymentBindings(record))
+        else if (path === "exhaustion")
+          yield* exhausted.PaymentChart.register(exhausted.paymentBindings(record))
+        else
+          yield* exhausted.PaymentChart.register({
+            activities: { ChargeCard: () => Effect.die("adapter") },
+            retries: {
+              RetryOnce: () => {
+                throw new Error("Defects must bypass retry")
+              },
+            },
+          })
+        const engine = yield* StatechartEngine.StatechartEngine
+        yield* engine.start("Payment", "order")
+        const outcome = yield* engine.changes("Payment", "order").pipe(
+          Stream.filter((c) => !c.snapshot.activities.length),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        )
+        expect(outcome.snapshot.configuration).toContain(
+          path === "success" ? "Paid" : path === "exhaustion" ? "Declined" : "Halted",
+        )
+        expect(calls.map((c) => c[0])).toEqual(path === "defect" ? [] : [1, 2])
+        expect(new Set(calls.map((c) => c[1])).size).toBe(path === "defect" ? 0 : 1)
+        expect(outcome.snapshot.states.at(-1)).toMatchObject(
+          path === "success"
+            ? { receipt: "receipt-42" }
+            : path === "exhaustion"
+              ? { lastFailure: "card declined" }
+              : { _tag: "Halted" },
         )
       }).pipe(Effect.provide(StatechartEngine.layerMemory), Effect.timeout("4 seconds")),
     )
@@ -287,6 +423,50 @@ for (const [m, status] of [
     )
   })
 }
+
+it.each(["hero", "thumbnail"])("settles %s first and restarts only its owner", (first) => {
+  const run = start("named02")
+  const second = first === "hero" ? "thumbnail" : "hero"
+  const initial = run.snapshot()
+  const other = second === "hero" ? "Hero" : "Thumbnail"
+  const own = first === "hero" ? "Hero" : "Thumbnail"
+  expect(valueOf(run.dispatch(first), other + " ref")).toBe(valueOf(initial, other + " ref"))
+  expect(valueOf(run.dispatch(second), own)).toBe(first + ".png")
+  const restarted = run.dispatch("restart" + own)
+  expect(valueOf(restarted, own)).toBe("Running")
+  expect(valueOf(restarted, own + " ref")).not.toBe(valueOf(initial, own + " ref"))
+  expect(valueOf(restarted, other)).toBe(second + ".png")
+  expect(valueOf(run.dispatch(first), own)).toBe(first + ".png")
+})
+
+it("rejects duplicate iterable keys atomically and completes an empty capture immediately", () => {
+  const run = start("fixed02")
+  const initial = valueOf(run.snapshot(), "Captured")
+  const duplicate = run.dispatch("duplicate")
+  const failed = run.dispatch("rearm")
+  expect(valueOf(failed, "Capture")).toBe("DuplicateMember")
+  expect(failed.seq).toBe(duplicate.seq)
+  expect(valueOf(failed, "Captured")).toBe(initial)
+  expect(valueOf(run.dispatch("empty"), "Captured")).toBe(initial)
+  const empty = run.dispatch("rearm")
+  expect(valueOf(empty, "Captured")).toBe("∅")
+  expect(valueOf(empty, "Deliveries.Done")).toBe("{}")
+})
+
+it("separates initial emptiness, finishing in place and removing the last running watcher", () => {
+  const run = start("dynamic02")
+  expect(valueOf(run.dispatch("empty"), "Lifecycle")).toBe("—")
+  const opened = run.dispatch("both")
+  expect(valueOf(opened, "Lifecycle")).toBe("MemberAdded guide → MemberAdded spec")
+  const finished = run.dispatch("finish")
+  expect(valueOf(finished, "Mounted")).toBe("guide · spec")
+  expect(valueOf(finished, "Lifecycle")).toMatch(/Settled$/u)
+  expect(valueOf(run.dispatch("clear"), "Lifecycle")).toMatch(/MemberRemoved spec → Empty$/u)
+  run.reset()
+  const closed = run.dispatch("close")
+  expect(valueOf(closed, "Lifecycle")).toBe("MemberAdded guide → MemberRemoved guide → Settled → Empty")
+  expect(valueOf(closed, "Previous roster")).toBe("guide")
+})
 
 it("fences the retired guide by its generation while keeping the logical key", () => {
   const run = start("identity03")
@@ -371,6 +551,49 @@ function waitFor(
     Effect.map((row) => Option.getOrThrow(row).snapshot),
   )
 }
+
+it("runs both named sites through one live renderer", async () => {
+  await inMemory(
+    Effect.gen(function* () {
+      const engine = yield* StatechartEngine.StatechartEngine
+      yield* artwork.ArtworkChart.register(artwork.bindings)
+      const client = (yield* artwork.ArtworkChart.client)(Statechart.id("live"))
+      yield* client.start()
+      const first = yield* waitFor(engine, "Artwork", (frame) => !frame.activities.length)
+      expect(Option.getOrThrow(first.at(artwork.Hero)).file).toBe("hero.png")
+      expect(Option.getOrThrow(first.at(artwork.Preview)).file).toBe("thumbnail.png")
+      yield* client.send.RestartThumbnail()
+      const next = yield* waitFor(
+        engine,
+        "Artwork",
+        (frame) => frame.seq > first.seq && !frame.activities.length,
+      )
+      expect(Option.getOrThrow(next.at(artwork.Preview)).file).toBe("thumbnail.png")
+      expect(next.seq).toBe(first.seq + 2)
+    }),
+  )
+})
+
+it("keeps the live delivery roster across edits and rearms from the new request", async () => {
+  await inMemory(
+    Effect.gen(function* () {
+      yield* shipping.ShippingChart.register({ activities: { DeliverPackage: () => Effect.never } })
+      const client = (yield* shipping.ShippingChart.client)(Statechart.id("live"))
+      yield* client.start()
+      const members = (yield* client.snapshot).activities
+      expect(members.map((m) => m.key)).toEqual(["alpha", "beta", "gamma"])
+      yield* client.send.Edit({ keys: ["delta", "beta"] })
+      expect((yield* client.snapshot).activities.map((m) => m.ref)).toEqual(members.map((m) => m.ref))
+      yield* client.send.Rearm()
+      const next = (yield* client.snapshot).activities
+      expect(next.map((m) => m.key)).toEqual(["beta", "delta"])
+      expect(next[0]!.ref).not.toBe(members[1]!.ref)
+      yield* client.send.Edit({ keys: [] })
+      yield* client.send.Rearm()
+      expect(Option.getOrThrow((yield* client.snapshot).at(shipping.Delivering)).receipts).toEqual([])
+    }),
+  )
+})
 
 it("controls a live keyed watcher without replacing its admitted input", async () => {
   await inMemory(

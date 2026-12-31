@@ -2,8 +2,6 @@ import { eventName } from "@radiantops/motive/driver"
 import type { PlaygroundExample, SiteCatalog } from "../contracts.js"
 import { exhibits } from "../scenarios/exhibits.js"
 
-export const migrationExampleId = "migration-commit-01"
-
 const call = `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 
@@ -324,6 +322,36 @@ export const builtInPlaygroundExamples = [
   },
 ] as const satisfies readonly PlaygroundExample[]
 
+// Compile host imports in a separate virtual directory per editor. The files
+// come from the same published exhibits as the standalone compiler proofs.
+export function playgroundSiblings(
+  catalog: SiteCatalog,
+  example: PlaygroundExample,
+): Readonly<Record<string, string>> {
+  if (example.mode !== "host" || example.lessonId !== "deployment/overview" || !example.beatId) return {}
+  const lesson = catalog.getLesson(example.lessonId)
+  const available = new Map<string, string>([["deskChart.ts", exhibits.desk]])
+  for (const section of lesson?.proseSections ?? []) {
+    for (const block of section.blocks) {
+      if (block._tag !== "Code" || block.language !== "ts" || !block.filename) continue
+      available.set(block.filename, block.code)
+    }
+  }
+  const files = new Map<string, string>()
+  function include(text: string) {
+    for (const [, ref] of text.matchAll(/from "\.\/([\w.-]+)"/gu)) {
+      const name = ref!.replace(/\.js$/u, ".d.ts")
+      if (name === example.filename || files.has(name)) continue
+      const code = available.get(name)
+      if (!code) throw new Error("Missing host project file " + name)
+      files.set(name, code)
+      include(code)
+    }
+  }
+  include(example.sourceCode)
+  return Object.fromEntries(files)
+}
+
 // Keep the Playground instructions specific to the actions available in the
 // virtual host. The simulator does not run provider hooks.
 const guides: Readonly<Record<string, string>> = {
@@ -340,6 +368,9 @@ const guides: Readonly<Record<string, string>> = {
   "timer-inputs-01": "Send BeginWaiting and advance 1600 ms to reach the deadline.",
   "timer-inputs-02":
     "Send BeginWaiting with 1200 ms, then ChangeDelay with 2400 ms. Check the remaining time before and after RestartDeadline.",
+  "timer-done-01":
+    "Send BeginWaiting and advance 1300 ms. Check that the step number changes while Waiting stays active.",
+  "timer-done-02": "Send BeginWaiting and advance 1300 ms. Check that Expired is active.",
   "named-timer-occurrences-01": "Send BeginWaiting and advance 1400 ms to fire Deadline.",
   "named-timer-occurrences-02":
     "Send BeginWaiting with reminderMs set to 800 and expirationMs to 1900. Advance 800 ms, check which timer remains and advance to the next deadline.",
@@ -350,13 +381,22 @@ const guides: Readonly<Record<string, string>> = {
   "virtual-time-01": "Advance 4000 ms. Compare the time left on both timers, then advance another 1000 ms.",
   "virtual-time-02": "Fire RightDeadline now. Compare the active states in Left and Right.",
   "virtual-time-03": "Send RestartRight and fire the current RightDeadline. Compare the two regions.",
+  "on-01":
+    "Inspect Locked. Find the UnlockDoor listener on Unlocked and check which events are available now.",
   "event-schemas-01":
     "Send Refresh and inspect the new step. Compare the accepted events with the schemas in the source.",
   "event-schemas-02": "Send ChangeMessage with spaces around the text. Inspect the message on Board.",
   "targetless-on-01": "Send StartStream and check which state listens for Heartbeat in the source.",
   "targetless-on-02":
     "Send StartStream and two Heartbeat events. Check the step number and the Keepalive timer.",
+  "activity-done-01": "Resolve ReviewOrder with an approval code and inspect Accepted.",
+  "activity-done-02":
+    "Resolve ReviewOrder with an approval code and compare it with the value on Accepted.",
+  "activity-error-01":
+    "Reject ReviewOrder and inspect NeedsReview. Restart and try resolving the activity instead.",
+  "activity-error-02": "Reject ReviewOrder with a reason and compare it with the reason on NeedsReview.",
   "macrostep-02": "Send Drain and look for MicrostepLimitExceeded. Check that Ready stays active.",
+  "state-topology-and-history-01": "Send Pause, then Deep. Check which state the editor restores.",
   "model-checking-01":
     "Read the witness in Check, then load it to step through the two outcomes that strand the order.",
   "model-checking-02":
@@ -371,7 +411,10 @@ const guides: Readonly<Record<string, string>> = {
     "Send Replace, then resolve or reject the current FetchRecord. Compare the two active regions.",
   "repeated-placements-and-occurrence-identity-03":
     "Fire Left.Waiting.Pulse now. Check that Right.Waiting.Pulse is still running.",
+  "nested-routing-01": "Send Assign with an assignee and inspect the Ticket state.",
   "recipes-01": 'Send Select with ["b", "c"] as the keys. Inspect the remaining watchers.',
+  "testing-simulation-and-conformance-01":
+    "Advance 1000 ms to expire the lookup. Restart and resolve Lookup first to compare the two outcomes.",
   "deep-history-02":
     "Send Resume, BeginEditing and RenameDraft. Send Pause and Resume to inspect the restored draft and timer.",
   "keys-and-incarnation-identity-03":
@@ -381,6 +424,30 @@ const guides: Readonly<Record<string, string>> = {
 const hostGuides: Readonly<Record<string, string>> = {
   "call-12":
     "Trace the voice call from registration to NodeRuntime.runMain. Change the instance ID and typecheck the program.",
+  "deployment-01":
+    "Inspect the separate member and operator policies in server.ts. Download the desk chart alongside the server.",
+  "deployment-02":
+    "Inspect how the Docker host connects the review desk to PostgreSQL. Edit the replica count and typecheck the stack.",
+  "deployment-03":
+    "Trace how externalVault delegates to a private adapter. Download the vault module and its adapter declaration.",
+  "engines-02":
+    "Inspect how a Cluster runner publishes a document and handles IndexRequested. Edit the SQLite filename and typecheck the host.",
+  "engines-03":
+    "Compare the SharedWorker entry point with the tab client, see how the Web Lock coordinates IndexedDB access, and typecheck or download the worker files.",
+  "committed-inspection-and-provenance-01":
+    "Inspect the read-only SQL query for a Fulfillment checkpoint. Edit the target ID and typecheck the reader.",
+  "committed-inspection-and-provenance-02":
+    "Trace the SQL outbox cursor through seq and actionIndex. Remove the second field to see why TypeScript requires both.",
+  "incidents-and-parking-01":
+    "Download the program to see how a failed Check Activity parks the order. Find the incident ID in listParked for a later redriveParked request.",
+  "incidents-and-parking-02":
+    "Inspect how the host looks up an incident and a prior request separately. Edit the request ID and typecheck the lookup.",
+  "incidents-and-parking-03":
+    "Copy the redriveOutbox call that retries exhausted Pick and Label notifications while the order stays parked. Follow redriveParked to the Check result.",
+  "build-a-machine-02":
+    "Inspect the scoped memory engine that starts ticket-42. Edit the ticket ID and typecheck the startup code.",
+  "views-and-rpc-02":
+    "Compare the Board View over WebSocket, streaming HTTP and unary HTTP. Copy the endpoint definitions and their access policies.",
 }
 
 export function playgroundSummary(item: PlaygroundExample): string {
@@ -400,13 +467,21 @@ export function playgroundSummary(item: PlaygroundExample): string {
     return "Send SubmitOrder with a positive total, then resolve the payment or reject it with a reason."
   if (/^account-\d+$/u.test(item.id))
     return "Prepare v2 at 10:12 UTC or later. The review stays due at 10:30. Advance the clock to reach the deadline, or fire it early."
+  if (/^approval-\d+$/u.test(item.id))
+    return "Send Approve to inspect the proposed state. Open the lesson to compare recovery before and after commit."
+  if (item.id === "review-01")
+    return "Checking has no mounted work. Open the next example to invoke a review."
+  if (item.id === "review-02")
+    return "Resolve ReviewOrder with an approval code, or send Cancel to stop the review."
   if (item.id === "draft-03")
-    return "Resolve Publish with a document key or reject it with a rejection key. Publication confirms automatically."
+    return "Resolve Publish with a document key, or reject it with a reason. Publication confirms automatically."
   if (item.id.startsWith("draft-"))
     return "Resolve or reject ReadDraft, or send Cancel while the read is running."
   if (!item.beatId || !item.chart) return item.summary
   if (item.id.startsWith("call-") && item.chart.accepts.length)
     return "Send Connect and inspect the active states. Compare the available events with the rules in the source."
+  if (item.id.startsWith("chart-and-instance-"))
+    return "Send UnlockDoor and compare the active states at steps 1 and 2."
   const first = item.chart.accepts[0]
   if (first && item.chart.name === "PackingList")
     return (
@@ -414,7 +489,9 @@ export function playgroundSummary(item: PlaygroundExample): string {
       eventName(first) +
       " and compare the facets in the Workbench inspector."
     )
-  if (item.id.startsWith("reenter-"))
+  if (/^(?:match|keypad)-/u.test(item.id))
+    return "Send EnterCode with 0000. Restart and try 1234. Compare the two paths."
+  if (/^(?:internal-descendant-transitions|reenter)-/u.test(item.id))
     return "Send SaveDraft and then SelectProfile. Check the draft on Workspace and inspect the exits in Diff."
   if (first)
     return "Send " + eventName(first) + " and use Diff to see what changed in " + item.chart.name + "."

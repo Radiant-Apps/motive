@@ -11,24 +11,21 @@ import {
   Violation,
   issues,
 } from "@radiantops/motive"
-import { checkSource, checkProgram } from "./checkLessonSource.js"
+import { analyzeChartStyleSource } from "@radiantops/motive-lint"
 import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
-import { facetDiagnostics } from "./facetDiagnostics.js"
 import { edits, inventory } from "./exercisePaths.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
-import { persistence } from "../src/lessons/persistence.js"
-import { disposition, variants } from "../src/demos/error/runtime.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
 import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
 import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
 import { program, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
+import { finish } from "../src/lessons/wave2a/charts/facets.js"
 import * as report from "../src/lessons/wave2a/charts/reportTerminal.js"
 import * as keep from "../src/lessons/wave2a/charts/reportAlternate.js"
 import * as archive from "../src/lessons/wave2a/charts/reportNested.js"
-import * as ordinary from "../src/lessons/wave2a/charts/jobAtomic.js"
 import * as job from "../src/lessons/wave2a/charts/jobTerminal.js"
 import * as recover from "../src/lessons/wave2a/charts/jobNested.js"
 import * as escalate from "../src/lessons/wave2a/charts/jobAlternate.js"
@@ -55,8 +52,7 @@ it("derives the browser exhibits verbatim from all compiled modules", async () =
     .map((name) => {
       const text = readFileSync(join(charts, name), "utf8").trimEnd()
       const escaped = text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
-      const key = name.slice(0, -3)
-      return "  " + (key.includes("-") ? JSON.stringify(key) : key) + ": `" + escaped + "`,\n"
+      return "  " + name.slice(0, -3) + ": `" + escaped + "`,\n"
     })
   const generated =
     "// Generated from wave2a/charts. Refresh with wave2a.test.ts --update.\nexport const sources = {\n" +
@@ -64,6 +60,13 @@ it("derives the browser exhibits verbatim from all compiled modules", async () =
     "}\n"
   await expect(generated).toMatchFileSnapshot("../src/lessons/wave2a/sources.ts")
 })
+
+function checkSource(name: string, source: string) {
+  expect(source).not.toMatch(
+    /["'`]node:|Transitions\.make|static\s+transitions|Motive\.machine|@motive\/|@effect\/schema/u,
+  )
+  expect(analyzeChartStyleSource(name, source)).toEqual([])
+}
 
 it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((file) => file.isFile())
@@ -73,19 +76,13 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 19 reserved IDs in reading order", () => {
+it("uses exactly the 35 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(19)
+  expect(actual).toHaveLength(35)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
-      Array.from(
-        {
-          length:
-            id === "data-and-queries/data-and-facets" || id === "completion-and-history/error" ? 3 : count,
-        },
-        (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0"),
-      ),
+      Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
     ),
   )
 })
@@ -95,7 +92,7 @@ for (const [experiment, id, title, count, solutions] of inventory) {
   it(experiment + " checks each " + title + " beat, program, focus, chart and live action", () => {
     expect(lesson.title).toBe(title)
     expect(lesson.beats).toHaveLength(count)
-    expect(examples.filter((example) => example.beatId)).toHaveLength(count)
+    expect(examples).toHaveLength(count)
     for (const [i, beat] of lesson.beats.entries()) {
       const example = examples[i]!
       expect(beat.id).toBe("beat-" + (i + 1))
@@ -108,7 +105,9 @@ for (const [experiment, id, title, count, solutions] of inventory) {
       expect(example.chart).toBe(beat.chart)
       const { sourceCode } = fullSource(beat, example)
       expect(sourceCode).toBe(example.sourceCode)
-      checkProgram(example.filename, sourceCode, beat.sourceCode)
+      expect(sourceCode).toMatch(/^import /u)
+      expect(sourceCode).toContain(beat.sourceCode)
+      checkSource(example.filename, sourceCode)
       const { start, end } = previewRange(beat)
       const focus = beat.highlightLines[0]!.startLine
       expect(start).toBeLessThan(focus)
@@ -131,16 +130,6 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     }
   })
   it(experiment + " requires live evidence for every exercise and clears it on reset", () => {
-    expect(solutions.length === 0).toBe(
-      id === "state-modeling/chart-and-instance" ||
-        id === "state-modeling/atomic-states" ||
-        id === "data-and-queries/data-and-facets" ||
-        id === "data-and-queries/queries" ||
-        id === "data-and-queries/query-gen" ||
-        id === "data-and-queries/query-fn" ||
-        id === "data-and-queries/composing-queries" ||
-        id === "completion-and-history/error",
-    )
     expect(lesson.exercises).toHaveLength(solutions.length)
     for (const [i, exercise] of lesson.exercises.entries()) {
       const beat = lesson.beats.find((b) => b.id === exercise.beatId)!
@@ -174,6 +163,13 @@ it("uses separate real clients for the same front door and an independent back d
     ["front-door", 2],
     ["back-door", 1],
   ])
+  const run = runtime("chart-and-instance-08")
+  const another = runtime("chart-and-instance-08")
+  run.dispatch("UnlockDoor")
+  const refused = run.dispatch("UnlockDoor")
+  expect(refused.seq).toBe(2)
+  expect(refused.trace.at(-1)?.outcome).toBe("Refused")
+  expect(another.snapshot().seq).toBe(1)
 })
 
 it("follows the deep initial target and preserves bitrate only below Connected", () => {
@@ -247,19 +243,59 @@ it("moves each region independently without changing the immediate region values
   expect(run.dispatch("Refund").activePaths).toEqual(initial.activePaths)
 })
 
+it("drops the exited facet in both default and input-seeded orders", () => {
+  const { before, after } = Effect.runSync(finish)
+  expect(before.collecting._tag).toBe("Some")
+  expect(after.collecting._tag).toBe("None")
+  expect(after.list).toEqual(before.list)
+  const run = runtime("data-and-facets-03")
+  expect(valueOf(run.snapshot(), "Collecting.items")).toBe('["label","seal"]')
+  run.dispatch("order-456")
+  const done = run.dispatch("FinishPacking")
+  expect(valueOf(done, "Collecting.items")).toBe("None")
+  expect(valueOf(done, "PackingList.orderId")).toBe("order-456")
+  expect(valueOf(run.dispatch("order-123"), "Collecting.items")).toBe('["label","seal"]')
+})
+
+it("reads a count and compares all three perspectives before the sibling takes over", () => {
+  const run = runtime("queries-02")
+  const initial = run.snapshot()
+  expect(valueOf(initial, "Item count")).toBe("Some(2)")
+  expect(valueOf(initial, "PackingList")).toBe("Some(order-123 · Collecting)")
+  expect(valueOf(initial, "Collecting · summary")).toBe("Some(order-123 · 2 items)")
+  expect(valueOf(initial, "Ready")).toBe("None")
+  expect(valueOf(run.dispatch("FinishPacking"), "Item count")).toBe("None")
+})
+
+it("evaluates every variant on the same frame and preserves only the warehouse read", () => {
+  const gen = runtime("query-gen-02")
+  const fn = runtime("query-fn-02")
+  const composed = runtime("composing-queries-02")
+  const values = (run: typeof gen) => run.snapshot().readouts.map((r) => r.value)
+  const sentence = "Some(order-123 · West · 2 items)"
+  const status = ["Some(2 left)", "Some(order-123 · West · 2 items remaining)"]
+  const view = "Some(order-123 · West · 2 items · packing)"
+  expect(values(runtime("query-gen-01"))).toEqual([sentence])
+  expect(values(gen)).toEqual([sentence, sentence])
+  expect(values(runtime("query-fn-01"))).toEqual(status)
+  expect(values(fn)).toEqual([...status, "Some(Warehouse West)"])
+  expect(values(runtime("composing-queries-01"))).toEqual([view])
+  expect(values(composed)).toEqual([view, view, 'Some(["order-123",2])', "Some(2 items in West)"])
+  for (const run of [gen, fn, composed]) run.dispatch("FinishPacking")
+  expect(values(gen)).toEqual(["None", "None"])
+  expect(values(fn)).toEqual(["None", "None", "Some(Warehouse West)"])
+  expect(values(composed)).toEqual(["None", "None", "None", "None"])
+})
+
 it("separates atomic labels from results on both running roots", () => {
   const completed = runtime("done-01").dispatch("Finish")
   expect(completed.activePaths).toEqual(["", "Completed"])
   expect(valueOf(completed, "Status")).toBe("Running")
   expect(valueOf(completed, "Report.value")).toBe("None")
-  const { snapshot } = Result.getOrThrow(
-    Effect.runSync(Simulator.make(ordinary.JobChart)).send(
-      ordinary.FailJob.make({ reason: "Health check failed" }),
-    ),
-  )
-  expect(snapshot.configuration).toEqual(["", "Failed"])
-  expect(snapshot._tag).toBe("Running")
-  expect(snapshot.cause).toBeUndefined()
+  const failed = runtime("error-01").dispatch("FailJob")
+  expect(failed.activePaths).toEqual(["", "Failed"])
+  expect(valueOf(failed, "Status")).toBe("Running")
+  expect(valueOf(failed, "Job.cause")).toBe("None")
 })
 
 it("keeps both terminal values and declines a second Finish in the simulator and memory client", async () => {
@@ -357,12 +393,18 @@ it("distinguishes root Error from recovery and Escalated with the same modeled c
   expect(escalated._tag).toBe("Escalated")
   expect(escalated.cause).toEqual(failed.cause)
   expect(Option.getOrThrow(escalated.at(escalate.Failed)).error).toBe(fail.reason)
-  const recovered = Result.getOrThrow(Effect.runSync(Simulator.make(recover.JobChart)).send(fail)).snapshot
-  expect(recovered.configuration).toEqual(["", "NeedsAttention"])
-  expect(recovered._tag).toBe("Running")
-  expect(Option.getOrThrow(recovered.at(recover.NeedsAttention)).reason).toBe(fail.reason)
-  expect(recovered.cause).toBeUndefined()
-  expect(recovered.seq).toBe(escalated.seq)
+  const run = runtime("error-03")
+  const recovered = run.dispatch("FailJob")
+  expect(recovered.activePaths).toEqual(["", "NeedsAttention"])
+  expect(valueOf(recovered, "Status")).toBe("Running")
+  expect(valueOf(recovered, "NeedsAttention.reason")).toBe(fail.reason)
+  expect(valueOf(recovered, "Job.cause")).toBe("None")
+  const other = run.dispatch("escalate")
+  expect(other.seq).toBe(recovered.seq)
+  expect(other.activePaths).toEqual(escalated.configuration)
+  expect(valueOf(other, "Status")).toBe(escalated._tag)
+  expect(destinationOf(other.trace.at(-1))).toBe(escalate.JobChart)
+  expect(destinationOf(run.dispatch("recover").trace.at(-1))).toBe(recover.JobChart)
 })
 
 it.each([
@@ -478,7 +520,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 19 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 35 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
@@ -512,8 +554,7 @@ it.each([
       if (result.error) throw result.error
       return { status: result.status, diagnostics: result.stdout + result.stderr }
     }
-    for (const id of disposition.literals) write("job-" + id + ".ts", variants[id].source)
-    const files = new Map<string, string>()
+    const files = new Set<string>()
     const witnesses: Array<{
       name: string
       line: number
@@ -526,15 +567,13 @@ it.each([
       for (const section of lesson.proseSections)
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename: name } = block
-          const partial = lesson.id === "data-and-queries/queries" && name === "packing-queries.ts"
-          if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || (files.has(name) && !partial))
+          const { filename: name, code } = block
+          if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
             throw new Error("Invalid or duplicate prose filename " + name)
-          const code = [files.get(name), block.code].filter(Boolean).join("\n\n")
-          files.set(name, code)
-          if (partial) checkSource(name, block.code)
-          checkSource(name, code)
+          files.add(name)
           expect(code).toMatch(/^import /u)
+          expect(code).toMatch(/^export /mu)
+          checkSource(name, code)
           write(name, code)
           const witness =
             /^\/\/ StrictReadMustBeProvablyActive<"(\w+)", "perspective">\n\/\/ export const illegal = /mu.exec(
@@ -550,22 +589,11 @@ it.each([
               code: code.replace(/^\/\/ export const illegal = /mu, "export const illegal = "),
             })
           }
-          if (name === "query-fn-invalid-anchor.ts") {
+          if (name === "publishing-in-place.ts" || name === "escalate-attempt.ts") {
             const lines = code.split("\n")
-            const unchecked = code.replace(/@ts-expect-error /gu, "")
-            for (const [index, text] of lines.entries()) {
-              const diagnostic = text.split("@ts-expect-error ")[1]?.replace("< ", "<")
-              if (diagnostic)
-                witnesses.push({ name, line: index + 2, state: "Packing", diagnostic, code: unchecked })
-            }
-          }
-          if (name === "publishing-in-place.ts" || name === "supervised-job.ts") {
-            const lines = code.split("\n")
-            const handler = lines.findIndex((line) => line.includes("on(State."))
+            const handler = lines.findIndex((line) => line.includes("[on(State."))
             if (handler < 0) throw new Error("Missing completion handler in " + name)
-            // Remove the complete declaration so the rejected example has no empty rules array.
-            if (name === "supervised-job.ts") lines.splice(handler - 1, 3)
-            else lines.splice(handler, 1)
+            lines[handler] = ""
             witnesses.push({
               name,
               line: lines.findIndex((line) => line.includes("Statechart.make(")) + 1,
@@ -576,32 +604,14 @@ it.each([
           }
         }
     }
-    // Exercise the same strict selection and typestate rules in the recovery example.
-    const order = persistence.lesson.proseSections
-      .flatMap((section) => section.blocks)
-      .find((b) => b._tag === "Code" && b.filename === "order.ts")
-    if (order?._tag !== "Code") throw new Error("Missing order chart")
-    checkSource("order.ts", order.code)
-    write("order.ts", order.code)
-    expect(files.size).toBe(30)
-    for (const code of files.values()) expect(code).toMatch(/^export /mu)
-    for (const name of ["packing-list.ts", "packing-queries.ts"])
-      expect(files.get(name)).toBe(readFileSync(join(root, "charts", name), "utf8").trimEnd())
-    expect(witnesses).toHaveLength(7)
+    expect(files.size).toBe(8)
+    expect(witnesses).toHaveLength(6)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)
-    const facets = Object.entries(facetDiagnostics(files))
-    for (const [law, source] of facets) write("reject-" + law + ".ts", source)
     const { status, diagnostics } = compile()
     expect([1, 2]).toContain(status)
     const errors = diagnostics.trim().split(/\n(?=\S.*\(\d+,\d+\): error TS)/u)
-    for (const [law] of facets) {
-      const failures = errors.filter((message) => message.startsWith("reject-" + law + ".ts("))
-      if (failures.length !== 1)
-        throw new Error("Expected one " + law + " diagnostic\n" + failures.join("\n"))
-      expect(failures[0]!.split(": error TS")[1]).toContain(law)
-    }
-    expect(errors).toHaveLength(witnesses.length + facets.length)
+    expect(errors).toHaveLength(witnesses.length)
     for (const { name, line, state, diagnostic } of witnesses) {
       const message = errors.find((text) => text.startsWith(name + "(" + line + ","))
       if (!message) throw new Error("Missing diagnostic at " + name + "(" + line + ")\n" + diagnostics)

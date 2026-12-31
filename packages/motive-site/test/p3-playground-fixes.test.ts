@@ -39,18 +39,6 @@ function session(code: string) {
 }
 
 describe("Playground instructions", () => {
-  it("keeps the three timer programs available independently of lesson steps", () => {
-    for (const id of ["timers-and-arm-01", "timers-and-arm-02", "timers-and-arm-03"]) {
-      const item = catalog.getPlaygroundExample(id)!
-      expect(item.beatId).toBeUndefined()
-      expect(item.lessonId).toBe("time/timers-and-arm")
-      expect(item.summary).toContain("BeginWaiting")
-    }
-    const { send } = session(source("timers-and-arm-01"))
-    send("BeginWaiting")
-    expect(send("Expire")).toMatchObject({ activePaths: ["", "Expired"], now: 0, runningTimers: [] })
-  })
-
   it("keeps a spent targetless timer spent after two partial advances and a third step", () => {
     const { initial, send, advance } = session(source("timers-and-arm-02"))
     expect(initial).toMatchObject({ hasTimers: true, runningTimers: [], now: 0 })
@@ -109,6 +97,19 @@ describe("Playground instructions", () => {
     expect(cancelled).toMatchObject({ hasTimers: true, runningTimers: [] })
     expect(advance(1600)).toMatchObject({ seq: cancelled.seq, now: 1600, activePaths: ["", "Waiting"] })
     expect(send("RestartDeadline").runningTimers).toMatchObject([{ remaining: 1600, deadline: 3200 }])
+  })
+
+  it.each([
+    ["timer-done-01", "Waiting"],
+    ["timer-done-02", "Expired"],
+  ])("delivers %s exactly once", (id, state) => {
+    const { send, advance } = session(source(id))
+    const waiting = send("BeginWaiting")
+    expect(advance(1300)).toMatchObject({
+      activePaths: ["", state],
+      seq: waiting.seq + 1,
+      runningTimers: [],
+    })
   })
 
   it("rejects invalid durations on either branch without changing the clock", () => {
@@ -318,15 +319,6 @@ export const simulation = Simulator.make(chart, {
 })
 
 describe("Playground presentation", () => {
-  it("keeps the SQLite migration in the picker after retiring the overview exercise", () => {
-    expect(examples.filter((e) => e.section === "Versioning & Migrations").map((e) => e.id)).toEqual([
-      "migration-commit-01",
-      "account-01",
-      "account-02",
-      "account-03",
-    ])
-  })
-
   it("publishes the same actionable instructions in the picker, search and page head", async () => {
     const { records } = buildSearchIndex(catalog)
     expect(JSON.stringify(records)).not.toMatch(/w2[a-f]-[\w.-]+\.ts/u)
@@ -334,7 +326,7 @@ describe("Playground presentation", () => {
     const picker = new Map(examples.map((item) => [item.id, item.summary]))
     const window = new Window()
     try {
-      expect(examples.filter((item) => item.mode === "host")).toHaveLength(6)
+      expect(examples.filter((item) => item.mode === "host")).toHaveLength(16)
       for (const { id, summary, mode } of catalog.playgroundExamples) {
         expect(picker.get(id)).toBe(summary)
         expect(search.get("playground:" + id)).toBe(summary)
@@ -382,7 +374,7 @@ describe("Playground presentation", () => {
       }).make({
         init: () => undefined,
         update: () => undefined,
-        view: (h) => PlaygroundSimulator(h, example, view, "light"),
+        view: (h) => PlaygroundSimulator(h, example, view, "light", catalog),
       })
       const result = await Effect.runPromise(HtmlServer.renderToHtml(page, {}))
       expect(result.failures).toEqual([])

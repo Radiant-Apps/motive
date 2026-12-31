@@ -20,6 +20,7 @@ import {
 } from "../src/playground/diagnostics.js"
 import {
   builtInPlaygroundExamples,
+  playgroundSiblings,
   resolvePlaygroundExamples,
 } from "../src/playground/PlaygroundExamples.js"
 import { PlaygroundPage, type PlaygroundPageProps } from "../src/playground/PlaygroundPage.js"
@@ -118,6 +119,12 @@ async function languageService(manifest: Manifest, libs: Monaco.IExtraLibs) {
     { id: "missing-handler", sourceCode: missingHandler },
   ])
     extraLibs[uri(id)] = { version: 1, content: sourceCode }
+  for (const example of programs) {
+    for (const [file, content] of Object.entries(playgroundSiblings(catalog, example))) {
+      const path = new URL(file, uri(example.id)).href
+      extraLibs[path] = { version: 1, content }
+    }
+  }
   const bundler: number = 100
   return new TypeScriptWorker(
     { getMirrorModels: () => [] },
@@ -259,29 +266,22 @@ describe("playground declarations", () => {
 
   it.each(programs.filter(({ mode }) => mode === "browser"))(
     "boots a valid $id chart with serializable results",
-    async ({ id, chart, lessonId, beatId, lessonAnchor }) => {
+    async ({ id, chart, beatId }) => {
       const javascript = await emit(id)
       expect(issues(executeTranspiledModule(javascript))).toEqual([])
       const snapshot = createSandboxSession()({ type: "load", javascript })
       expect(snapshot.error).toBeUndefined()
       expect(snapshot.status).toBe("Running")
-      const standalone: Record<string, string> = {
+      const builtins: Record<string, string> = {
         call: "Call",
         checkout: "Checkout",
         "keypad-guard": "Keypad",
         ticket: "Ticket",
         "strict-read": "Session",
         "stuck-order": "Order",
-        "review-01": "Order",
-        "review-02": "Payment",
       }
-      const lesson = lessonId ? catalog.getLesson(lessonId) : undefined
-      expect(Boolean(chart)).toBe(!Object.hasOwn(standalone, id))
-      expect(beatId).toBe(lesson?.beats.find((beat) => beat.playgroundExampleId === id)?.id)
-      const sections = lesson?.proseSections ?? []
-      const anchors = sections.flatMap((s) => (s.heading ? [s.id, s.headingAlias] : [s.id]))
-      expect([undefined, ...anchors]).toContain(lessonAnchor)
-      expect(snapshot.chartName).toBe(chart?.name ?? standalone[id])
+      expect(Boolean(chart)).toBe(Boolean(beatId))
+      expect(snapshot.chartName).toBe(chart?.name ?? builtins[id])
       expect(structuredClone(snapshot)).toEqual(snapshot)
     },
   )
@@ -291,6 +291,8 @@ describe("playground declarations", () => {
     ["timers-and-arm-03", {}, [1600]],
     ["timer-inputs-01", {}, [1600]],
     ["timer-inputs-02", { milliseconds: 1250 }, [1250]],
+    ["timer-done-01", {}, [1300]],
+    ["timer-done-02", {}, [1300]],
     ["named-timer-occurrences-01", {}, [1400]],
     ["named-timer-occurrences-02", { reminderMs: 800, expirationMs: 1700 }, [800, 1700]],
     ["restart-and-cancel-01", {}, [1600]],
@@ -425,15 +427,15 @@ describe("simulator worker", () => {
     expect(sandboxDocument).toContain('self.origin !== "null"')
   })
 
-  it("resolves review-02 and fences the retired charge after cancellation", async () => {
+  it("resolves review-02 and fences the retired review after cancellation", async () => {
     const run = createSandboxSession()
     const start = run({ type: "load", javascript: await emit("review-02") })
     const work = start.runningWork[0]!
-    expect(work.input).toEqual({ orderId: "ord-42", cents: 4900 })
-    expect(work.outcomes.map((item) => item.type)).toEqual(["resolve", "reject"])
-    const command = { type: "resolve", ref: work.ref, payload: { receiptId: "OK" } } as const
-    expect(run({ ...command, payload: { receiptId: 4 } }).error).toBeTruthy()
-    expect(run(command).activePaths).toContain("Charged")
+    expect(work.input).toEqual({ orderId: "order-42" })
+    expect(work.outcomes.map((item) => item.type)).toEqual(["resolve"])
+    const command = { type: "resolve", ref: work.ref, payload: { approvalCode: "OK" } } as const
+    expect(run({ ...command, payload: { approvalCode: 4 } }).error).toBeTruthy()
+    expect(run(command).activePaths).toContain("Accepted")
     run({ type: "reset" })
     expect(run({ type: "send", tag: "Cancel" }).runningWork).toEqual([])
     expect(run(command).error).toContain("no longer running")
@@ -752,6 +754,14 @@ describe("playground server rendering", () => {
     expect(new Set(options)).toEqual(new Set(programs.map(({ id }) => id)))
     expect(html).toContain('href="/docs/start/getting-started#beat-6"')
     expect(html).toContain("on(Unmute, Live)")
+  })
+
+  it("lists every host companion for individual download", async () => {
+    const html = await render({ exampleId: "deployment-02" })
+    expect(html).not.toContain("curl -f http://127.0.0.1:3000/readyz")
+    expect(html).toContain('data-file="server.ts"')
+    expect(html).toContain('data-file="deskChart.ts"')
+    expect(await render({ exampleId: "deployment-03" })).toContain('data-file="private-adapter.d.ts"')
   })
 
   it("offers export and typechecking for a host program without a simulator", async () => {

@@ -1,5 +1,88 @@
 // Generated from wave2f/charts. Refresh with wave2f.test.ts --update.
 export const sources = {
+  authority: `import { Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Permit = Schema.TaggedStruct("Permit", { api: Schema.Boolean, identity: Schema.Boolean })
+const rules = Rules.of<typeof Revision>()
+export class Revision extends State.Atomic<Revision>()("Revision", {
+  api: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  identity: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+}) {
+  static rules = rules(this, ({ on }) => [
+    on(Permit).update(Revision, ({ event }) => ({
+      api: event.api,
+      identity: event.identity,
+    })),
+  ])
+}
+export const chart = Statechart.make(Revision, { accepts: [Permit] })`,
+  badge: `import { Query, Rules, State, Statechart, StatechartEngine, View } from "@radiantops/motive"
+import { Effect, Layer, Option, Schema, Stream } from "effect"
+
+const Publish = Schema.TaggedStruct("Publish", { text: Schema.String })
+const AccessDenied = Schema.TaggedStruct("AccessDenied", {})
+const rules = Rules.of<typeof Board>()
+export class Board extends State.Atomic<Board>()("Board", {
+  text: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Open"))),
+}) {
+  static rules = rules(this, ({ on }) => [on(Publish).update(Board, ({ event }) => ({ text: event.text }))])
+}
+export const chart = Statechart.make(Board, { accepts: [Publish] })
+const text = chart.select(
+  Query.gen(function* () {
+    return (yield* Board).text
+  }),
+)
+
+export function policy(canRead: () => boolean) {
+  return View.make(chart)
+    .withView("badge", text, {
+      schema: Schema.String,
+      error: AccessDenied,
+      authorize: () => (canRead() ? Effect.void : Effect.fail(AccessDenied.make({}))),
+    })
+    .withSend(Publish)
+}
+const live = chart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+
+export function compare(next: string, revoke: boolean, otherBoard: boolean) {
+  return Effect.gen(function* () {
+    let allowed = true
+    const surface = policy(() => allowed)
+    const id: string = "main"
+    const board = (yield* chart.client)(Statechart.id(id))
+    yield* board.start()
+    const writer = View.bind(surface, yield* StatechartEngine.StatechartEngine, id)
+    const reader = yield* View.client(surface, id)
+    const before = yield* board.snapshot
+    const observed: string[] = []
+    const publish = Effect.gen(function* () {
+      allowed = !revoke
+      const receipt = yield* writer.send.Publish({ text: next })
+      const after = otherBoard ? { ...receipt.position, instance: "annex" } : receipt.position
+      const read = yield* reader.read("badge", { after, positioned: true }).pipe(Effect.result)
+      return { receipt, read, frame: yield* board.snapshot }
+    })
+    const writes: Effect.Success<typeof publish>[] = []
+    // Commit inside the first delivery, with the subscription already open.
+    // Close after the next frame by interrupting the private instance.
+    const stream = yield* reader.observe("badge", { positioned: true }).pipe(
+      Stream.runForEach((frame) =>
+        Effect.gen(function* () {
+          observed.push(Option.getOrElse(frame.value, () => "absent") + " #" + frame.position.seq)
+          if (writes.length) return
+          writes.push(yield* publish)
+          yield* board.interrupt
+        }),
+      ),
+      Effect.result,
+    )
+    const write = writes[0]
+    if (!write) throw Error("No initial delivery")
+    return { before, observed, stream, ...write }
+  }).pipe(Effect.provide(live))
+}`,
   batch: `import { Activity, Rules, State, Statechart } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 export const Check = Activity.make("Check", {
@@ -50,6 +133,43 @@ export class Inbox extends State.Atomic<Inbox>()("Inbox", {
   ])
 }
 export const InboxChart = Statechart.make(Inbox, { accepts: [Select] })`,
+  confirmation: `import { Query, Rules, State, Statechart, StatechartEngine, View } from "@radiantops/motive"
+import type * as ChartAdapter from "@radiantops/motive-ui-effect"
+import { Effect, Layer, Schema } from "effect"
+
+const Audit = Schema.TaggedStruct("Audit", {})
+const rules = Rules.of<typeof Counter>()
+export class Counter extends State.Atomic<Counter>()("Counter") {
+  static rules = rules(this, ({ on }) => [on(Audit)])
+}
+export const chart = Statechart.make(Counter, { accepts: [Audit] })
+const label = chart.select(Query.of<string>("Open"))
+const surface = View.make(chart)
+  .withView("label", label, { schema: Schema.String, error: Schema.Never })
+  .withSend(Audit)
+const live = chart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+
+export const confirm = ({ fromClient, fromView }: typeof ChartAdapter) =>
+  Effect.gen(function* () {
+    const id = Statechart.id("front")
+    const client = (yield* chart.client)(id)
+    yield* client.start()
+    const before = yield* client.snapshot
+    const local = fromClient(client)
+    const handle = yield* View.client(surface, id)
+    const badge = fromView(surface, handle, "label")
+    const receipt = yield* badge.send.Audit()
+    const confirmed = yield* badge.readAfter(receipt.position)
+    return {
+      before,
+      confirmed,
+      receipt,
+      key: local.key,
+      frame: yield* client.snapshot,
+      restore: badge.restore,
+      dropPrevious: badge.dropPrevious,
+    }
+  }).pipe(Effect.provide(live))`,
   deadline: `import { Activity, Rules, Simulator, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Schema } from "effect"
 export const Lookup = Activity.make("Lookup", { success: Schema.String })
@@ -73,118 +193,34 @@ const timers = { Deadline: 1000 }
 export const start = Simulator.make(SearchChart, { timers })
 export const fork = (run: Simulator.Simulator<typeof SearchChart>) =>
   Simulator.fromSnapshot(SearchChart, run.snapshot, { timers, startAt: run.now })`,
-  deployGate: `import { Rules, State, Statechart, StatechartEngine } from "@radiantops/motive"
-import { Effect, Layer, Schema } from "effect"
-
-export const GateMode = Schema.Literals(["open", "canary", "frozen"])
-export const SetMode = Schema.TaggedStruct("SetMode", {
-  mode: GateMode,
-  reason: Schema.String,
+  desk: `import { type Migration, Component, Namespace, Rules, State, Statechart, States } from "@radiantops/motive"
+import { compile } from "@radiantops/motive/driver"
+import { Schema } from "effect"
+const Approve = Schema.TaggedStruct("Approve", {})
+const Review = Component.make(({ namespace }) => {
+  const events = namespace(Schema.Union([Approve]))
+  const rules = Rules.of<typeof Review>()
+  class Review extends State.Compound<Review>()("Review") {
+    static states = States.make(() => [Waiting, Approved])
+  }
+  class Waiting extends State.Atomic<Waiting>()("Waiting") {
+    static rules = rules(this, ({ on }) => [on(events.Approve, Approved)])
+  }
+  class Approved extends State.Atomic<Approved>()("Approved") {}
+  return Review
 })
-
-const rules = Rules.of<typeof DeployGate>()
-
-export class DeployGate extends State.Atomic<DeployGate>()("DeployGate", {
-  mode: GateMode.pipe(Schema.withConstructorDefault(Effect.succeed("open" as const))),
-  reason: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Ready"))),
-}) {
-  static rules = rules(this, ({ on }) => [
-    on(SetMode).update(DeployGate, ({ event }) => ({
-      mode: event.mode,
-      reason: event.reason,
-    })),
-  ])
+export class Desk extends State.Parallel<Desk>()("Desk") {
+  static stableId = "review-desk"
+  static states = States.make(() => [Legal, Editorial])
 }
-
-export const DeployGateChart = Statechart.make(DeployGate, {
-  accepts: [SetMode],
+export class Legal extends Review.as<Legal>()("Legal") {}
+export class Editorial extends Review.as<Editorial>()("Editorial") {}
+export const DeskChart = Statechart.make(Desk, {
+  accepts: [Legal.events.Approve, Editorial.events.Approve],
 })
-
-export const live = DeployGateChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))`,
-  draftSession: `import { HistoryDefault, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
-import { Effect, Schema } from "effect"
-
-export const Events = Schema.TaggedUnion({
-  OpenOrdinary: {},
-  OpenShallow: {},
-  OpenDeep: {},
-  SwitchBranch: {},
-  BeginEditing: {},
-  RenameDraft: {},
-  FocusBody: { paragraph: Schema.String },
-  Pause: {},
-})
-const { OpenOrdinary, OpenShallow, OpenDeep, SwitchBranch, BeginEditing, RenameDraft, FocusBody, Pause } =
-  Events.cases
-const FallbackUsed = Schema.TaggedStruct("FallbackUsed", {})
-const Autosave = Timer.relative("Autosave")
-const rules = Rules.of<typeof Editor>()
-
-export class Editor extends State.Compound<Editor>()("Editor", {
-  editingEntries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-  fallbackRuns: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-}) {
-  static states = States.make(() => [Standby, Workspace])
-}
-
-class Standby extends State.Atomic<Standby>()("Standby") {
-  static rules = rules(this, ({ on }) => [
-    on(OpenOrdinary, Workspace),
-    on(OpenShallow, LastSection),
-    on(OpenDeep, LastCursor),
-  ])
-}
-
-export class Workspace extends State.Compound<Workspace>()("Workspace", {
-  branch: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("main"))),
-}) {
-  static states = States.make(() => [Overview, Editing, LastSection, LastCursor])
-  static rules = rules(this, ({ on }) => [
-    on(Pause, Standby),
-    on(SwitchBranch).update(Workspace, () => ({ branch: "release-notes" })),
-  ])
-}
-
-class Overview extends State.Atomic<Overview>()("Overview") {
-  static rules = rules(this, ({ on }) => [on(BeginEditing, Editing)])
-}
-
-export class Editing extends State.Compound<Editing>()("Editing", {
-  draftTitle: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Untitled"))),
-}) {
-  static states = States.make(() => [Outline, Body])
-  static rules = rules(this, ({ entry, arm, on }) => [
-    entry().update(Editor, ({ target }) => ({ editingEntries: target.editingEntries + 1 })),
-    arm(Autosave),
-    on(Autosave.Done),
-    on(RenameDraft).update(Editing, () => ({ draftTitle: "Topology guide" })),
-  ])
-}
-
-class Outline extends State.Atomic<Outline>()("Outline") {
-  static rules = rules(this, ({ on }) => [
-    on(FocusBody, Body, ({ event }) => ({ paragraph: event.paragraph })),
-  ])
-}
-
-export class Body extends State.Atomic<Body>()("Body", { paragraph: Schema.String }) {}
-
-class LastSection extends State.ShallowHistory()("LastSection") {
-  static default = HistoryDefault.make(this, () => Editing)
-}
-
-class LastCursor extends State.DeepHistory()("LastCursor") {
-  static default = HistoryDefault.make(
-    this,
-    () => Body,
-    () => ({ paragraph: "First-visit fallback" }),
-  )
-    .update(Editor, ({ target }) => ({ fallbackRuns: target.fallbackRuns + 1 }))
-    .emit(FallbackUsed)
-}
-
-export const DraftSession = Statechart.make(Editor, { accepts: Events })
-export const timers = { Autosave: 30_000 }`,
+export const manifest: Migration.Manifest = compile(DeskChart).manifest
+export const legal = Namespace.prepare(Legal.events.Approve, Approve.make({}))
+export const editorial = Namespace.prepare(Editorial.events.Approve, Approve.make({}))`,
   drain: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 export const Drain = Schema.TaggedStruct("Drain", {})
@@ -250,6 +286,27 @@ export class Away extends State.Atomic<Away>()("Away") {
 }
 export const EditorChart = Statechart.make(Editor, { accepts: Events })
 export const timers = { Autosave: 30_000 }`,
+  host: `import { StatechartEngine, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Layer, Schema } from "effect"
+export const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
+const rules = Rules.of<typeof Ticket>()
+export class Ticket extends State.Compound<Ticket>()("Ticket") {
+  static states = States.make(() => [Open, Assigned])
+}
+export class Open extends State.Atomic<Open>()("Open") {
+  static rules = rules(this, ({ on }) => [
+    on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee })),
+  ])
+}
+export class Assigned extends State.Atomic<Assigned>()("Assigned", { assignee: Schema.String }) {}
+export const TicketChart = Statechart.make(Ticket, { accepts: [Assign] })
+const registrations = TicketChart.toLayer()
+const beforeServe = Effect.gen(function* () {
+  const ticket = (yield* TicketChart.client)(Statechart.id("ticket-42"))
+  return yield* ticket.start()
+})
+const local = registrations.pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+export const rehearsal = beforeServe.pipe(Effect.provide(local), Effect.scoped)`,
   join: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 export const Approve = Schema.TaggedStruct("Approve", {})
@@ -437,106 +494,157 @@ export class Hidden extends State.Atomic<Hidden>()("Hidden") {
   static rules = rules(this, ({ on }) => [on(Shallow, ShallowPair), on(Deep, DeepPair)])
 }
 export const DeskChart = Statechart.make(Desk, { accepts: Events })`,
-  releaseDesk: `import { HistoryDefault, Rules, State, Statechart, States } from "@radiantops/motive"
-import { Effect, Schema } from "effect"
+  panel: `import { Query, Rules, State, Statechart, StatechartEngine, States } from "@radiantops/motive"
+import type * as ChartAdapter from "@radiantops/motive-ui-effect"
+import type * as Testing from "@radiantops/motive-ui-effect/testing"
+import { Cause, Effect, Layer, Option, Schema } from "effect"
+import type * as Reactivity from "effect/reactivity"
 
-export const Events = Schema.TaggedUnion({
-  ResumeOrdinary: {},
-  ResumeShallow: {},
-  ResumeDeep: {},
-  AdvanceLegal: {},
-  AdvanceSecurity: {},
-  Pause: {},
-})
-const { ResumeOrdinary, ResumeShallow, ResumeDeep, AdvanceLegal, AdvanceSecurity, Pause } = Events.cases
-const rules = Rules.of<typeof ReleaseDesk>()
-
-class ReleaseDesk extends State.Compound<ReleaseDesk>()("ReleaseDesk") {
-  static states = States.make(() => [Intake, Reviewing, Suspended])
+const Assign = Schema.TaggedStruct("Assign", {})
+const rules = Rules.of<typeof Desk>()
+export class Desk extends State.Compound<Desk>()("Desk") {
+  static states = States.make(() => [Vacant, Assigned])
 }
-
-class Intake extends State.Atomic<Intake>()("Intake") {
-  static rules = rules(this, ({ on }) => [
-    on(ResumeOrdinary, Reviewing),
-    on(ResumeShallow, ShallowDesk),
-    on(ResumeDeep, DeepDesk),
-  ])
+class Vacant extends State.Atomic<Vacant>()("Vacant") {
+  static rules = rules(this, ({ on }) => [on(Assign, Assigned)])
 }
-
-class Reviewing extends State.Parallel<Reviewing>()("Reviewing") {
-  static states = States.make(() => [Legal, Security, ShallowDesk, DeepDesk])
-  static rules = rules(this, ({ on }) => [on(Pause, Suspended)])
+class Assigned extends State.Atomic<Assigned>()("Assigned") {}
+export const chart = Statechart.make(Desk, { accepts: [Assign] })
+const owner = chart.at(Assigned).select(Query.of<string>("Sam"))
+const cases = {
+  initial: () => "Loading",
+  failure: () => "Unavailable",
+  absent: () => "Assign",
+  present: (name: string) => name,
 }
+// Both components read the same selection but own different lifetimes.
+export function connect(
+  { ChartUI, fromClient }: typeof ChartAdapter,
+  { AsyncResult, AtomRegistry }: typeof Reactivity,
+  { expectSend, layer, play, scene }: typeof Testing,
+) {
+  function render(status: "initial" | "failure" | "absent" | "present") {
+    const success = AsyncResult.success(Option.some("Sam"))
+    const result =
+      status === "failure"
+        ? AsyncResult.failure(Cause.fail("Denied"), {
+            previousSuccess: Option.some(success),
+          })
+        : status === "initial"
+          ? AsyncResult.initial()
+          : status === "absent"
+            ? AsyncResult.success(Option.none<string>())
+            : success
+    return ChartUI.render(result, cases)
+  }
 
-export class Legal extends State.Compound<Legal>()("Legal", {
-  reviewer: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("unassigned"))),
-}) {
-  static states = States.make(() => [LegalQueue, LegalReview])
-}
-
-class LegalQueue extends State.Atomic<LegalQueue>()("LegalQueue") {
-  static rules = rules(this, ({ on }) => [
-    on(AdvanceLegal, LegalReview, () => ({ note: "NDA checked" })).update(Legal, () => ({
-      reviewer: "Ada",
-    })),
-  ])
-}
-
-export class LegalReview extends State.Atomic<LegalReview>()("LegalReview", {
-  note: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Pending review"))),
-}) {}
-
-export class Security extends State.Compound<Security>()("Security", {
-  profile: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("baseline"))),
-}) {
-  static states = States.make(() => [SecurityQueue, SecurityAudit])
-}
-
-class SecurityQueue extends State.Atomic<SecurityQueue>()("SecurityQueue") {
-  static rules = rules(this, ({ on }) => [
-    on(AdvanceSecurity, SecurityAudit, () => ({ ticket: "SEC-14" })).update(Security, () => ({
-      profile: "strict",
-    })),
-  ])
-}
-
-export class SecurityAudit extends State.Atomic<SecurityAudit>()("SecurityAudit", {
-  ticket: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("SEC-00"))),
-}) {}
-
-class ShallowDesk extends State.ShallowHistory()("ShallowDesk") {
-  static default = HistoryDefault.make(this, () => LegalReview)
-}
-
-class DeepDesk extends State.DeepHistory()("DeepDesk") {
-  static default = HistoryDefault.make(this, () => SecurityAudit)
-}
-
-class Suspended extends State.Atomic<Suspended>()("Suspended") {
-  static rules = rules(this, ({ on }) => [
-    on(ResumeOrdinary, Reviewing),
-    on(ResumeShallow, ShallowDesk),
-    on(ResumeDeep, DeepDesk),
-  ])
-}
-
-class LegalFirst extends State.Compound<LegalFirst>()("LegalFirst") {
-  static states = States.make(() => [Intake, Reviewing, Suspended], {
-    initial: () => LegalReview,
+  const panels = Effect.gen(function* () {
+    const id = Statechart.id("ui")
+    const client = (yield* chart.client)(id)
+    yield* client.start()
+    const desk = fromClient(client)
+    const Borrowed = ChartUI.view({
+      name: "Borrowed",
+      chart: desk,
+      reads: { owner: desk.observe(owner) },
+      view: (h, send) => {
+        const label = ChartUI.render(h.reads.owner, cases)
+        return h.button.on("click", send.Assign()).children(label)
+      },
+    })
+    const stopped: string[] = []
+    const watch = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const engine = yield* StatechartEngine.StatechartEngine
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* () {
+            const last = yield* engine.snapshot(chart.name, id).pipe(Effect.orDie)
+            stopped.push(last._tag)
+          }),
+        )
+      }),
+    )
+    const registration = chart.toLayer()
+    const Private = ChartUI.mounted({
+      name: "Private",
+      chart,
+      layer: Layer.merge(registration, watch),
+      reads: { owner },
+      view: (h, send) => {
+        const label = ChartUI.render(h.reads.owner, cases)
+        return h.button.on("click", send.Assign()).children(label)
+      },
+    })
+    return { client, Private, Borrowed, stopped, desk }
   })
-}
+  const live = chart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
 
-class BothReviews extends State.Compound<BothReviews>()("BothReviews") {
-  static states = States.make(() => [Intake, Reviewing, Suspended], {
-    initial: () => [LegalReview, SecurityAudit],
-  })
-}
+  type PanelLayer = Layer.Layer<never, Error, Reactivity.AtomRegistry.AtomRegistry>
+  const unmount = Effect.gen(function* () {
+    const { client, Private, Borrowed, stopped, desk } = yield* panels
+    const initial = yield* client.snapshot
+    const local: PanelLayer = Private.layer!({}, [])
+    const shared: PanelLayer = Borrowed.layer!({}, [])
+    yield* Effect.scoped(Layer.build(local))
+    yield* Effect.scoped(Effect.provide(desk.send.Assign(), shared))
+    return {
+      initial,
+      stopped,
+      frame: yield* client.snapshot,
+      deferred: !Private.layerOnServer,
+      restore: Borrowed.definition.restore,
+    }
+  }).pipe(Effect.provide(Layer.merge(live, AtomRegistry.layer)))
 
-export const desks = {
-  Default: Statechart.make(ReleaseDesk, { accepts: Events }),
-  Single: Statechart.make(LegalFirst, { accepts: Events }),
-  Both: Statechart.make(BothReviews, { accepts: Events }),
+  const compare = Effect.gen(function* () {
+    const { client, Private, Borrowed, stopped } = yield* panels
+    const initial = yield* client.snapshot
+    const preview = yield* scene(Private, {}, initial)
+    expectSend(preview.click("Assign"), Assign.make({})).expectNone()
+    const mounted = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const local = yield* play(Private, {})
+        yield* local.click("Assign")
+        return local.root.text()
+      }),
+    )
+    const untouched = yield* client.snapshot
+    const model = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const shared = yield* play(Borrowed, {})
+        yield* shared.click("Assign")
+        return shared.root.model()
+      }),
+    )
+    return {
+      initial,
+      mounted,
+      stopped,
+      untouched,
+      model,
+      restore: Borrowed.definition.restore,
+      frame: yield* client.snapshot,
+    }
+  }).pipe(Effect.provide(live.pipe(Layer.provideMerge(layer))), Effect.scoped)
+
+  return { chart, render, unmount, compare }
 }`,
+  probe: `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+export const Probe = Schema.TaggedStruct("Probe", { local: Schema.Boolean, fallback: Schema.Boolean })
+export const Refuse = Schema.TaggedStruct("Refuse", {})
+const rules = Rules.of<typeof Receiver>()
+export class Receiver extends State.Compound<Receiver>()("Receiver") {
+  static states = States.make(() => [Listening, Routed])
+  static rules = rules(this, ({ on }) => [on(Probe, Routed).when(({ event }) => event.fallback)])
+}
+export class Listening extends State.Atomic<Listening>()("Listening") {
+  static rules = rules(this, ({ on }) => [on(Probe).when(({ event }) => event.local)])
+}
+export class Routed extends State.Atomic<Routed>()("Routed") {
+  static rules = rules(this, ({ on }) => [on(Refuse, Listening)])
+}
+export const ReceiverChart = Statechart.make(Receiver, { accepts: [Probe, Refuse] })`,
   retry: `import { Activity, Retry, Rules, Runtime, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 export const Deliver = Activity.make("Deliver", { success: Schema.Void, error: Schema.String })
@@ -568,6 +676,214 @@ export const binding = (record: (attempt: number) => void) =>
     },
     retries: { RetryOnce: () => ({ times: 1 }) },
   })`,
+  routes: `import { StatechartEngine, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Layer, Schema } from "effect"
+import { type Component, Route, Router } from "effect/ui"
+import { BrowserRouter, type Html, HtmlHydrate } from "effect/ui/html"
+export const Routes = Route.union({
+  Inbox: Route.make("/tickets"),
+  Detail: Route.make("/tickets/:id", { params: { id: Schema.String } }),
+  Notes: Route.make("/tickets/:id/notes", {
+    params: { id: Schema.String },
+    search: { filter: Schema.optionalKey(Schema.String) },
+  }),
+})
+export const server = (url: string) => Router.static({ routes: Routes, url })
+export const browser = (host: Window) =>
+  BrowserRouter.layer({ routes: Routes, window: host, restore: false })
+
+export const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
+export const TypeNote = Schema.TaggedStruct("TypeNote", {})
+const rules = Rules.of<typeof Page>()
+export class Page extends State.Compound<Page>()("Page") {
+  static states = States.make(() => [Clean, Dirty])
+}
+export class Clean extends State.Atomic<Clean>()("Clean") {
+  static rules = rules(this, ({ on }) => [on(TypeNote, Dirty)])
+}
+export class Dirty extends State.Atomic<Dirty>()("Dirty") {}
+export const PageChart = Statechart.make(Page, { accepts: [TypeNote] })
+export const pageLive = PageChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+export const mountPage = Effect.gen(function* () {
+  const page = (yield* PageChart.client)(Statechart.id("notes"))
+  yield* page.start()
+  return page
+})
+const ticketRules = Rules.of<typeof Ticket>()
+export class Ticket extends State.Compound<Ticket>()("Ticket") {
+  static states = States.make(() => [Open, Assigned])
+}
+export class Open extends State.Atomic<Open>()("Open") {
+  static rules = ticketRules(this, ({ on }) => [
+    on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee })),
+  ])
+}
+export class Assigned extends State.Atomic<Assigned>()("Assigned", { assignee: Schema.String }) {}
+export const TicketChart = Statechart.make(Ticket, { accepts: [Assign] })
+
+export function hydrate<M, Msg, Events>(
+  app: Component.Members<
+    string,
+    { route: typeof Routes.Type },
+    M,
+    Msg,
+    Events,
+    Router.Services,
+    Html.Elements,
+    unknown
+  >,
+  container: Element,
+  host: Window,
+  state: Readonly<Record<string, unknown>>,
+) {
+  return Effect.gen(function* () {
+    const services = yield* Layer.build(browser(host))
+    const { route } = yield* Router.props(Routes).pipe(Effect.provideContext(services))
+    const root = yield* HtmlHydrate.hydrateEffect(app, Effect.succeed({ route }), container, state).pipe(
+      Effect.provideContext(services),
+    )
+    yield* root.adopted
+    return root
+  })
+}
+
+export default TicketChart`,
+  scxml: `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+export const Advance = Schema.TaggedStruct("Advance", {})
+export const Leave = Schema.TaggedStruct("Leave", {})
+const rules = Rules.of<typeof Desk>()
+export class Desk extends State.Compound<Desk>()("Desk") {
+  static states = States.make(() => [Pair, Sent, Archived])
+}
+export class Pair extends State.Parallel<Pair>()("Pair") {
+  static states = States.make(() => [Left, Right])
+}
+export class Left extends State.Compound<Left>()("Left") {
+  static states = States.make(() => [Draft, Ready])
+  static rules = rules(this, ({ on }) => [on(Leave, Sent)])
+}
+export class Draft extends State.Atomic<Draft>()("Draft") {
+  static rules = rules(this, ({ on }) => [on(Advance, Ready)])
+}
+export class Ready extends State.Atomic<Ready>()("Ready") {}
+export class Right extends State.Compound<Right>()("Right") {
+  static states = States.make(() => [Cold, Warm])
+  static rules = rules(this, ({ on }) => [on(Leave, Archived)])
+}
+export class Cold extends State.Atomic<Cold>()("Cold") {
+  static rules = rules(this, ({ on }) => [on(Advance, Warm)])
+}
+export class Warm extends State.Atomic<Warm>()("Warm") {}
+export class Sent extends State.Atomic<Sent>()("Sent") {}
+export class Archived extends State.Atomic<Archived>()("Archived") {}
+export const DeskChart = Statechart.make(Desk, { accepts: [Advance, Leave] })`,
+  shed01: `import { State, Statechart } from "@radiantops/motive"
+
+export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed") {}
+
+// The panel assembles this single declaration for inspection.
+export const ShedChart = Statechart.make(Bikeshed)`,
+  shed02: `import { State, Statechart } from "@radiantops/motive"
+
+export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed") {}
+
+// An empty list means callers cannot send commands yet.
+export const ShedChart = Statechart.make(Bikeshed, { accepts: [] })`,
+  shed03: `import { State, Statechart, StatechartEngine } from "@radiantops/motive"
+import { Effect, Layer } from "effect"
+
+export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed") {}
+
+export const ShedChart = Statechart.make(Bikeshed)
+export const live = ShedChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))
+export const start = Effect.gen(function* () {
+  const client = yield* ShedChart.client
+  const east = client(Statechart.id("east"))
+  const west = client(Statechart.id("west"))
+  const first = yield* east.start()
+  yield* west.start()
+  return { east, west, first }
+})`,
+  shed04: `import { Simulator, type Snapshot, State, Statechart } from "@radiantops/motive"
+import { Effect, Option, Schema } from "effect"
+
+export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
+  color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
+}) {}
+
+export const ShedChart = Statechart.make(Bikeshed)
+export const pair = Effect.gen(function* () {
+  const east = yield* Simulator.make(ShedChart, { name: "east" })
+  const west = yield* Simulator.make(ShedChart, { name: "west" })
+  const saved = east.snapshot
+  return { east, west, saved }
+})
+export const color = (snapshot: Snapshot.Frame) => {
+  return Option.getOrThrow(snapshot.at(Bikeshed)).color
+}`,
+  shed05: `import { Simulator, type Snapshot, Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Option, Schema } from "effect"
+export const PaintColor = Schema.Literals(["cobalt", "amber", "sage"])
+export const Paint = Schema.TaggedStruct("Paint", { color: PaintColor })
+const rules = Rules.of<typeof Bikeshed>()
+export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
+  color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
+}) {
+  static rules = rules(this, ({ on }) => [on(Paint)])
+}
+
+export const ShedChart = Statechart.make(Bikeshed, { accepts: [Paint] })
+export const pair = Effect.gen(function* () {
+  const east = yield* Simulator.make(ShedChart, { name: "east" })
+  const west = yield* Simulator.make(ShedChart, { name: "west" })
+  const saved = east.snapshot
+  return { east, west, saved }
+})
+export const color = (snapshot: Snapshot.Frame) => Option.getOrThrow(snapshot.at(Bikeshed)).color`,
+  shed06: `import { Simulator, type Snapshot, Rules, State, Statechart } from "@radiantops/motive"
+import { Effect, Option, Schema, Result } from "effect"
+export const PaintColor = Schema.Literals(["cobalt", "amber", "sage"])
+export const Paint = Schema.TaggedStruct("Paint", { color: PaintColor })
+const rules = Rules.of<typeof Bikeshed>()
+export class Bikeshed extends State.Atomic<Bikeshed>()("Bikeshed", {
+  color: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("pine"))),
+}) {
+  static rules = rules(this, ({ on }) => [
+    on(Paint).update(Bikeshed, ({ event }) => ({ color: event.color })),
+  ])
+}
+
+export const ShedChart = Statechart.make(Bikeshed, { accepts: [Paint] })
+export const pair = Effect.gen(function* () {
+  const east = yield* Simulator.make(ShedChart, { name: "east" })
+  const west = yield* Simulator.make(ShedChart, { name: "west" })
+  const saved = east.snapshot
+  return { east, west, saved }
+})
+export const color = (snapshot: Snapshot.Frame) => Option.getOrThrow(snapshot.at(Bikeshed)).color
+export const repaint = Effect.gen(function* () {
+  const { east, west, saved } = yield* pair
+  const next = Result.getOrThrow(east.send(Paint.make({ color: "cobalt" })))
+  return [color(saved), color(next.snapshot), color(west.snapshot)]
+})`,
+  style: `import { Component, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const Pay = Schema.TaggedStruct("Pay", {})
+export const Stamp = Component.make(() => {
+  class Stamp extends State.Atomic<Stamp>()("Stamp") {}
+  return Stamp
+})
+const rules = Rules.of<typeof Invoice>()
+export class Invoice extends State.Compound<Invoice>()("Invoice") {
+  static states = States.make(() => [Pending, Paid])
+}
+class Pending extends State.Atomic<Pending>()("Pending") {
+  static rules = rules(this, ({ on }) => [on(Pay, Paid)])
+}
+class Paid extends State.Atomic<Paid>()("Paid") {}
+export const chart = Statechart.make(Invoice, { accepts: [Pay] })`,
   switch: `import { StatechartEngine, Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
 import { Effect, Layer, Option, Schema } from "effect"
 
@@ -598,80 +914,58 @@ export const connect = Effect.gen(function* () {
   const view = View.bind(surface, engine, id)
   return { client, view, ledger: engine.resourceLedger(SwitchChart.name, id) }
 })`,
-  ticketView: `import { Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
-import { Effect, PrimaryKey, Schema } from "effect"
-
-const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
-const LogNote = Schema.TaggedStruct("LogNote", { note: Schema.String })
-const Resolve = Schema.TaggedStruct("Resolve", { summary: Schema.String })
-const FlagEscalated = Schema.TaggedStruct("FlagEscalated", {})
-class ApproveCredit
-  extends Schema.TaggedClass<ApproveCredit, { readonly brand: unique symbol }>()("ApproveCredit", {
-    creditId: Schema.NonEmptyString,
-    amount: Schema.Int,
-  })
-  implements PrimaryKey.PrimaryKey
-{
-  [PrimaryKey.symbol]() {
-    return this.creditId
-  }
-}
-
-const AccessRevoked = Schema.TaggedStruct("AccessRevoked", {})
-
+  ticket: `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+export const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
+export const Pause = Schema.TaggedStruct("Pause", {})
+export const Resume = Schema.TaggedStruct("Resume", {})
 const rules = Rules.of<typeof Ticket>()
-export class Ticket extends State.Compound<Ticket>()("Ticket", { internalNote: Schema.String }) {
-  static states = States.make(() => [Working, Paused, Resolved])
-  static rules = rules(this, ({ on }) => [
-    on(LogNote).update(Ticket, ({ event }) => ({ internalNote: event.note })),
-    on(ApproveCredit)
-      .when(({ event }) => event.amount > 200)
-      .raise(FlagEscalated),
-    on(ApproveCredit),
-  ])
+export class Ticket extends State.Compound<Ticket>()("Ticket") {
+  static states = States.make(() => [Open, Assigned, Paused])
 }
-class Working extends State.Compound<Working>()("Working") {
-  static states = States.make(() => [Unassigned, Assigned])
-  static rules = rules(this, ({ on }) => [
-    on(FlagEscalated, Paused, () => ({ reason: "Credit needs review" })),
-  ])
-}
-class Unassigned extends State.Atomic<Unassigned>()("Unassigned") {
+export class Open extends State.Atomic<Open>()("Open") {
   static rules = rules(this, ({ on }) => [
     on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee })),
   ])
 }
-export class Assigned extends State.Atomic<Assigned>()("Assigned", { assignee: Schema.String }) {
+export class Assigned extends State.Atomic<Assigned>()("Assigned", {
+  assignee: Schema.String,
+}) {
+  static rules = rules(this, ({ on }) => [on(Pause, Paused)])
+}
+export class Paused extends State.Atomic<Paused>()("Paused") {
+  static rules = rules(this, ({ on }) => [on(Resume, Open)])
+}
+export const TicketChart = Statechart.make(Ticket, { accepts: [Assign, Pause, Resume] })`,
+  ticketHistory: `import { HistoryDefault, Query, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+export const Assign = Schema.TaggedStruct("Assign", { assignee: Schema.String })
+export const Pause = Schema.TaggedStruct("Pause", {})
+export const Resume = Schema.TaggedStruct("Resume", {})
+const rules = Rules.of<typeof Ticket>()
+export class Ticket extends State.Compound<Ticket>()("Ticket") {
+  static states = States.make(() => [Working, Paused])
+}
+export class Working extends State.Compound<Working>()("Working") {
+  static states = States.make(() => [Open, Assigned, LastAssignment])
+  static rules = rules(this, ({ on }) => [on(Pause, Paused)])
+}
+export class Open extends State.Atomic<Open>()("Open") {
   static rules = rules(this, ({ on }) => [
-    on(Assign).update(Assigned, ({ event }) => ({ assignee: event.assignee })),
-    on(Resolve, Resolved, ({ state, event }) => ({ assignee: state.assignee, summary: event.summary })),
+    on(Assign, Assigned, ({ event }) => ({ assignee: event.assignee })),
   ])
 }
-class Paused extends State.Atomic<Paused>()("Paused", { reason: Schema.String }) {}
-class Resolved extends State.Done<Resolved>()(
-  "Resolved",
-  Schema.Struct({ assignee: Schema.String, summary: Schema.String }),
-) {}
-
-export const TicketChart = Statechart.make(Ticket, {
-  input: Schema.Void,
-  init: () => [new Ticket({ internalNote: "VIP tier, credit cap $200" })],
-  accepts: [Assign, LogNote, ApproveCredit, Resolve],
-})
-
-export const assignee = TicketChart.at(Assigned).select(
+export class Assigned extends State.Atomic<Assigned>()("Assigned", { assignee: Schema.String }) {}
+export class LastAssignment extends State.DeepHistory()("LastAssignment") {
+  static default = HistoryDefault.make(this, () => Open)
+}
+export class Paused extends State.Atomic<Paused>()("Paused") {
+  static rules = rules(this, ({ on }) => [on(Resume, LastAssignment)])
+}
+export const TicketChart = Statechart.make(Ticket, { accepts: [Assign, Pause, Resume] })
+export const owner = TicketChart.at(Assigned).select(
   Query.gen(function* () {
     return (yield* Assigned).assignee
   }),
-)
-
-export function ticketView(canRead: (position: View.Access["position"]) => boolean) {
-  return View.make(TicketChart)
-    .withView("assignee", assignee, {
-      schema: Schema.String, // A type mismatch triggers ViewCodecMustMatchSelection.
-      error: AccessRevoked,
-      authorize: ({ position }) => (canRead(position) ? Effect.void : Effect.fail(AccessRevoked.make({}))),
-    })
-    .withSend([Assign, LogNote, ApproveCredit, Resolve]) // FlagEscalated would fail ViewSendMustBePublic.
-}`,
+)`,
 }

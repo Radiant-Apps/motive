@@ -1,115 +1,136 @@
-import type { PlaygroundExample } from "../../contracts.js"
-import { DynamicWatchersExplorable } from "../../demos/RecipesExplorables.js"
-import { playgroundSummary } from "../../playground/PlaygroundExamples.js"
-import { defineLesson, type PublishedLesson } from "../authoring.js"
-import { InboxChart } from "./charts/cohort.js"
+import { readout, valueOf } from "../runtime.js"
+import { lab, control } from "../wave2c/lab.js"
+import { InboxChart, Select, Watches } from "./charts/cohort.js"
+import { defineLesson } from "../authoring.js"
 import { sources } from "./sources.js"
 
-const { lesson } = defineLesson({
+const createRuntime = lab(InboxChart, (run) => {
+  const original = run.frame.activities
+  const a = original.find((member) => member.key === "a")!
+  const b = original.find((member) => member.key === "b")!
+  const select = (keys: string[]) => run.accept(run.sim.send(Select.make({ keys })))
+  return () => ({
+    controls: [
+      control("change", "Select b and c", true, () => select(["b", "c"])),
+      control(
+        "late",
+        "Deliver old a",
+        true,
+        () => run.accept(run.sim.resolve(Watches, undefined, { key: "a", ref: a.ref }), "old a"),
+        "resolve",
+      ),
+      control("clear", "Clear selection", true, () => select([])),
+    ],
+    rows: [
+      readout(
+        "Mounted",
+        run.frame.activities
+          .map((member) => member.key ?? "")
+          .sort()
+          .join(", ") || "empty",
+      ),
+      readout(
+        "Original b",
+        run.frame.activities.some((member) => member.ref === b.ref) ? "retained" : "retired",
+      ),
+      readout("Last attempt", run.trace.at(-1)!.outcome),
+    ],
+  })
+})
+
+export const recipes = defineLesson({
   id: "recipes/overview",
   title: "Recipes",
-  pageLayout: "hub",
   examplePrefix: "recipes",
-  deck: "Working Motive patterns you can run or copy today: live dynamic watchers, exhaustive virtual-timer checks, cross-root Resource pools, browser-to-server RPC pages, and standalone starters.",
+  deck: "Practical patterns for dynamic watchers, multi-tab browser storage, authorized server tickets, and nested UI routing.",
   summary:
-    "Job-oriented index of Motive recipes, starters, and copyable 0.1.3 modules for Watch.each reconciliation, ModelCheck with input and timers, cross-root Resource contention, and browser clients behind a session gateway.",
-  keywords: ["cohort", "watchers", "recipe", "job", "starters"],
-  symbols: ["Watch.each", "ModelCheck.verify", "Resource.wait", "Node.serveGateway"],
+    "Reconcile a changing inbox selection with Watch.each while keeping existing watchers running, then explore the starter recipes.",
+  keywords: ["cohort", "watchers", "recipe", "job"],
+  symbols: ["Watch.each", "run.resolve"],
   diagnostics: ["Stale"],
-  beats: [],
-  exercises: [],
+  beats: [
+    {
+      source: sources.cohort,
+      focus: ["Watch.each"],
+      title: "Reconcile a dynamic watcher set without restarting unchanged keys",
+      body: "Click `Select b and c`: `Watch.each` cancels `a`, keeps `b` running under its original ref, and starts `c`. Click `Deliver old a` to confirm late results from the removed watcher return `Stale`.",
+      chart: InboxChart,
+      createRuntime,
+    },
+  ],
   proseSections: [
     {
       id: "jobs",
-      heading: "Pick the recipe for your job",
+      heading: "Recipe index and verification commands",
       blocks: [
         {
-          _tag: "Paragraph",
-          text: "The first four recipes run in the browser or clone as standalone starters. Below them are two self-contained 0.1.3 modules you can run directly in Node 24.12+ and one browser-safe page module you bundle behind a session gateway.",
-        },
-        {
           _tag: "Table",
-          headers: ["Job", "What it proves", "Open or run"],
+          headers: ["Recipe", "Runtime & expected behavior", "Failure check", "Where to run"],
           rows: [
             [
-              "**Watch a changing key set without restarting unchanged work**",
-              "`Watch.each` cancels removed `a`, keeps `b` running under its original ref, starts `c`, and rejects a late `a` reply as `Stale`.",
-              "[Try live below](/docs/recipes/overview#dynamic-watchers) [Playground](/playground?example=recipes-01) [Dynamic Families](/docs/multiplicity/dynamic-families)",
+              "Dynamic selection watchers",
+              "`Simulator` keeps `b` mounted when switching `a, b` → `b, c`",
+              "Deliver late result for removed `a` → `Stale`",
+              "Interactive step above or Playground",
             ],
             [
-              "**Share a durable ticket across browser tabs**",
-              "`SharedWorker` and IndexedDB keep one ticket and its 15-minute timer alive across tabs and reloads while simulation forks leave the live head untouched.",
-              "[Starter source (GitHub)](https://github.com/Radiant-Apps/motive/tree/main/starters/browser-workbench) [Live Workbench](/workbench?scenario=ticket) [Starter setup](/docs/recipes/build-a-machine#starters) [Browser Engine Host](/playground?example=engines-03)",
+              "Multi-tab ticket (`Example Gallery`)",
+              "`starters/browser-workbench` runs a SharedWorker + IndexedDB",
+              "Send `Assign` in a simulation fork; live head stays unchanged",
+              "`pnpm run build` inside `starters/browser-workbench`",
             ],
             [
-              "**Serve an authenticated ticket over WebSocket RPC**",
-              "Node with SQLite or PostgreSQL serves `banner` and `status` Views, rejects missing or bad bearer tokens with `AccessDenied`, and isolates member and inspector secrets.",
-              "[Starter source (GitHub)](https://github.com/Radiant-Apps/motive/tree/main/starters/ticket-alchemy) [Starter setup](/docs/recipes/build-a-machine#starters) [Alchemy Host](/playground?example=alchemy-host) [Deployment](/docs/deployment/overview#standalone-starters)",
+              "Authorized server ticket (`Example Gallery`)",
+              "`starters/ticket-alchemy` serves a Ticket View from Node + SQLite",
+              "Send without a valid token → access denied",
+              "`pnpm run typecheck`, then `pnpm start` and `pnpm run client Sam` in `starters/ticket-alchemy`",
             ],
             [
-              "**Keep drafts and server state alive across Back navigation**",
-              "Pressing `Back` keeps a `ChartUI.view` draft alive, interrupts a route-scoped `ChartUI.mounted` draft, and leaves the server `TicketChart` in `Assigned`.",
-              "[Nested Routing](/docs/recipes/nested-routing#three-lifetimes) [Effect UI & ChartUI](/docs/effect-ui/overview#lifetimes-and-sharing)",
+              "Nested route drafts",
+              "Route scope owns local notes while server owns `Ticket`",
+              "Click `Type note`, `Assign ticket`, then `Back`. `Ticket` stays `Assigned`.",
+              "[Nested Routing](/docs/recipes/nested-routing#beat-1)",
             ],
             [
-              "**Verify required input and virtual retry timers**",
-              '`ModelCheck.verify` with `simulator.input`, `simulator.timers`, and `timers: "advance"` proves bounded retries settle without deadlocks or infinite loops.',
-              "[Jump to module](/docs/recipes/overview#modelcheck-input-and-timers) [Model Checking](/docs/run-and-observe/model-checking) [Virtual Time](/docs/run-and-observe/virtual-time)",
+              "`ModelCheck` with input and timers",
+              '`ModelCheck.verify` with `simulator.input`, `simulator.timers`, and `timers: "advance"`',
+              "Check bounded retries always settle without deadlocks or infinite loops",
+              "Copy `recipe-modelcheck-timers.ts` below",
             ],
             [
-              "**Throttle independent root state machines behind one pool**",
-              "Two separate `Job` roots compete for a `capacity: 1` `PoolChart` via `Pools.authorize`, `Pools.instance`, and `Resource.wait` without sharing a parent.",
-              "[Jump to module](/docs/recipes/overview#cross-root-shared-pool) [Providers & Closure](/docs/resource-boundaries/providers-and-requirement-closure) [Contention & Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity)",
+              "Cross-root shared pool contention",
+              "Two independent `Job` roots compete for one `capacity: 1` `PoolChart`",
+              "Second root queues until the first releases its permit (durably on SQL/Browser engines)",
+              "Copy `recipe-cross-root-pool.ts` below",
             ],
             [
-              "**Pair a browser page with a Motive server**",
-              "Browser code imports only `@radiantops/motive-alchemy/client`, connects through same-origin `/rpc` via `Node.serveGateway`, coordinates `banner` and `status` updates by sequence, and cleans up on unmount.",
-              "[Jump to module](/docs/recipes/overview#browser-page-with-server) [Browser Sessions](/docs/deployment/overview#browser-sessions) [Views & RPC](/docs/views-and-rpc/overview#causal-reads)",
+              "Browser page paired with a server",
+              "Browser client connects through a same-origin session gateway (`Node.serveGateway`) over `/rpc` WebSocket, observes `banner` and `status`, and sends `Assign`",
+              "Direct unauthenticated connections are rejected (`AccessDenied`); interrupting the root fiber closes the socket and detaches listeners; cross-view position reconciliation prevents stale overwrites",
+              "Copy `recipe-browser-server-page.ts` behind a session gateway in front of `starters/ticket-alchemy`",
             ],
           ],
         },
         {
           _tag: "Paragraph",
-          text: "Looking for a wider tour before copying code? Open the [Example Gallery](/docs/recipes/build-a-machine) for nine interactive previews and fifteen curated examples across Playground and Workbench, or jump straight to [Operations](/docs/operations/overview) and [Migrations](/docs/versioning-and-migrations/migrations) when you are triaging or upgrading live instances. To run either standalone starter locally, copy its directory (including `.gitignore`) out of the repository and follow [Clone and run the two standalone starters](/docs/recipes/build-a-machine#starters).",
-        },
-      ],
-    },
-    {
-      id: "dynamic-watchers",
-      heading: "Reconcile a dynamic watcher set with Watch.each",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: 'Suppose an inbox tracks watched thread keys and switches from `a, b` to `b, c`. Mounting `Watch.each("Watches")` over `state.keys` diffs by key on each `Select`: Motive cancels `a`, keeps `b` running under its original incarnation ref, and starts `c`. Click **Select b and c** below, then **Deliver old a** to see the late reply from the cancelled watcher rejected as `Stale`.',
-        },
-        DynamicWatchersExplorable,
-        {
-          _tag: "Code",
-          filename: "recipe-dynamic-watchers.ts",
-          language: "ts",
-          expand: true,
-          code: sources.cohort,
-        },
-        {
-          _tag: "Paragraph",
-          text: "Open the full interactive program in the [Playground](/playground?example=recipes-01), or read [Dynamic Families with .each](/docs/multiplicity/dynamic-families#how-reconciliation-runs) and [Keys and Incarnation Identity](/docs/multiplicity/keys-and-incarnation-identity) for member lifecycle channels (`MemberAdded`, `MemberRemoved`, `Settled`, `Empty`), `.restart()`, and `.cancel()`.",
+          text: "To run either standalone starter locally, copy its directory out of the repository, install its pinned dependencies, and follow its README.",
         },
       ],
     },
     {
       id: "modelcheck-input-and-timers",
-      heading: "Check required input and virtual timers with ModelCheck.verify",
+      heading: "ModelCheck with required input and virtual timers",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'Unit tests check the paths you remember to script. When a state machine declares required `input` and retries through a `Timer`, pass `simulator: { input, timers }` and `timers: "advance"` to `ModelCheck.verify`. Motive explores every branch of `Push` (both `Exit.void` and `Exit.fail("Transient")`), advances the virtual clock to each due `RetryDelay` deadline, and proves two properties across the entire reachable graph: zero deadlocks, and every path eventually reaches `Done` or `Error`.',
+          text: 'When a chart declares `input` or arms a `Timer`, pass `simulator: { input, timers }` to `ModelCheck.verify`. Setting `timers: "advance"` steps the virtual clock to the next due deadline so bounded retry schedules can be checked for both deadlocks and termination.',
         },
         {
           _tag: "Code",
           filename: "recipe-modelcheck-timers.ts",
           language: "ts",
           caption:
-            "Proves a deployment with at most two retries either reaches Deployed or Exhausted with zero deadlocks.",
+            "Checks that a deployment with at most two retries either succeeds or fails cleanly without stranding or looping forever.",
           code: `import { Activity, ModelCheck, Query, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
 import { Exit, Schema } from "effect"
 
@@ -169,41 +190,22 @@ export const verifyDeploy = ModelCheck.verify(DeployChart, {
   },
 })`,
         },
-        {
-          _tag: "Paragraph",
-          text: "Save the module as `recipe-modelcheck-timers.ts` in a project with `@radiantops/motive@0.1.3` and `effect@4.2.1`, then execute `verifyDeploy` synchronously in Node or inside a Vitest test:",
-        },
-        {
-          _tag: "Code",
-          language: "bash",
-          expand: true,
-          code: `node --experimental-strip-types -e '
-import { Effect } from "effect"
-import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
-const report = Effect.runSync(verifyDeploy)
-console.log({ status: report.status, reached: report.reachability.reached })
-'`,
-        },
-        {
-          _tag: "Paragraph",
-          text: 'The run prints `status: "Passed"` with `Waiting`, `Deployed`, and `Exhausted` in `reached`. If you forget to increment `attempts` (for example, changing `target.attempts + 1` to `target.attempts + 0`), `verifyDeploy` fails with `ModelCheckFailure` containing the shortest repeat-forever counterexample trace. See [Model Checking](/docs/run-and-observe/model-checking) and [Virtual Time](/docs/run-and-observe/virtual-time) for bounds, tie-breaking, and open Resource slots.',
-        },
       ],
     },
     {
       id: "cross-root-shared-pool",
-      heading: "Share one finite Resource pool across independent roots",
+      heading: "Cross-root shared pool contention",
       blocks: [
         {
           _tag: "Paragraph",
-          text: 'You do not need a single parent state machine just to enforce a shared concurrency limit. Here `PoolChart` owns a `capacity: 1` `SharedPool` provider and authorizes callers from `Job` roots through `Pools.authorize`. Each independent `JobChart` root binds its `WorkerPool` slot to `Pools.instance(Statechart.id("pool-1"))` and marks its claim with `Permit.Input.pipe(Resource.wait)`, so `job-2` queues on the pool ledger until `job-1` releases its grant instead of failing immediately with `Busy`.',
+          text: "Independent root machines can share one finite Resource pool without nesting under a single parent. Register the provider chart with an explicit `access` policy, bind each consumer chart's slot to the provider root via `Pools.instance(...)`, and mark the claim with `Resource.wait` so a second consumer queues until a permit is free instead of failing with `Busy` (this example runs on the in-memory engine; on Cluster or Browser storage the queue is persisted across restarts).",
         },
         {
           _tag: "Code",
           filename: "recipe-cross-root-pool.ts",
           language: "ts",
           caption:
-            "Two independent Job roots contend for one permit on PoolChart. job-2 waits on Pools.ledger until job-1 finishes and releases its grant.",
+            "Two independent `Job` roots compete for a single permit owned by `PoolChart`. `job-2` waits until `job-1` releases its grant.",
           code: `import {
   Activity,
   Query,
@@ -329,44 +331,26 @@ export const runContention = Effect.gen(function* () {
   }).pipe(Effect.provide(live))
 })`,
         },
-        {
-          _tag: "Paragraph",
-          text: "Run `runContention` inside an Effect scope so `StatechartEngine.layerMemory` shuts down cleanly when both roots finish:",
-        },
-        {
-          _tag: "Code",
-          language: "bash",
-          expand: true,
-          code: `node --experimental-strip-types -e '
-import { Effect } from "effect"
-import { runContention } from "./recipe-cross-root-pool.ts"
-console.log(await Effect.runPromise(runContention.pipe(Effect.scoped)))
-'`,
-        },
-        {
-          _tag: "Paragraph",
-          text: "The run acquires and releases `job-1` before acquiring and releasing `job-2`, ending with both roots in `Done`. This snippet uses `StatechartEngine.layerMemory` for local execution; swap in SQL Cluster or Browser storage and the waiting queue persists across restarts. See [Providers and Requirement Closure](/docs/resource-boundaries/providers-and-requirement-closure) for slot binding and authorization rules, and [Contention and Weighted Capacity](/docs/capacity-and-settlement/contention-and-weighted-capacity) for priority and weighted fair scheduling.",
-        },
       ],
     },
     {
       id: "browser-page-with-server",
-      heading: "Connect a browser page to a Motive server behind a session gateway",
+      heading: "Browser page paired with a Motive server",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Keep browser bundles free of `node:*` imports and upstream bearer tokens. In a real app, share `TicketSurface` and `ticketId` from one neutral module (matching `starters/ticket-alchemy/src/ticket.ts`) and import only `@radiantops/motive-alchemy/client` on the page. Because `starters/ticket-alchemy/src/server.ts` requires a server-side `TICKET_TOKEN` bearer credential (`policy.ts`), put a same-origin session gateway (`Node.serveGateway` from `@radiantops/motive-alchemy/node`, or a Cloudflare gateway) in front of the server: the browser sends only its session cookie, and the gateway attaches `Authorization: Bearer <token>` upstream.",
+          text: "Share the `View` surface module between your Node server and browser bundle (matching `starters/ticket-alchemy/src/ticket.ts`), and import only `@radiantops/motive-alchemy/client` in browser code. Because `starters/ticket-alchemy/src/server.ts` requires a server-side `TICKET_TOKEN` bearer credential (`policy.ts`), place a same-origin session gateway (`Node.serveGateway` from `@radiantops/motive-alchemy/node` or a Cloudflare gateway) in front of the server to verify the browser cookie and attach `Authorization: Bearer <token>` upstream.",
         },
         {
           _tag: "Paragraph",
-          text: "The module below is self-contained so you can copy and bundle it directly. It opens one scoped `/rpc` WebSocket connection per page, drops older frames within each view stream, suppresses a stale empty `banner` or stale `Working` status when a newer sequence has already arrived on the other stream, reads `banner` at `{ after: ack.position, positioned: true }` after every `Assign` send, surfaces stream or send errors in the UI, and returns an unmount function that interrupts the root fiber and removes the DOM listener.",
+          text: "Open one scoped WebSocket connection per page, reconcile positioned `banner` and `status` frames by sequence so delayed cross-view updates never overwrite newer state, surface send or stream errors in the UI, and interrupt the root fiber on unmount. For reactive Effect UI components, wrap the handle with `ChartUI.fromView` and render it with `ChartUI.view`.",
         },
         {
           _tag: "Code",
           filename: "recipe-browser-server-page.ts",
           language: "ts",
           caption:
-            "Browser-safe page client matching starters/ticket-alchemy. Connects to same-origin /rpc, reconciles positioned views by sequence, and interrupts cleanly on unmount.",
+            "Browser-safe page module matching `starters/ticket-alchemy`, connecting through a same-origin `/rpc` gateway that attaches the bearer token server-side.",
           code: `import { HistoryDefault, Query, Rules, State, Statechart, States, View } from "@radiantops/motive"
 import { connect } from "@radiantops/motive-alchemy/client"
 import { Effect, Fiber, Option, Queue, Schema, Stream } from "effect"
@@ -565,44 +549,18 @@ export function mountTicketPage(
   return () => Effect.runPromise(Fiber.interrupt(fiber))
 }`,
         },
-        {
-          _tag: "List",
-          ordered: true,
-          items: [
-            {
-              lead: "Start the server:",
-              detail:
-                "Run `starters/ticket-alchemy` locally (`pnpm start` on `127.0.0.1:3000` with `TICKET_TOKEN` and `INSPECT_TOKEN` set; see [Starter setup](/docs/recipes/build-a-machine#starters)).",
-            },
-            {
-              lead: "Put a session gateway in front:",
-              detail:
-                'Serve `/rpc` on your browser origin with `Node.serveGateway` from `@radiantops/motive-alchemy/node`, validating the session cookie in `authenticateSession` and returning `{ headers: { authorization: "Bearer " + token } }`. When testing locally against `http://127.0.0.1:3000`, pass `allowInsecureLoopback: true` (production deployments require HTTPS; see [Authenticate browser sessions](/docs/deployment/overview#browser-sessions) for the full gateway listing).',
-            },
-            {
-              lead: "Mount and tear down on the page:",
-              detail:
-                "Call `const unmount = mountTicketPage({ status, error, form, input })` with your DOM elements, and call `await unmount()` when leaving the view. If you are building components with `@radiantops/motive-ui-effect`, wrap the remote handle with `fromView` and render it with `ChartUI.view` instead of wiring DOM listeners manually (see [Effect UI & ChartUI](/docs/effect-ui/overview#lifetimes-and-sharing) and [Nested Routing](/docs/recipes/nested-routing#wiring-the-routes)).",
-            },
-          ],
-        },
       ],
     },
   ],
+  exercises: [
+    {
+      beatId: "beat-1",
+      prompt: "Click `Select b and c`, then `Deliver old a`.",
+      expected: "`Mounted` is `b, c`, `Original b` is `retained`, and `Last attempt` is `Stale`.",
+      check: (s) =>
+        valueOf(s, "Mounted") === "b, c" &&
+        valueOf(s, "Original b") === "retained" &&
+        valueOf(s, "Last attempt") === "Stale",
+    },
+  ],
 })
-
-const example: PlaygroundExample = {
-  id: "recipes-01",
-  lessonId: lesson.id,
-  title: "Recipes · Reconcile a dynamic watcher set without restarting unchanged keys",
-  summary: lesson.summary,
-  filename: "recipes.ts",
-  mode: "browser",
-  chart: InboxChart,
-  sourceCode: sources.cohort,
-}
-
-export const recipes: PublishedLesson = {
-  lesson,
-  examples: [{ ...example, summary: playgroundSummary(example) }],
-}

@@ -10,9 +10,9 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
-import { Simulator, Statechart, issues } from "@radiantops/motive"
+import { Statechart, issues } from "@radiantops/motive"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Effect, Exit, Option, Result, Scope } from "effect"
+import { Effect, Exit, Option, Scope } from "effect"
 import { HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { SiteRoute } from "../src/contracts.js"
@@ -20,31 +20,22 @@ import { createSiteCatalog } from "../src/data/catalog.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
 import { buildSearchIndex } from "../src/search/index.js"
 import { querySearchIndex } from "../src/search/query.js"
+import { analyzeBrowserChartStyle } from "../src/playground/diagnostics.js"
+import { codes, inspectInvoice, specimen } from "../src/lessons/wave2f/lint.js"
+import { panel } from "../src/lessons/wave2f/effect-ui.js"
 import { apiReferenceData } from "../src/lessons/wave2f/apiReferenceData.js"
 import { importLineFor, referencePackages, searchReferenceSymbols } from "../src/demos/ReferenceExplorer.js"
 import { referenceDocLinks } from "../src/demos/referenceDocLinks.js"
-import { deployment } from "../src/lessons/deployment.js"
+import { hostSource } from "../src/lessons/wave2f/views-and-rpc.js"
+import { deployment, deploymentSections } from "../src/lessons/deployment.js"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { previewRange } from "../src/lessons/authoring.js"
 import { valueOf } from "../src/lessons/runtime.js"
-import { CompletionAndTerminalLifecycleLiveChart } from "../src/lessons/wave2f/completion-and-terminal-lifecycle.js"
 import { wave2fLessons } from "../src/lessons/wave2f/index.js"
-import { rules } from "../src/demos/lint/presets.js"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { sources } from "../src/lessons/wave2f/sources.js"
-import { gauntlet } from "../src/demos/eventsSelection/gauntlet.js"
-import { ReceiverChart } from "../src/demos/eventsSelection/receiver.js"
-import * as editor from "../src/lessons/wave2f/charts/editor.js"
-import * as pair from "../src/lessons/wave2f/charts/pair.js"
-import { DeployGate } from "../src/lessons/wave2f/charts/deployGate.js"
-import {
-  createGateLab,
-  dispatchGateLab,
-  disposeGateLab,
-  type Command,
-} from "../src/demos/deployGate/runtime.js"
-import { SwitchRuntime } from "../src/lessons/wave2f/switchRuntime.js"
+import { rehearsal } from "../src/lessons/wave2f/charts/host.js"
 
 const root = join(import.meta.dirname, "../src/lessons/wave2f")
 const workspace = join(import.meta.dirname, "../../..")
@@ -60,22 +51,19 @@ function runtime(exampleId: string) {
 
 it("derives the browser exhibits verbatim from all compiled modules", async () => {
   const charts = join(root, "charts")
-  const files = readdirSync(charts)
+  const lines = readdirSync(charts)
     .filter((name) => name.endsWith(".ts"))
     .sort()
-  const generate = (names: string[]) => {
-    const lines = names.map((name) => {
+    .map((name) => {
       const text = readFileSync(join(charts, name), "utf8").trimEnd()
       const escaped = text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
       return "  " + name.slice(0, -3) + ": `" + escaped + "`,\n"
     })
-    return (
-      "// Generated from wave2f/charts. Refresh with wave2f.test.ts --update.\nexport const sources = {\n" +
-      lines.join("") +
-      "}\n"
-    )
-  }
-  await expect(generate(files)).toMatchFileSnapshot("../src/lessons/wave2f/sources.ts")
+  const generated =
+    "// Generated from wave2f/charts. Refresh with wave2f.test.ts --update.\nexport const sources = {\n" +
+    lines.join("") +
+    "}\n"
+  await expect(generated).toMatchFileSnapshot("../src/lessons/wave2f/sources.ts")
 })
 
 function checkSource(name: string, source: string) {
@@ -100,8 +88,8 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 0, 0, 2, 3, 0, 2, 4, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
-it("publishes all nineteen pages in curriculum order with their reserved story IDs", () => {
+const counts = [1, 6, 2, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
   )
@@ -111,41 +99,24 @@ it("publishes all nineteen pages in curriculum order with their reserved story I
       Array.from(
         { length: counts[i]! },
         (_, j) =>
-          (page.slug === "overview" ? page.id.split("/")[0]! : page.id.split("/")[1]!) +
+          (page.slug === "overview" ? page.id.split("/")[0]! : page.slug) +
           "-" +
           String(j + 1).padStart(2, "0"),
       ),
     ),
   )
-  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([])
+  expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([
+    "build-a-machine-02",
+    "views-and-rpc-02",
+  ])
   expect(new Set(examples.map((e) => e.sourceCode))).toEqual(
-    new Set(
-      Object.values(sources).filter(
-        (source) =>
-          source !== sources.draftSession &&
-          source !== sources.releaseDesk &&
-          source !== sources.switch &&
-          source !== sources.deployGate &&
-          source !== sources.deadline &&
-          source !== sources.ticketView,
-      ),
-    ),
+    new Set([...Object.values(sources), hostSource]),
   )
 })
 
 for (const { lesson, examples } of wave2fLessons) {
   it(lesson.id + " has live, clean, resettable programs and parseable previews", () => {
-    const standalone = examples.filter((example) => !example.beatId)
-    expect(standalone.map((example) => example.id)).toEqual(
-      lesson.id === "understand/state-topology-and-history"
-        ? ["state-topology-and-history-01", "state-topology-and-history-02"]
-        : lesson.id === "recipes/overview"
-          ? ["recipes-01"]
-          : lesson.id === "understand/completion-and-terminal-lifecycle"
-            ? ["01", "02", "03", "04"].map((n) => "completion-and-terminal-lifecycle-" + n)
-            : [],
-    )
-    expect(lesson.beats.length + standalone.length).toBe(examples.length)
+    expect(lesson.beats.length).toBe(examples.length)
     for (const [i, beat] of lesson.beats.entries()) {
       const example = examples[i]!
       expect(example.id).toBe(beat.playgroundExampleId)
@@ -192,85 +163,31 @@ for (const { lesson, examples } of wave2fLessons) {
   })
 }
 
-it("keeps switch memory scopes isolated", () => {
-  const a = SwitchRuntime()
-  const b = SwitchRuntime()
-  onTestFinished(() => a.dispose?.())
-  onTestFinished(() => b.dispose?.())
+it("keeps memory scopes isolated and repeats a start without publishing", () => {
+  const a = runtime("concepts-01")
+  const b = runtime("concepts-01")
   expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
   expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
+  const pair = runtime("introduction-03")
+  expect(valueOf(pair.snapshot(), "StartAck")).toBe("Started")
+  expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
+  expect(pair.snapshot().seq).toBe(1)
+  expect(valueOf(runtime("introduction-05").dispatch("Paint"), "East now")).toBe("pine #2")
+  expect(Effect.runSync(rehearsal).outcome).toBe("Started")
 })
 
-it("keeps independent live gates, idempotent starts and pinned snapshots across commits", () => {
-  let lab = createGateLab()
-  onTestFinished(() => disposeGateLab(lab))
-  function dispatch(command: Command) {
-    lab = dispatchGateLab(lab, command)
-    return lab.log[0]!
+it.each(["introduction-05", "introduction-06"])("repaints only east in %s", (id) => {
+  const run = runtime(id)
+  const actions = run.snapshot().actions
+  expect(actions.map((a) => a.label)).toEqual(["Paint east cobalt", "Paint east amber", "Paint east sage"])
+  for (const [i, paint] of actions.entries()) {
+    const current = run.dispatch(paint.id)
+    const color = id === "introduction-05" ? "pine" : paint.label.split(" ").at(-1)
+    expect(valueOf(current, "East now")).toBe(color + " #" + (i + 2))
+    expect(valueOf(current, "Saved east")).toBe("pine #1")
+    expect(valueOf(current, "West")).toBe("pine #1")
   }
-  const first = lab.savedBilling
-  const search = lab.searchCurrent
-  const position = { chart: "DeployGate", instance: "billing", seq: 1 }
-  expect(lab.billingAck).toEqual({ outcome: "Started", position })
-  expect(lab.searchAck).toEqual({ outcome: "Started", position: { ...position, instance: "search" } })
-  expect(lab.log.map(({ call }) => call)).toEqual(["search.start()", "billing.start()"])
-  expect(first.program).toBe(search.program)
-  expect(first.program.manifest.accepts).toEqual(["SetMode"])
-  expect(Object.isFrozen(first)).toBe(true)
-  expect(Option.getOrThrow(first.at(DeployGate))).toBeInstanceOf(DeployGate)
-  expect(dispatch("billing:start").result).toEqual({ outcome: "AlreadyStarted", position })
-  expect(lab.billingCurrent).toBe(first)
-  expect(dispatch("billing:frozen")).toEqual({
-    call: 'billing.send.SetMode({ mode: "frozen", reason: "Incident #412" })',
-    result: { _tag: "Handled", outcome: "Handled", position: { ...position, seq: 2 } },
-  })
-  const frozen = lab.billingCurrent
-  expect(frozen).not.toBe(first)
-  expect(lab.savedBilling).toBe(first)
-  expect(Option.getOrThrow(first.at(DeployGate))).toMatchObject({ mode: "open", reason: "Ready" })
-  expect(lab.searchCurrent).toBe(search)
-  expect(dispatch("billing:start").result).toEqual({
-    outcome: "AlreadyStarted",
-    position: { ...position, seq: 2 },
-  })
-  expect(lab.billingCurrent).toBe(frozen)
-  dispatch("billing:pin")
-  expect(lab.savedBilling).toBe(frozen)
-  dispatch("search:canary")
-  expect(dispatch("search:start").result).toEqual({
-    outcome: "AlreadyStarted",
-    position: { chart: "DeployGate", instance: "search", seq: 2 },
-  })
-  expect(Option.getOrThrow(lab.searchCurrent.at(DeployGate))).toMatchObject({
-    mode: "canary",
-    reason: "25% traffic",
-  })
-  expect(lab.billingCurrent).toBe(frozen)
-  dispatch("billing:canary")
-  expect(Option.getOrThrow(lab.billingCurrent.at(DeployGate))).toMatchObject({
-    mode: "canary",
-    reason: "10% traffic",
-  })
-  expect(lab.billingCurrent.seq).toBe(3)
-  expect(lab.searchCurrent.seq).toBe(2)
-  dispatch("search:open")
-  dispatch("billing:open")
-  for (const frame of [lab.searchCurrent, lab.billingCurrent])
-    expect(Option.getOrThrow(frame.at(DeployGate))).toMatchObject({ mode: "open", reason: "All clear" })
-  expect(lab.savedBilling).toBe(frozen)
-  expect(Option.getOrThrow(frozen.at(DeployGate))).toMatchObject({
-    mode: "frozen",
-    reason: "Incident #412",
-  })
-  expect(lab.log).toHaveLength(5)
-  const old = lab
-  dispatch("reset")
-  expect(old.scope.state._tag).toBe("Closed")
-  expect(lab.billing).not.toBe(old.billing)
-  expect(lab.savedBilling).not.toBe(first)
-  expect(lab.billingCurrent).toBe(lab.savedBilling)
-  expect([lab.billingCurrent.seq, lab.searchCurrent.seq]).toEqual([1, 1])
-  expect(lab.log).toHaveLength(2)
+  expect(valueOf(run.reset(), "East now")).toBe("pine #1")
 })
 
 it("routes walkthroughs to the gallery with links to published guides and both starters", async () => {
@@ -280,12 +197,10 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   const page = await Effect.runPromise(HtmlServer.renderToHtml(SiteApp, { catalog, initialRoute }))
   expect(page.failures).toEqual([])
   const dom = new DOMParser().parseFromString(page.html, "text/html")
-  const links = Array.from(dom.querySelectorAll("#footprint td a"), (a) => a.getAttribute("href")!)
-  expect(dom.querySelectorAll("#footprint tbody tr")).toHaveLength(15)
-  expect(links).toContain("/workbench?scenario=ticket")
-  const guides = catalog.lessons.map(({ sectionId, slug }) => "/docs/" + sectionId + "/" + slug)
+  const links = Array.from(dom.querySelectorAll("#scale td a"), (a) => a.getAttribute("href")!)
+  expect(links).toHaveLength(10)
   for (const href of links.filter((path) => path.startsWith("/docs/"))) {
-    expect(guides).toContain(href)
+    expect(catalog.getLesson(href.slice(6))).toBeDefined()
   }
   expect(links).toContain("/playground?example=ticket")
   for (const starter of ["browser-workbench", "ticket-alchemy"]) {
@@ -293,6 +208,14 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   }
 })
 
+it("distinguishes the explicit return path and deep history", () => {
+  for (const id of ["honest-comparison-01", "honest-comparison-02"]) {
+    const run = runtime(id)
+    run.dispatch("Assign")
+    expect(valueOf(run.dispatch("Pause"), "Assigned.assignee")).toBe("absent")
+    expect(valueOf(run.dispatch("Resume"), "Assigned.assignee")).toBe(id.endsWith("02") ? "Ada" : "absent")
+  }
+})
 it("retains the prior head and trace for both rejected folds", () => {
   for (const [example, id] of [
     ["macrostep-02", "Drain"],
@@ -314,125 +237,36 @@ it("retains the prior head and trace for both rejected folds", () => {
   ])
 })
 
-it("publishes the exact Receiver used by the lab", () => {
-  const lesson = createSiteCatalog().getLesson("understand/events-selection-and-refusal")!
-  const code = lesson.proseSections.flatMap((s) => s.blocks).find((b) => b._tag === "Code")!.code
-  expect(code).toBe(readFileSync(join(root, "../../demos/eventsSelection/receiver.ts"), "utf8").trimEnd())
-  expect(issues(ReceiverChart)).toEqual([])
+it("falls back only when the descendant declines", () => {
+  const run = runtime("events-selection-and-refusal-01")
+  expect(valueOf(run.dispatch("neither"), "Simulator")).toBe("Unhandled")
+  expect(valueOf(run.dispatch("parent"), "Winner")).toBe("Receiver")
+  expect(run.dispatch("Refuse").trace.at(-1)?.outcome).toBe("Handled")
 })
-
-it("walks from the active leaf and commits a raised audit in the same step", () => {
-  const run = gauntlet()
-  onTestFinished(run.close)
-  const both = { local: true, fallback: true }
-  const refusal = {
-    stage: "selection",
-    simulator: { channel: "Result.succeed", label: "Unhandled" },
-    client: { channel: "Effect.succeed", label: "Refused" },
-    view: { channel: "Effect.fail", label: "EventRefused" },
-  }
-  expect(run.send("Return", both)).toMatchObject({ ...refusal, from: 1, to: 1 })
-  const local = run.send("Probe", both)
-  expect(local).toMatchObject({
-    stage: "selection",
-    from: 1,
-    to: 2,
-    client: { label: "Handled", detail: "position.seq = 2" },
-    view: { label: "Handled", detail: "position.seq = 2" },
-  })
-  expect(local.rows[0]?.detail).toContain("Selected (targetless)")
-  expect(local.rows[1]?.detail).toContain("Preempted")
-  expect(local.rows[2]?.label).toBe("Microstep 2 · InternalAudit")
-  expect(run.snapshot().configuration).toEqual(["", "Listening"])
-  expect(run.send("Probe", { local: false, fallback: false })).toMatchObject({ ...refusal, from: 2, to: 2 })
-  const parent = run.send("Probe", { local: false, fallback: true })
-  expect(parent.rows[0]?.detail).toContain("Declined")
-  expect(parent.rows[1]?.detail).toContain("Listening → Routed")
-  expect(run.snapshot().configuration).toEqual(["", "Routed"])
-  expect(run.send("Probe", both).rows[0]?.detail).toBe("No rule for Probe")
-  expect(run.send("Return", both)).toMatchObject({
-    from: 4,
-    to: 5,
-    client: { label: "Handled" },
-    view: { label: "Handled" },
-  })
-  expect(run.snapshot().configuration).toEqual(["", "Listening"])
-})
-
-it("checks admission before lifecycle and distinguishes terminal sends from refusal", () => {
-  const run = gauntlet()
-  onTestFinished(run.close)
-  const guards = { local: true, fallback: true }
-  function admission(seq: number) {
-    const malformed = { channel: "Effect.fail", label: "MalformedEvent", detail: 'Probe · field: "note"' }
-    expect(run.send("Bad", guards)).toMatchObject({
-      stage: "admission",
-      from: seq,
-      to: seq,
-      simulator: { channel: "Result.fail", label: "SimulatorDefect" },
-      client: malformed,
-      view: malformed,
-    })
-    for (const tag of ["InternalAudit", "Bogus"] as const) {
-      const violation = { label: "EventTagMustBelongToChartAlphabet", detail: tag }
-      expect(run.send(tag, guards)).toMatchObject({
-        stage: "admission",
-        from: seq,
-        to: seq,
-        raw: true,
-        simulator: violation,
-        client: violation,
-        view: violation,
-      })
-    }
-  }
-  admission(1)
-  expect(run.send("Close", guards).to).toBe(2)
-  admission(2)
-  const ended = { channel: "Effect.fail", label: "InstanceEnded", detail: 'status: "done"' }
-  expect(run.send("Return", guards)).toMatchObject({
-    stage: "admission",
-    from: 2,
-    to: 2,
-    simulator: { channel: "Result.succeed", label: "AlreadyTerminal", detail: "committed: false" },
-    client: ended,
-    view: ended,
-  })
-})
-it("keeps both bookmarked history programs runnable independently of the labs", () => {
-  const catalog = createSiteCatalog()
-  const original = catalog.getPlaygroundExample("state-topology-and-history-01")!
-  expect(original.chart).toBe(editor.EditorChart)
-  expect(original.sourceCode).toBe(sources.editor)
-  const start = Effect.runSync(Simulator.make(editor.EditorChart, { timers: editor.timers }))
-  const editing = Result.getOrThrow(start.send(editor.Events.cases.Edit.make({})))
-  const written = Result.getOrThrow(editing.send(editor.Events.cases.Write.make({ text: "rain" })))
-  const paused = Result.getOrThrow(written.send(editor.Events.cases.Pause.make({})))
+it("restores the right depths and fresh Editor lifetimes", () => {
   for (const [id, path] of [
     ["Ordinary", "Workspace.Browsing"],
     ["Shallow", "Workspace.Editing.Title"],
     ["Deep", "Workspace.Editing.Body"],
   ] as const) {
-    const { snapshot } = Result.getOrThrow(paused.send(editor.Events.cases[id].make({})))
-    expect(snapshot.configuration).toContain(path)
-    expect(snapshot.timers[0]?.ref).not.toBe(editing.snapshot.timers[0]!.ref)
-    expect(snapshot.timers.length).toBe(id === "Ordinary" ? 0 : 1)
-    expect(Option.getOrUndefined(snapshot.at(editor.Body))?.text).toBe(id === "Deep" ? "rain" : undefined)
+    const run = runtime("state-topology-and-history-01")
+    const first = valueOf(run.dispatch("Edit"), "Current timer")
+    run.dispatch("Write")
+    run.dispatch("Pause")
+    const restored = run.dispatch(id)
+    expect(restored.activePaths).toContain(path)
+    expect(valueOf(restored, "Current timer")).not.toBe(first)
+    expect(valueOf(restored, "Current timer") === "—").toBe(id === "Ordinary")
   }
-  const parallel = catalog.getPlaygroundExample("state-topology-and-history-02")!
-  expect(parallel.chart).toBe(pair.DeskChart)
-  expect(parallel.sourceCode).toBe(sources.pair)
-  const initial = Effect.runSync(Simulator.make(pair.DeskChart))
-  const moved = Result.getOrThrow(initial.send(pair.Events.cases.Forward.make({})))
-  const hidden = Result.getOrThrow(moved.send(pair.Events.cases.Pause.make({})))
-  for (const id of ["Deep", "Shallow"] as const) {
-    const restored = Result.getOrThrow(hidden.send(pair.Events.cases[id].make({})))
-    expect(restored.snapshot.configuration).toEqual(
-      (id === "Deep" ? moved : initial).snapshot.configuration,
-    )
+  for (const id of ["Deep", "Shallow"]) {
+    const run = runtime("state-topology-and-history-02")
+    const initial = run.snapshot()
+    const moved = run.dispatch("Forward")
+    run.dispatch("Pause")
+    expect(run.dispatch(id).activePaths).toEqual((id === "Deep" ? moved : initial).activePaths)
   }
 })
-it("keeps the original job runtime compatible with the bookmarked source", () => {
+it("distinguishes all root outcomes and surviving host cleanup", () => {
   for (const [id, status] of Object.entries({
     Finish: "Done",
     Fail: "Error",
@@ -440,12 +274,23 @@ it("keeps the original job runtime compatible with the bookmarked source", () =>
     Interrupt: "Interrupted",
     Cancel: "Cancelled",
   })) {
-    const run = CompletionAndTerminalLifecycleLiveChart()
+    const run = runtime("completion-and-terminal-lifecycle-01")
     expect(valueOf(run.snapshot(), "Status")).toBe("Running")
     const end = run.dispatch(id)
     expect(valueOf(end, "Status")).toBe(status)
     expect(valueOf(end, "Stop intents")).toBe("1")
   }
+  const batch = runtime("completion-and-terminal-lifecycle-03")
+  expect(valueOf(batch.dispatch("editorial"), "Checks.Done")).toBe("pending")
+  expect(valueOf(batch.dispatch("legal"), "Checks.Done")).toBe("editorial Failure, legal Success")
+})
+it("releases a dirty notes page and remounts without losing ticket state", () => {
+  const run = runtime("nested-routing-01")
+  expect(valueOf(run.dispatch("type"), "Page")).toBe("Dirty")
+  expect(valueOf(run.dispatch("back"), "Page")).toBe("released")
+  run.dispatch("assign")
+  expect(valueOf(run.dispatch("open"), "Page")).toBe("Clean")
+  expect(valueOf(run.snapshot(), "Ticket")).toBe("Assigned #2")
 })
 
 it.each([
@@ -471,7 +316,6 @@ it.each([
     mkdirSync(modules, { recursive: true })
     symlinkSync(join(workspace, "packages/motive-rpc"), join(modules, "motive-rpc"), "dir")
     const ui = new Map<string, string>()
-    write("triage.ts", readFileSync(join(import.meta.dirname, "../src/demos/effectUi/model.ts"), "utf8"))
     const prose = new Set<string>()
     for (const { lesson, examples } of wave2fLessons) {
       for (const example of examples) {
@@ -488,16 +332,11 @@ it.each([
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const name = block.filename!
-          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+(?:\.test)?\.ts$/u)
+          expect(name).toMatch(/^(?!w2[a-f]-)[\w-]+\.ts$/u)
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
-          if (
-            compiler === "typescript-ts6" &&
-            /from "(?:effect[/]ui|@radiantops[/]motive-ui-effect)/u.test(block.code)
-          )
-            ui.set(name, block.code)
-          else write(name, block.code)
+          write(name, block.code)
         }
     }
     expect(prose.size).toBeGreaterThanOrEqual(4)
@@ -512,46 +351,18 @@ it.each([
     }
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     function checkPeer() {
-      expect([...ui.keys()]).toEqual([
-        "routing-routes-and-surface.ts",
-        "routing-chartui-wiring.ts",
-        "ticket-view-panel.ts",
-        "mounted-and-children.ts",
-        "projected-view-and-ssr.ts",
-        "ticket-panel.test.ts",
-      ])
-      const filename = (id: string) => (id.endsWith(".ts") ? id : id + ".ts")
-      for (const [id, code] of ui) write(filename(id), code)
+      expect([...ui.keys()]).toEqual(["nested-routing-01", "effect-ui-01", "effect-ui-02"])
+      for (const [id, code] of ui) write(id + ".ts", code)
       const peer = compile()
       expect(peer.status).not.toBe(0)
       expect(peer.diagnostics.trim()).toMatch(
         /^[^\n]*effect[/]dist[/]ui[/]Component[.]d[.]ts[(]1037,69[)]: error TS2589: Type instantiation is excessively deep and possibly infinite[.]$/u,
       )
-      for (const id of ui.keys()) rmSync(join(dir, filename(id)))
+      for (const id of ui.keys()) rmSync(join(dir, id + ".ts"))
     }
     if (compiler === "typescript-ts6") checkPeer()
-    const privateGate = sources.deployGate.replace(", {\n  accepts: [SetMode],\n}", "")
-    expect(privateGate).toContain("Statechart.make(DeployGate)")
-    write(
-      "private-listener.ts",
-      privateGate +
-        `
-Effect.gen(function* () {
-  const billing = (yield* DeployGateChart.client)(Statechart.id("billing"))
-  // @ts-expect-error A listener missing from accepts is private.
-  yield* billing.send.SetMode({ mode: "open", reason: "Ready" })
-})
-`,
-    )
+    write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))
     const witnesses = [
-      [
-        "invalid-anchor.ts",
-        readFileSync(join(root, "../../demos/coreConcepts/coreTicket.ts"), "utf8").replace(
-          "const who = (yield* Assigned).assignee\n    return { id, who }",
-          "const reason = (yield* Paused).reason\n    return { id, reason }",
-        ),
-        'StrictReadMustBeProvablyActive<"Paused", "perspective">',
-      ],
       [
         "missing-outcome.ts",
         sources.deadline.replace("on(Deadline.Done, Expired),", ""),
@@ -564,18 +375,14 @@ Effect.gen(function* () {
     const errors = diagnostics.trim().split(/\n(?=\S.*\(\d+,\d+\): error TS)/u)
     expect(errors).toHaveLength(witnesses.length)
     for (const [name, code, law] of witnesses) {
-      const line =
-        code
-          .split("\n")
-          .findIndex((s) => s.includes(name === "invalid-anchor.ts" ? "Query.gen(" : "Statechart.make(")) +
-        1
+      const line = code.split("\n").findIndex((s) => s.includes("Statechart.make(")) + 1
       expect(errors.find((message) => message.startsWith(name + "(" + line + ","))).toContain(law)
     }
   },
   365000,
 )
 
-it("executes the introduction, comparison, Effect UI, and diagnostic listings against installed Effect and Motive", () => {
+it("executes the comparison and diagnostic listings against installed Effect and Motive", () => {
   const dir = mkdtempSync(join(import.meta.dirname, "../.wave2f-run-"))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   for (const { lesson } of wave2fLessons)
@@ -584,40 +391,16 @@ it("executes the introduction, comparison, Effect UI, and diagnostic listings ag
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(join(dir, block.filename!), block.code)
       }
-  writeFileSync(
-    join(dir, "triage.js"),
-    ts.transpileModule(readFileSync(join(root, "../../demos/effectUi/model.ts"), "utf8"), {
-      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
-    }).outputText,
-  )
-  // The listings import the compiled definition by its .js filename.
-  writeFileSync(
-    join(dir, "deploy-gate.js"),
-    ts.transpileModule(sources.deployGate, {
-      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
-    }).outputText,
-  )
   const result = spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
       `
- import { Effect, Layer, PrimaryKey } from "effect"
- import { StatechartEngine } from "@radiantops/motive"
- import { layer, play, TestHost } from "@radiantops/motive-ui-effect/testing"
- import { Note, cards } from "./mounted-and-children.ts"
- const panels = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-   const note = yield* play(Note, {})
-   const group = yield* play(yield* cards, {})
-   yield* TestHost.settle
-   return [note.root.text(), group.root.text()]
- })).pipe(Effect.provide(StatechartEngine.layerMemory.pipe(Layer.provideMerge(layer)))))
+ import { Effect, PrimaryKey } from "effect"
  import { WorkflowEngine } from "effect/workflow"
- import { program } from "./run-memory.ts"
- import { simulate } from "./simulate-gate.ts"
  import { step } from "./effect-machine.ts"
- import { FulfillOrder, FulfillOrderLive } from "./workflow.ts"
+ import { AssignTicket, live } from "./workflow.ts"
  import { assign } from "./handle-faults.ts"
  const findings = []
  const log = console.error
@@ -627,15 +410,15 @@ it("executes the introduction, comparison, Effect UI, and diagnostic listings ag
  } finally {
    console.error = log
  }
- import { findings as advisories } from "./lint-advisories.ts"
- import { original, edited } from "./keyed-approval.ts"
+ import { advisories } from "./advisories.ts"
+ import { original, changed } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
- const assigned = step({ _tag: "Unassigned" }, { _tag: "Assign", assignee: "Ada" })
- const resumed = step(step(assigned, { _tag: "Pause", reason: "waiting" }), { _tag: "Resume" })
+ const assigned = step({ _tag: "Open" }, { _tag: "Assign", assignee: "Ada" })
+ const resumed = step(step(assigned, { _tag: "Pause" }), { _tag: "Resume" })
  const result = await Effect.runPromise(
-   FulfillOrder.execute({orderId:"42", amountCents:3500}).pipe(
-     Effect.provide(FulfillOrderLive),
+   AssignTicket.execute({ticket:"42", assignee:"Ada", request:"assign-1"}).pipe(
+     Effect.provide(live((ticket, who) => Effect.succeed(ticket + "/" + who))),
      Effect.provide(WorkflowEngine.layerMemory),
      Effect.timeout("4 seconds")
    )
@@ -643,15 +426,12 @@ it("executes the introduction, comparison, Effect UI, and diagnostic listings ag
  const deploy = Effect.runSync(verifyDeploy)
  const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
  console.log(JSON.stringify({
-   panels,
-   gates: await Effect.runPromise(program),
-   simulation: Effect.runSync(simulate),
    resumed,
    result,
    issues: findings,
    effect: Effect.isEffect(assign),
    advisories,
-   keys: [original, edited].map(x => PrimaryKey.value(x)),
+   keys: [original, changed].map(x => PrimaryKey.value(x)),
    deploy: { status: deploy.status, reached: deploy.reachability.reached },
    contention,
  }))
@@ -662,18 +442,8 @@ it("executes the introduction, comparison, Effect UI, and diagnostic listings ag
   expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
-    panels: ["Empty", "Unassigned"],
-    gates: {
-      first: "Started",
-      repeat: "AlreadyStarted",
-      sameObject: false,
-      saved: { seq: 1, mode: "open" },
-      billingNow: { seq: 2, mode: "frozen" },
-      searchNow: { seq: 1, mode: "open" },
-    },
-    simulation: { savedMode: "open", nextMode: "frozen", searchMode: "open" },
     resumed: { _tag: "Assigned", assignee: "Ada" },
-    result: { receiptId: "charge-42-3500:shipment-42" },
+    result: "42/Ada",
     issues: [{ _tag: "ListenerAlwaysPreempted", context: [{ _tag: "ListenerAlwaysPreempted" }] }],
     effect: true,
     advisories: [{ _tag: "ListenerMustHaveSource", path: "", detail: "Pay" }],
@@ -1079,50 +849,67 @@ it("bundles the entire wave without host or editor dependencies", async () => {
   expect(files.has("wave.js")).toBe(true)
 }, 30000)
 
-it("keeps the starter walkthrough with a single eight-topology proof matrix", () => {
+it("matches both full AST analyzers on all 64 invoice edits", () => {
+  for (let mask = 0; mask < 2 ** codes.length; mask++) {
+    const expected = codes.filter((_, i) => mask & (1 << i))
+    const source = specimen(expected)
+    const actual = inspectInvoice(source)
+    expect(actual.map((item) => item.code)).toEqual(expected)
+    const diagnostics = analyzeBrowserChartStyle(source)
+    expect(diagnostics.map((d) => d.code).sort()).toEqual(expected)
+    expect(
+      analyzeChartStyleSource("invoice.ts", source)
+        .map((d) => d.rule)
+        .sort(),
+    ).toEqual(expected)
+    for (const { code, line } of actual)
+      expect(diagnostics).toContainEqual(expect.objectContaining({ code, line }))
+  }
+  const lab = runtime("lint-01")
+  expect(valueOf(lab.dispatch("recommended"), "CS1 · off")).toBeDefined()
+  expect(valueOf(lab.dispatch("migration"), "CS1 · warn")).toBeDefined()
+  expect(valueOf(lab.dispatch("clean"), "Diagnostics")).toBe("0")
+})
+
+it("proves independent component lifetimes through Scene and Play", async () => {
+  const actual = await Effect.runPromise(panel.compare)
+  expect(actual.initial).toBe(actual.untouched)
+  expect(actual).toMatchObject({
+    model: null,
+    restore: false,
+    mounted: "Sam",
+    stopped: ["Interrupted"],
+    frame: { _tag: "Running", seq: 2 },
+  })
+  const ui = runtime("effect-ui-01")
+  expect(valueOf(ui.snapshot(), "Visible text")).toBe("Loading")
+  expect(valueOf(ui.dispatch("absent"), "Visible text")).toBe("Assign")
+  expect(valueOf(ui.dispatch("present"), "Visible text")).toBe("Sam")
+  expect(valueOf(ui.dispatch("failure"), "Visible text")).toBe("Unavailable")
+  expect(valueOf(runtime("views-and-rpc-01").dispatch("wrong"), "Positioned read")).toBe("PositionMismatch")
+})
+
+it("publishes starter and host comparisons alongside the original deployment programs", () => {
+  expect(deploymentSections.map((section) => section.id)).toEqual([
+    "standalone-starters",
+    "target-operations-matrix",
+  ])
   const blocks = deployment.lesson.proseSections.flatMap((section) => section.blocks)
   expect(blocks.filter((block) => block._tag === "Code")).toHaveLength(19)
-  const tables = blocks.filter((block) => block._tag === "Table")
-  expect(tables).toHaveLength(1)
-  expect(tables[0]!.headers).toHaveLength(6)
-  expect(tables[0]!.rows.map((row) => row.length)).toEqual(Array(8).fill(6))
-  expect(tables[0]!.rows.map(([target, proof]) => [target, proof])).toEqual([
-    ["Local SQLite `/local · /database`", "Verified live"],
-    ["Docker SQLite `/docker`", "Verified live"],
-    ["Docker PostgreSQL 18.4 `/docker`", "Verified live"],
-    ["AWS Fargate + RDS `/aws`", "Preview"],
-    ["Fly + Fly Postgres `/fly`", "Preview"],
-    ["Fly + Neon `/fly · /neon`", "Preview"],
-    ["E2B / Daytona / Modal `/sandbox`", "Preview"],
-    ["Cloudflare Gateway `/cloudflare · /aws`", "Preview"],
-  ])
-  expect(blocks).toContainEqual(expect.objectContaining({ _tag: "Subheading", id: "standalone-starters" }))
-  const binding = blocks.find(
-    (block) => block._tag === "Paragraph" && block.text.includes("ArchiveAssignment"),
-  )
-  expect(binding).toMatchObject({ text: expect.stringContaining("Ticket example below") })
-  const probes = blocks.findIndex((block) => block._tag === "Subheading" && block.text === "Startup probes")
-  expect(blocks[probes + 1]).toMatchObject({
-    _tag: "List",
-    items: [
-      { lead: "`GET /healthz`" },
-      { lead: "`GET /readyz`", detail: expect.stringContaining("RecoveryReadiness.awaitReady") },
-      { lead: "`/rpc`", detail: expect.stringMatching(/^and Workbench routes .*426 WebSocketRequired/u) },
-    ],
-  })
+  for (const section of deploymentSections) {
+    expect(deployment.lesson.proseSections).toContainEqual(section)
+    for (const block of section.blocks.slice(1)) expect(blocks).toContainEqual(block)
+  }
 })
 
 it("shows exact identifiers and authoritative destinations in the full palette", async () => {
   const catalog = createSiteCatalog()
   const index = buildSearchIndex(catalog)
-  expect(
-    catalog.getLesson("child-charts/ports")?.proseSections.find((s) => s.id === "beat-1")?.blocks[0]?._tag,
-  ).toBe("Explorable")
   const expected = [
-    ["Query.option", "/docs/data-and-queries/query-option#strict-vs-optional"],
+    ["Query.option", "/docs/data-and-queries/query-option#beat-2"],
     ["Port.make", "/docs/child-charts/ports#beat-1"],
-    ["View.make", "/docs/views-and-rpc/overview#view-surface"],
-    ["Statechart.make", "/docs/state-modeling/chart-and-instance#chart-definition"],
+    ["View.make", "/docs/views-and-rpc/overview#beat-1"],
+    ["Statechart.make", "/docs/state-modeling/chart-and-instance#beat-1"],
     ["WorkOutcomeNeedsHandler", "/docs/side-effects/activities-and-invoke#where-work-runs"],
   ] as const
   expect(querySearchIndex(index, "WorkOutcomeNe")[0]?.matchedIdentifier?.name).toBe(
@@ -1170,12 +957,39 @@ it("shows exact identifiers and authoritative destinations in the full palette",
   expect(details.get("Query.option")).toBe("Typestate Queries · Docs")
 }, 30000)
 
-it("keeps the platform guides on dedicated interactive labs without legacy browser beat listings", () => {
+it("executes the new browser chart listings in the Playground sandbox adapter", () => {
   const listings = wave2fLessons
     .slice(15)
     .flatMap(({ examples }) => examples.filter((e) => e.mode === "browser"))
-  expect(listings).toEqual([])
-})
+  expect(listings).toHaveLength(5)
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { readFileSync } from "node:fs"
+    import { executeTranspiledModule } from "./dist/playground/sandboxWorker.js"
+    import { issues } from "@radiantops/motive"
+    import ts from "typescript-ts6"
+    for (const {id,sourceCode} of JSON.parse(readFileSync(0, "utf8"))) {
+      const { outputText } = ts.transpileModule(sourceCode, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
+      const chart = executeTranspiledModule(outputText)
+      if (issues(chart).length) throw Error(id)
+      console.log(id)
+    }
+  `,
+    ],
+    {
+      cwd: join(import.meta.dirname, ".."),
+      encoding: "utf8",
+      timeout: 15000,
+      input: JSON.stringify(listings.map(({ id, sourceCode }) => ({ id, sourceCode }))),
+    },
+  )
+  expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" })
+  expect(result.stdout.trim().split("\n")).toEqual(listings.map(({ id }) => id))
+}, 20000)
 
 it("renders all four new guides and their section links with the expanded catalog", async () => {
   const catalog = createSiteCatalog()
@@ -1206,7 +1020,7 @@ it("distinguishes diagnostic names, ambiguous prefixes and plain prose", () => {
     "ListenerAlwaysPreempted",
     "InstanceEnded",
     "AlreadyStarted",
-    ...Object.keys(rules),
+    ...codes,
   ]
   const example = {
     ...lesson.beats[0]!,

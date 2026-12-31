@@ -10,23 +10,23 @@ import {
 } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
-import { issues, StatechartEngine } from "@radiantops/motive"
-import { Engine } from "@radiantops/motive/driver"
+import { issues, Provenance, StatechartEngine } from "@radiantops/motive"
+import { Engine, evidence } from "@radiantops/motive/driver"
 import { BrowserMigration, BrowserStatechartEngine, IndexedDbStorage } from "@radiantops/motive-browser"
 import { analyzeChartStyleSource } from "@radiantops/motive-lint"
-import { Effect, Layer, Option, Result, Stream } from "effect"
+import { Effect, Layer, Option, Stream } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
 import { createSandboxSession } from "../src/playground/sandboxWorker.js"
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { curriculum } from "../src/lessons/curriculum.js"
 import { previewRange } from "../src/lessons/authoring.js"
-import { browserSource, clusterSource, storageSource } from "../src/demos/chooseAnEngine/snippets.js"
-import { persistence } from "../src/lessons/persistence.js"
-import { chooseAnEngine } from "../src/lessons/chooseAnEngine.js"
-import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/all.js"
+import { valueOf } from "../src/lessons/runtime.js"
+import { wave2eLessons, wave2eExtraExamples } from "../src/lessons/wave2e/index.js"
 import { sources } from "../src/lessons/wave2e/sources.js"
 import { AccountV1, AccountV2, Ledger, upgrade } from "../src/lessons/charts/account.js"
+import * as Capture from "../src/lessons/wave2e/charts/capture.js"
+import * as Releases from "../src/lessons/wave2e/charts/releases.js"
 import * as Ticket from "../src/lessons/wave2e/charts/ticket.js"
 import * as Coordinator from "../src/lessons/wave2e/charts/coordinator.js"
 
@@ -35,66 +35,46 @@ const workspace = join(import.meta.dirname, "../../..")
 const examples = [...wave2eLessons.flatMap((p) => p.examples), ...wave2eExtraExamples]
 import { wave2ePaths as paths } from "./exercisePaths.js"
 
-it("covers the remaining Wave 2E pages in curriculum order", () => {
+it("covers the sixteen Wave 2E pages in curriculum order", () => {
   const pages = curriculum
-    .filter((s) => ["run-and-observe", "observability", "operations"].includes(s.id))
+    .filter((s) =>
+      ["run-and-observe", "observability", "operations", "versioning-and-migrations"].includes(s.id),
+    )
     .flatMap((s) =>
-      s.pages.filter(
-        (p) =>
-          p.id !== "operations/overview" &&
-          ![
-            "choose-an-engine",
-            "persistence-and-recovery",
-            "model-checking",
-            "migrations",
-            "incidents-and-parking",
-          ].includes(p.slug),
-      ),
+      s.pages.filter((p) => !["persistence-and-recovery", "model-checking", "migrations"].includes(p.slug)),
     )
   expect(wave2eLessons.map(({ lesson: { id, slug, title } }) => ({ id, slug, title }))).toEqual(pages)
-  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([0, 0, 0, 3, 0, 3, 0, 0, 0, 0, 0, 0])
-  const exercises = Object.keys(paths)
-  const virtualTime = exercises.indexOf("virtual-time-01")
+  expect(wave2eLessons.map((p) => p.lesson.beats.length)).toEqual([
+    1, 3, 1, 3, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1, 3, 1,
+  ])
   expect(examples.map((e) => e.id)).toEqual([
-    "engines-01",
-    "engines-02",
-    "engines-03",
-    "client-reads-and-timeline-01",
-    "client-reads-and-timeline-02",
-    "client-reads-and-timeline-03",
-    ...exercises.slice(0, virtualTime),
-    "simulation-and-trace-01",
-    "simulation-and-trace-02",
-    "simulation-and-trace-03",
-    ...exercises.slice(virtualTime),
-    "activity-and-child-outcomes-01",
-    "activity-and-child-outcomes-02",
-    "activity-and-child-outcomes-03",
-    "provenance-causation-and-tracing-01",
-    "provenance-causation-and-tracing-02",
-    "provenance-causation-and-tracing-03",
+    ...Object.keys(paths),
     "recovery-readiness-01",
     "migration-commit-01",
   ])
   expect(examples.filter((e) => e.mode === "host").map((e) => e.id)).toEqual([
     "engines-02",
     "engines-03",
+    "committed-inspection-and-provenance-01",
+    "committed-inspection-and-provenance-02",
+    "incidents-and-parking-01",
+    "incidents-and-parking-02",
+    "incidents-and-parking-03",
     "recovery-readiness-01",
     "migration-commit-01",
   ])
   expect(wave2eExtraExamples[0]).toMatchObject({
-    lessonId: persistence.lesson.id,
+    lessonId: "run-and-observe/persistence-and-recovery",
     filename: "recovery-readiness-01.ts",
   })
-  expect(persistence.examples.map((e) => e.id)).toEqual(["approval-01", "approval-02"])
   expect(wave2eExtraExamples[0]).not.toHaveProperty("beatId")
   expect(wave2eExtraExamples[1]).toMatchObject({
     lessonId: "versioning-and-migrations/migrations",
     filename: "migration-commit-01.ts",
   })
   expect(wave2eExtraExamples[1]).not.toHaveProperty("beatId")
-  expect(new Set(examples.map((e) => e.id)).size).toBe(23)
-  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(19)
+  expect(new Set(examples.map((e) => e.id)).size).toBe(36)
+  expect(examples.filter((e) => e.mode === "browser")).toHaveLength(27)
 })
 it("quotes every chart file verbatim", async () => {
   const folder = join(root, "charts")
@@ -120,12 +100,7 @@ it("quotes every chart file verbatim", async () => {
   )
   for (const [key, source] of Object.entries(sources)) {
     expect(source).toBe(readFileSync(join(folder, key + ".ts"), "utf8"))
-    const listings = wave2eLessons.flatMap(({ lesson }) =>
-      lesson.proseSections.flatMap(({ blocks }) =>
-        blocks.flatMap((b) => (b._tag === "Code" ? [b.code] : [])),
-      ),
-    )
-    expect(examples.some((e) => e.sourceCode.includes(source)) || listings.includes(source)).toBe(true)
+    expect(examples.some((e) => e.sourceCode.includes(source))).toBe(true)
   }
 })
 it("keeps every file and copied program browser-safe and chart-style clean", () => {
@@ -169,7 +144,7 @@ function serverImports(filename: string, code: string) {
   return forbidden
 }
 it("bundles the complete browser entry without Node or server dependencies", async () => {
-  const output = await bundleBrowser({ lessons: join(root, "all.ts") })
+  const output = await bundleBrowser({ lessons: join(root, "index.ts") })
   expect(output.has("lessons.js")).toBe(true)
   for (const [name, code] of output) expect(serverImports(name, code)).toEqual([])
 }, 30000)
@@ -241,43 +216,17 @@ it.each(["typescript-ts6", "typescript"])(
     ).version
     expect(version).toBe(compiler === "typescript-ts6" ? "6.0.3" : "7.0.2")
     const dir = consumer()
-    const files = new Map([...examples, ...chooseAnEngine.examples].map((e) => [e.filename, e.sourceCode]))
-    expect(files.size).toBe(examples.length + 1)
-    files.set("ticketChart.ts", readFileSync(join(root, "../../scenarios/charts/ticketChart.ts"), "utf8"))
-    for (const [name, snippet] of Object.entries({ browserSource, clusterSource, storageSource }))
-      files.set(name + ".ts", snippet)
+    const files = new Map(examples.map((e) => [e.filename, e.sourceCode]))
+    expect(files.size).toBe(examples.length)
     for (const [key, code] of Object.entries(sources)) files.set("chart-" + key + ".ts", code)
-    for (const { lesson } of [...wave2eLessons, chooseAnEngine])
+    for (const { lesson } of wave2eLessons)
       for (const { blocks } of lesson.proseSections)
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          // An excerpt must occur verbatim in a program this suite compiles.
-          if (
-            !block.filename &&
-            lesson.id === "run-and-observe/engines" &&
-            examples.some((e) => e.lessonId === lesson.id && e.sourceCode.includes(block.code))
-          )
-            continue
           expect(block.filename).toMatch(/^(?!w2[a-f]-)[\w.-]+\.ts$/u)
-          // Engines displays the standalone Playground files verbatim.
-          expect(files.get(block.filename!)).toBe(
-            lesson.id === "run-and-observe/engines" ? block.code : undefined,
-          )
+          expect(files.has(block.filename!)).toBe(false)
           files.set(block.filename!, block.code)
         }
-    for (const name of [
-      "sql-cold-inspect.ts",
-      "browser-cold-inspect.ts",
-      "inspect-rpc-boundary.ts",
-      "read-model-coherence.ts",
-      "inspect-read-after-write.ts",
-      "inspect-resume-gap.ts",
-      "inspect-cold-parked.ts",
-      "coordinator.ts",
-      "score-workers.ts",
-      "publish-revision.ts",
-    ])
-      expect(files.has(name)).toBe(true)
     expect(files.size).toBeGreaterThan(examples.length + Object.keys(sources).length)
     for (const [name, code] of files) writeFileSync(join(dir, name), code)
     writeFileSync(
@@ -301,15 +250,6 @@ it.each(["typescript-ts6", "typescript"])(
   },
   190000,
 )
-it("engines-02 delivers through the activation grant and writes the index in SQLite", () => {
-  const example = examples.find((e) => e.id === "engines-02")!
-  expect(execute(example.filename, example.sourceCode)).toEqual({
-    outcome: "Handled",
-    headSeq: 2,
-    indexed: [1],
-  })
-}, 35000)
-
 it("recovery-readiness-01 restarts Cluster over SQLite and returns while ReceiptRequested remains undischarged", () => {
   const example = wave2eExtraExamples[0]!
   expect(execute(example.filename, example.sourceCode)).toEqual({
@@ -360,14 +300,15 @@ it("follows a View through termination, skips a private commit and resumes drive
   )
 })
 it("retains the child incarnation through Activity replacement and stale delivery", () => {
-  const { success, failure, late, indexed, blocked } = Effect.runSync(Coordinator.alternatives)
-  const initial = Effect.runSync(Coordinator.start)
-  for (const branch of [success, failure, late]) {
-    expect(Result.getOrThrow(branch).snapshot.children).toEqual(initial.snapshot.children)
-  }
-  expect(Result.getOrThrow(late).trace.at(-1)).toMatchObject({ outcome: "Stale", reason: "Superseded" })
-  expect(Result.getOrThrow(indexed).snapshot.configuration).toContain("ChildLane.Indexed")
-  expect(Result.getOrThrow(blocked).snapshot.configuration).toContain("ChildLane.Blocked")
+  const run = wave2eLessons.find((p) => p.lesson.slug === "activity-and-child-outcomes")!.lesson.beats[1]!
+    .createRuntime!()
+  const child = valueOf(run.snapshot(), "Child ref")
+  const old = valueOf(run.snapshot(), "Activity ref")
+  expect(valueOf(run.dispatch("Replace"), "Activity ref")).not.toBe(old)
+  expect(valueOf(run.dispatch("Late"), "Reason")).toBe("Superseded")
+  expect(valueOf(run.dispatch("Resolve"), "Child ref")).toBe(child)
+  expect(valueOf(run.dispatch("Done"), "Child lane")).toBe("Indexed")
+  expect(Effect.runSync(Coordinator.alternatives).blocked._tag).toBe("Success")
 })
 
 it("runs the copied Ticket examples against independent scopes", async () => {
@@ -419,6 +360,41 @@ it("migration-commit-01 commits a SQLite participant once and rereads its origin
     retry: { ...report.first, _tag: "AlreadyMigrated" },
   })
   expect(report.confirmed).toEqual(report.receipt)
+}, 35000)
+
+it("redrives real SQLite notifications independently of the root incident", () => {
+  const example = examples.find((e) => e.id === "incidents-and-parking-03")!
+  const report = execute(example.filename, example.sourceCode)
+  const { current, incident, rows, outstanding, queued, settled } = report
+  expect(current).toMatchObject({
+    target: { chartName: "Fulfillment", instanceId: "42" },
+    seq: 1,
+    origin: "Activity",
+    cause: [{ kind: "Die", index: 0 }],
+    duties: [{ kind: "Activity", state: "Failed" }],
+  })
+  expect(incident).toEqual(current)
+  expect(JSON.stringify(incident)).not.toContain("synthetic failure")
+  expect(report.blocked).toBe("InstanceParked")
+  expect(rows).toMatchObject({
+    head: { status: "parked", seq: 1, incidentId: { _tag: "Some", value: current.incidentId } },
+    steps: [{ seq: 1 }],
+    pending: [{ destination: "Pick", status: "exhausted", failures: 1 }],
+    more: [{ destination: "Label", status: "exhausted", failures: 1 }],
+    fleet: [{ instanceId: "42", incidentId: { _tag: "Some", value: current.incidentId } }],
+    journal: [{ seq: 1, incidentId: current.incidentId }],
+  })
+  expect(JSON.stringify(rows.head.head)).toContain("Processing")
+  expect(outstanding.head).toMatchObject({
+    status: "parked",
+    incidentId: { _tag: "Some", value: current.incidentId },
+  })
+  expect(outstanding.pending).toEqual([])
+  expect(report.conflict).toBe("ParkIncidentConflict")
+  expect(queued.outcome).toBe("Queued")
+  expect(settled).toMatchObject({ outcome: "ReplayCommitted", pending: [] })
+  expect(report.remaining).toEqual([])
+  expect(report.active).toContain("Processing")
 }, 35000)
 
 it("commits the same Account migration and retries through the IndexedDB participant", async () => {
@@ -474,8 +450,84 @@ it("commits the same Account migration and retries through the IndexedDB partici
   )
 }, 20000)
 
+it("keeps correlation on the exact Memory cause while a timer inherits its admission", async () => {
+  const { admission, firing, local, copy } = await Effect.runPromise(
+    Capture.capture.pipe(Effect.timeout("3 seconds")),
+  )
+  expect(admission).toEqual({ _tag: "ExternalAdmission", admissionId: '["Capture","42",2]' })
+  expect(firing).toEqual({ _tag: "CommittedIntent", owner: Capture.target, seq: 2, actionIndex: 0 })
+  expect(local).toEqual(Option.some({ caseId: "C7", desk: "refunds", route: { lane: 2 } }))
+  expect(Provenance.correlationOf(admission)).toEqual(local)
+  expect(Object.isFrozen(Option.getOrThrow(local))).toBe(true)
+  expect(Object.isFrozen(Option.getOrThrow(local).route)).toBe(true)
+  expect(copy).toEqual(Option.none())
+  expect(Provenance.correlationOf(JSON.parse(JSON.stringify(firing)))).toEqual(Option.none())
+  expect(JSON.stringify([admission, firing])).not.toContain("C7")
+  expect(Capture.redact(admission, evidence).safe).toBe(true)
+})
+
+function experimentFor(id: string) {
+  const beat = wave2eLessons.flatMap((p) => p.lesson.beats).find((b) => b.playgroundExampleId === id)!
+  const run = beat.createRuntime!()
+  onTestFinished(() => run.dispose?.())
+  return run
+}
+
+it("keeps the last coherent frame through a race and a same-name artifact mismatch", () => {
+  const run = experimentFor("committed-inspection-and-provenance-03")
+  expect(valueOf(run.dispatch("Advance"), "Render")).toBe("Hold · mixed sequences")
+  expect(run.dispatch("Advance").seq).toBe(2)
+  run.dispatch("Other")
+  const wrong = run.dispatch("Refresh")
+  expect(valueOf(wrong, "Render")).toBe("Hold · wrong build")
+  expect(valueOf(wrong, "Projection")).toBe("ReadModelProjectionError")
+  expect(wrong.activePaths).toContain("Assigned")
+  expect(run.dispatch("Original").activePaths).toContain("Resolved")
+  expect(run.snapshot().seq).toBe(4)
+})
+
+it("forks from the pin, withholds a diff without the predecessor and rejoins the live head", () => {
+  const run = experimentFor("explorer-01")
+  run.dispatch("Pin")
+  expect(run.dispatch("Advance").seq).toBe(2)
+  expect(valueOf(run.dispatch("Fork"), "Retained diff")).toBe("Available")
+  expect(valueOf(run.dispatch("Resolve"), "Live")).toBe("Assigned #3")
+  expect(valueOf(run.dispatch("Prune"), "Retained diff")).toBe("Predecessor unavailable")
+  expect(valueOf(run.dispatch("Advance"), "Fork")).toBe("Resolved #3")
+  expect(run.dispatch("Live").seq).toBe(4)
+  expect(valueOf(run.snapshot(), "Selection")).toBe("Following head")
+  expect(valueOf(run.snapshot(), "Fork")).toBe("—")
+})
+
+it("keeps target authority, incident identity and outstanding payments separate", () => {
+  const triage = experimentFor("operations-overview-01")
+  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("AccessDenied")
+  triage.dispatch("Grant")
+  triage.dispatch("Stale")
+  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("ParkIncidentConflict")
+  triage.dispatch("Refresh")
+  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("Queue a duty repair")
+  triage.dispatch("Retire")
+  expect(valueOf(triage.dispatch("Act"), "Result")).toBe("TreeInstanceStillRunning")
+  const run = experimentFor("incidents-and-parking-03")
+  expect(valueOf(run.dispatch("Outbox"), "Instance status")).toBe("Parked · P7")
+  expect(valueOf(run.dispatch("Stale"), "Disposition")).toBe("ParkIncidentConflict")
+  expect(valueOf(run.dispatch("Interrupt"), "Exhausted")).toBe("None")
+})
+
+it("compares real state identities and directional message contracts", () => {
+  for (const variant of Object.values(Releases.variants)) expect(issues(variant)).toEqual([])
+  const rename = Releases.compare("Rename")
+  expect(rename).toMatchObject({ same: false, forward: true, rollback: false })
+  expect(rename.after.states[1]).toMatchObject({ id: "parcel", path: "Boxed" })
+  expect(Releases.compare("Unmarked").after.states[1]!.id).not.toBe("parcel")
+  const field = Releases.compare("Field").after
+  expect(field.states[1]!.fields).toEqual(["count"])
+  expect(Releases.compare("Topology").after.states[1]!.kind).toBe("Compound")
+})
+
 it("boots every Wave 2E browser program in the Playground sandbox", () => {
-  for (const program of [...wave2eLessons, chooseAnEngine].flatMap((p) => p.examples)) {
+  for (const program of wave2eLessons.flatMap((p) => p.examples)) {
     if (program.mode !== "browser") continue
     const javascript = ts.transpileModule(program.sourceCode, {
       compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },

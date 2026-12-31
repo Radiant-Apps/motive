@@ -215,15 +215,7 @@ export function sourceFiles(catalog: SiteCatalog) {
         if (!source.includes(beat.sourceCode)) throw new Error("Missing source excerpt in " + name)
         rows.push('  "' + name + '": "' + encodeSource(source, keys) + '",')
       }
-      for (const example of catalog.playgroundExamples) {
-        if (example.lessonId !== lesson.id || !example.lessonAnchor) continue
-        const anchor = example.lessonAnchor
-        if (!lesson.proseSections.some((s) => s.id === anchor || (s.heading && s.headingAlias === anchor)))
-          throw new Error("Missing lesson anchor for " + example.id)
-        rows.push('  "' + example.id + '": "' + encodeSource(example.sourceCode, keys) + '",')
-      }
     }
-    if (!rows.length) continue
     files.set(id, header + "export default {\n" + rows.join("\n") + "\n}\n")
     all.push("import section" + all.length + ' from "./' + id + '.js"')
     loads.push('  "' + id + '": () => import("./' + id + '.js"),')

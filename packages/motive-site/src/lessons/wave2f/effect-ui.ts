@@ -1,25 +1,82 @@
-import { effectUiExplorables } from "../../demos/EffectUiExplorables.js"
-import * as snippets from "../../demos/effectUi/snippets.js"
-import { defineLesson } from "../authoring.js"
+import { Simulator } from "@radiantops/motive"
+import { Effect, Option } from "effect"
+import { defineLesson, demonstration } from "../authoring.js"
+import { action, evidence, experiment, readout, valueOf } from "../runtime.js"
+import * as ChartAdapter from "@radiantops/motive-ui-effect"
+import * as Testing from "@radiantops/motive-ui-effect/testing"
+import * as Reactivity from "effect/reactivity"
+import { connect } from "./charts/panel.js"
+import * as confirmation from "./charts/confirmation.js"
+import { delivery } from "./lab.js"
+import { sources } from "./sources.js"
+
+export const panel: ReturnType<typeof connect> = connect(ChartAdapter, Reactivity, Testing)
+const audit = confirmation.confirm(ChartAdapter)
+const states = ["initial", "absent", "present", "failure"] as const
+const ownership = experiment(
+  () => ({
+    run: Effect.runSync(Simulator.make(panel.chart)),
+    status: states[0] as (typeof states)[number],
+    result: undefined as Effect.Success<typeof panel.unmount> | undefined,
+  }),
+  ({ run, status, result }) =>
+    (result
+      ? delivery.bind(undefined, result.initial, result.frame, "Assign")
+      : evidence.bind(undefined, run))(
+      [
+        ...states.map((name) => ({
+          ...action(name, name, "preset"),
+          active: status === name,
+          group: "Read state",
+        })),
+        { ...action("unmount", "Assign and close both scopes", "send", !result), group: "Chart action" },
+      ],
+      [
+        readout("Render case", status),
+        readout("Visible text", panel.render(status)),
+        readout("Private after close", result?.stopped[0] ?? "—"),
+        readout("Borrowed after close", result ? result.frame._tag + " #" + result.frame.seq : "—"),
+        readout("Defer private SSR", result ? String(result.deferred) : "—"),
+        readout("Restore borrowed model", result ? String(result.restore) : "—"),
+      ],
+    ),
+  (state, id) => {
+    if (id !== "unmount") return { ...state, status: states.find((s) => s === id)! }
+    const result = Effect.runSync(panel.unmount)
+    return { ...state, result }
+  },
+)
+
+const confirm = experiment(
+  () => ({
+    run: Effect.runSync(Simulator.make(confirmation.chart)),
+    reply: undefined as Effect.Success<typeof audit> | undefined,
+  }),
+  ({ run, reply }) =>
+    (reply ? delivery.bind(undefined, reply.before, reply.frame, "Audit") : evidence.bind(undefined, run))(
+      [action("audit", "Record audit", "send", !reply)],
+      [
+        readout("Client", reply?.key ?? "—"),
+        readout("Receipt", reply ? reply.receipt._tag + " #" + reply.receipt.position.seq : "—"),
+        readout(
+          "Positioned label",
+          reply ? Option.getOrThrow(reply.confirmed.value) + " #" + reply.confirmed.position.seq : "—",
+        ),
+        readout("dropPrevious", reply ? String(reply.dropPrevious) : "—"),
+        readout("restore", reply ? String(reply.restore) : "—"),
+      ],
+    ),
+  (state) => ({ ...state, reply: Effect.runSync(audit) }),
+)
 
 export const effectUi = defineLesson({
   id: "effect-ui/overview",
   title: "Effect UI & ChartUI",
   examplePrefix: "effect-ui",
-  pageLayout: "hub",
-  deck: "Connect Motive state machines to `effect/ui` without duplicating state: borrow shared clients with `ChartUI.view`, scope private instances with `ChartUI.mounted`, handle disconnects and SSR hydration cleanly with `fromView`, and test both snapshots and live scopes.",
+  deck: "Bind Motive charts into Effect UI with ChartUI.mounted (component-owned) or ChartUI.view (shared external client), clearing stale UI on failure.",
   summary:
-    "Connect a ticket to Effect UI, share subscriptions, confirm writes, and test what happens on disconnect, hydration, and unmount.",
-  keywords: [
-    "Effect UI",
-    "hydration",
-    "SSR",
-    "AtomRegistry",
-    "session",
-    "subscription",
-    "reconnect",
-    "testing",
-  ],
+    "Compare unmount lifetimes for mounted vs. shared clients, test failure redaction in ChartUI.render, and confirm unchanged-label writes with readAfter.",
+  keywords: ["Effect UI", "hydration", "SSR", "AtomRegistry", "session"],
   symbols: [
     "ChartUI.mounted",
     "ChartUI.view",
@@ -27,229 +84,104 @@ export const effectUi = defineLesson({
     "fromClient",
     "fromView",
     "Query.StreamService",
-    "HtmlServer.renderToHtml",
     "HtmlHydrate.hydrateEffect",
     "readAfter",
     "child.key",
-    "scene",
-    "expectSend",
-    "play",
-    "TestHost.settle",
   ],
-  diagnostics: ["AccessDenied", "PositionMismatch", "MountedLayerMustRequireStatechartEngine"],
-  beats: [],
-  exercises: [],
-  opening: [],
+  diagnostics: ["AccessDenied"],
+  beats: [
+    {
+      title: "Component-owned vs. shared clients and failure rendering",
+      body: "Select `present`, then `failure`: `ChartUI.render` clears `Sam` immediately even when a previous success was cached. Click `Assign and close both scopes` to see `ChartUI.mounted` interrupt its private instance while `ChartUI.view` leaves the shared instance `Running #2`.",
+      note: "`ChartUI.mounted` owns its component-local instance; `ChartUI.view` subscribes to a shared client owned elsewhere.",
+      source: sources.panel,
+      ...demonstration(panel.chart, ownership),
+      focus: ["ChartUI.mounted", "ChartUI.view", "ChartUI.render"],
+    },
+    {
+      title: "Confirm an unchanged-label write with readAfter",
+      body: "Click `Record audit`. The projected badge label stays `Open`, while `readAfter(receipt.position)` confirms `Open #2` directly.",
+      source: sources.confirmation,
+      ...demonstration(confirmation.chart, confirm),
+      focus: ["fromView(surface", "badge.readAfter"],
+    },
+  ],
   proseSections: [
     {
-      id: "one-owner",
-      heading: "Connect a ticket to Effect UI",
+      id: "lifetime",
+      heading: "Choosing between ChartUI.mounted and ChartUI.view",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`@radiantops/motive-ui-effect` never puts a second state machine inside your UI component. Your Motive state machine owns transitions, guards, and validation. `ChartUI.view` and `ChartUI.mounted` just subscribe to reads or projected Views and forward DOM clicks into your client's `send` tree.",
-        },
-        {
-          _tag: "Code",
-          filename: "ticket-view-panel.ts",
-          language: "ts",
-          expand: true,
-          code: snippets.panel,
-          caption:
-            "Save [the ticket model](https://github.com/Radiant-Apps/motive/blob/main/packages/motive-site/src/demos/effectUi/model.ts) as `triage.ts` alongside these examples.",
+          text: "Use `ChartUI.mounted` with `chart.toLayer()` for component-local state machines: each mounted component gets a private memory engine, SSR defers startup until hydration, and unmounting interrupts only instances started by that component.",
         },
         {
           _tag: "Paragraph",
-          text: "Concurrent clicks on the same target queue in order, preserving constructor defaults and Schema encoder services. Pass `onResult` to inspect each `Exit` (including `Refused` or `EventRefused`). Without it, `EventRefused` and `InstanceNotStarted` are ignored, `RequestTooLarge` logs a warning, and unexpected failures die.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "For controlled text inputs, a worker or network hop on every keystroke can lag fast typing. Buffer raw keystrokes in a small local `Html.component` or tab-local composer state machine. Keep the submitted edit ID, delivery attempt, and confirmation status in the shared state machine.",
+          text: "Use `ChartUI.view` for shared browser-worker or server instances so closing a panel leaves the underlying instance running. Pass `child.key` as the component key for dynamic child families so a replacement incarnation mounts with fresh local UI state.",
         },
         {
           _tag: "Table",
-          headers: ["Need", "API", "Subscription & state lifetime", "SSR behavior"],
+          headers: ["Render case", "UI output"],
           rows: [
+            ["`initial`", "Loading state while awaiting the first snapshot."],
             [
-              "Borrow a local, worker, or child state machine",
-              "`fromClient` + `ChartUI.view`",
-              "One `changes` stream per client per `AtomRegistry`. Unmount leaves the state machine running.",
-              "Renders immediately when the client already has a frame. Otherwise it renders `initial`.",
+              "`failure`",
+              "Hides any previous value immediately. After a lost connection, `fromView` enters `failure` if no new frame arrives within 30 seconds (a staleness timeout, not access revocation).",
             ],
+            ["`absent`", "Fallback UI when the state is inactive. Show the `waiting` flag here too."],
             [
-              "Own a private state machine",
-              "`ChartUI.mounted` + `chart.toLayer()`",
-              "Private `layerMemory` per mount. Unmount interrupts only what this mount started.",
-              "Deferred (`server: false`, zero births).",
-            ],
-            [
-              "Show an authorized server View",
-              "`fromView` + `ChartUI.view` with `queries`",
-              "One stream query per session, state machine, ID, name, and scope in a shared query cache. `idleTimeToLive: 0`.",
-              "Reads one positioned frame, closes, then resumes from `after.seq`.",
+              "`present`",
+              "Active value (e.g. current assignee). Its second argument, `waiting`, warns that the value may be out of date.",
             ],
           ],
         },
       ],
     },
     {
-      id: "lifetimes-and-sharing",
-      heading: "ChartUI.view, ChartUI.mounted, and shared subscriptions",
+      id: "shared-reads",
+      heading: "Shared streams, sessions, and SSR hydration",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Does this mounted component own the state machine's lifetime, or is it borrowing one that lives outside the component tree? Mount and unmount the two panels borrowing Ticket 42, watch the `changes` stream count, and try the private `ChartUI.mounted` scratchpad alongside them.",
-        },
-        {
-          _tag: "Explorable",
-          ...effectUiExplorables.lifetimes,
-          outcome:
-            "The last borrowed panel closes the shared stream and leaves Ticket 42 running. Unmounting the private scratchpad interrupts it.",
+          text: "Provide `AtomRegistry.layer` once. `fromClient` multiplexes one `changes` stream per client (and one separate stream for resource ledgers) and cleans up when the last subscriber unmounts.",
         },
         {
           _tag: "Paragraph",
-          text: "Provide `AtomRegistry.layer` once at your app root. Multiple `fromClient(client)` panels pointing at the same client share one `changes` stream until the last subscriber unmounts. Give a subtree `Layer.fresh(AtomRegistry.layer)` when you want an isolated stream. Resource ledgers use a separate `observeLedger` stream because they can change while `seq` stays flat.",
+          text: "`fromView` binds a named projection via `Query.StreamService` (`idleTimeToLive: 0`, `dropPrevious: true`, `restore: false`) and exposes `readAfter(receipt.position)`. Reuse one session per user across reconnects; use a fresh session and renderer for each SSR request.",
         },
         {
           _tag: "Paragraph",
-          text: "Each `ChartUI.mounted` gets a fresh private memory engine. `Layer.fresh` and an independent `Layer.makeMemoMap` let you reuse the same registration layer you built outside the component. Pass a layer like `TriageNoteChart.toLayer()` that still requires `StatechartEngine`. Supplying the engine yourself fails the `MountedLayerMustRequireStatechartEngine` check. On unmount the component interrupts the instance only if this mount started it.",
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              lead: "Switching tickets.",
-              detail:
-                "`ChartUI.view` captures its source at definition time. To switch from ticket 42 to ticket 99, bind a source for ticket 99 and key the rendered component by `source.key`. Changing the key alone won't retarget the client.",
-            },
-            {
-              lead: "Replacing a child.",
-              detail:
-                "When a parent spawns a keyed child family (see `mounted-and-children.ts` below), `source.children(Nodes)` and `source.member(Nodes)` share a lookup cache. Cache each card definition by child source. When the parent replaces member `N-001`, its new `child.key` gives the replacement a fresh component. A send to the old client fails with `InstanceEnded`.",
-            },
-          ],
-        },
-        {
-          _tag: "Code",
-          filename: "mounted-and-children.ts",
-          language: "ts",
-          expand: false,
-          code: snippets.children,
+          text: "`HtmlServer.renderToHtml` reads the first frame and closes the stream; `HtmlHydrate.hydrateEffect` resumes from that decoded sequence number while enforcing host authorization on every frame.",
         },
       ],
     },
     {
-      id: "views-disconnect-and-hydration",
-      heading: "Projected Views: disconnects, revocation, causal writes, and SSR",
+      id: "testing",
+      heading: "Testing Effect UI chart components",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`fromView(surface, handle, name, { session, scope, fault })` gives you a stream query, a wrapped `send` tree, and `readAfter`. Two components under one `Query.layer()` share the query and its highest confirmed position when the session object, state machine, ID, name, and scope match. Use the same service-free View, error, and fault codecs for both. Conflicting codecs throw a `TypeError`.",
-        },
-        {
-          _tag: "Paragraph",
-          text: 'Inside your `view(h, send)` callback, render reads and projected queries through `ChartUI.render`. It drops stale results across query changes and browser navigation, and `failure` hides any retained value. On projected View queries (`h.queries`), `present(value, waiting)` and `absent(waiting)` receive `waiting: true` while reconnecting because an "Unassigned" screen can be stale too.',
-        },
-        {
-          _tag: "Paragraph",
-          text: "Try both tabs below to trace disconnects and `readAfter` confirmation, then step through SSR hydration handoff and failure.",
-        },
-        {
-          _tag: "Explorable",
-          ...effectUiExplorables.viewsAndSsr,
-          outcome:
-            "A drop holds the last live frame for up to 30 seconds. Revocation and a failed first browser stream hide it immediately.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "Suppose the ticket is Working and you send `LogAudit`. The state machine advances, but the badge still says Working, so there's no redundant `observeView` frame. The wrapped send records the `Handled` position. Call `status.readAfter(receipt.position)` to confirm the unchanged badge at or above that floor. A stale reply fails with `PositionMismatch`.",
-        },
-        {
-          _tag: "Table",
-          headers: ["Failure kind", "Examples", "UI & retry behavior"],
-          rows: [
-            [
-              "Transient disconnect after a frame",
-              "WebSocket drops, HTTP 408/429/502–504, `GenerationDisconnected`, `RuntimeStopped`, or retryable SQL/RPC transport faults.",
-              "Shows the last frame with `waiting: true`. Retry delays grow from 500ms by 1.5× up to 5s with jitter, resetting after 10s healthy. After 30s without a confirming frame, `failure` hides the value while retries continue. Refresh won't extend the timer.",
-            ],
-            [
-              "Access refusal or other terminal failure",
-              "`AccessDenied`, any declared View error, HTTP 401/403/500, terminal WebSocket auth closes, `GenerationProtocolFailure`, or corrupt JSON.",
-              "Immediate `failure` with zero retries. A declared View error wins even if its type would normally be retryable.",
-            ],
-            [
-              "First browser stream fails after SSR",
-              "Any failure before a live client frame, even `RuntimeStopped`.",
-              "Immediate `failure`. The browser hasn't confirmed the value it decoded from the server HTML.",
-            ],
-            [
-              "Effect defect (`Stream.die`)",
-              "An uncaught defect inside the View stream rather than a typed failure.",
-              "Fails the watching component without invoking the `failure` branch. A root component failure surfaces as `RootCrashed` in tests.",
-            ],
-          ],
-        },
-        {
-          _tag: "Paragraph",
-          text: "On the server, `HtmlServer.renderToHtml` takes the first positioned frame and closes the stream. The scratchpad renders `initial`. During hydration, decoding the serialized state captures `position.seq` so the browser can reopen at that position, adopt the same DOM button, and pick up commits that landed while the HTML was in flight. The private scratchpad starts once in the browser.",
-        },
-        {
-          _tag: "Code",
-          filename: "projected-view-and-ssr.ts",
-          language: "ts",
-          expand: true,
-          code: snippets.projected,
-        },
-        {
-          _tag: "List",
-          ordered: false,
-          items: [
-            {
-              lead: "HTTP status classification.",
-              detail:
-                "Pair HTTP RPC clients with `HttpClient.filterStatusOk` so non-2xx statuses classify as retryable or terminal properly.",
-            },
-            {
-              lead: "Per-request SSR isolation.",
-              detail:
-                "Use a fresh `session` and renderer for every SSR request so subscribers and caches never bleed across requests.",
-            },
-          ],
+          text: "Use `scene` and `expectSend` from `@radiantops/motive-ui-effect/testing` for stateless snapshot tests, and `layer` + `play` inside a Scope to exercise live clicks, pending commands, and subscription cleanup.",
         },
       ],
     },
+  ],
+  exercises: [
     {
-      id: "testing-components",
-      heading: "Testing UI components with scene and play",
-      blocks: [
-        {
-          _tag: "Paragraph",
-          text: "For a quick snapshot test, step a `Simulator` and give `scene` its snapshot. Click Assign and check the exact queued command with `expectSend`. This populates Motive `reads` without building a layer or running `fromView` queries, `onResult` callbacks, or live streams.",
-        },
-        {
-          _tag: "Paragraph",
-          text: "For real clicks and receipts, build the engine on top of `layer` from `@radiantops/motive-ui-effect/testing`. Mount with `play` inside `Effect.scoped`. `TestHost.settle` drains external updates and UI renders on the same scheduler. Leave a command, fetch, or load pending and the scope finalizer catches it.",
-        },
-        {
-          _tag: "Explorable",
-          ...effectUiExplorables.testing,
-          outcome:
-            "A wrong payload fails the snapshot assertion. A command blocked in `onResult` fails the live scope's pending-work check.",
-        },
-        {
-          _tag: "Code",
-          filename: "ticket-panel.test.ts",
-          language: "ts",
-          expand: true,
-          code: snippets.testing,
-        },
-        {
-          _tag: "Paragraph",
-          text: "See [Views & RPC](/docs/views-and-rpc/overview), [Nested Routing](/docs/recipes/nested-routing), and [Testing, Simulation & Conformance](/docs/understand/testing-simulation-and-conformance).",
-        },
-      ],
+      beatId: "beat-1",
+      prompt: "Select `failure` and click `Assign and close both scopes`.",
+      expected:
+        "`Visible text` is `Unavailable`, `Private after close` is `Interrupted`, and `Borrowed after close` is `Running #2`.",
+      check: (s) =>
+        valueOf(s, "Visible text") === "Unavailable" &&
+        valueOf(s, "Private after close") === "Interrupted" &&
+        valueOf(s, "Borrowed after close") === "Running #2",
+    },
+    {
+      beatId: "beat-2",
+      prompt: "Click `Record audit`.",
+      expected: "`Positioned label` confirms `Open #2`.",
+      check: (s) => valueOf(s, "Positioned label") === "Open #2",
     },
   ],
 })
