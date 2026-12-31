@@ -259,7 +259,7 @@ export const wave2ePaths: Readonly<Record<string, readonly string[]>> = {
 export const wave2fPaths: Record<string, readonly (readonly string[])[]> = {
   concepts: [],
   introduction: [["Paint"]],
-  "honest-comparison": [["Assign", "Pause", "Resume"]],
+  "honest-comparison": [],
   macrostep: [["Drain"], ["Drain"]],
   "macrosteps-and-atomic-publication": [["Rush"], ["ConfirmOrder"]],
   "events-selection-and-refusal": [["Refuse"], ["both"]],

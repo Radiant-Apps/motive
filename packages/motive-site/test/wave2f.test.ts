@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { spawnSync } from "node:child_process"
 import {
+  appendFileSync,
   mkdirSync,
   symlinkSync,
   mkdtempSync,
@@ -82,14 +83,14 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
 })
 
 import { wave2fPaths as paths } from "./exercisePaths.js"
-import { quotedTicket } from "./quotedTicket.js"
+import { quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const pages = curriculum
   .filter((s) =>
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 2, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -208,14 +209,6 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   }
 })
 
-it("distinguishes the explicit return path and deep history", () => {
-  for (const id of ["honest-comparison-01", "honest-comparison-02"]) {
-    const run = runtime(id)
-    run.dispatch("Assign")
-    expect(valueOf(run.dispatch("Pause"), "Assigned.assignee")).toBe("absent")
-    expect(valueOf(run.dispatch("Resume"), "Assigned.assignee")).toBe(id.endsWith("02") ? "Ada" : "absent")
-  }
-})
 it("retains the prior head and trace for both rejected folds", () => {
   for (const [example, id] of [
     ["macrostep-02", "Drain"],
@@ -336,7 +329,7 @@ it.each([
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
-          write(name, lesson.id === "understand/concepts" ? quotedTicket(block.code) : block.code)
+          write(name, quotesTicket(lesson.id, name) ? quotedTicket(block.code) : block.code)
         }
     }
     expect(prose.size).toBeGreaterThanOrEqual(4)
@@ -391,16 +384,15 @@ it("executes the comparison and diagnostic listings against installed Effect and
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(join(dir, block.filename!), block.code)
       }
+  appendFileSync(join(dir, "ticket-reducer.ts"), "\nexport { pause }\n")
   const result = spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
       `
- import { Effect, PrimaryKey } from "effect"
- import { WorkflowEngine } from "effect/workflow"
- import { step } from "./effect-machine.ts"
- import { AssignTicket, live } from "./workflow.ts"
+ import { Effect, Fiber, PrimaryKey, Ref } from "effect"
+ import { pause } from "./ticket-reducer.ts"
  import { assign } from "./handle-faults.ts"
  const findings = []
  const log = console.error
@@ -414,20 +406,16 @@ it("executes the comparison and diagnostic listings against installed Effect and
  import { original, changed } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
- const assigned = step({ _tag: "Open" }, { _tag: "Assign", assignee: "Ada" })
- const resumed = step(step(assigned, { _tag: "Pause" }), { _tag: "Resume" })
- const result = await Effect.runPromise(
-   AssignTicket.execute({ticket:"42", assignee:"Ada", request:"assign-1"}).pipe(
-     Effect.provide(live((ticket, who) => Effect.succeed(ticket + "/" + who))),
-     Effect.provide(WorkflowEngine.layerMemory),
-     Effect.timeout("4 seconds")
-   )
- )
+ const paused = await Effect.runPromise(Effect.gen(function* () {
+   const reminder = yield* Effect.forkDetach(Effect.never)
+   const ref = yield* Ref.make({ _tag: "Assigned", assignee: "Ada", reminder })
+   yield* pause(ref, "waiting")
+   return { state: yield* Ref.get(ref), reminder: (yield* Fiber.await(reminder))._tag }
+ }))
  const deploy = Effect.runSync(verifyDeploy)
  const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
  console.log(JSON.stringify({
-   resumed,
-   result,
+   paused,
    issues: findings,
    effect: Effect.isEffect(assign),
    advisories,
@@ -442,8 +430,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
   expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
-    resumed: { _tag: "Assigned", assignee: "Ada" },
-    result: "42/Ada",
+    paused: { state: { _tag: "Paused", reason: "waiting", lastAssignee: "Ada" }, reminder: "Failure" },
     issues: [{ _tag: "ListenerAlwaysPreempted", context: [{ _tag: "ListenerAlwaysPreempted" }] }],
     effect: true,
     advisories: [{ _tag: "ListenerMustHaveSource", path: "", detail: "Pay" }],

@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
-import { quotedTicket } from "./quotedTicket.js"
+import { quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
 it("shows complete TypeScript declarations around every lesson focus", () => {
@@ -272,8 +272,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { code } = block
-          const quoted = lesson.id === "understand/concepts" && block.filename
-          const filename = quoted ? "concepts-" + quoted : block.filename
+          const filename =
+            lesson.id === "understand/concepts" ? "concepts-" + block.filename : block.filename
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
@@ -281,7 +281,11 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (filename !== "illegal-read.ts")
             write(
               filename,
-              quoted ? quotedTicket(code) : filename === "acknowledge-step.ts" ? sendingRule(code) : code,
+              quotesTicket(lesson.id, filename)
+                ? quotedTicket(code)
+                : filename === "acknowledge-step.ts"
+                  ? sendingRule(code)
+                  : code,
             )
         }
       }

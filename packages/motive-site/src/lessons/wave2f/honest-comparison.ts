@@ -1,176 +1,214 @@
-import { Simulator, Selection } from "@radiantops/motive"
-import { Option } from "effect"
-import { observed, readout, valueOf } from "../runtime.js"
-import { commands, simulation } from "./lab.js"
-import * as flat from "./charts/ticket.js"
-import * as deep from "./charts/ticketHistory.js"
-import { defineLesson, demonstration } from "../authoring.js"
-import { sources } from "./sources.js"
+import { controlFlowPlate, lifetimeComparisonPlate } from "../../demos/honest-comparison/plates.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 
-const actions = commands("Assign", "Pause", "Resume")
-const simple = simulation(
-  Simulator.make(flat.TicketChart),
-  actions,
-  (run, id) =>
-    run.send(
-      id === "Assign"
-        ? flat.Assign.make({ assignee: "Ada" })
-        : id === "Pause"
-          ? flat.Pause.make({})
-          : flat.Resume.make({}),
-    ),
-  ({ snapshot }) => [
-    readout("Assigned.assignee", Option.getOrUndefined(snapshot.at(flat.Assigned))?.assignee ?? "absent"),
-  ],
-)
-const history = simulation(
-  Simulator.make(deep.TicketChart),
-  actions,
-  (run, id) =>
-    run.send(
-      id === "Assign"
-        ? deep.Assign.make({ assignee: "Ada" })
-        : id === "Pause"
-          ? deep.Pause.make({})
-          : deep.Resume.make({}),
-    ),
-  ({ snapshot }) => [
-    readout(
-      "Assigned.assignee",
-      Option.getOrElse(Selection.option(deep.owner, snapshot), () => "absent"),
-    ),
-  ],
+const effectReducerCode = `import { Effect, Fiber, Ref } from "effect"
+
+type TicketState =
+  | { readonly _tag: "Unassigned" }
+  | {
+      readonly _tag: "Assigned"
+      readonly assignee: string
+      readonly reminder: Fiber.Fiber<void>
+    }
+  | { readonly _tag: "Paused"; readonly reason: string; readonly lastAssignee?: string }
+
+const pause = (ref: Ref.Ref<TicketState>, reason: string) =>
+  Effect.gen(function* () {
+    const current = yield* Ref.get(ref)
+    if (current._tag === "Assigned") {
+      yield* Fiber.interrupt(current.reminder)
+      yield* Ref.set(ref, { _tag: "Paused", reason, lastAssignee: current.assignee })
+    } else if (current._tag === "Unassigned") {
+      yield* Ref.set(ref, { _tag: "Paused", reason })
+    }
+  })`
+
+const motiveTreeCode = `const Reminder = Timer.relative("Reminder")
+const rules = Rules.of<typeof Ticket>()
+
+class Working extends State.Compound<Working>()("Working") {
+  static states = States.make(() => [Unassigned, Assigned, LastWorking])
+  static rules = rules(this, ({ on }) => [
+    on(Pause, Paused, ({ event }) => ({ reason: event.reason })),
+  ])
+}
+class Assigned extends State.Atomic<Assigned>()("Assigned", {
+  assignee: Schema.NonEmptyString,
+}) {
+  static rules = rules(this, ({ arm, on }) => [
+    arm(Reminder),
+    on(Reminder.Done),
+    on(Resolve, Resolved, ({ state, event }) => ({
+      assignee: state.assignee,
+      summary: event.summary,
+    })),
+  ])
+}
+class LastWorking extends State.DeepHistory()("LastWorking") {
+  static default = HistoryDefault.make(this, () => Unassigned)
+}
+class Paused extends State.Atomic<Paused>()("Paused", {
+  reason: Schema.NonEmptyString,
+}) {
+  static rules = rules(this, ({ on }) => [on(Resume, LastWorking)])
+}`
+
+const typestateQueriesCode = `import { Query } from "@radiantops/motive"
+
+export const activeAssignee = TicketChart.at(Assigned).select(
+  Query.gen(function* () {
+    return {
+      ticketId: (yield* Ticket).ticketId,
+      assignee: (yield* Assigned).assignee,
+    }
+  }),
 )
 
-export const honestComparison = defineLesson({
+export const maybeAssignee = TicketChart.select(
+  Query.gen(function* () {
+    return {
+      ticketId: (yield* Ticket).ticketId,
+      assigned: yield* Query.option(Assigned),
+    }
+  }),
+)`
+
+const { lesson } = defineLesson({
   id: "understand/honest-comparison",
   title: "Comparing Motive, Effect & XState",
   examplePrefix: "honest-comparison",
-  deck: "Put Motive side by side with a flat Effect reducer, effect/workflow, and XState v5 on the same pause-and-resume Ticket.",
+  pageLayout: "reference",
+  deck: "Plain Effect reducers, `effect/workflow`, XState v5, and Motive solve overlapping problems. The right choice depends on whether your work is a straight-line workflow, a shared-context state machine, or a long-lived durable tree.",
   summary:
-    "See where a plain tagged union is enough, and where state-scoped data and DeepHistory pay for themselves.",
-  keywords: ["Ticket", "Effect Machine", "workflow", "XState", "history"],
+    "A direct architectural comparison of plain Effect reducers, effect/workflow, XState v5, and Motive: where each tool fits best, how state lifetimes and durability diverge, and when to skip Motive.",
+  keywords: [
+    "comparison",
+    "effect",
+    "effect/workflow",
+    "xstate",
+    "state machine",
+    "typestate",
+    "durability",
+    "history",
+    "resource",
+  ],
   symbols: [
+    "Ref.get",
+    "Fiber.interrupt",
+    "State.Compound",
+    "State.Atomic",
     "State.DeepHistory",
+    "HistoryDefault.make",
+    "Rules.of",
+    "Timer.relative",
     "Query.gen",
-    "Schema.TaggedUnion",
-    "Match.exhaustive",
-    "Workflow.make",
-    "Activity.make",
+    "Query.option",
   ],
   diagnostics: [],
-  beats: [
-    {
-      source: sources.ticket,
-      focus: ["on(Resume, Open)"],
-      title: "Resume to Open drops the previous assignee",
-      body: "Click `Assign`, `Pause`, then `Resume`. Because `Resume` targets `Open`, the previous `Assigned` state and its `assignee` field are discarded.",
-      ...demonstration(flat.TicketChart, simple),
-    },
-    {
-      source: sources.ticketHistory,
-      focus: ["State.DeepHistory"],
-      title: "Resume via DeepHistory restores Assigned and its data",
-      body: "Run `Assign`, `Pause`, and `Resume` again. `Assigned.assignee` is absent while `Paused`, and `State.DeepHistory` restores `Assigned` with `Ada` on `Resume`.",
-      ...demonstration(deep.TicketChart, history),
-    },
-  ],
+  beats: [],
+  exercises: [],
   proseSections: [
+    {
+      id: "the-decision",
+      heading: "Three shapes of stateful work",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "Before adopting a state machine library, decide what shape your work actually takes. Plain Effect, `effect/workflow`, XState v5, and Motive look similar on a three-state counter, then separate quickly once cancellation, crash recovery, and long-lived external signals arrive.",
+        },
+        lifetimeComparisonPlate,
+        {
+          _tag: "Paragraph",
+          text: "If your work reads top to bottom from start to finish, a durable workflow script is clearer than any transition table. If your state lives in a browser widget or a codebase outside Effect, a shared-context state machine is faster to adopt. Motive targets the third case: long-lived reactive trees where states own scoped data, timers, Activities, and durable Resource authority.",
+        },
+      ],
+    },
     {
       id: "effect",
       heading: "Flat Effect reducers and effect/workflow",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "A plain reducer built from `Schema.TaggedUnion` and `Match.exhaustive` is often all you need when a single flat union captures every legal state. Here, `Paused` explicitly wraps the prior `Working` union and type narrowing gives you `assignee`.",
+          text: "If you already write Effect, reach for the smallest primitive that holds your invariants. A `Ref` with a tagged union reducer takes a few dozen lines, adds zero framework concepts, and fits request-scoped or in-memory state cleanly. When a process must survive crashes across steps, `effect/workflow` gives you linear `Effect.gen` control flow backed by journaled Activities, `DurableClock`, and `DurableDeferred`.",
         },
-        {
-          _tag: "Code",
-          language: "ts",
-          filename: "effect-machine.ts",
-          code: `import { Match, Schema } from "effect"
-
-const Working = Schema.TaggedUnion({
-  Open: {}, Assigned: { assignee: Schema.String },
-})
-const Paused = Schema.TaggedStruct("Paused", { saved: Working })
-type Ticket = typeof Working.Type | typeof Paused.Type
-const Command = Schema.TaggedUnion({
-  Assign: { assignee: Schema.String }, Pause: {}, Resume: {},
-})
-export function step(ticket: Ticket, event: typeof Command.Type): Ticket {
-  return Match.value(event).pipe(
-    Match.tag("Assign", ({ assignee }) => ticket._tag === "Open"
-      ? Working.cases.Assigned.make({ assignee }) : ticket),
-    Match.tag("Pause", () => ticket._tag === "Paused"
-      ? ticket : Paused.make({ saved: ticket })),
-    Match.tag("Resume", () => ticket._tag === "Paused" ? ticket.saved : ticket),
-    Match.exhaustive,
-  )
-}`,
-        },
+        controlFlowPlate,
         {
           _tag: "Paragraph",
-          text: "Use `effect/workflow` when the logic is a sequential durable procedure with step replay and an idempotent request key. Adding an open-ended human pause/resume loop requires explicit durable waits and signals.",
+          text: "Motive diverges when an instance stays open to concurrent external commands over hours or days. Instead of managing fiber interruption, tag checks, and resume bookmarks inside imperative loops, you declare a state tree that enforces those lifetimes structurally.",
         },
         {
           _tag: "Code",
           language: "ts",
-          filename: "workflow.ts",
-          code: `import { Effect, Schema } from "effect"
-import { Activity, Workflow } from "effect/workflow"
-
-export const AssignTicket = Workflow.make("AssignTicket", {
-  payload: { ticket: Schema.String, assignee: Schema.String, request: Schema.String },
-  idempotencyKey: ({ request }) => request,
-  success: Schema.String,
-})
-
-export const live = (
-  assign: (ticket: string, assignee: string, request: string) => Effect.Effect<string>,
-) => AssignTicket.toLayer(({ ticket, assignee, request }) =>
-  Effect.gen(function* () {
-    return yield* Activity.make({
-      name: "RecordAssignment",
-      success: Schema.String,
-      execute: assign(ticket, assignee, request),
-    })
-  }),
-)`,
+          filename: "ticket-reducer.ts",
+          expand: true,
+          code: effectReducerCode,
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "ticket-motive.ts",
+          expand: true,
+          code: motiveTreeCode,
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "Control flow shape:",
+              detail:
+                "Use `effect/workflow` when logic reads top to bottom with sequential steps and loops. Use Motive when an instance reacts to many external events, guards, and parallel regions in any order.",
+            },
+            {
+              lead: "Nested cancellation scopes:",
+              detail:
+                "Leaving a parent state in Motive cancels every child timer, Activity, and spawned child machine automatically. In a `Ref` reducer, you track and interrupt each fiber yourself.",
+            },
+            {
+              lead: "Compile-time typestate queries:",
+              detail:
+                "Anchoring `Query.gen` with `chart.at(Assigned).select(...)` proves active ancestor and state fields at compile time, removing manual tag checks and optional flags from readers.",
+            },
+            {
+              lead: "History and Resource boundaries:",
+              detail:
+                "`State.DeepHistory` restores nested state fields across exits, and `Resource` separates durable keys and capacity ledgers from in-memory handles, publication, and erasure.",
+            },
+          ],
         },
         {
           _tag: "Table",
-          headers: ["Dimension", "Flat Effect reducer", "effect/workflow", "Motive 0.1.3"],
+          headers: ["Axis", "Plain Effect Ref", "effect/workflow", "Motive"],
           rows: [
             [
-              "Control flow",
-              "Single tagged union and reducer",
-              "Sequential Effect steps and durable suspension",
-              "Hierarchical states, parallel regions, and history",
+              "Primary shape",
+              "Small in-memory state or request-scoped coordinator",
+              "Linear durable scripts with sequential steps and branches",
+              "Long-lived reactive state trees with concurrent signals",
             ],
             [
-              "Reading scoped data",
-              "Narrow the union tag",
-              "Return or persist a step result",
-              "Anchor a selection at `Assigned`",
+              "Durability",
+              "In-memory only unless you persist state yourself",
+              "Durable step journal, clock, and deferred signals",
+              "Atomic checkpoints, timers, outbox, fencing, and park recovery",
             ],
             [
-              "Execution",
-              "Build your own event loop and persistence",
-              "Provide a `WorkflowEngine` and execution Layer",
-              "Register the chart with a `StatechartEngine`",
+              "Cancellation",
+              "Manual fiber handles and explicit `Scope` wiring",
+              "Scoped workflow interruption and compensation",
+              "Structural: exiting any parent cancels all child work",
             ],
             [
-              "Recovery and hosting",
-              "Persist state and coordinate concurrency yourself",
-              "Use `ClusterWorkflowEngine` with a durable store",
-              "Cluster + SQL, Browser SharedWorker + IndexedDB, or Memory; optional `@radiantops/motive-alchemy` hosting",
+              "State reads",
+              "Tagged union narrowing in caller code",
+              "Local variables inside `Effect.gen`",
+              "Compile-time checked `at(State).select(...)` and `Query.option`",
             ],
             [
-              "Learning surface",
-              "`Schema` and `Match`",
-              "Replay semantics, activities, and waits",
-              "State-scoped data, rules, selections, and drivers",
+              "External handles",
+              "Effect services and `Scope`",
+              "Effect services inside workflow Activities",
+              "First-class `Resource` keys, grants, queues, and settlement",
             ],
           ],
         },
@@ -182,50 +220,140 @@ export const live = (
       blocks: [
         {
           _tag: "Paragraph",
-          text: "XState v5 is a strong choice if your team already uses actors, Stately tooling, or its framework adapters. It supports nested states, parallel regions, and deep history; because actor context is shared across states, you manage clearing or narrowing state-specific fields yourself (for example via a discriminated union in context).",
-        },
-        {
-          _tag: "Table",
-          headers: ["Dimension", "XState v5", "Motive 0.1.3"],
-          rows: [
-            [
-              "Pause and resume",
-              "History restores state paths; context updates use `assign`.",
-              "History restores state-scoped data; selections check active paths.",
-            ],
-            [
-              "Effect integration",
-              "Invoke actors and bridge services at the boundary.",
-              "Native Effect `Schema`, Layers, typed Activities, and `Cause`.",
-            ],
-            [
-              "Recovery",
-              "Serialize actor snapshots into your own store and lock scheme.",
-              "Built-in Cluster + SQL checkpoints and Browser SharedWorker + IndexedDB.",
-            ],
-            [
-              "Hosting",
-              "Wire your own server, storage, and RPC transport.",
-              "Optional `@radiantops/motive-alchemy` hosting wires storage, RPC, and auth.",
-            ],
-          ],
+          text: "XState v5 pioneered hierarchical state machines and the actor model in TypeScript. It brings a mature ecosystem, official bindings for React, Vue, and Svelte, visual authoring in Stately Studio, and zero dependency on Effect. If your project does not use Effect, or you want a lightweight UI state machine with visual tooling, XState v5 is the simpler choice.",
         },
         {
           _tag: "Paragraph",
-          text: "For a lightweight client-only widget, weigh XState's ecosystem against adopting Effect and Motive. Keep server packages out of browser bundles by importing only browser-safe subpaths.",
+          text: "Motive takes a different architectural path in two places: how state data is typed across lifetimes, and how durability is built into the runtime from the ground up. Neither choice is universally better; each optimizes for a different host environment and failure model.",
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "Shared context vs. state-scoped Schemas:",
+              detail:
+                "XState keeps machine data on one `context` object, so phase-specific fields often become optional properties or a discriminated union kept in sync with state values by hand. Motive binds each Effect `Schema` class to one state's lifetime and proves active reads at compile time via `Query.gen` and `at(State).select(...)`.",
+            },
+            {
+              lead: "Effect-native and durable-first:",
+              detail:
+                "Motive builds directly on Effect v4 (`Schema`, `Effect`, `Layer`, `Cause`, `Exit`, and Effect Cluster). Durable timers, retries, SQLite and PostgreSQL checkpoints, ownership fencing, outbox delivery, parked-incident supervision, and `Resource` key/handle separation are core engine guarantees rather than persistence layered around an in-memory actor.",
+            },
+            {
+              lead: "Ecosystem tradeoff:",
+              detail:
+                "XState v5 works in any JavaScript codebase and gives teams a mature visual editor out of the box. Motive asks you to adopt Effect v4 and class-based Schema states in return for compile-time typestate proofs and crash-safe execution across memory, browser SharedWorkers, and Cluster.",
+            },
+          ],
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "typestate-queries.ts",
+          expand: true,
+          code: typestateQueriesCode,
+        },
+        {
+          _tag: "Paragraph",
+          text: "In `activeAssignee`, anchoring at `Assigned` lets TypeScript prove both `(yield* Ticket).ticketId` and `(yield* Assigned).assignee` exist with no optional chaining. In `maybeAssignee`, anchoring at the root forces `Query.option(Assigned)` because the ticket might not be in `Assigned`.",
+        },
+      ],
+    },
+    {
+      id: "when-to-pick",
+      heading: "How to pick, and when to skip Motive",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "Motive carries real conceptual weight: Effect v4, Schema classes per state, explicit rule tables, and layered engine bindings. Skip it whenever a simpler tool already models your failure modes honestly.",
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "Pick a plain Effect `Ref` reducer when:",
+              detail:
+                "State stays in one process, has a handful of transitions, and needs no durable timers, crash recovery, or nested cancellation trees.",
+            },
+            {
+              lead: "Pick `effect/workflow` when:",
+              detail:
+                "You need crash-safe Effect execution for an imperative pipeline (onboarding, billing runs, multi-step jobs) where control flow moves forward step by step.",
+            },
+            {
+              lead: "Pick XState v5 when:",
+              detail:
+                "Your codebase does not use Effect, you want Stately's visual tooling and framework ecosystem, or your machine is primarily an in-memory client actor.",
+            },
+            {
+              lead: "Pick Motive when:",
+              detail:
+                "You already build on Effect and need hierarchical or parallel states, compile-time typestate queries, automatic cancellation on exit, durable Cluster or SharedWorker persistence, or `Resource` boundaries that keep secrets and live handles out of checkpoints.",
+            },
+          ],
+        },
+        {
+          _tag: "Table",
+          headers: ["Need", "Plain Effect", "effect/workflow", "XState v5", "Motive"],
+          rows: [
+            ["Zero-framework in-memory state", "Best fit", "Overkill", "Good fit", "Overkill"],
+            ["Top-to-bottom durable job", "Manual", "Best fit", "Manual", "Possible"],
+            ["Non-Effect TypeScript / UI actor", "N/A", "N/A", "Best fit", "Requires Effect"],
+            [
+              "State-scoped Schemas + typestate queries",
+              "Manual unions",
+              "Local scope",
+              "Shared context",
+              "Built in",
+            ],
+            [
+              "Durable timers, fencing, outbox, park ops",
+              "Manual",
+              "Clock + journal",
+              "External store",
+              "Built in",
+            ],
+            ["Resource key/handle + capacity ledger", "Manual", "Manual", "Manual", "Built in"],
+          ],
+        },
+      ],
+    },
+    {
+      id: "next",
+      heading: "Where to read next",
+      blocks: [
+        {
+          _tag: "Table",
+          headers: ["Topic", "Guide"],
+          rows: [
+            [
+              "States, macrosteps, queries, Views, and Resources",
+              "[Core Concepts](/docs/understand/concepts)",
+            ],
+            ["Build your first machine step by step", "[Getting Started](/docs/start/getting-started)"],
+            ["Fast tour of rules, Activities, and outcomes", "[Crash Course](/docs/start/crash-course)"],
+            [
+              "Memory, browser SharedWorker, and durable Cluster",
+              "[Choose an Engine](/docs/run-and-observe/choose-an-engine)",
+            ],
+            [
+              "Checkpoints, fencing, outbox, and park recovery",
+              "[Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery)",
+            ],
+            [
+              "Keeping secrets, grants, and handles out of checkpoints",
+              "[Resource Boundaries](/docs/resource-boundaries/overview)",
+            ],
+          ],
         },
       ],
     },
   ],
-  exercises: [
-    {
-      beatId: "beat-2",
-      prompt: "Click `Assign`, `Pause`, then `Resume`.",
-      expected: "`Assigned.assignee` returns `Ada` after `Resume`.",
-      check: (s) =>
-        observed(s, "Pause", "Handled") &&
-        observed(s, "Resume", "Handled") &&
-        valueOf(s, "Assigned.assignee") === "Ada",
-    },
-  ],
 })
+
+export const honestComparison: PublishedLesson = {
+  lesson,
+  examples: [],
+}
