@@ -2473,8 +2473,32 @@ async function checkMachine(ui: UI, chrome: Chrome) {
     )
     await ui.click(".ms-live")
     await labelled("source", "Hide live code")
-    if (width <= 760) await checkDrawerTabs(ui)
-    else assert.equal(await ui.evaluate(get('[data-cues="0"]') + ".inert"), false)
+    if (width <= 760) {
+      await ui.soon(async () => {
+        const source = await ui.evaluate(`(() => {
+          const pre = document.querySelector(".ms-drawer pre")
+          const { top, bottom, height } = pre.getBoundingClientRect()
+          const drawer = document.querySelector(".ms-drawer").getBoundingClientRect()
+          const toggle = document.querySelector(".ms-live").getBoundingClientRect()
+          return {
+            top, bottom, height,
+            active: pre.querySelectorAll(".l.on").length,
+            gap: drawer.top - toggle.bottom,
+            edge: innerHeight - drawer.bottom,
+          }
+        })()`)
+        assert(
+          source.height >= 180 &&
+            source.top >= 0 &&
+            source.bottom <= height + 1 &&
+            source.active > 0 &&
+            source.gap >= 0 &&
+            Math.abs(source.edge) <= 1,
+          JSON.stringify(source),
+        )
+      })
+      await checkDrawerTabs(ui)
+    } else assert.equal(await ui.evaluate(get('[data-cues="0"]') + ".inert"), false)
     if (width > 760)
       await ui.soon(async () => {
         const pushed = await ui.evaluate(`(() => {
