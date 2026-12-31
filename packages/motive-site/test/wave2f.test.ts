@@ -83,6 +83,7 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
 })
 
 import { wave2fPaths as paths } from "./exercisePaths.js"
+import { quotedRollout } from "./quotedRollout.js"
 import { quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const pages = curriculum
@@ -90,7 +91,7 @@ const pages = curriculum
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [0, 6, 0, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 0, 0, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -165,30 +166,12 @@ for (const { lesson, examples } of wave2fLessons) {
   })
 }
 
-it("keeps memory scopes isolated and repeats a start without publishing", () => {
-  const a = runtime("introduction-05")
-  const b = runtime("introduction-05")
-  expect(valueOf(a.dispatch("Paint"), "East now")).toBe("pine #2")
-  expect(valueOf(b.snapshot(), "East now")).toBe("pine #1")
-  const pair = runtime("introduction-03")
-  expect(valueOf(pair.snapshot(), "StartAck")).toBe("Started")
-  expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
-  expect(pair.snapshot().seq).toBe(1)
+it("keeps two runs of one example apart", () => {
+  const a = runtime("macrostep-01")
+  const b = runtime("macrostep-01")
+  expect(a.dispatch("Drain").seq).toBe(2)
+  expect(b.snapshot().seq).toBe(1)
   expect(Effect.runSync(rehearsal).outcome).toBe("Started")
-})
-
-it.each(["introduction-05", "introduction-06"])("repaints only east in %s", (id) => {
-  const run = runtime(id)
-  const actions = run.snapshot().actions
-  expect(actions.map((a) => a.label)).toEqual(["Paint east cobalt", "Paint east amber", "Paint east sage"])
-  for (const [i, paint] of actions.entries()) {
-    const current = run.dispatch(paint.id)
-    const color = id === "introduction-05" ? "pine" : paint.label.split(" ").at(-1)
-    expect(valueOf(current, "East now")).toBe(color + " #" + (i + 2))
-    expect(valueOf(current, "Saved east")).toBe("pine #1")
-    expect(valueOf(current, "West")).toBe("pine #1")
-  }
-  expect(valueOf(run.reset(), "East now")).toBe("pine #1")
 })
 
 it("routes walkthroughs to the gallery with links to published guides and both starters", async () => {
@@ -329,7 +312,10 @@ it.each([
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
-          write(name, quotesTicket(lesson.id, name) ? quotedTicket(block.code) : block.code)
+          write(
+            name,
+            quotesTicket(lesson.id, name) ? quotedTicket(block.code) : quotedRollout(lesson, name, block.code),
+          )
         }
     }
     expect(prose.size).toBeGreaterThanOrEqual(4)
@@ -354,7 +340,7 @@ it.each([
       for (const id of ui.keys()) rmSync(join(dir, id + ".ts"))
     }
     if (compiler === "typescript-ts6") checkPeer()
-    write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))
+    write("private-listener.ts", sources.authority.replace(", { accepts: [Permit] }", ""))
     const witnesses = [
       [
         "missing-outcome.ts",

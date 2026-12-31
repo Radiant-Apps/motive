@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
+import { quotedRollout } from "./quotedRollout.js"
 import { quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
@@ -285,7 +286,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
                 ? quotedTicket(code)
                 : filename === "acknowledge-step.ts"
                   ? sendingRule(code)
-                  : code,
+                  : quotedRollout(lesson, filename, code),
             )
         }
       }
