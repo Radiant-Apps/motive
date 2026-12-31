@@ -442,24 +442,19 @@ describe("simulator worker", () => {
   })
 
   it.each(["resolve", "reject"] as const)(
-    "can %s checkout-04 and draft-03 using the editable presets",
+    "can %s activity-error-02 and draft-03 using the editable presets",
     async (type) => {
       const run = createSandboxSession()
-      run({ type: "load", javascript: await emit("checkout-04") })
-      const submitted = run({
-        type: "send",
-        tag: "SubmitOrder",
-        fields: { total: type === "resolve" ? 42 : 501 },
-      })
-      const finish = (work: (typeof submitted.runningWork)[number]) => {
+      const review = run({ type: "load", javascript: await emit("activity-error-02") })
+      const finish = (work: (typeof review.runningWork)[number]) => {
         const sample = work.outcomes.find((item) => item.type === type)!.sample
         const next = run({ type, ref: work.ref, payload: JSON.parse(sample) })
         expect(next.error).toBeUndefined()
         expect(next.runningWork).toEqual([])
         return next
       }
-      expect(finish(submitted.runningWork[0]!).activePaths).toContain(
-        type === "resolve" ? "Fulfilled" : "Declined",
+      expect(finish(review.runningWork[0]!).activePaths).toContain(
+        type === "resolve" ? "Accepted" : "NeedsReview",
       )
       const revision = run({ type: "load", javascript: await emit("draft-03") })
       expect(finish(revision.runningWork[0]!).facets[""]).toMatchObject({
@@ -468,12 +463,31 @@ describe("simulator worker", () => {
     },
   )
 
-  it("preserves the modeled checkout decline through worker and frame cloning", async () => {
+  it("preserves a modeled TaggedError through worker and frame cloning", () => {
     const run = createSandboxSession()
-    run({ type: "load", javascript: await emit("checkout-04") })
-    const submitted = run({ type: "send", tag: "SubmitOrder", fields: { total: 501 } })
+    const start = run({
+      type: "load",
+      javascript: `
+      import { Activity, Rules, State, Statechart, States } from "@radiantops/motive"
+      import { Schema } from "effect"
+      class CardDeclined extends Schema.TaggedError()("CardDeclined", { reason: Schema.String }) {}
+      const Pay = Activity.make("Pay", { success: Schema.Void, error: CardDeclined })
+      const rules = Rules.of()
+      class Order extends State.Compound()("Order") {
+        static states = States.make(() => [Paying, Paid, Declined])
+      }
+      class Paying extends State.Atomic()("Paying") {
+        static rules = rules(this, ({ invoke, on }) => [
+          invoke(Pay), on(Pay.Done, Paid), on(Pay.Error, Declined, ({ event }) => event.error)
+        ])
+      }
+      class Paid extends State.Done()("Paid") {}
+      class Declined extends State.Error()("Declined", CardDeclined) {}
+      export const chart = Statechart.make(Order)
+    `,
+    })
     const payload = { _tag: "CardDeclined", reason: "Custom issuer limit" }
-    const result = run({ type: "reject", ref: submitted.runningWork[0]!.ref, payload })
+    const result = run({ type: "reject", ref: start.runningWork[0]!.ref, payload })
     expect(structuredClone(structuredClone(result)).facets.Declined).toMatchObject({
       error: { ...payload, message: expect.any(String) },
     })
@@ -748,11 +762,11 @@ describe("playground server rendering", () => {
   it("lists each published beat once and returns to the same lesson anchor", async () => {
     const examples = resolvePlaygroundExamples(catalog)
     expect(new Set(examples.map(({ id }) => id)).size).toBe(programs.length)
-    const html = await render({ exampleId: "call-06" })
+    const html = await render({ exampleId: "compound-states-01" })
     const options = Array.from(html.matchAll(/<option[^>]* value="([^"]+)"/gu), (match) => match[1])
     expect(options).toHaveLength(programs.length)
     expect(new Set(options)).toEqual(new Set(programs.map(({ id }) => id)))
-    expect(html).toContain('href="/docs/start/getting-started#beat-6"')
+    expect(html).toContain('href="/docs/state-modeling/compound-states#beat-1"')
     expect(html).toContain("on(Unmute, Live)")
   })
 

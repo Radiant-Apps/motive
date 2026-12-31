@@ -1,204 +1,345 @@
-import { Simulator, type Snapshot } from "@radiantops/motive"
-import { Effect, Exit, Layer, Result, Scope } from "effect"
-import type { LessonBeatTraceEntry } from "../../contracts.js"
-import { defineLesson, demonstration } from "../authoring.js"
-import { action, evidence, experiment, readout, valueOf } from "../runtime.js"
-import * as one from "./charts/shed01.js"
-import * as two from "./charts/shed02.js"
-import * as three from "./charts/shed03.js"
-import * as four from "./charts/shed04.js"
-import * as five from "./charts/shed05.js"
-import * as six from "./charts/shed06.js"
-import { sources } from "./sources.js"
+import { positionPlate, rolloutTwinPlate } from "../../demos/introduction/plates.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
 
-function inspect(chart: typeof one.ShedChart | typeof two.ShedChart) {
-  return experiment(
-    () => ({ run: Effect.runSync(Simulator.make(chart)), inspected: false }),
-    ({ run, inspected }) =>
-      evidence(
-        run,
-        [action("inspect", "Inspect the root", "preset")],
-        [
-          readout("Root", run.snapshot.chartName),
-          readout("Status", run.snapshot._tag),
-          ...(inspected
-            ? [
-                readout("snapshot.at(Bikeshed)", run.snapshot.at(chart.root)._tag),
-                readout("Accepted events", run.snapshot.program.manifest.accepts.length),
-              ]
-            : []),
-        ],
-      ),
-    (state) => ({ ...state, inspected: true }),
-  )
-}
-function row(frame: Snapshot.Frame, outcome: string): LessonBeatTraceEntry {
-  return {
-    seq: frame.seq,
-    trigger: "east.start()",
-    outcome: "Step",
-    summary: outcome,
-    activePaths: frame.configuration,
-  }
-}
-function start() {
-  const scope = Scope.makeUnsafe()
-  const context = Effect.runSync(Layer.buildWithScope(three.live, scope))
-  const clients = Effect.runSync(Effect.provide(three.start, context))
-  const frame = Effect.runSync(clients.east.snapshot)
-  return { scope, ...clients, frame, ack: clients.first, trace: [row(frame, clients.first.outcome)] }
-}
-export const IntroductionStoryLive = experiment(
-  start,
-  ({ frame, ack, west, trace }) => ({
-    seq: frame.seq,
-    activePaths: frame.configuration,
-    trace,
-    actions: [action("again", "Start east again")],
-    readouts: [
-      readout("StartAck", ack.outcome),
-      readout("east", frame._tag + " #" + frame.seq),
-      readout("west", Effect.runSync(west.snapshot).seq),
-    ],
-  }),
-  (state) => {
-    const ack = Effect.runSync(state.east.start())
-    const frame = Effect.runSync(state.east.snapshot)
-    return { ...state, frame, ack, trace: [...state.trace, row(frame, ack.outcome)] }
-  },
-  ({ scope }) => Effect.runSync(Scope.close(scope, Exit.void)),
+const instancesCode = `import { Statechart, StatechartEngine } from "@radiantops/motive"
+import { Effect, Layer } from "effect"
+import { Active, RolloutChart } from "./rollout.js"
+
+const Live = RolloutChart.toLayer().pipe(
+  Layer.provideMerge(StatechartEngine.layerMemory),
 )
 
-const inspectPair = experiment(
-  () => ({ ...Effect.runSync(four.pair), westSelected: false }),
-  ({ east, west, saved, westSelected }) =>
-    evidence(
-      westSelected ? west : east,
-      [action("swap", "Switch instance", "preset")],
-      [
-        readout("Reading", westSelected ? west.snapshot.instanceId : east.snapshot.instanceId),
-        readout("Color", four.color(westSelected ? west.snapshot : east.snapshot)),
-        readout("Saved east", four.color(saved) + " #" + saved.seq),
-      ],
-    ),
-  (state) => ({ ...state, westSelected: !state.westSelected }),
-)
-function paint<E>(m: {
-  pair: Effect.Effect<{ east: Simulator.Simulator; west: Simulator.Simulator; saved: Snapshot.Frame }, E>
-  color: typeof five.color
-  Paint: typeof five.Paint
-  PaintColor: typeof five.PaintColor
+const program = Effect.gen(function* () {
+  const rollout = yield* RolloutChart.client
+  const web = rollout(Statechart.id("web"))
+  const api = rollout(Statechart.id("api"))
+
+  yield* web.start({ version: "2.4.0" })
+  yield* api.start({ version: "1.9.2" })
+
+  yield* web.send.SetTraffic({ percent: 50 })
+
+  const webSnap = yield* web.snapshot // seq: 2, Active { version: "2.4.0", percent: 50 }
+  const apiSnap = yield* api.snapshot // seq: 1, Active { version: "1.9.2", percent: 10 }
+  return { web: webSnap.at(Active), api: apiSnap.at(Active) }
+}).pipe(Effect.provide(Live))`
+
+const birthCode = `const program = Effect.gen(function* () {
+  const web = (yield* RolloutChart.client)(Statechart.id("web"))
+
+  // Declared input requires explicit start before commands run.
+  const early = yield* web.send.SetTraffic({ percent: 25 })
+  // { _tag: "NotStarted", outcome: "NotStarted" }
+
+  const first = yield* web.start({ version: "2.4.0" })
+  // { outcome: "Started", position: { chart: "Rollout", instance: "web", seq: 1 } }
+
+  const retry = yield* web.start({ version: "2.4.0" })
+  // { outcome: "AlreadyStarted", position: { chart: "Rollout", instance: "web", seq: 1 } }
+
+  // Different input for the same instance fails in the Effect error channel.
+  const conflict = yield* Effect.flip(web.start({ version: "2.5.0" }))
+  // InputMismatch { _tag: "InputMismatch", chartName: "Rollout", instanceId: "web" }
+
+  return { early, first, retry, conflict }
+})`
+
+const rolloutCode = `import { Rules, State, Statechart, States } from "@radiantops/motive"
+import { Schema } from "effect"
+
+const Percent = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
+const Release = Schema.Struct({ version: Schema.NonEmptyString })
+const SetTraffic = Schema.TaggedStruct("SetTraffic", { percent: Percent })
+const Promote = Schema.TaggedStruct("Promote", {})
+const Halt = Schema.TaggedStruct("Halt", { reason: Schema.NonEmptyString })
+
+const rules = Rules.of<typeof Rollout>()
+
+export class Rollout extends State.Compound<Rollout>()("Rollout") {
+  static states = States.make(() => [Active, Promoted, Halted])
+}
+
+export class Active extends State.Atomic<Active>()("Active", {
+  version: Schema.NonEmptyString,
+  percent: Percent,
 }) {
-  const paints = m.PaintColor.literals.map((color) => ({
-    color,
-    id: color === "cobalt" ? "Paint" : "Paint-" + color,
-  }))
-  return experiment(
-    () => Effect.runSync(m.pair),
-    ({ east, west, saved }) =>
-      evidence(
-        east,
-        paints.map(({ id, color }) => action(id, "Paint east " + color)),
-        [
-          readout("Saved east", m.color(saved) + " #" + saved.seq),
-          readout("East now", m.color(east.snapshot) + " #" + east.snapshot.seq),
-          readout("West", m.color(west.snapshot) + " #" + west.snapshot.seq),
-          readout("Status", east.snapshot._tag),
-        ],
-      ),
-    (state, id) => {
-      const { color } = paints.find((paint) => paint.id === id)!
-      return { ...state, east: Result.getOrThrow(state.east.send(m.Paint.make({ color }))) }
-    },
-  )
+  static rules = rules(this, ({ on }) => [
+    on(SetTraffic)
+      .when(({ state, event }) => event.percent > state.percent)
+      .update(Active, ({ event }) => ({ percent: event.percent })),
+    on(Promote, Promoted, ({ state }) => ({ version: state.version })),
+    on(Halt, Halted, ({ event }) => event.reason),
+  ])
 }
-export const introduction = defineLesson({
+
+class Promoted extends State.Done<Promoted>()("Promoted", Release) {}
+class Halted extends State.Error<Halted>()("Halted", Schema.NonEmptyString) {}
+
+export const RolloutChart = Statechart.make(Rollout, {
+  input: Release,
+  accepts: [SetTraffic, Promote, Halt],
+  init: ({ input }) => [new Active({ version: input.version, percent: 10 })],
+})`
+
+const { lesson } = defineLesson({
   id: "understand/introduction",
   title: "Introduction",
   examplePrefix: "introduction",
-  deck: "Build a Bikeshed chart in six steps to see how definitions, running instances, typed state data, and immutable snapshots fit together.",
+  pageLayout: "reference",
+  deck: "How a single state machine definition hosts independent instances, handles idempotent birth, updates typed state fields in place, and advances sequence numbers.",
   summary:
-    "Grow Bikeshed from one Atomic state to a targetless .update() while keeping an earlier snapshot for side-by-side comparison.",
-  keywords: ["Bikeshed", "Paint", "instance", "snapshot"],
+    "Ground-floor mechanics of Motive: immutable definitions versus isolated instances addressed by Statechart.id, idempotent start outcomes, Schema-backed state fields and .update(...), and monotonic Snapshot sequence numbers and statuses.",
+  keywords: [
+    "state machine",
+    "definition",
+    "instance",
+    "Statechart.id",
+    "start",
+    "idempotent",
+    "update",
+    "snapshot",
+    "sequence number",
+    "status",
+  ],
   symbols: [
+    "State.Compound",
     "State.Atomic",
-    "Statechart.make",
-    "StatechartEngine.layerMemory",
-    "StartAck",
+    "State.Done",
+    "State.Error",
     "Rules.of",
-    "snapshot.at",
+    "Statechart.make",
+    "Statechart.id",
+    "Statechart.RootInstanceId",
+    "StatechartEngine.layerMemory",
+    "Snapshot",
   ],
   diagnostics: [],
-  beats: [
-    {
-      title: "Declare a single atomic state",
-      body: "Start with one `State.Atomic` class named `Bikeshed`. Click `Inspect the root` to confirm it is active as both the root and sole leaf.",
-      ...demonstration(one.ShedChart, inspect(one.ShedChart)),
-      source: sources.shed01,
-      focus: ["class Bikeshed"],
-    },
-    {
-      title: "Assemble the chart with Statechart.make",
-      body: "`Statechart.make(Bikeshed)` compiles the chart definition. Inspecting the manifest shows `0` accepted events until you declare an `accepts` list.",
-      ...demonstration(two.ShedChart, inspect(two.ShedChart)),
-      source: sources.shed02,
-      focus: ["Statechart.make"],
-    },
-    {
-      title: "Start independent instances on one engine",
-      body: "Both `east` and `west` run on the same memory engine under separate instance IDs. Click `Start east again`: the first start returns `Started`, and calling `start()` again returns `AlreadyStarted` without resetting `#1`.",
-      ...demonstration(three.ShedChart, IntroductionStoryLive),
-      source: sources.shed03,
-      focus: ["east.start()", "west.start()"],
-    },
-    {
-      title: "Attach typed state data",
-      body: "Click `Switch instance` to compare `east` and `west`. Each instance holds its own `color` field read via `snapshot.at(Bikeshed)`, while `Saved east` keeps the original snapshot.",
-      note: "Snapshots are immutable values: saving `east` at `#1` preserves its original color after later updates.",
-      ...demonstration(four.ShedChart, inspectPair),
-      source: sources.shed04,
-      focus: ["snapshot.at(Bikeshed)"],
-    },
-    {
-      title: "Accept a typed Paint event",
-      body: "Try two colors. Each time, `on(Paint)` handles the event and advances the sequence number on `east`. Without `.update()`, the color stays `pine`.",
-      ...demonstration(five.ShedChart, paint(five)),
-      source: sources.shed05,
-      focus: ["on(Paint)", "accepts: [Paint]"],
-    },
-    {
-      title: "Patch state data with .update()",
-      body: "Repaint `east` a few times. Each `.update(Bikeshed, ...)` writes the color you chose. Compare `East now` with `Saved east` and `West`, both still `pine` at `#1`.",
-      ...demonstration(six.ShedChart, paint(six)),
-      source: sources.shed06,
-      focus: [".update(Bikeshed"],
-    },
-  ],
+  beats: [],
+  exercises: [],
   proseSections: [
+    {
+      id: "definition-and-instances",
+      heading: "One definition, independent instances",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "A Motive state machine starts as plain immutable data. Calling `Statechart.make` assembles your state classes, Schemas, and rules into a definition with no timers, sockets, or memory attached; registering that definition on an engine lets it host any number of isolated instances addressed by `Statechart.id(...)`.",
+        },
+        rolloutTwinPlate,
+        {
+          _tag: "Paragraph",
+          text: "Bind the definition to an engine through an Effect `Layer`, then ask `RolloutChart.client` for handles to individual instances. Each handle shares the compiled rules and Schemas while keeping its own active states, field values, and sequence counter completely separate.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "instances.ts",
+          expand: true,
+          code: instancesCode,
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "Immutable definition:",
+              detail:
+                "`RolloutChart` holds topology, Schemas, and rules as pure data, so sharing one definition across many instances or engines never leaks mutable state between them.",
+            },
+            {
+              lead: "Branded root IDs:",
+              detail:
+                '`Statechart.id("web")` validates and brands a root address, rejecting empty strings, NUL bytes, and the reserved `child-` prefix. Decode untrusted IDs with `Statechart.RootInstanceId`.',
+            },
+            {
+              lead: "Swappable runtime layers:",
+              detail:
+                "Replacing `StatechartEngine.layerMemory` with a browser SharedWorker or Effect Cluster Layer runs the exact same definition and client calls without changing state or rule code.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "birth-and-start",
+      heading: "Birth and idempotent start",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: 'Calling `rollout(Statechart.id("web"))` only constructs a typed client handle; it does not create an instance or touch storage. When a state machine declares an `input` Schema, birth is explicit: you call `start(input)` to run `init` and commit snapshot `#1`.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "Because callers retry across timeouts and restarts, `start(...)` is idempotent on the canonical encoded input. Calling it again with equal input succeeds with `AlreadyStarted` at the current position, while sending different input for the same ID fails in the Effect error channel with `InputMismatch`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "birth.ts",
+          expand: true,
+          code: birthCode,
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "Started:",
+              detail:
+                'First birth ran `init`, validated every initial state against its Schema, and committed step `#1` (`{ outcome: "Started", position }`).',
+            },
+            {
+              lead: "AlreadyStarted:",
+              detail:
+                "The instance was already born with equal encoded input (ignoring object key order). Nothing runs again, and `start` returns the instance's current `position`.",
+            },
+            {
+              lead: "InputMismatch:",
+              detail:
+                "The instance was already born with different input. `start` fails with `InputMismatch` without disclosing either payload or changing state.",
+            },
+            {
+              lead: "NotStarted:",
+              detail:
+                'Sending an awaited command before `start(...)` on a machine with declared `input` returns `{ _tag: "NotStarted", outcome: "NotStarted" }` and leaves the machine unborn. Pre-birth reads (`snapshot`, `read`, `changes`) fail with `InstanceNotStarted` across every engine, and `{ discard: true }` sends fail with `InstanceNotStarted` on the memory and browser engines (Effect Cluster admits the fire-and-forget handoff and drops it asynchronously when the runner sees the instance is unborn).',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "typed-data-and-updates",
+      heading: "Typed state data and in-place updates",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "Every state class is an Effect `Schema.TaggedClass`, so fields live on the exact state where they are valid instead of as nullable properties on a shared record. In `Rollout`, `version` and `percent` exist only while `Active` is running. Moving to `Promoted` drops `percent` and stores the release struct on `value`, while `Halted` stores the halt reason on `error`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "rollout.ts",
+          expand: true,
+          code: rolloutCode,
+        },
+        {
+          _tag: "Paragraph",
+          text: "Listing events in `accepts` defines the public command surface exposed on `client.send`; omitting `accepts` keeps every listener private to internal raises. On `Active`, `on(SetTraffic)` patches `percent` with `.update(Active, ...)` instead of targeting `Active` again, so the state stays active across traffic bumps.",
+        },
+        {
+          _tag: "List",
+          ordered: false,
+          items: [
+            {
+              lead: "In-place updates preserve lifetime:",
+              detail:
+                "`.update(State, ...)` patches declared fields on a retained state without running exit or entry actions and without resetting timers or work mounted there. Use a self-target with `.reenter()` only when you want a fresh lifetime.",
+            },
+            {
+              lead: "Schema-checked before commit:",
+              detail:
+                "Motive merges your patch with the existing state fields and constructs a frozen instance through the state's Schema. If the merged value fails validation, the step aborts with `StepDefect` and nothing commits.",
+            },
+            {
+              lead: "Guards run before actions:",
+              detail:
+                "Placing `.when(...)` ahead of `.update(...)` lets `SetTraffic` refuse backward steps cleanly. Valid commands whose guard returns `false` return `Refused` instead of failing.",
+            },
+          ],
+        },
+      ],
+    },
     {
       id: "read-the-position",
       heading: "Sequence numbers and snapshot statuses",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Sequence numbers are scoped to a single `(chartName, instanceId)` pair, so `east` and `west` advance independently. Holding an earlier `Snapshot` value always reads the state at that commit.",
+          text: "Every committed step produces an immutable `Snapshot` stamped with a monotonic `seq` number and a status tag (`snapshot._tag`). Birth is always `#1`, and each committed macrostep increments `seq` by one.",
         },
+        positionPlate,
         {
           _tag: "Paragraph",
-          text: "Every snapshot has one of six statuses: `Running`, `Done` (terminal success), `Error` (terminal modeled failure), `Escalated` (propagated cause), `Interrupted`, or `Cancelled`. See Completion and Terminal Lifecycle for examples of each.",
+          text: "Anything that does not commit leaves `seq` untouched. A `Refused` command, a `NotStarted` reply, a `MalformedEvent`, or a rolled-back `.update(...)` changes neither state nor sequence number. Once an instance reaches any terminal status, further awaited sends fail with `InstanceEnded` and `seq` stops advancing.",
+        },
+        {
+          _tag: "Table",
+          headers: ["Status (`_tag`)", "When it happens", "What the snapshot carries"],
+          rows: [
+            [
+              "`Running`",
+              "Root is active and unsettled; commands and work can continue.",
+              "Active states and fields via `snapshot.at(State)`",
+            ],
+            [
+              "`Done`",
+              "Root entered a `State.Done` child (or every region of a `State.Parallel` root settled).",
+              "`snapshot.value` holding the typed result",
+            ],
+            [
+              "`Error`",
+              "Root entered a `State.Error` child.",
+              "`snapshot.cause` holding the modeled failure",
+            ],
+            [
+              "`Escalated`",
+              "An unhandled defect or `.escalate()` terminated the machine.",
+              "`snapshot.cause` holding the boundary or defect failure",
+            ],
+            [
+              "`Interrupted`",
+              "Stopped externally via `client.interrupt` (even before birth, at `#1`).",
+              "Retained configuration (empty if interrupted before birth)",
+            ],
+            [
+              "`Cancelled`",
+              "A child machine stopped because its parent state exited.",
+              "Retained configuration at cancellation",
+            ],
+          ],
+        },
+      ],
+    },
+    {
+      id: "next-steps",
+      heading: "Where to read next",
+      blocks: [
+        {
+          _tag: "Table",
+          headers: ["Topic", "Guide"],
+          rows: [
+            [
+              "Full mental model: trees, history, queries, and Views",
+              "[Core Concepts](/docs/understand/concepts)",
+            ],
+            [
+              "Build a multi-state voice call step by step",
+              "[Getting Started](/docs/start/getting-started)",
+            ],
+            [
+              "Fast tour of rules, timers, Activities, and outcomes",
+              "[Crash Course](/docs/start/crash-course)",
+            ],
+            [
+              "Selection order, guards, raises, and atomic commits",
+              "[Macrosteps and Microsteps](/docs/understand/macrostep)",
+            ],
+            [
+              "State classes, seeds, input schemas, and instance identity",
+              "[State Machines & Instances](/docs/state-modeling/chart-and-instance)",
+            ],
+            [
+              "Snapshots, change streams, timelines, and causal positions",
+              "[Client Reads & Timeline](/docs/run-and-observe/client-reads-and-timeline)",
+            ],
+          ],
         },
       ],
     },
   ],
-  exercises: [
-    {
-      beatId: "beat-6",
-      prompt: "Paint `east` any color.",
-      expected: "`East now` shows your color at `#2`, while `Saved east` and `West` remain `pine #1`.",
-      check: (s) =>
-        valueOf(s, "Saved east") === "pine #1" &&
-        valueOf(s, "West") === "pine #1" &&
-        six.PaintColor.literals.some((color) => valueOf(s, "East now") === color + " #2"),
-    },
-  ],
 })
+
+export const introduction: PublishedLesson = {
+  lesson,
+  examples: [],
+}

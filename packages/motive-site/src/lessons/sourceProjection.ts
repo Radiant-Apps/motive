@@ -65,16 +65,8 @@ export function projectSource(
   const frame = preview ? beat : full
   const raw = frame.sourceCode.split("\n")
   const range = preview ? previewRange(beat) : { start: 0, end: raw.length }
-  const id = beat.playgroundExampleId
-  const wrapping = !beat.inlineSource && /^call-0[678]$/u.test(id)
-  if (preview && wrapping && id !== "call-06") {
-    range.start = raw.findIndex((line) => line.startsWith("export class Connected "))
-    range.end = raw.findIndex((line) => line.startsWith("export class Muted ")) + 3
-  }
-  const requested = wrapping
-    ? raw.findIndex((line) => line.startsWith("export class Idle ")) + 1
-    : Math.max(1, (frame.highlightLines[0]?.startLine ?? 1) - 3)
-  const long = preview && range.end - range.start > 9 && !wrapping
+  const requested = Math.max(1, (frame.highlightLines[0]?.startLine ?? 1) - 3)
+  const long = preview && range.end - range.start > 9
   const source = full.sourceCode
   let cursor = source.indexOf(frame.sourceCode)
   let index = 0

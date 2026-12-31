@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { spawnSync } from "node:child_process"
 import {
+  appendFileSync,
   mkdirSync,
   symlinkSync,
   mkdtempSync,
@@ -82,13 +83,15 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
 })
 
 import { wave2fPaths as paths } from "./exercisePaths.js"
+import { quotedRollout } from "./quotedRollout.js"
+import { quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const pages = curriculum
   .filter((s) =>
     ["understand", "recipes", "reference", "views-and-rpc", "effect-ui", "lint"].includes(s.id),
   )
   .flatMap((s) => s.pages)
-const counts = [1, 6, 2, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
+const counts = [0, 0, 0, 2, 3, 1, 2, 4, 1, 1, 0, 1, 1, 2, 1, 0, 2, 2, 2]
 it("publishes all nineteen pages in curriculum order with nine reserved story IDs", () => {
   expect(wave2fLessons.map(({ lesson: { id, title } }) => ({ id, title }))).toEqual(
     pages.map(({ id, title }) => ({ id, title })),
@@ -163,31 +166,12 @@ for (const { lesson, examples } of wave2fLessons) {
   })
 }
 
-it("keeps memory scopes isolated and repeats a start without publishing", () => {
-  const a = runtime("concepts-01")
-  const b = runtime("concepts-01")
-  expect(valueOf(a.dispatch("Toggle"), "View · lit")).toBe("true")
-  expect(valueOf(b.snapshot(), "View · lit")).toBe("false")
-  const pair = runtime("introduction-03")
-  expect(valueOf(pair.snapshot(), "StartAck")).toBe("Started")
-  expect(valueOf(pair.dispatch("again"), "StartAck")).toBe("AlreadyStarted")
-  expect(pair.snapshot().seq).toBe(1)
-  expect(valueOf(runtime("introduction-05").dispatch("Paint"), "East now")).toBe("pine #2")
+it("keeps two runs of one example apart", () => {
+  const a = runtime("macrostep-01")
+  const b = runtime("macrostep-01")
+  expect(a.dispatch("Drain").seq).toBe(2)
+  expect(b.snapshot().seq).toBe(1)
   expect(Effect.runSync(rehearsal).outcome).toBe("Started")
-})
-
-it.each(["introduction-05", "introduction-06"])("repaints only east in %s", (id) => {
-  const run = runtime(id)
-  const actions = run.snapshot().actions
-  expect(actions.map((a) => a.label)).toEqual(["Paint east cobalt", "Paint east amber", "Paint east sage"])
-  for (const [i, paint] of actions.entries()) {
-    const current = run.dispatch(paint.id)
-    const color = id === "introduction-05" ? "pine" : paint.label.split(" ").at(-1)
-    expect(valueOf(current, "East now")).toBe(color + " #" + (i + 2))
-    expect(valueOf(current, "Saved east")).toBe("pine #1")
-    expect(valueOf(current, "West")).toBe("pine #1")
-  }
-  expect(valueOf(run.reset(), "East now")).toBe("pine #1")
 })
 
 it("routes walkthroughs to the gallery with links to published guides and both starters", async () => {
@@ -208,14 +192,6 @@ it("routes walkthroughs to the gallery with links to published guides and both s
   }
 })
 
-it("distinguishes the explicit return path and deep history", () => {
-  for (const id of ["honest-comparison-01", "honest-comparison-02"]) {
-    const run = runtime(id)
-    run.dispatch("Assign")
-    expect(valueOf(run.dispatch("Pause"), "Assigned.assignee")).toBe("absent")
-    expect(valueOf(run.dispatch("Resume"), "Assigned.assignee")).toBe(id.endsWith("02") ? "Ada" : "absent")
-  }
-})
 it("retains the prior head and trace for both rejected folds", () => {
   for (const [example, id] of [
     ["macrostep-02", "Drain"],
@@ -336,7 +312,12 @@ it.each([
           expect(prose.has(name)).toBe(false)
           checkSource(name, block.code)
           prose.add(name)
-          write(name, block.code)
+          write(
+            name,
+            quotesTicket(lesson.id, name)
+              ? quotedTicket(block.code)
+              : quotedRollout(lesson, name, block.code),
+          )
         }
     }
     expect(prose.size).toBeGreaterThanOrEqual(4)
@@ -361,7 +342,7 @@ it.each([
       for (const id of ui.keys()) rmSync(join(dir, id + ".ts"))
     }
     if (compiler === "typescript-ts6") checkPeer()
-    write("private-listener.ts", sources.shed05.replace(", { accepts: [Paint] }", ""))
+    write("private-listener.ts", sources.authority.replace(", { accepts: [Permit] }", ""))
     const witnesses = [
       [
         "missing-outcome.ts",
@@ -391,16 +372,15 @@ it("executes the comparison and diagnostic listings against installed Effect and
         if (block._tag === "Code" && block.language === "ts")
           writeFileSync(join(dir, block.filename!), block.code)
       }
+  appendFileSync(join(dir, "ticket-reducer.ts"), "\nexport { pause }\n")
   const result = spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
       `
- import { Effect, PrimaryKey } from "effect"
- import { WorkflowEngine } from "effect/workflow"
- import { step } from "./effect-machine.ts"
- import { AssignTicket, live } from "./workflow.ts"
+ import { Effect, Fiber, PrimaryKey, Ref } from "effect"
+ import { pause } from "./ticket-reducer.ts"
  import { assign } from "./handle-faults.ts"
  const findings = []
  const log = console.error
@@ -414,20 +394,16 @@ it("executes the comparison and diagnostic listings against installed Effect and
  import { original, changed } from "./keyed-approval.ts"
  import { verifyDeploy } from "./recipe-modelcheck-timers.ts"
  import { runContention } from "./recipe-cross-root-pool.ts"
- const assigned = step({ _tag: "Open" }, { _tag: "Assign", assignee: "Ada" })
- const resumed = step(step(assigned, { _tag: "Pause" }), { _tag: "Resume" })
- const result = await Effect.runPromise(
-   AssignTicket.execute({ticket:"42", assignee:"Ada", request:"assign-1"}).pipe(
-     Effect.provide(live((ticket, who) => Effect.succeed(ticket + "/" + who))),
-     Effect.provide(WorkflowEngine.layerMemory),
-     Effect.timeout("4 seconds")
-   )
- )
+ const paused = await Effect.runPromise(Effect.gen(function* () {
+   const reminder = yield* Effect.forkDetach(Effect.never)
+   const ref = yield* Ref.make({ _tag: "Assigned", assignee: "Ada", reminder })
+   yield* pause(ref, "waiting")
+   return { state: yield* Ref.get(ref), reminder: (yield* Fiber.await(reminder))._tag }
+ }))
  const deploy = Effect.runSync(verifyDeploy)
  const contention = await Effect.runPromise(runContention.pipe(Effect.scoped))
  console.log(JSON.stringify({
-   resumed,
-   result,
+   paused,
    issues: findings,
    effect: Effect.isEffect(assign),
    advisories,
@@ -442,8 +418,7 @@ it("executes the comparison and diagnostic listings against installed Effect and
   expect({ code: result.status, stderr: result.stderr }).toEqual({ code: 0, stderr: "" })
   const parsed = JSON.parse(result.stdout)
   expect(parsed).toMatchObject({
-    resumed: { _tag: "Assigned", assignee: "Ada" },
-    result: "42/Ada",
+    paused: { state: { _tag: "Paused", reason: "waiting", lastAssignee: "Ada" }, reminder: "Failure" },
     issues: [{ _tag: "ListenerAlwaysPreempted", context: [{ _tag: "ListenerAlwaysPreempted" }] }],
     effect: true,
     advisories: [{ _tag: "ListenerMustHaveSource", path: "", detail: "Pay" }],
@@ -1006,7 +981,7 @@ it("renders all four new guides and their section links with the expanded catalo
 
 it("distinguishes diagnostic names, ambiguous prefixes and plain prose", () => {
   const catalog = createSiteCatalog()
-  const lesson = catalog.lessons[0]!
+  const lesson = catalog.lessons.find(({ beats }) => beats.length)!
   const diagnostics = [
     "StepBudgetExceeded",
     "ReceiptExpired",

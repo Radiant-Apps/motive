@@ -74,12 +74,17 @@ export interface Sheet {
   readonly id: string
 }
 
+/** Where a spot lands on the page, for the paint and for a stylesheet that moves it. */
+export const camera =
+  ({ scale, x: left, y: top }: Omit<Sheet, "id">) =>
+  ([x, y, z]: Spot) =>
+    [left + (x - z) * across * scale, top + ((x + z) * down - y * up) * scale] as const
+
 /** One drawing's tools. Every shape is painted by the stylesheet, so a theme change repaints it. */
 export function isometric<Msg>(h: SiteView<Msg>, sheet: Sheet) {
   type Part = Shapes<Msg>
   const { scale } = sheet
-  const place = ([x, y, z]: Spot) =>
-    [sheet.x + (x - z) * across * scale, sheet.y + ((x + z) * down - y * up) * scale] as const
+  const place = camera(sheet)
   const print = (value: number) => String(Math.round(value * 10) / 10)
   const point = (spot: Spot) => place(spot).map(print).join(" ")
   const area = (spots: readonly Spot[]) => "M" + spots.map(point).join("L") + "Z"
@@ -286,6 +291,31 @@ export function isometric<Msg>(h: SiteView<Msg>, sheet: Sheet) {
           ),
       ]
     },
+    /** A flat pocket milled to take a part. Its far walls and its floor show until the part is in. */
+    socket(name: string, { x = 0, z = 0, hx, hz, r = 0.16 }: Footprint, y: number, depth: number): Part {
+      const cut = { x, z, hx, hz, r }
+      const floor = y - depth
+      const far = z - hz
+      return [
+        shape(lift({ x, z, hx: hx + 0.07, hz: hz + 0.07, r: r + 0.07 }, y), "iso-lip"),
+        h.clipPath.attr("id", sheet.id + "-" + name).children(h.path.attr("d", lift(cut, y))),
+        h.g.attr("clip-path", paint(name)).children(
+          shape(lift(cut, y), "iso-cut-4"),
+          shape(
+            area([
+              [x - hx, y, far],
+              [x + hx, y, far],
+              [x + hx, floor, far],
+              [x - hx, floor, far],
+            ]),
+            "iso-cut-3",
+          ),
+          shape(lift(cut, floor), "iso-cut-2"),
+        ),
+      ]
+    },
+    /** A line scored round a part of a surface. */
+    score: (footprint: Footprint, y: number, name = "iso-scribe") => shape(lift(footprint, y), name),
     /** A part laid over a cut surface, open wherever it meets one of these cuts. */
     open: (
       name: string,

@@ -21,8 +21,16 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
+import { quotedOrder } from "./quotedOrder.js"
+import { quotedRollout } from "./quotedRollout.js"
+import { quotedCall, quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
+// These pages quote parts of the chart that their plate runs. Compile each part in its place there.
+const quotes = new Map([
+  ["start/crash-course", quotedOrder],
+  ["understand/concepts", quotedTicket],
+])
 it("shows complete TypeScript declarations around every lesson focus", () => {
   for (const lesson of catalog.lessons)
     for (const beat of lesson.beats) {
@@ -37,19 +45,18 @@ it("shows complete TypeScript declarations around every lesson focus", () => {
     }
 })
 
-it.each([
-  ["call-11", "CallChart"],
-  ["call-12", "CallChart"],
-  ["checkout-05", "CheckoutChart"],
-] as const)("includes the imports and chart behind the %s excerpt", (id, name) => {
-  const example = catalog.getPlaygroundExample(id)!
-  const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
-  const { sourceCode } = fullSource(beat, example)
-  expect(sourceCode).not.toBe(beat.sourceCode)
-  expect(sourceCode).toContain('from "@radiantops/motive"')
-  expect(sourceCode).toContain('from "effect"')
-  expect(sourceCode).toContain("const " + name + " = Statechart.make")
-})
+it.each([["chart-and-instance-08", "DoorChart"]] as const)(
+  "includes the imports and chart behind the %s excerpt",
+  (id, name) => {
+    const example = catalog.getPlaygroundExample(id)!
+    const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
+    const { sourceCode } = fullSource(beat, example)
+    expect(sourceCode).not.toBe(beat.sourceCode)
+    expect(sourceCode).toContain('from "@radiantops/motive"')
+    expect(sourceCode).toContain('from "effect"')
+    expect(sourceCode).toContain("const " + name + " = Statechart.make")
+  },
+)
 
 for (const id of ["draft-01", "draft-02"]) {
   it.each(["complete", "cancel"] as const)(
@@ -88,6 +95,25 @@ for (const id of ["draft-01", "draft-02"]) {
   )
 }
 
+it("runs the printed checkout test from one Charging snapshot to both outcomes", async () => {
+  const printed = catalog
+    .getLesson("start/crash-course")!
+    .proseSections.flatMap((section) => section.blocks)
+    .find((block) => block._tag === "Code" && block.filename === "order-simulator.ts")
+  if (printed?._tag !== "Code") throw new Error("Missing the checkout test")
+  const dir = mkdtempSync(join(tmpdir(), "printed-checkout-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  const file = join(dir, "order.ts")
+  writeFileSync(file, quotedOrder(printed.code) + "\nexport { testCheckout }\n")
+  const { testCheckout }: { readonly testCheckout: Effect.Effect<unknown> } = await import(file)
+  await expect(Effect.runPromise(testCheckout)).resolves.toEqual({
+    blocked: "Unhandled",
+    paid: "Done",
+    failed: "Error",
+  })
+})
+
 const workspace = fileURLToPath(new URL("../../../", import.meta.url))
 const charts = fileURLToPath(new URL("../src/scenarios/charts/", import.meta.url))
 const chart = (name: string) => readFileSync(join(charts, name), "utf8")
@@ -102,6 +128,13 @@ function sendingRule(snippet: string) {
   expect(end).toBeGreaterThan(start)
   return source.slice(0, start) + snippet + source.slice(end)
 }
+
+// Excerpts that leave out part of the program around them.
+const inPlace = new Map([
+  ["acknowledge-step.ts", sendingRule],
+  ["call.ts", quotedCall],
+  ["drive.ts", quotedCall],
+])
 
 // Alchemy beta.88 publishes declarations for optional React, SQL and MongoDB
 // peers. Install the same real peers as the packed Alchemy consumer, once for
@@ -270,13 +303,22 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       for (const { blocks } of lesson.proseSections) {
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename, code } = block
+          const { code } = block
+          const quoted = quotes.get(lesson.id)
+          const filename = quoted && block.filename ? lesson.slug + "-" + block.filename : block.filename
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
           // Compile the deliberate counterexample only in the negative pass.
           if (filename !== "illegal-read.ts")
-            write(filename, filename === "acknowledge-step.ts" ? sendingRule(code) : code)
+            write(
+              filename,
+              quoted
+                ? quoted(code)
+                : quotesTicket(lesson.id, filename)
+                  ? quotedTicket(code)
+                  : (inPlace.get(filename)?.(code) ?? quotedRollout(lesson, filename, code)),
+            )
         }
       }
     }
@@ -365,7 +407,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
   }, 360_000)
 
   it("bundles the browser client and runs the documented Node entry points", async () => {
-    const { dir, write } = consumer()
+    const { dir, write, files } = consumer()
     const browser = await bundleBrowser({ ticket: join(dir, "browser-client.ts") })
     expect(browser.has("ticket.js")).toBe(true)
     for (const source of browser.values())
@@ -376,6 +418,50 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
       stdio: "pipe",
       timeout: 10_000,
     })
+
+    // Getting Started prints what its program logs, beside the command that runs it.
+    const printed = execFileSync(process.execPath, ["main.ts"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 10_000,
+    })
+    const terminal = catalog
+      .getLesson("start/getting-started")!
+      .proseSections.flatMap(({ blocks }) => blocks)
+      .find((block) => block._tag === "Code" && block.code.includes("node main.ts"))
+    expect(terminal).toMatchObject({
+      code: expect.stringContaining("node main.ts\n" + printed.trimEnd().replace(/^/gmu, "# ")),
+    })
+
+    // Its other excerpt says in comments what each call returns.
+    write(
+      "drive-results.ts",
+      quotedCall(files.get("drive.ts")!) +
+        `
+const late = Effect.gen(function* () {
+  const call = (yield* CallChart.client)(Statechart.id("call-1"))
+  return yield* Effect.flip(call.send.Dial())
+})
+const { refused, inConnected, ended, error } = await Effect.runPromise(
+  Effect.all({ driven: program, error: late }).pipe(
+    Effect.map(({ driven, error }) => ({ ...driven, error })),
+    Effect.provide(CallLayer),
+  ),
+)
+console.log(JSON.stringify([refused, inConnected, ended._tag, ended.seq, error._tag]))`,
+    )
+    const results = execFileSync(process.execPath, ["drive-results.ts"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 10_000,
+    })
+    expect(JSON.parse(results)).toEqual([
+      { _tag: "Refused", outcome: "Refused" },
+      true,
+      "Done",
+      5,
+      "InstanceEnded",
+    ])
 
     // Assemble the shared Ticket chart, including its Activity and public
     // view. Importing either endpoint must leave the socket unopened.
