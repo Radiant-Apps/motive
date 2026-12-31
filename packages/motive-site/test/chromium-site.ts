@@ -1282,7 +1282,7 @@ function measure(ratio: typeof contrastRatio, selector: string) {
     const style = getComputedStyle(node)
     if (
       node.matches(
-        ":is(.ap-lab,.st-lab,.ao-lab,.cf-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button,.je button[data-command],.je input",
+        ":is(.ap-lab,.st-lab,.ao-lab,.cf-lab,.th-lab) button:enabled,.nt-lab :is(button,input),.cl-lab button,.je button[data-command],.je input",
       )
     )
       return contrast(node.parentElement!, style.borderTopColor)
@@ -8109,7 +8109,150 @@ async function checkIncidents(ui: UI, chrome: Chrome) {
   return { samples, exceptions: chrome.exceptions }
 }
 
+async function checkTopology({ ui, chrome }: Site) {
+  const path = "/docs/understand/state-topology-and-history"
+  const draft = "[data-explorable=draft-session]"
+  const desk = "[data-explorable=release-desk]"
+  const results = []
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [320, 800],
+  ] as const) {
+    for (const theme of [...themes, "forced"]) {
+      const prefix = ["topology", width + "x" + height, theme].join("-")
+      const media = async () => {
+        await ui.send("Emulation.setEmulatedMedia", {
+          features: [
+            { name: "prefers-color-scheme", value: theme === "dark" ? "dark" : "light" },
+            { name: "forced-colors", value: theme === "forced" ? "active" : "none" },
+            { name: "prefers-reduced-motion", value: "reduce" },
+          ],
+        })
+        await ui.frames()
+      }
+      await ui.viewport(width, height, theme === "dark" ? "dark" : "light")
+      await media()
+      await chrome.navigate(path)
+      await ui.wait(get(draft) + "?.checkVisibility()")
+      await ui.evaluate("document.fonts.ready.then(()=>true)")
+      const audits: Array<ReturnType<typeof measure> & { state: string }> = []
+      async function capture(state: string, panel?: string) {
+        await ui.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+        await ui.frames()
+        const name = prefix + "-" + state
+        assert.equal(await ui.evaluate("matchMedia('(forced-colors:active)').matches"), theme === "forced")
+        const selector = panel ?? "article"
+        const overflow = await ui.evaluate(
+          all(selector + " *") +
+            '.filter(el=>el.clientWidth && el.checkVisibility() && el.scrollWidth>el.clientWidth+1 && !el.closest("thead,.ms-sr-only")).map(el=>[el.className,el.textContent.slice(0,45),el.scrollWidth-el.clientWidth])',
+        )
+        assert.deepEqual(overflow, [], name + " " + JSON.stringify(overflow))
+        audits.push({ state, ...(await activeAudit(ui, selector)) })
+        const box = panel ? await ui.rect(panel) : undefined
+        const y = box ? Math.floor(box.top) - 10 : 0
+        const extent = box
+          ? Math.ceil(box.height) + 20
+          : Number(await ui.evaluate("document.documentElement.scrollHeight"))
+        await ui.capture(name, width, extent, screenshots, { x: 0, y, width, height: extent, scale: 1 })
+        if (theme === "forced") await media()
+      }
+      async function act(panel: string, command: string, expected: string, state?: string) {
+        await press(ui, panel + ' [data-command="' + command + '"]')
+        await ui.wait(get(panel) + ".textContent.includes(" + JSON.stringify(expected) + ")")
+        if (state) await capture(state, panel)
+      }
+      const bar = async (panel: string) => (await ui.rect(panel + " .th-bar")).height
+      const draftHeight = await bar(draft)
+      const deskHeight = await bar(desk)
+      const frameOffset = async () =>
+        (await ui.rect(desk + " .th-parallel")).top - (await ui.rect(desk)).top
+      const initialOffset = await frameOffset()
+      await capture("page")
+      await capture("paused", draft)
+      await capture("desk-start", desk)
+      await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=true)")
+      assert.equal(await ui.evaluate(all("article .ms-source-fold[open]") + ".length"), 2)
+      await capture("sources")
+      await ui.evaluate(all("article .ms-source-fold") + ".forEach(el=>el.open=false)")
+      await act(draft, "Ordinary", "Editor → Workspace → Overview", "ordinary")
+      await act(draft, "Shallow", "Editor → Workspace → Editing → Outline", "shallow")
+      await act(draft, "Deep", "Editor → Workspace → Editing → Body", "deep")
+      await press(ui, draft + " summary")
+      await ui.wait(get(draft + " details[open]") + "?.checkVisibility()")
+      const strips = all(draft + " .th-refs b")
+      assert.equal(await ui.evaluate(strips + ".length"), 2)
+      assert(
+        await ui.evaluate(
+          strips +
+            '.every(el=>getComputedStyle(el).whiteSpace==="pre-wrap" && getComputedStyle(el).overflowWrap==="anywhere" && el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight)',
+        ),
+      )
+      await capture("references", draft)
+      await act(draft, "FirstVisit", "Standby", "empty")
+      assert.equal(await bar(draft), draftHeight)
+      await act(draft, "Shallow", "Editor → Workspace → Editing → Outline", "first-shallow")
+      await act(draft, "Deep", "phase: history", "first-deep")
+      await act(draft, "Pause", "Body → Editing → Workspace")
+      await act(draft, "Deep", "Editor → Workspace → Editing → Body", "second-deep")
+      assert.doesNotMatch(await read(ui, draft), /phase: history/u)
+      await act(draft, "EditPause", "Standby")
+      await act(desk, "Shallow", "Pending review", "first-shallow-desk")
+      await act(desk, "Deep", "SecurityAudit", "first-deep-desk")
+      await act(desk, "Ordinary", "LegalQueue → Security → SecurityQueue", "queues")
+      await act(desk, "AdvanceLegal", "Ada", "legal")
+      await act(desk, "AdvanceSecurity", "SEC-14", "both")
+      await act(desk, "Pause", "SecurityAudit → Security → LegalReview → Legal → Reviewing", "suspended")
+      await act(desk, "Ordinary", "unassigned", "desk-ordinary")
+      await act(desk, "Shallow", "Ada", "desk-shallow")
+      await act(desk, "Deep", "NDA checked", "desk-deep")
+      assert.equal(await bar(desk), deskHeight)
+      await act(desk, "Single", "LegalReview → Security → SecurityQueue", "single")
+      assert.equal(await frameOffset(), initialOffset)
+      await act(desk, "Both", "LegalReview → Security → SecurityAudit", "orthogonal")
+      assert.equal(await frameOffset(), initialOffset)
+      await act(desk, "Default", "ReleaseDesk → Reviewing", "default")
+      assert.equal(await frameOffset(), initialOffset)
+      const links = []
+      for (const n of [1, 2]) {
+        const id = "state-topology-and-history-0" + n
+        await chrome.navigate("/playground?example=" + id)
+        await editorReady(ui, id, false)
+        if (width <= 390) await press(ui, '[data-pg-action="simulator"]')
+        await ui.wait(get(".pg-running") + '?.dataset.status==="Running"')
+        const status = await ui.evaluate(get(".pg-running") + ".dataset.status")
+        await ui.capture(prefix + "-playground-" + n, width, height)
+        const anchor = "#beat-" + n
+        await chrome.navigate(path + anchor)
+        await ui.wait(get(anchor) + "?.checkVisibility()")
+        await ui.soon(async () => {
+          assert.equal(await ui.evaluate("location.hash"), anchor)
+          const rect = await ui.rect(anchor)
+          assert(
+            rect.top >= (await ui.rect(".ms-header")).bottom - 1 && rect.top < height,
+            JSON.stringify(rect),
+          )
+        })
+        await ui.capture(prefix + "-return-" + n, width, height)
+        links.push({ id, status, anchor, top: (await ui.rect(anchor)).top })
+      }
+      for (const anchor of ["#returns", "#first-entry"]) {
+        await chrome.navigate("/docs")
+        await chrome.navigate(path + anchor)
+        await ui.wait(get(anchor) + "?.checkVisibility()")
+        await ui.soon(async () => {
+          const { top } = await ui.rect(anchor + " h2")
+          assert(top >= (await ui.rect(".ms-header")).bottom - 1 && top < height, anchor + " " + top)
+        })
+      }
+      results.push({ width, height, theme, audits, links })
+    }
+  }
+  return { path, results }
+}
+
 const parts: Record<string, (site: Site) => Promise<object>> = {
+  topology: checkTopology,
   async completion({ ui, chrome }) {
     const path = "/docs/understand/completion-and-terminal-lifecycle"
     const job = "[data-explorable=terminal-job]"

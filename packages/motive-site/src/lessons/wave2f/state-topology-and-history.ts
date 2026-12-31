@@ -1,126 +1,202 @@
-import { Simulator } from "@radiantops/motive"
-import { Option } from "effect"
-import { observed, readout, valueOf } from "../runtime.js"
-import { commands, simulation } from "./lab.js"
-import * as editor from "./charts/editor.js"
-import * as pair from "./charts/pair.js"
-import { defineLesson, demonstration } from "../authoring.js"
+import { draftSession, releaseDesk } from "../../demos/topology/panels.js"
+import { defineLesson, type PublishedLesson } from "../authoring.js"
+import { EditorChart } from "./charts/editor.js"
+import { DeskChart } from "./charts/pair.js"
 import { sources } from "./sources.js"
 
-const { Edit, Write, Pause, Ordinary, Shallow, Deep } = editor.Events.cases
-const events: Record<string, typeof editor.Events.Type> = {
-  Edit: Edit.make({}),
-  Write: Write.make({ text: "rain" }),
-  Pause: Pause.make({}),
-  Ordinary: Ordinary.make({}),
-  Shallow: Shallow.make({}),
-  Deep: Deep.make({}),
-}
-export const StateTopologyAndHistoryLiveChart = simulation(
-  Simulator.make(editor.EditorChart, { timers: editor.timers }),
-  commands(...Object.keys(events)),
-  (run, id) => run.send(events[id]!),
-  ({ snapshot, trace }) => {
-    const first = trace.find((row) => row.step?.snapshot.timers.length)?.step?.snapshot.timers[0]
-    return [
-      readout("Body", Option.getOrUndefined(snapshot.at(editor.Body))?.text ?? "absent"),
-      readout("First timer", first?.ref ?? "—"),
-      readout("Current timer", snapshot.timers[0]?.ref ?? "—"),
-    ]
-  },
-)
-const parallel = simulation(
-  Simulator.make(pair.DeskChart),
-  commands("Forward", "Pause", "Shallow", "Deep"),
-  (run, id) => run.send(pair.Events.cases[id as keyof typeof pair.Events.cases].make({})),
-  ({ snapshot }) => [
-    readout(
-      "Leaves",
-      snapshot.configuration.filter((p) => p.split(".").length === 3).join(" · ") || "Hidden",
-    ),
-  ],
-)
-
-export const topology = defineLesson({
+const { lesson } = defineLesson({
   id: "understand/state-topology-and-history",
   title: "State Topology and History",
   examplePrefix: "state-topology-and-history",
-  deck: "Compare ordinary entry, ShallowHistory, and DeepHistory across compound and parallel states, noting that restored states always mount fresh timers.",
+  pageLayout: "reference",
+  deck: "When you pause an editor and come back, which parts of the draft are still there?",
   summary:
-    "Pause and resume an Editor and a parallel Desk via Ordinary, Shallow, and Deep targets while inspecting saved text and Autosave timer refs.",
-  keywords: ["editor", "parallel", "bookmark", "autosave"],
-  symbols: ["State.Parallel", "State.ShallowHistory", "State.DeepHistory", "HistoryDefault.make"],
-  diagnostics: ["InitialMustBeDeepDescendant", "HistoryNeedsDefault"],
-  beats: [
-    {
-      source: sources.editor,
-      focus: ["State.ShallowHistory"],
-      title: "Ordinary, Shallow, and Deep reentry on a compound state",
-      body: "Click `Edit`, `Write`, and `Pause`, then test `Ordinary`, `Shallow`, and `Deep` (resetting between runs). Compare `Body` text and notice that `Deep` restores `rain` while arming a fresh `Autosave` timer ref.",
-      ...demonstration(editor.EditorChart, StateTopologyAndHistoryLiveChart),
-    },
-    {
-      source: sources.pair,
-      focus: ["[A, B, ShallowPair"],
-      title: "Shallow vs. Deep history on a parallel state",
-      body: "Click `Forward`, `Pause`, and `Shallow` to see both regions reset to `A0` and `B0`. Reset, click `Forward`, `Pause`, and `Deep` to restore `A1` and `B1`.",
-      ...demonstration(pair.DeskChart, parallel),
-    },
+    "Follow entry and exit through compound and parallel states. Compare ordinary entry with shallow and deep history, including the first visit before there’s a saved record.",
+  keywords: ["editor", "parallel", "bookmark", "autosave", "initial", "orthogonal", "document order"],
+  symbols: [
+    "States.make",
+    "State.Compound",
+    "State.Parallel",
+    "State.ShallowHistory",
+    "State.DeepHistory",
+    "HistoryDefault.make",
   ],
+  diagnostics: [
+    "InvalidStateTopology",
+    "InitialMustBeDeepDescendant",
+    "OnlyCompoundTakesInitial",
+    "ParallelNeedsRegions",
+    "TargetsMustBeOrthogonal",
+    "HistoryNeedsDefault",
+    "HistoryFallbackNeedsProducer",
+    "ShallowHistoryRequiresDefault",
+  ],
+  beats: [],
+  exercises: [],
   proseSections: [
+    {
+      id: "tree-and-order",
+      heading: "The state tree and entry order",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "While you write, the editor state machine has `Workspace`, `Editing`, and `Body` active together. They enter from parent to child and exit in reverse. Each `State.Compound` selects one child, the first in its tuple by default.",
+        },
+      ],
+    },
     {
       id: "returns",
       heading: "What each history target restores",
       blocks: [
         {
-          _tag: "Table",
-          headers: ["Target", "Editor after Write and Pause", "Parallel Pair after Forward and Pause"],
-          rows: [
-            ["Ordinary parent", "Enters initial child `Browsing`", "Enters initial leaves `A0` and `B0`"],
-            [
-              "`ShallowHistory`",
-              "Restores `Editing`, entering initial `Title`",
-              "Restores direct regions `A` and `B`, initializing `A0` and `B0`",
-            ],
-            ["`DeepHistory`", 'Restores `Editing.Body` with `"rain"`', "Restores `A1` and `B1`"],
-          ],
+          _tag: "Paragraph",
+          id: "beat-1",
+          text: "Each return starts from the same pause in `Body`. Which one brings back the title without the paragraph?",
+        },
+        draftSession,
+        {
+          _tag: "Paragraph",
+          text: "Ordinary entry follows the first child of `Workspace` to `Overview`. Shallow history restores `Workspace` and its active direct child, `Editing`, with the branch and title. With `States.make(() => [Outline, Body])`, `Editing` starts in `Outline`. Deep history restores the whole path through `Body`, including the paragraph.",
         },
         {
           _tag: "Paragraph",
-          text: "Both `ShallowHistory` and `DeepHistory` can be placed directly under `State.Parallel`. History restores state paths and data, then re-runs entry actions and mounts fresh timers and Activities with new refs.",
+          text: "`State.ShallowHistory` and `State.DeepHistory` are bookmarks. They never become active, so put a real child first in the compound state’s tuple. Whenever their parent exits, even at termination, Motive replaces each record before running any `exit()` actions.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "draft-session.ts",
+          expand: false,
+          code: sources.draftSession,
+        },
+        {
+          _tag: "Paragraph",
+          text: "History restores state paths and data. Exiting still cancels timers, interrupts Activities, and stops child state machines. Every state you enter runs its `entry()` actions again and mounts fresh work. Compare the retired and current `Autosave` references after Deep. To keep the original deadline, put the timer on a parent that stays active across the pause.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "The [Editor example in the Playground](/playground?example=state-topology-and-history-01) starts inside `Workspace`. Send `Edit`, `Write`, and `Pause` before returning.",
+        },
+      ],
+    },
+    {
+      id: "parallel-and-initial",
+      heading: "Parallel regions and deep initial paths",
+      blocks: [
+        {
+          _tag: "Paragraph",
+          text: "A `State.Parallel` enters every region in tuple order, finishing one before starting the next. Exit reverses that order. In `Reviewing`, Legal enters first and Security exits first.",
+        },
+        {
+          _tag: "Paragraph",
+          id: "beat-2",
+          text: "Advance Legal. The move from `LegalQueue` to `LegalReview` stays inside `Legal`, so Security keeps its place.",
+        },
+        releaseDesk,
+        {
+          _tag: "Paragraph",
+          text: "After a pause, Shallow restores both regions with their reviewer and profile, then enters their queues. Deep also restores the active leaves and any note or ticket they held.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "The target matters. If `LegalQueue` targeted `Legal` itself, both regions would reset. Motive looks past the parallel state for the nearest compound ancestor strictly containing both source and target. Here that’s the root. A rule on `Reviewing` targeting `LegalReview` would also exit both regions.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "A compound root can start deeper in the tree. With `{ initial: () => LegalReview }`, Motive enters `Reviewing`, then `Legal`, then `LegalReview`. The unnamed region still enters `Security` and its first child, `SecurityQueue`.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "An orthogonal initial names several targets, here `[LegalReview, SecurityAudit]`. The targets must be distinct. Neither may contain the other, and each pair must first meet at a parallel ancestor. Here they meet at `Reviewing`.",
+        },
+        {
+          _tag: "Code",
+          language: "ts",
+          filename: "release-desk.ts",
+          expand: false,
+          code: sources.releaseDesk,
+        },
+        {
+          _tag: "Paragraph",
+          text: "With **Tuple order**, the root starts in `Intake` and the lab opens `Reviewing` from there. Before the first pause, the fallback for `ShallowDesk` targets only `LegalReview`, so Security starts in its queue. The fallback for `DeepDesk` targets `SecurityAudit`, leaving Legal in its queue.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "In the [parallel Pair example in the Playground](/playground?example=state-topology-and-history-02), `Forward` advances both regions in the same step.",
         },
       ],
     },
     {
       id: "first-entry",
-      heading: "History defaults and deep initial targets",
+      heading: "History defaults and initial target checks",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "`HistoryDefault.make` defines the fallback target if a history node is entered before its parent has ever exited. A compound state enters its first child by default. An explicit `initial` target must be a grandchild or deeper descendant. A direct child or a history node fails validation with `InitialMustBeDeepDescendant`.",
+          text: "What if you target a bookmark before its owner has ever exited? Every history node declares a fallback with `HistoryDefault.make(this, () => Target, producer)`. Pick a real descendant of the owner. If the target needs fields without constructor defaults, supply them in the producer. The rest of the path has to be constructible by default.",
+        },
+        {
+          _tag: "Paragraph",
+          text: 'With **No bookmark yet** in the editor, `LastCursor` supplies `"First-visit fallback"` for `Body.paragraph`. Its `.update(...)` increments `Editor.fallbackRuns` and its `.emit(...)` records `FallbackUsed`. Those actions run in the `"history"` phase just after the owner’s `entry()` actions and before the target enters. You can also chain `.restart(...)` and `.cancel(...)` for timers on the owner or an ancestor.',
+        },
+        {
+          _tag: "Paragraph",
+          text: "With a saved record, Motive skips the fallback producer and actions. Returning to `Editing` still increments the entry count, while `fallbackRuns` stays put.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Shallow history has to construct everything below the saved direct children afresh. Motive checks each child’s default entry path at assembly. That’s why `Outline` needs to work without arguments while `Body` can require a paragraph.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "Only a compound state takes `initial` on `States.make`. An explicit target must be a grandchild or deeper descendant. A direct child or a history node fails validation with `InitialMustBeDeepDescendant`. To start at a direct child, put it first in the tuple.",
+        },
+        {
+          _tag: "Paragraph",
+          text: "TypeScript reports invalid topology at `Statechart.make` with `InvalidStateTopology`. For a worked example of `ShallowHistoryRequiresDefault`, see [Diagnostics](/docs/understand/laws).",
+        },
+        {
+          _tag: "List",
+          items: [
+            {
+              lead: "`ParallelNeedsRegions`:",
+              detail:
+                "Declare at least two regions. History nodes don’t count. A terminal state can’t be a region.",
+            },
+            {
+              lead: "`HistoryFallbackNeedsProducer`:",
+              detail: "Check for missing data on the whole fallback path, including other regions.",
+            },
+            {
+              lead: "`ShallowHistoryRequiresDefault`:",
+              detail:
+                "Check that every state on each saved child’s initial path can be constructed without arguments.",
+            },
+          ],
         },
       ],
     },
   ],
-  exercises: [
+})
+
+const program = { lessonId: lesson.id, filename: "state-topology-and-history.ts", mode: "browser" } as const
+export const topology: PublishedLesson = {
+  lesson,
+  examples: [
     {
-      beatId: "beat-1",
-      prompt: "Click `Edit`, `Write`, `Pause`, then `Deep`.",
-      expected: "`Body` is `rain` and `Current timer` has a new ref distinct from `First timer`.",
-      check: (s) =>
-        observed(s, "Deep", "Handled") &&
-        valueOf(s, "Body") === "rain" &&
-        valueOf(s, "Current timer") !== valueOf(s, "First timer"),
+      ...program,
+      id: "state-topology-and-history-01",
+      title: "State Topology and History · Ordinary, Shallow, and Deep reentry on a compound state",
+      summary: "Edit a draft, write a paragraph, and pause before choosing how to return.",
+      sourceCode: sources.editor,
+      chart: EditorChart,
     },
     {
-      beatId: "beat-2",
-      prompt: "Click `Forward`, `Pause`, then `Shallow`.",
-      expected: "`Pair.A.A0` and `Pair.B.B0` are active.",
-      check: (s) =>
-        observed(s, "Forward", "Handled") &&
-        observed(s, "Shallow", "Handled") &&
-        s.activePaths.includes("Pair.A.A0") &&
-        s.activePaths.includes("Pair.B.B0"),
+      ...program,
+      id: "state-topology-and-history-02",
+      title: "State Topology and History · Shallow vs. Deep history on a parallel state",
+      summary: "Send Forward, then Pause. Compare Shallow and Deep across both regions.",
+      sourceCode: sources.pair,
+      chart: DeskChart,
     },
   ],
-})
+}

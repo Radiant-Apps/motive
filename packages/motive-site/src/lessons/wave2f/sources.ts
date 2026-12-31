@@ -101,6 +101,90 @@ export const DeployGateChart = Statechart.make(DeployGate, {
 })
 
 export const live = DeployGateChart.toLayer().pipe(Layer.provideMerge(StatechartEngine.layerMemory))`,
+  draftSession: `import { HistoryDefault, Rules, State, Statechart, States, Timer } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Events = Schema.TaggedUnion({
+  OpenOrdinary: {},
+  OpenShallow: {},
+  OpenDeep: {},
+  SwitchBranch: {},
+  BeginEditing: {},
+  RenameDraft: {},
+  FocusBody: { paragraph: Schema.String },
+  Pause: {},
+})
+const { OpenOrdinary, OpenShallow, OpenDeep, SwitchBranch, BeginEditing, RenameDraft, FocusBody, Pause } =
+  Events.cases
+const FallbackUsed = Schema.TaggedStruct("FallbackUsed", {})
+const Autosave = Timer.relative("Autosave")
+const rules = Rules.of<typeof Editor>()
+
+export class Editor extends State.Compound<Editor>()("Editor", {
+  editingEntries: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+  fallbackRuns: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+}) {
+  static states = States.make(() => [Standby, Workspace])
+}
+
+class Standby extends State.Atomic<Standby>()("Standby") {
+  static rules = rules(this, ({ on }) => [
+    on(OpenOrdinary, Workspace),
+    on(OpenShallow, LastSection),
+    on(OpenDeep, LastCursor),
+  ])
+}
+
+export class Workspace extends State.Compound<Workspace>()("Workspace", {
+  branch: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("main"))),
+}) {
+  static states = States.make(() => [Overview, Editing, LastSection, LastCursor])
+  static rules = rules(this, ({ on }) => [
+    on(Pause, Standby),
+    on(SwitchBranch).update(Workspace, () => ({ branch: "release-notes" })),
+  ])
+}
+
+class Overview extends State.Atomic<Overview>()("Overview") {
+  static rules = rules(this, ({ on }) => [on(BeginEditing, Editing)])
+}
+
+export class Editing extends State.Compound<Editing>()("Editing", {
+  draftTitle: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Untitled"))),
+}) {
+  static states = States.make(() => [Outline, Body])
+  static rules = rules(this, ({ entry, arm, on }) => [
+    entry().update(Editor, ({ target }) => ({ editingEntries: target.editingEntries + 1 })),
+    arm(Autosave),
+    on(Autosave.Done),
+    on(RenameDraft).update(Editing, () => ({ draftTitle: "Topology guide" })),
+  ])
+}
+
+class Outline extends State.Atomic<Outline>()("Outline") {
+  static rules = rules(this, ({ on }) => [
+    on(FocusBody, Body, ({ event }) => ({ paragraph: event.paragraph })),
+  ])
+}
+
+export class Body extends State.Atomic<Body>()("Body", { paragraph: Schema.String }) {}
+
+class LastSection extends State.ShallowHistory()("LastSection") {
+  static default = HistoryDefault.make(this, () => Editing)
+}
+
+class LastCursor extends State.DeepHistory()("LastCursor") {
+  static default = HistoryDefault.make(
+    this,
+    () => Body,
+    () => ({ paragraph: "First-visit fallback" }),
+  )
+    .update(Editor, ({ target }) => ({ fallbackRuns: target.fallbackRuns + 1 }))
+    .emit(FallbackUsed)
+}
+
+export const DraftSession = Statechart.make(Editor, { accepts: Events })
+export const timers = { Autosave: 30_000 }`,
   drain: `import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { Schema } from "effect"
 export const Drain = Schema.TaggedStruct("Drain", {})
@@ -353,6 +437,106 @@ export class Hidden extends State.Atomic<Hidden>()("Hidden") {
   static rules = rules(this, ({ on }) => [on(Shallow, ShallowPair), on(Deep, DeepPair)])
 }
 export const DeskChart = Statechart.make(Desk, { accepts: Events })`,
+  releaseDesk: `import { HistoryDefault, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Effect, Schema } from "effect"
+
+export const Events = Schema.TaggedUnion({
+  ResumeOrdinary: {},
+  ResumeShallow: {},
+  ResumeDeep: {},
+  AdvanceLegal: {},
+  AdvanceSecurity: {},
+  Pause: {},
+})
+const { ResumeOrdinary, ResumeShallow, ResumeDeep, AdvanceLegal, AdvanceSecurity, Pause } = Events.cases
+const rules = Rules.of<typeof ReleaseDesk>()
+
+class ReleaseDesk extends State.Compound<ReleaseDesk>()("ReleaseDesk") {
+  static states = States.make(() => [Intake, Reviewing, Suspended])
+}
+
+class Intake extends State.Atomic<Intake>()("Intake") {
+  static rules = rules(this, ({ on }) => [
+    on(ResumeOrdinary, Reviewing),
+    on(ResumeShallow, ShallowDesk),
+    on(ResumeDeep, DeepDesk),
+  ])
+}
+
+class Reviewing extends State.Parallel<Reviewing>()("Reviewing") {
+  static states = States.make(() => [Legal, Security, ShallowDesk, DeepDesk])
+  static rules = rules(this, ({ on }) => [on(Pause, Suspended)])
+}
+
+export class Legal extends State.Compound<Legal>()("Legal", {
+  reviewer: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("unassigned"))),
+}) {
+  static states = States.make(() => [LegalQueue, LegalReview])
+}
+
+class LegalQueue extends State.Atomic<LegalQueue>()("LegalQueue") {
+  static rules = rules(this, ({ on }) => [
+    on(AdvanceLegal, LegalReview, () => ({ note: "NDA checked" })).update(Legal, () => ({
+      reviewer: "Ada",
+    })),
+  ])
+}
+
+export class LegalReview extends State.Atomic<LegalReview>()("LegalReview", {
+  note: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Pending review"))),
+}) {}
+
+export class Security extends State.Compound<Security>()("Security", {
+  profile: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("baseline"))),
+}) {
+  static states = States.make(() => [SecurityQueue, SecurityAudit])
+}
+
+class SecurityQueue extends State.Atomic<SecurityQueue>()("SecurityQueue") {
+  static rules = rules(this, ({ on }) => [
+    on(AdvanceSecurity, SecurityAudit, () => ({ ticket: "SEC-14" })).update(Security, () => ({
+      profile: "strict",
+    })),
+  ])
+}
+
+export class SecurityAudit extends State.Atomic<SecurityAudit>()("SecurityAudit", {
+  ticket: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("SEC-00"))),
+}) {}
+
+class ShallowDesk extends State.ShallowHistory()("ShallowDesk") {
+  static default = HistoryDefault.make(this, () => LegalReview)
+}
+
+class DeepDesk extends State.DeepHistory()("DeepDesk") {
+  static default = HistoryDefault.make(this, () => SecurityAudit)
+}
+
+class Suspended extends State.Atomic<Suspended>()("Suspended") {
+  static rules = rules(this, ({ on }) => [
+    on(ResumeOrdinary, Reviewing),
+    on(ResumeShallow, ShallowDesk),
+    on(ResumeDeep, DeepDesk),
+  ])
+}
+
+class LegalFirst extends State.Compound<LegalFirst>()("LegalFirst") {
+  static states = States.make(() => [Intake, Reviewing, Suspended], {
+    initial: () => LegalReview,
+  })
+}
+
+class BothReviews extends State.Compound<BothReviews>()("BothReviews") {
+  static states = States.make(() => [Intake, Reviewing, Suspended], {
+    initial: () => [LegalReview, SecurityAudit],
+  })
+}
+
+export const desks = {
+  Default: Statechart.make(ReleaseDesk, { accepts: Events }),
+  Single: Statechart.make(LegalFirst, { accepts: Events }),
+  Both: Statechart.make(BothReviews, { accepts: Events }),
+}`,
   retry: `import { Activity, Retry, Rules, Runtime, State, Statechart, States } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
 export const Deliver = Activity.make("Deliver", { success: Schema.Void, error: Schema.String })

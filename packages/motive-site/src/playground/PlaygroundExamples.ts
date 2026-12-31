@@ -357,7 +357,6 @@ const guides: Readonly<Record<string, string>> = {
   "targetless-on-02":
     "Send StartStream and two Heartbeat events. Check the step number and the Keepalive timer.",
   "macrostep-02": "Send Drain and look for MicrostepLimitExceeded. Check that Ready stays active.",
-  "state-topology-and-history-01": "Send Pause, then Deep. Check which state the editor restores.",
   "model-checking-01":
     "Read the witness in Check, then load it to step through the two outcomes that strand the order.",
   "model-checking-02":
