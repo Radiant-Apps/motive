@@ -461,8 +461,6 @@ export function playgroundSummary(item: PlaygroundExample): string {
     return "Send FinishRegion with the key us-east. Resolve the corresponding child and inspect the remaining regions."
   if (item.id.startsWith("expiration-and-acknowledgement-"))
     return "Resolve Issue with a code and advance 100 ms. Check the step trace for the expiration."
-  if (/^checkout-\d+$/u.test(item.id))
-    return "Send SubmitOrder with a positive total, then resolve the payment or reject it with a reason."
   if (/^account-\d+$/u.test(item.id))
     return "Prepare v2 at 10:12 UTC or later. The review stays due at 10:30. Advance the clock to reach the deadline, or fire it early."
   if (/^approval-\d+$/u.test(item.id))

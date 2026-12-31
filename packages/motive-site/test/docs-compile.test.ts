@@ -21,10 +21,16 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
+import { quotedOrder } from "./quotedOrder.js"
 import { quotedRollout } from "./quotedRollout.js"
 import { quotedCall, quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
+// These pages quote parts of the chart that their plate runs. Compile each part in its place there.
+const quotes = new Map([
+  ["start/crash-course", quotedOrder],
+  ["understand/concepts", quotedTicket],
+])
 it("shows complete TypeScript declarations around every lesson focus", () => {
   for (const lesson of catalog.lessons)
     for (const beat of lesson.beats) {
@@ -41,7 +47,6 @@ it("shows complete TypeScript declarations around every lesson focus", () => {
 
 it.each([
   ["chart-and-instance-08", "DoorChart"],
-  ["checkout-05", "CheckoutChart"],
 ] as const)("includes the imports and chart behind the %s excerpt", (id, name) => {
   const example = catalog.getPlaygroundExample(id)!
   const beat = catalog.getLesson(example.lessonId!)!.beats.find((item) => item.id === example.beatId)!
@@ -88,6 +93,25 @@ for (const id of ["draft-01", "draft-02"]) {
     },
   )
 }
+
+it("runs the printed checkout test from one Charging snapshot to both outcomes", async () => {
+  const printed = catalog
+    .getLesson("start/crash-course")!
+    .proseSections.flatMap((section) => section.blocks)
+    .find((block) => block._tag === "Code" && block.filename === "order-simulator.ts")
+  if (printed?._tag !== "Code") throw new Error("Missing the checkout test")
+  const dir = mkdtempSync(join(tmpdir(), "printed-checkout-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  const file = join(dir, "order.ts")
+  writeFileSync(file, quotedOrder(printed.code) + "\nexport { testCheckout }\n")
+  const { testCheckout }: { readonly testCheckout: Effect.Effect<unknown> } = await import(file)
+  await expect(Effect.runPromise(testCheckout)).resolves.toEqual({
+    blocked: "Unhandled",
+    paid: "Done",
+    failed: "Error",
+  })
+})
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url))
 const charts = fileURLToPath(new URL("../src/scenarios/charts/", import.meta.url))
@@ -279,8 +303,8 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         for (const block of blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
           const { code } = block
-          const filename =
-            lesson.id === "understand/concepts" ? "concepts-" + block.filename : block.filename
+          const quoted = quotes.get(lesson.id)
+          const filename = quoted && block.filename ? lesson.slug + "-" + block.filename : block.filename
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
@@ -288,9 +312,11 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (filename !== "illegal-read.ts")
             write(
               filename,
-              quotesTicket(lesson.id, filename)
-                ? quotedTicket(code)
-                : (inPlace.get(filename)?.(code) ?? quotedRollout(lesson, filename, code)),
+              quoted
+                ? quoted(code)
+                : quotesTicket(lesson.id, filename)
+                  ? quotedTicket(code)
+                  : (inPlace.get(filename)?.(code) ?? quotedRollout(lesson, filename, code)),
             )
         }
       }

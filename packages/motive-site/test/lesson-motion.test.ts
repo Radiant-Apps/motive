@@ -301,11 +301,19 @@ it("keeps comments, ignores brackets inside literals, and pairs six depths inclu
 })
 
 it("reveals the next visible source row when a fold hides the context line", () => {
-  const beat = catalog.getLesson("start/crash-course")!.beats[0]!
-  const collapsed = projectSource(catalog, beat, false, [])
-  expect(collapsed.reveal).toBe(10)
-  const expanded = projectSource(catalog, beat, false, [collapsed.lines[0]!.fold!.key])
-  expect(expanded.reveal).toBe(9)
+  const sourceCode = 'import {\n  Foo,\n  Bar,\n} from "example"\nconst x = 1\nconst y = 2'
+  const beat = {
+    ...catalog.getLesson("events-and-transitions/guards")!.beats[0]!,
+    playgroundExampleId: "fold",
+    sourceCode,
+    changedLines: [],
+    highlightLines: [{ startLine: 5, endLine: 5, label: "x" }],
+  }
+  const local = { ...catalog, sourceIdentities: { fold: encodeSource(sourceCode, new Map()) } }
+  const collapsed = projectSource(local, beat, false, [])
+  expect(collapsed.reveal).toBe(5)
+  const expanded = projectSource(local, beat, false, [collapsed.lines[0]!.fold!.key])
+  expect(expanded.reveal).toBe(2)
 })
 
 it("retains a folded import and highlights new specifiers behind its placeholder", () => {

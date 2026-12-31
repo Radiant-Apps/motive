@@ -1386,10 +1386,7 @@ async function visual(
   if (chart) await checkDiagramFit(ui, ".site-workbench")
   if (capturePrefix?.startsWith("docs-")) await checkDiagramFit(ui, ".ms-lesson-drawing")
   if (capturePrefix === "playground" && width >= 1280) await checkDiagramFit(ui, ".pg-topology")
-  if (
-    width >= 1280 &&
-    ["docs-deployment", "docs-crash-course", "docs-resources"].includes(capturePrefix ?? "")
-  ) {
+  if (width >= 1280 && ["docs-deployment", "docs-resources"].includes(capturePrefix ?? "")) {
     await ui.soon(async () => {
       const zoom = await ui.evaluate(get(".ms-lesson-drawing [data-camera]") + ".getScreenCTM().a")
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
@@ -2705,7 +2702,6 @@ async function checkTheme(ui: UI, chrome: Chrome) {
 
 const gettingStarted = "/docs/start/getting-started"
 const flagships = new Map<string, [string, number]>([
-  ["/docs/start/crash-course", ["crash-course", 5]],
   ["/docs/state-modeling/atomic-states", ["atomic-states", 4]],
   ["/docs/events-and-transitions/guards", ["guards", 3]],
   ["/docs/side-effects/activities-and-invoke", ["activities", 2]],
@@ -2908,36 +2904,39 @@ async function selectExample(ui: UI, id: string, browser = true) {
   await editorReady(ui, id, browser)
 }
 
-async function checkDecline(ui: UI, reason: string) {
-  const submit = '[data-pg-event="SubmitOrder"]'
-  await ui.evaluate(get(submit + " input[name=total]") + '.value = "501"')
+async function checkSubmit(ui: UI) {
+  const submit = '[data-pg-event="Submit"]'
+  await ui.evaluate(get(submit + " input[name=amount]") + '.value = "501"')
   await ui.click(submit + " button")
+  await ui.soon(async () => {
+    assert.equal(await read(ui, ".pg-inspect strong"), "Reviewing")
+    assert.equal(await read(ui, ".pg-inspect code"), "amount = 501")
+  })
+}
+
+async function checkRejection(ui: UI, reason: string) {
   const reject = '[data-pg-outcome="reject"]'
   await ui.wait(get(reject + " button") + "?.disabled === false")
   await ui.soon(async () => {
-    assert.equal(JSON.parse(await read(ui, ".pg-work code")).total, 501)
+    assert.equal(JSON.parse(await read(ui, ".pg-work code")).orderId, "order-42")
   })
-  const payload = { _tag: "CardDeclined", reason }
+  const payload = { _tag: "ReviewUnavailable", reason }
   await ui.evaluate(get(reject + " textarea") + ".value = " + JSON.stringify(JSON.stringify(payload)))
   await ui.click(reject + " button")
-  await ui.wait(get(".pg-running") + '?.dataset.status === "Error"')
   await ui.rect(".pg-inspect code")
   return ui.soon(async () => {
-    assert.equal(await read(ui, ".pg-inspect strong"), "Declined")
+    assert.equal(await read(ui, ".pg-inspect strong"), "NeedsReview")
     const field = await read(ui, ".pg-inspect code")
-    assert.match(field, /^error = /)
-    const error = JSON.parse(field.slice("error = ".length))
-    assert.equal(error._tag, payload._tag)
-    assert.equal(error.reason, reason)
-    return error
+    assert.equal(field, "reason = " + JSON.stringify(reason))
+    return field
   })
 }
 
 async function checkActivities(ui: UI) {
   const samples = [
     ["review-02", "resolve", ".pg-inspect", "Accepted"],
-    ["checkout-04", "resolve", ".pg-running", "Done"],
-    ["checkout-04", "reject", ".pg-running", "Error"],
+    ["completion-and-terminal-lifecycle-04", "resolve", ".pg-running", "Done"],
+    ["completion-and-terminal-lifecycle-04", "reject", ".pg-running", "Error"],
     ["draft-03", "resolve", ".pg-inspect", "revision-1"],
     ["draft-03", "reject", ".pg-inspect", "refusal-1"],
   ] as const
@@ -2948,7 +2947,6 @@ async function checkActivities(ui: UI) {
       await editorReady(ui, id)
     } else await selectExample(ui, id)
     current = id
-    if (id === "checkout-04") await ui.click('[data-pg-event="SubmitOrder"] button')
     const button = '[data-pg-outcome="' + outcome + '"] button'
     await ui.wait(get(button) + "?.disabled === false")
     await ui.click(button)
@@ -3148,13 +3146,15 @@ async function checkEditor(ui: UI, chrome: Chrome) {
     drafts.push({ id, diagnostics })
   }
   const activities = await checkActivities(ui)
-  await selectExample(ui, "checkout-04")
-  const desktopDecline = await checkDecline(ui, "Issuer limit on desktop")
+  await selectExample(ui, "checkout")
+  await checkSubmit(ui)
+  await selectExample(ui, "activity-error-02")
+  const desktopRejection = await checkRejection(ui, "No reviewer on desktop")
   await ui.click('[data-pg-action="reset"]')
-  await editorReady(ui, "checkout-04")
+  await editorReady(ui, "activity-error-02")
   await ui.viewport(390, 844, "dark")
   await ui.click('[data-pg-action="simulator"]')
-  const mobileDecline = await checkDecline(ui, "Issuer limit on mobile")
+  const mobileRejection = await checkRejection(ui, "No reviewer on mobile")
   await ui.click('[data-pg-action="code"]')
   await ui.viewport(1440, 900, "dark")
   const migrations = await checkMigrations(ui)
@@ -3184,8 +3184,8 @@ async function checkEditor(ui: UI, chrome: Chrome) {
     drafts,
     transition,
     migrations,
-    desktopDecline,
-    mobileDecline,
+    desktopRejection,
+    mobileRejection,
     desktop,
     mobile,
     diagnostics: "TS2322",
@@ -3626,7 +3626,7 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
 }
 
 async function checkImportFold(ui: UI, chrome: Chrome) {
-  await chrome.navigate("/docs/start/crash-course")
+  await chrome.navigate("/docs/run-and-observe/persistence-and-recovery")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await ui.click(".ms-lesson-preview button")
   const toggle = ".ms-lesson-source .ms-import-fold"
@@ -3647,7 +3647,7 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
       value: { writeText: async value => { window.copied = value } } })
     return text
   })()`)
-  assert.match(selection, /import \{\n  Activity,/)
+  assert.match(selection, /import \{\n  Rules,/)
   await ui.click(toggle)
   await ui.wait(expanded + ' === "false"')
   await ui.click(".ms-lesson .ms-copy")
@@ -3667,7 +3667,7 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
   await scrollToBeat(ui, "#beat-1")
   await ui.settleLesson()
   const earlier = await position()
-  assert.equal(earlier.line, 10)
+  assert.equal(earlier.line, 18)
   assert(earlier.inset >= 0 && earlier.inset <= earlier.padding + 1, JSON.stringify(earlier))
   assert(later.top > earlier.top, JSON.stringify({ later, earlier }))
 }

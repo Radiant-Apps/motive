@@ -42,7 +42,7 @@ const sections = [
 // The Playground prefix defaults to the lesson slug.
 const published: readonly (readonly [string, number, string?])[] = [
   ["start/getting-started", 0],
-  ["start/crash-course", 5, "checkout"],
+  ["start/crash-course", 0],
   ["state-modeling/chart-and-instance", 8],
   ["state-modeling/atomic-states", 4, "signal"],
   ["state-modeling/compound-states", 3],
@@ -203,7 +203,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(278)
+  expect(programIds).toHaveLength(273)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {
