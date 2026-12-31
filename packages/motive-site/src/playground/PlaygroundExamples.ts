@@ -397,16 +397,6 @@ const guides: Readonly<Record<string, string>> = {
   "activity-error-02": "Reject ReviewOrder with a reason and compare it with the reason on NeedsReview.",
   "macrostep-02": "Send Drain and look for MicrostepLimitExceeded. Check that Ready stays active.",
   "state-topology-and-history-01": "Send Pause, then Deep. Check which state the editor restores.",
-  "model-checking-01":
-    "Read the witness in Check, then load it to step through the two outcomes that strand the order.",
-  "model-checking-02":
-    "Check has passed. Resolve Charge and reject Reserve yourself to watch the order move to Refunding.",
-  "model-checking-03":
-    "Load the witness from Check. Give Cancel a second rule that refunds a paid order, then run it again.",
-  "model-checking-04":
-    "Load the witness from Check, then reject Refund again and again. The state never changes.",
-  "model-checking-05":
-    "Compare the two results in Check. Change maxDepth from 2 to 5 to let the short search finish too.",
   "activity-and-child-outcomes-02":
     "Send Replace, then resolve or reject the current FetchRecord. Compare the two active regions.",
   "repeated-placements-and-occurrence-identity-03":
@@ -465,17 +455,11 @@ export function playgroundSummary(item: PlaygroundExample): string {
     return "Prepare v2 at 10:12 UTC or later. The review stays due at 10:30. Advance the clock to reach the deadline, or fire it early."
   if (/^approval-\d+$/u.test(item.id))
     return "Send Approve to inspect the proposed state. Open the lesson to compare recovery before and after commit."
-  if (item.id === "review-01")
-    return "Checking has no mounted work. Open the next example to invoke a review."
-  if (item.id === "review-02")
-    return "Resolve ReviewOrder with an approval code, or send Cancel to stop the review."
   if (item.id === "draft-03")
     return "Resolve Publish with a document key, or reject it with a reason. Publication confirms automatically."
   if (item.id.startsWith("draft-"))
     return "Resolve or reject ReadDraft, or send Cancel while the read is running."
   if (!item.beatId || !item.chart) return item.summary
-  if (item.id.startsWith("chart-and-instance-"))
-    return "Send UnlockDoor and compare the active states at steps 1 and 2."
   const first = item.chart.accepts[0]
   if (first && item.chart.name === "PackingList")
     return (

@@ -36,7 +36,9 @@ import { lessonSignals } from "../src/components/LessonDiagram.js"
 import { buildSearchIndex } from "../src/search/index.js"
 import { DocsPage } from "../src/pages/DocsPage.js"
 import { SiteApp } from "../src/pages/SiteApp.js"
+import { CallChart } from "../src/demos/getting-started/call.js"
 import * as draft from "../src/lessons/charts/draft.js"
+import { switches } from "../src/lessons/runtime.js"
 import { SwitchChart } from "../src/lessons/wave2f/charts/switch.js"
 import { siteTokens } from "../src/theme/index.js"
 
@@ -150,8 +152,6 @@ function read(snapshot: LessonBeatSnapshot, label: string) {
 }
 
 const start = lesson("start/getting-started")
-const compound = lesson("state-modeling/compound-states")
-const modelChecking = lesson("run-and-observe/model-checking")
 const checkout = lesson("start/crash-course")
 const atomic = lesson("state-modeling/atomic-states")
 const guards = lesson("events-and-transitions/guards")
@@ -309,27 +309,25 @@ it("connects every beat to exactly one checked chart, Playground program and sea
   }
 })
 
-it("adapts guidance from the real trace and never commits a refusal or shares an instance", () => {
-  const checking = runtime(modelChecking, 1)
-  const { note } = beat(modelChecking, 1)
-  if (typeof note !== "function") throw new Error("Expected adaptive guidance")
-  expect(note(checking.snapshot())).toContain("strand the order yourself")
-  expect(note(checking.dispatch("Check"))).toContain("`SoldOut` has no rules")
-
-  const run = runtime(compound, 1)
-  const other = runtime(compound, 1)
+it("never commits a refusal or shares an instance", () => {
+  const run = runtime(atomic, 3)
+  const other = runtime(atomic, 3)
   const before = run.snapshot()
-  const live = run.dispatch("Connect")
-  expect(live.trace.at(-1)).toMatchObject({ trigger: "Connect", outcome: "Handled", seq: before.seq + 1 })
-  const refused = run.dispatch("Connect")
-  expect(refused.trace.at(-1)).toMatchObject({ trigger: "Connect", outcome: "Refused", seq: live.seq })
-  expect(refused.seq).toBe(live.seq)
-  expect(refused.activePaths).toEqual(live.activePaths)
+  const clear = run.dispatch("ClearSignal")
+  expect(clear.trace.at(-1)).toMatchObject({
+    trigger: "ClearSignal",
+    outcome: "Handled",
+    seq: before.seq + 1,
+  })
+  const refused = run.dispatch("ClearSignal")
+  expect(refused.trace.at(-1)).toMatchObject({ trigger: "ClearSignal", outcome: "Refused", seq: clear.seq })
+  expect(refused.seq).toBe(clear.seq)
+  expect(refused.activePaths).toEqual(clear.activePaths)
   expect(other.snapshot()).toEqual(before)
   expect(run.reset()).toEqual(before)
 })
 
-function diagramFor(item: LessonBeat) {
+function diagramFor(item: Pick<LessonBeat, "chart">) {
   const anatomy = anatomyFor(ReadModel.projectStatechart(item.chart!))
   return (snapshot?: LessonBeatSnapshot) => {
     const { entered, exited, executed } = lessonSignals(anatomy, snapshot)
@@ -342,8 +340,8 @@ function diagramFor(item: LessonBeat) {
 }
 
 it("lights the initial arrow only on descent into Connected", () => {
-  const run = runtime(compound, 2)
-  const signals = diagramFor(beat(compound, 2))
+  const run = switches(CallChart)()
+  const signals = diagramFor({ chart: CallChart })
   const resting = { entered: [], exited: [], executed: [] }
   expect(signals()).toEqual(resting)
   expect(signals(run.snapshot())).toEqual({
@@ -351,17 +349,18 @@ it("lights the initial arrow only on descent into Connected", () => {
     exited: [],
     executed: ["start:"],
   })
-  expect(signals(run.dispatch("Connect"))).toEqual({
+  run.dispatch("Dial")
+  expect(signals(run.dispatch("Answer"))).toEqual({
     entered: ["state:Connected", "state:Connected.Live"],
-    exited: ["state:Idle"],
-    executed: ["transition:Idle#0", "start:Connected"],
+    exited: ["state:Ringing"],
+    executed: ["transition:Ringing#0", "start:Connected"],
   })
-  expect(signals(run.dispatch("Connect"))).toEqual(resting)
+  expect(signals(run.dispatch("Answer"))).toEqual(resting)
   run.dispatch("Mute")
   expect(signals(run.dispatch("Unmute"))).toEqual({
     entered: ["state:Connected.Live"],
     exited: ["state:Connected.Muted"],
-    executed: ["transition:Connected.Muted#1"],
+    executed: ["transition:Connected.Muted#0"],
   })
 })
 
@@ -380,12 +379,10 @@ it("keeps both sides of a same-configuration reentry and transient microstep vis
   expect(signals.exited).toEqual(signals.entered)
   expect(signals.executed).not.toContain("start:Workspace")
 
-  const checking = lesson("run-and-observe/model-checking")
-  const order = runtime(checking, 3)
-  order.dispatch("Charge.Done")
-  const result = diagramFor(beat(checking, 3))(order.dispatch("Reserve.Error"))
-  expect(result.entered).toContain("state:Fulfilling.Stock.SoldOut")
-  expect(result.exited).toContain("state:Fulfilling.Stock.SoldOut")
+  const automatic = lesson("events-and-transitions/always")
+  const result = diagramFor(beat(automatic, 2))(runtime(automatic, 2).dispatch("Begin"))
+  expect(result.entered).toContain("state:Preparing")
+  expect(result.exited).toContain("state:Preparing")
 })
 
 it("distinguishes shallow initial descent from deep restoration of the same editor tab", () => {
@@ -406,20 +403,20 @@ it("distinguishes shallow initial descent from deep restoration of the same edit
   expect(deep.executed).not.toContain("start:Workspace.Editing")
 })
 
-it("diffs custom door frames without treating a lone retained frame as a start", () => {
-  const page = lesson("state-modeling/chart-and-instance")
+it("diffs custom ticket frames without treating a lone retained frame as a start", () => {
+  const page = lesson("run-and-observe/selections-and-perspectives")
   const run = runtime(page, 1)
   onTestFinished(() => run.dispose?.())
   const signals = diagramFor(beat(page, 1))
-  expect(signals(run.snapshot()).executed).toEqual(["start:", "start:Closed"])
-  const unlocked = run.dispatch("UnlockDoor")
-  expect(signals(unlocked)).toEqual({
-    entered: ["state:Closed.Unlocked"],
-    exited: ["state:Closed.Locked"],
+  expect(signals(run.snapshot()).executed).toEqual(["start:"])
+  const assigned = run.dispatch("Assign")
+  expect(signals(assigned)).toEqual({
+    entered: ["state:Assigned"],
+    exited: ["state:Unassigned"],
     executed: [],
   })
-  expect(signals({ ...unlocked, trace: unlocked.trace.slice(-1) }).entered).toEqual([])
-  expect(signals(run.dispatch("LockDoor")).executed).toEqual([])
+  expect(signals({ ...assigned, trace: assigned.trace.slice(-1) }).entered).toEqual([])
+  expect(signals(run.dispatch("Resolve")).executed).toEqual([])
 })
 
 it("shows the difference between an atomic leaf and a terminal outcome", () => {
@@ -453,21 +450,6 @@ it("distinguishes a well-formed EnterCode from permission, with both guard style
     expect(good.activePaths).toContain("Unlocked")
     expect(good.seq).toBe(bad.seq + 1)
   }
-})
-
-it("mounts, completes and retires the actual ReviewOrder occurrence", () => {
-  expect(read(runtime(activities, 1).snapshot(), "Mounted activities")).toBe("0")
-  const run = runtime(activities, 2)
-  expect(read(run.snapshot(), "Mounted activities")).toBe("1")
-  const resolved = run.dispatch("resolve")
-  expect(resolved.activePaths).toContain("Accepted")
-  expect(resolved.trace.at(-1)?.trigger).toBe("ReviewOrder.Done")
-  expect(read(resolved, "Mounted activities")).toBe("0")
-  run.reset()
-  const cancelled = run.dispatch("cancel")
-  expect(cancelled.activePaths).toContain("Cancelled")
-  expect(read(cancelled, "Mounted activities")).toBe("0")
-  expect(run.dispatch("resolve")).toBe(cancelled)
 })
 
 it("runs both release hooks, skips local release when acquire fails and publishes both output channels", () => {
@@ -527,21 +509,6 @@ it("runs both release hooks, skips local release when acquire fails and publishe
   }
 })
 
-it("forks the surviving approval checkpoint on each side of the commit", () => {
-  expect(persistence.boundaryCards?.[0]?.columns).toHaveLength(3)
-  const run = runtime(persistence, 1)
-  const before = run.dispatch("before")
-  const after = run.dispatch("after")
-  expect(read(before, "Proposed head")).toBe(read(after, "Recovered head"))
-  expect(before.activePaths).toContain("Pending")
-  expect(after.activePaths).toContain("Approved")
-  expect(after.seq).toBe(before.seq + 1)
-  expect(read(before, "Outbox")).toBe("Empty")
-  expect(read(after, "Outbox")).toBe("ReceiptRequested")
-  expect(Number(read(after, "Surviving diary rows"))).toBe(Number(read(before, "Surviving diary rows")) + 1)
-  expect(after.trace.at(-1)?.trigger).toBe("Approve")
-})
-
 it("prepares an Account v2 restoration with a retained timer and no entry replay", () => {
   expect(migrations.boundaryCards?.[0]?.columns).toHaveLength(3)
   const run = runtime(migrations, 3)
@@ -599,13 +566,8 @@ it("requires evidence for every exercise and clears it on reset", () => {
     [guards, [["0000", "1234"]]],
     [activities, [["cancel"]]],
     [resources, [["start", "cancel"], ["error"]]],
-    [persistence, [["before"], ["after"]]],
     [migrations, [["migrate"]]],
     [deployment, [["Pause", "cloudflare"]]],
-    [
-      modelChecking,
-      [["Check"], ["Replay", "Check"], ["Check"], ["Check", "Refund.Error"], ["Glance", "Check"]],
-    ],
   ])
   for (const [, id, , , steps] of inventory) solutions.set(lesson(id), steps)
   for (const [id, base, count] of syllabus)
@@ -833,74 +795,81 @@ it("draws hierarchy, initial entry, parallel regions, actual terminal kinds and 
 })
 
 it("separates lesson navigation from live dispatch, refusal, retained cursors and reset after adoption", async () => {
-  const { get, click, selected, outcome, seq, host } = await mount(compound)
-  const passed = () => get('[data-exercise-beat="beat-3"]').dataset.passed
+  const { get, click, selected, outcome, seq, host } = await mount(atomic)
+  const passed = () => get('[data-exercise-beat="beat-4"]').dataset.passed
   expect(selected()).toBe("beat-1")
-  click('[data-select-beat="beat-2"]')
-  await expect.poll(selected).toBe("beat-2")
-  expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=compound-states-02")
-  expect(get('[data-state-path="Idle"]').dataset.active).toBe("true")
+  click('[data-select-beat="beat-3"]')
+  await expect.poll(selected).toBe("beat-3")
+  expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=signal-03")
+  expect(get('[data-state-path="Stop"]').dataset.active).toBe("true")
   expect(seq()).toBe("1")
-  click('[data-action="Connect"]')
+  click('[data-action="ClearSignal"]')
   await expect.poll(outcome).toBe("Handled")
-  expect(selected()).toBe("beat-2")
+  expect(selected()).toBe("beat-3")
   expect(seq()).toBe("2")
-  expect(get('[data-state-path="Connected.Live"]').dataset.active).toBe("true")
-  expect(get('[data-state-path="Idle"]').dataset.active).toBe("false")
-  expect(get('[data-semantic-id="transition:Idle#0"]').textContent).toContain("Executed")
-  click('[data-action="Connect"]')
+  expect(get('[data-state-path="Proceed"]').dataset.active).toBe("true")
+  expect(get('[data-state-path="Stop"]').dataset.active).toBe("false")
+  expect(get('[data-semantic-id="transition:Stop#0"]').textContent).toContain("Executed")
+  click('[data-action="ClearSignal"]')
   await expect.poll(outcome).toBe("Refused")
   expect(seq()).toBe("2")
-  expect(host.querySelectorAll('[data-state-path][data-active="true"]')).toHaveLength(3)
+  expect(host.querySelectorAll('[data-state-path][data-active="true"]')).toHaveLength(2)
   click("[data-next]")
-  await expect.poll(selected).toBe("beat-3")
+  await expect.poll(selected).toBe("beat-4")
   expect(seq()).toBe("1")
   expect(passed()).toBe("false")
-  for (const action of ["Connect", "DropNetwork", "inside"]) click('[data-action="' + action + '"]')
+  for (const action of ["ClearSignal", "StopSignal"]) click('[data-action="' + action + '"]')
   await expect.poll(passed).toBe("true")
   click("[data-prev]")
-  await expect.poll(selected).toBe("beat-2")
+  await expect.poll(selected).toBe("beat-3")
   expect(outcome()).toBe("Refused")
   expect(passed()).toBe("true")
   click(".ms-lesson .ms-reset")
   await expect.poll(seq).toBe("1")
   expect(passed()).toBe("true")
-  click('[data-jump="beat-3"]')
-  await expect.poll(selected).toBe("beat-3")
+  click('[data-jump="beat-4"]')
+  await expect.poll(selected).toBe("beat-4")
   click(".ms-lesson .ms-reset")
   await expect.poll(passed).toBe("false")
-  expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=compound-states-03")
+  expect(get(".ms-lesson-playground").getAttribute("href")).toBe("/playground?example=signal-04")
 })
 
 it("rewrites an adaptive note from the run on the page", async () => {
-  const { get, click } = await mount(modelChecking)
-  const note = () => get("#beat-1 .ms-lesson-note").textContent
-  expect(note()).toContain("strand the order yourself")
-  click('[data-action="Check"]')
-  await expect.poll(note).toContain("SoldOut has no rules")
+  const adaptive = ({ seq }: LessonBeatSnapshot) =>
+    seq > 1 ? "`Proceed` is active." : "Send `ClearSignal` first."
+  const beats = atomic.beats.map((item, index) => (index === 2 ? { ...item, note: adaptive } : item))
+  const { get, click, selected } = await mount({ ...atomic, beats })
+  const note = () => get("#beat-3 .ms-lesson-note").textContent
+  click('[data-select-beat="beat-3"]')
+  await expect.poll(selected).toBe("beat-3")
+  expect(note()).toBe("Send ClearSignal first.")
+  click('[data-action="ClearSignal"]')
+  await expect.poll(note).toBe("Proceed is active.")
 })
 
 it("uses separate arrow keys for steps and roving tabs, copies the displayed diff and preserves the trace", async () => {
-  const { click, key, host, get, selected, panel, outcome } = await mount(compound)
+  const { click, key, host, get, selected, panel, outcome } = await mount(atomic)
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
   key('[data-select-beat="beat-1"]', "ArrowRight")
   await expect.poll(selected).toBe("beat-2")
-  key("[data-next]", "ArrowRight")
-  await expect.poll(selected).toBe("beat-3")
+  for (const id of ["beat-3", "beat-4"]) {
+    key("[data-next]", "ArrowRight")
+    await expect.poll(selected).toBe(id)
+  }
   click("[data-prev]")
-  await expect.poll(selected).toBe("beat-2")
-  click('[data-action="Connect"]')
+  await expect.poll(selected).toBe("beat-3")
+  click('[data-action="ClearSignal"]')
   await expect.poll(outcome).toBe("Handled")
-  click('[data-action="Connect"]')
+  click('[data-action="ClearSignal"]')
   await expect.poll(outcome).toBe("Refused")
   const currentTab = '.ms-lesson-tabs [aria-selected="true"]'
   key(currentTab, "ArrowRight")
   await expect.poll(panel).toBe("Source")
-  expect(selected()).toBe("beat-2")
+  expect(selected()).toBe("beat-3")
   expect(get(currentTab).textContent).toBe("Source")
   expect(host.querySelectorAll('.ms-lesson-tabs [tabindex="0"]')).toHaveLength(1)
   expect(get(currentTab).getAttribute("aria-controls")).toBe(get(".ms-lesson-panel").id)
-  const source = beat(compound, 2)
+  const source = beat(atomic, 3)
   expect(host.querySelectorAll(".ms-lesson-source [data-changed]")).toHaveLength(source.changedLines.length)
   expect(get(".ms-lesson-source [data-changed] .ms-line-number").textContent).toContain("+")
   expect(host.querySelectorAll(".ms-lesson-source [data-highlight]").length).toBeGreaterThan(0)
@@ -915,13 +884,13 @@ it("uses separate arrow keys for steps and roving tabs, copies the displayed dif
   expect(
     [...host.querySelectorAll(".ms-lesson-trace li")].map((li) => li.getAttribute("data-outcome")),
   ).toEqual(["Step", "Handled", "Refused"])
-  expect(get(".ms-lesson-readouts").textContent).toContain("snapshot.at(Live)")
+  expect(get(".ms-lesson-readouts").textContent).toContain("snapshot.at(Proceed)")
   expect(get(".ms-lesson-trace li:last-child").textContent).toContain("#2")
   key(currentTab, "Home")
   await expect.poll(panel).toBe("Topology")
-  expect(get('[data-state-path="Connected.Live"]').dataset.active).toBe("true")
+  expect(get('[data-state-path="Proceed"]').dataset.active).toBe("true")
   key("[data-prev]", "ArrowLeft")
-  await expect.poll(selected).toBe("beat-1")
+  await expect.poll(selected).toBe("beat-2")
 })
 
 async function expandImports(host: ParentNode) {
@@ -962,35 +931,35 @@ it.each(catalog.lessons.filter((item) => item.beats.length))(
 )
 
 it("returns from a source-only beat to the next chart's topology", async () => {
-  const { chart, createRuntime, ...source } = beat(compound, 1)
+  const { chart, createRuntime, ...source } = beat(atomic, 1)
   expect(chart && createRuntime).toBeDefined()
-  const { panel, click } = await mount({ ...compound, beats: [source, beat(compound, 2)] })
+  const { panel, click } = await mount({ ...atomic, beats: [source, beat(atomic, 2)] })
   expect(panel()).toBe("Source")
   click("[data-next]")
   await expect.poll(panel).toBe("Topology")
 })
 
 it("adopts explicit beat fragments without advancing the simulator on scroll", async () => {
-  window.history.replaceState(null, "", "/docs/state-modeling/compound-states#beat-2")
-  const { selected, seq, click } = await mount(compound)
-  await expect.poll(selected).toBe("beat-2")
-  click('[data-action="Connect"]')
+  window.history.replaceState(null, "", "/docs/state-modeling/atomic-states#beat-3")
+  const { selected, seq, click } = await mount(atomic)
+  await expect.poll(selected).toBe("beat-3")
+  click('[data-action="ClearSignal"]')
   await expect.poll(seq).toBe("2")
   window.dispatchEvent(new Event("scroll"))
-  expect(selected()).toBe("beat-2")
-  window.history.replaceState(null, "", "#beat-3")
+  expect(selected()).toBe("beat-3")
+  window.history.replaceState(null, "", "#beat-4")
   window.dispatchEvent(new Event("hashchange"))
-  await expect.poll(selected).toBe("beat-3")
+  await expect.poll(selected).toBe("beat-4")
   expect(seq()).toBe("1")
 })
 
 it("loads only the requested lesson for section, lesson and example links", async () => {
   const browser = createBrowserCatalog()
-  expect(browser.catalog.lessons.every((item) => !item.beats[0]?.chart)).toBe(true)
+  expect(browser.catalog.lessons.every((item) => !item.summary)).toBe(true)
   const route = SiteRoute.DocsSection({ params: { section: "state-modeling" } })
   await browser.loader(route)?.()
   expect(browser.loader(route)).toBeUndefined()
-  expect(browser.catalog.lessons.filter((item) => item.beats[0]?.chart)).toEqual([
+  expect(browser.catalog.lessons.filter((item) => item.summary)).toEqual([
     lesson("state-modeling/chart-and-instance"),
   ])
   await browser.loader(SiteRoute.Playground({ search: { example: "packing-02" } }))?.()
@@ -1178,18 +1147,34 @@ it("follows the machine with its data, its stuck order, its secrets, two decisio
   expect(element(host, '.ms-hero a[href="/playground"]').textContent).toBe("Playground")
 })
 
-it("keeps parallel-region wire data in Evidence and separates Reset from Reset demo", async () => {
-  const { get, click, selected, panel } = await mount(lesson("state-modeling/parallel-states"))
-  click('[data-select-beat="beat-3"]')
-  await expect.poll(selected).toBe("beat-3")
-  expect(get(".ms-lesson-readouts dd").textContent).toBe("{ Door, Payment }")
-  expect(get('[data-action="Reset"]').textContent).toBe("Reset")
+it("separates a machine's own Reset from Reset demo", async () => {
+  const item = lesson("completion-and-history/deep-history")
+  const [beat, ...rest] = item.beats
+  const { get } = await mount({
+    ...item,
+    beats: [
+      {
+        ...beat!,
+        createRuntime: () => {
+          const runtime = beat!.createRuntime!()
+          const named = (snapshot: ReturnType<typeof runtime.snapshot>) => ({
+            ...snapshot,
+            actions: snapshot.actions.map((action, i) =>
+              i === 0 ? { ...action, label: "Reset" } : action,
+            ),
+          })
+          return {
+            ...runtime,
+            snapshot: () => named(runtime.snapshot()),
+            dispatch: (id) => named(runtime.dispatch(id)),
+            reset: () => named(runtime.reset()),
+          }
+        },
+      },
+      ...rest,
+    ],
+  })
   expect(get(".ms-lesson-status .ms-reset").textContent).toBe("Reset demo")
-  click(".ms-lesson-tabs button:last-child")
-  await expect.poll(panel).toBe("Evidence")
-  expect(get(".ms-lesson-readouts dd").textContent).toBe(
-    '{"Door":{"_tag":"Door"},"Payment":{"_tag":"Payment"}}',
-  )
 })
 
 it("shows the timer generation in Topology and keeps the complete occurrence in Evidence", async () => {

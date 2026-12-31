@@ -1,7 +1,7 @@
 import { ModelCheck, type Simulator, type Snapshot } from "@radiantops/motive"
 import { Effect, Schema } from "effect"
-import * as Broken from "../lessons/charts/order01.js"
-import * as Refunded from "../lessons/charts/order02.js"
+import * as Refunded from "./order/refunded.js"
+import * as Broken from "./order/stranded.js"
 
 /** What one run of the checker found, in the order it found it. */
 export const Findings = Schema.Struct({

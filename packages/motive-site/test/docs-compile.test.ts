@@ -21,8 +21,12 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { bundleBrowser } from "../scripts/build-site.ts"
 import { createSiteCatalog } from "../src/data/catalog.js"
 import { deployTargetIds, deployTargets, serverCode } from "../src/data/deployTargets.js"
+import { quotedReplay } from "./quotedEscrow.js"
+import { printedGate, quotedGate } from "./quotedGate.js"
 import { quotedOrder } from "./quotedOrder.js"
+import { paymentModule, quotedPayment } from "./quotedPayment.js"
 import { quotedRollout } from "./quotedRollout.js"
+import { quotedSession } from "./quotedSession.js"
 import { quotedCall, quotedTicket, quotesTicket } from "./quotedTicket.js"
 
 const catalog = createSiteCatalog()
@@ -30,7 +34,10 @@ const catalog = createSiteCatalog()
 const quotes = new Map([
   ["start/crash-course", quotedOrder],
   ["understand/concepts", quotedTicket],
+  ["state-modeling/parallel-states", quotedGate],
 ])
+// This page's excerpts import one another, so they compile in projects of their own.
+const recovery = catalog.getLesson("run-and-observe/persistence-and-recovery")!
 it("shows complete TypeScript declarations around every lesson focus", () => {
   for (const lesson of catalog.lessons)
     for (const beat of lesson.beats) {
@@ -45,7 +52,7 @@ it("shows complete TypeScript declarations around every lesson focus", () => {
     }
 })
 
-it.each([["chart-and-instance-08", "DoorChart"]] as const)(
+it.each([["query-gen-02", "PackingListChart"]] as const)(
   "includes the imports and chart behind the %s excerpt",
   (id, name) => {
     const example = catalog.getPlaygroundExample(id)!
@@ -114,6 +121,58 @@ it("runs the printed checkout test from one Charging snapshot to both outcomes",
   })
 })
 
+it("runs the printed CodeScan handlers to both outcomes, with one key for each run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "printed-code-scan-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(dir, "node_modules"), "dir")
+  for (const { blocks } of catalog.getLesson("side-effects/activities-and-invoke")!.proseSections)
+    for (const block of blocks)
+      if (block._tag === "Code") writeFileSync(join(dir, block.filename!), block.code)
+  const file = join(dir, "run.ts")
+  writeFileSync(
+    file,
+    `import { Statechart, StatechartEngine } from "@radiantops/motive"
+import { Effect, Layer, Option, Stream } from "effect"
+import { CodeScanChart, RateLimited } from "./code-scan.js"
+import { CodeScanLive, Scanner } from "./code-scan-live.js"
+import { perAttemptScan } from "./idempotent-attempt.js"
+export { PullRequestWatchChart } from "./occurrences-and-observers.js"
+
+const perAttempt = CodeScanChart.toLayer({ activities: { RunScan: perAttemptScan } }).pipe(
+  Layer.provideMerge(StatechartEngine.layerMemory),
+)
+const scan = (live, limited) =>
+  Effect.gen(function* () {
+    const keys = new Set()
+    const scanner = Layer.succeed(Scanner, {
+      listFiles: () =>
+        limited ? Effect.fail(RateLimited.make({ reason: "429 quota" })) : Effect.succeed(["a.ts", "b.ts"]),
+      checkFile: ({ idempotencyKey }) => Effect.sync(() => (keys.add(idempotencyKey), { findings: 1 })),
+    })
+    const end = yield* Effect.gen(function* () {
+      const client = (yield* CodeScanChart.client)(Statechart.id("printed"))
+      yield* client.start({ prId: "#418" })
+      yield* client.send.Start({ sha: "a1b2c3" })
+      return yield* client.changes.pipe(
+        Stream.filter(({ configuration }) => ["Reviewed", "Failed"].includes(configuration.at(-1))),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      )
+    }).pipe(Effect.provide(live.pipe(Layer.provide(scanner))))
+    return { leaf: end.configuration.at(-1), value: end.value, keys: keys.size }
+  })
+export const program = Effect.all([scan(CodeScanLive, false), scan(perAttempt, false), scan(CodeScanLive, true)])
+`,
+  )
+  const { program }: { readonly program: Effect.Effect<unknown> } = await import(file)
+  const reviewed = { leaf: "Reviewed", value: { findings: 2 }, keys: 1 }
+  await expect(Effect.runPromise(program)).resolves.toEqual([
+    reviewed,
+    reviewed,
+    { leaf: "Failed", value: undefined, keys: 0 },
+  ])
+})
+
 const workspace = fileURLToPath(new URL("../../../", import.meta.url))
 const charts = fileURLToPath(new URL("../src/scenarios/charts/", import.meta.url))
 const chart = (name: string) => readFileSync(join(charts, name), "utf8")
@@ -134,6 +193,8 @@ const inPlace = new Map([
   ["acknowledge-step.ts", sendingRule],
   ["call.ts", quotedCall],
   ["drive.ts", quotedCall],
+  ...quotedSession,
+  ["replay-regression.ts", quotedReplay],
 ])
 
 // Alchemy beta.88 publishes declarations for optional React, SQL and MongoDB
@@ -309,6 +370,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
           if (!filename || !/^[\w.-]+\.ts$/.test(filename) || files.has(filename))
             throw new Error(`Missing or duplicate example filename in ${lesson.id}: ${filename}`)
           files.set(filename, code)
+          if (lesson === recovery) continue
           // Compile the deliberate counterexample only in the negative pass.
           if (filename !== "illegal-read.ts")
             write(
@@ -348,7 +410,7 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
         else write("program-" + beat.playgroundExampleId + ".ts", sourceCode)
       }
     }
-    expect(files.get("worker.ts")).toContain("locks: navigator.locks")
+    expect(files.get("browser-worker.ts")).toContain("locks: worker.navigator.locks")
     expect(files.get("server.ts")).toBe(serverCode)
     expect(deployTargetIds).toHaveLength(7)
     for (const id of deployTargetIds) {
@@ -404,6 +466,18 @@ describe.each(["typescript-ts6", "typescript"])("documentation consumed with %s"
     check("Local.host({ replicas: 2 })", /Type '2' is not assignable to type '1'/u)
     check("Layer.provide(Database.sqlite(", /MultiWriterDatabase[\s\S]*RequiresPostgres/u)
     check("persistentVolume:", /not assignable to type '(?:undefined|never)'/u, 2)
+  }, 360_000)
+
+  it("compiles the printed release gate as it stands, and the printed join in its place there", () => {
+    const { dir, write, compile } = consumer()
+    mkdirSync(join(dir, "printed"))
+    write(
+      "tsconfig.printed.json",
+      JSON.stringify({ extends: "./tsconfig.json", include: ["printed/*.ts"] }),
+    )
+    write("printed/release-gate.ts", printedGate("release-gate.ts"))
+    write("printed/parallel-join.ts", quotedGate(printedGate("parallel-join.ts")))
+    expect(compile("tsconfig.printed.json")).toEqual({ status: 0, diagnostics: "" })
   }, 360_000)
 
   it("bundles the browser client and runs the documented Node entry points", async () => {
@@ -472,6 +546,56 @@ console.log(JSON.stringify([refused, inConnected, ended._tag, ended.seq, error._
       timeout: 10_000,
     })
   })
+
+  it("compiles the Persistence & Recovery excerpts beside the payment they import", () => {
+    const { dir, compile } = consumer()
+    const excerpts = recovery.proseSections.flatMap(({ blocks }) =>
+      blocks.flatMap((block) =>
+        block._tag === "Code" && block.language === "ts" ? [[block.filename!, block.code] as const] : [],
+      ),
+    )
+    // SharedWorkerGlobalScope comes from the WebWorker library, which cannot share a project with the DOM's.
+    const worker = "browser-worker.ts"
+    const project = (name: string, place: (filename: string, code: string) => string) => {
+      mkdirSync(join(dir, name))
+      const write = (file: string, text: string) => writeFileSync(join(dir, name, file), text)
+      write("payment.ts", paymentModule)
+      for (const [filename, code] of excerpts) write(filename, place(filename, code))
+      const extended = { extends: "../tsconfig.json", exclude: [] }
+      write("tsconfig.json", JSON.stringify({ ...extended, include: ["*.ts"], exclude: [worker] }))
+      const compilerOptions = { lib: ["ESNext", "WebWorker"] }
+      write("worker.json", JSON.stringify({ ...extended, compilerOptions, include: [worker] }))
+      const found = [name, join(name, "worker.json")].flatMap((config) =>
+        [...compile(config).diagnostics.matchAll(/^(\S+)\((\d+),\d+\): error (TS\d+): (.*)$/gmu)].map(
+          ([, file = "", line, code, message]) => [file.split("/").at(-1) + ":" + line, code, message],
+        ),
+      )
+      // The same Effect 4.2.1 limit that the other UI programs meet below.
+      const limit = found.findIndex(([at, code]) => at === "Component.d.ts:1037" && code === "TS2589")
+      expect(limit >= 0).toBe(compiler === "typescript-ts6")
+      return found.filter((_, i) => i !== limit)
+    }
+    // With its host in place, everything the page prints compiles.
+    expect(project("placed", quotedPayment)).toEqual([])
+    // Copied as they are printed, the excerpts miss only the names that the page leaves to its reader.
+    const printed = project("printed", (_, code) => code)
+    expect(printed.map(([at, code]) => at + " " + code)).toEqual([
+      "payment-panel.ts:4 TS2304",
+      "payment-rpc.ts:25 TS2304",
+      "payment-rpc.ts:32 TS2304",
+      "provider-fence.ts:5 TS2304",
+      "provider-fence.ts:15 TS2304",
+    ])
+    expect(
+      printed.flatMap(([, , message]) => /Cannot find name '(\w+)'/u.exec(message!)?.[1] ?? []),
+    ).toEqual([
+      "PaymentViewHandle",
+      "checkSessionStillActive",
+      "verifyCaller",
+      "providerSql",
+      "ChargeError",
+    ])
+  }, 360_000)
 
   it("compiles every lesson program, Playground example and source exhibit and rejects illegal reads and missing auth", () => {
     const { dir, write, files, compile, ui } = consumer()

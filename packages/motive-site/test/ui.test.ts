@@ -345,7 +345,7 @@ it.each([
   ["/docs/start/getting-started", []],
   ["/docs/data-and-queries/query-option", ["ticket"]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["send"]],
-  ["/docs/run-and-observe/persistence-and-recovery", ["send"]],
+  ["/docs/run-and-observe/persistence-and-recovery", []],
   ["/docs/versioning-and-migrations/migrations", ["incident"]],
   ["/docs/deployment/overview", ["desk"]],
   ["/404", [""]],
@@ -719,7 +719,7 @@ it("opens, filters, dismisses and follows palette destinations", async () => {
 
 it("hydrates the deterministic theme, adopts a saved preference and persists toggles", async () => {
   localStorage.setItem("motive-site:theme", "dark")
-  const { get, click } = await mount("/docs/state-modeling/compound-states")
+  const { get, click } = await mount("/docs/state-modeling/atomic-states")
   const root = document.documentElement
   await expect.poll(() => get("[data-motive-site]").dataset.polarity).toBe("dark")
   expect(root.style.colorScheme).toBe("dark")
@@ -839,18 +839,18 @@ it("selects same-page outline beats and follows Back without discarding a run", 
   const { click, get } = await mount("/", { catalog: createSiteCatalog() }, true)
   click('.ms-nav a[href="/docs"]')
   await expect.poll(() => location.pathname).toBe("/docs")
-  click('.ms-guide-list a[href="/docs/state-modeling/chart-and-instance"]')
+  click('.ms-guide-list a[href="/docs/deployment/overview"]')
   const selected = () => get(".ms-lesson").dataset.beat
   await expect.poll(selected).toBe("beat-1")
-  click('.ms-doc-nav .ms-outline a[href="#beat-3"]')
-  await expect.poll(() => location.hash).toBe("#beat-3")
-  await expect.poll(selected).toBe("beat-3")
-  click('[data-action="UnlockDoor"]')
+  click('.ms-doc-nav .ms-outline a[href="#beat-2"]')
+  await expect.poll(() => location.hash).toBe("#beat-2")
+  await expect.poll(selected).toBe("beat-2")
+  click('[data-action="Pause"]')
   await expect.poll(() => get(".ms-lesson-seq").textContent).toBe("#2")
-  click('.ms-doc-nav .ms-outline a[href="#beat-6"]')
-  await expect.poll(selected).toBe("beat-6")
-  history.back()
+  click('.ms-doc-nav .ms-outline a[href="#beat-3"]')
   await expect.poll(selected).toBe("beat-3")
+  history.back()
+  await expect.poll(selected).toBe("beat-2")
   expect(get(".ms-lesson-seq").textContent).toBe("#2")
 })
 
@@ -865,15 +865,15 @@ it("drops a buffered scroll on same-path Back and accepts the next visit’s scr
   const { click, get } = await mount("/", { catalog: createSiteCatalog() }, true)
   click('.ms-nav a[href="/docs"]')
   await expect.poll(() => location.pathname).toBe("/docs")
-  click('.ms-guide-list a[href="/docs/state-modeling/chart-and-instance"]')
+  click('.ms-guide-list a[href="/docs/deployment/overview"]')
   const selected = () => get(".ms-lesson").dataset.beat
   await expect.poll(selected).toBe("beat-1")
+  click('.ms-doc-nav .ms-outline a[href="#beat-2"]')
+  await expect.poll(selected).toBe("beat-2")
   click('.ms-doc-nav .ms-outline a[href="#beat-3"]')
   await expect.poll(selected).toBe("beat-3")
-  click('.ms-doc-nav .ms-outline a[href="#beat-6"]')
-  await expect.poll(selected).toBe("beat-6")
   await nextFrame()
-  let reading = 4
+  let reading = 1
   const sections = get(".ms-lesson-beats").querySelectorAll("section")
   for (const [index, section] of sections.entries())
     vi.spyOn(section, "getBoundingClientRect").mockImplementation(
@@ -881,16 +881,16 @@ it("drops a buffered scroll on same-path Back and accepts the next visit’s scr
     )
   const scroll = () => window.dispatchEvent(new Event("scroll"))
   scroll()
-  await expect.poll(selected, { interval: 5 }).toBe("beat-4")
-  expect(location.hash).toBe("#beat-6")
-  history.back()
-  await expect.poll(selected, { interval: 5 }).toBe("beat-3")
-  await new Promise((done) => setTimeout(done, 220))
+  await expect.poll(selected, { interval: 5 }).toBe("beat-1")
   expect(location.hash).toBe("#beat-3")
-  expect(selected()).toBe("beat-3")
-  reading = 5
+  history.back()
+  await expect.poll(selected, { interval: 5 }).toBe("beat-2")
+  await new Promise((done) => setTimeout(done, 220))
+  expect(location.hash).toBe("#beat-2")
+  expect(selected()).toBe("beat-2")
+  reading = 3
   scroll()
-  await expect.poll(() => location.hash).toBe("#beat-5")
+  await expect.poll(() => location.hash).toBe("#beat-3")
 })
 
 it("routes an embedded Workbench selection through the same writer and propagates polarity", async () => {

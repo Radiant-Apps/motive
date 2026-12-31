@@ -963,6 +963,7 @@ async function serveSite() {
     "/",
     "/docs",
     gettingStarted,
+    recovery,
     "/playground",
     "/workbench",
     "/404",
@@ -1392,7 +1393,7 @@ async function visual(
       assert(zoom >= 0.45, capturePrefix + " zoom " + zoom)
     })
   }
-  if (width === 390 && ["docs-atomic-states", "docs-persistence"].includes(capturePrefix ?? "")) {
+  if (width === 390 && capturePrefix === "docs-atomic-states") {
     await ui.soon(async () => {
       const leaf = await ui.evaluate(
         all('.ms-lesson-drawing svg [data-state][data-active="true"]') +
@@ -1774,7 +1775,6 @@ async function checkWorkbenchLink(ui: UI, path: string) {
     const docs = new Map([
       ["data-and-queries/query-option", "ticket"],
       ["resource-boundaries/scoped-acquisition-and-release", "send"],
-      ["run-and-observe/persistence-and-recovery", "send"],
       ["observability/explorer", "ticket"],
       ["versioning-and-migrations/overview", "incident"],
       ["versioning-and-migrations/migrations", "incident"],
@@ -2701,12 +2701,11 @@ async function checkTheme(ui: UI, chrome: Chrome) {
 }
 
 const gettingStarted = "/docs/start/getting-started"
+const recovery = "/docs/run-and-observe/persistence-and-recovery"
 const flagships = new Map<string, [string, number]>([
   ["/docs/state-modeling/atomic-states", ["atomic-states", 4]],
   ["/docs/events-and-transitions/guards", ["guards", 3]],
-  ["/docs/side-effects/activities-and-invoke", ["activities", 2]],
   ["/docs/resource-boundaries/scoped-acquisition-and-release", ["resources", 3]],
-  ["/docs/run-and-observe/persistence-and-recovery", ["persistence", 2]],
   ["/docs/versioning-and-migrations/migrations", ["migrations", 3]],
   ["/docs/data-and-queries/query-option", ["queries", 2]],
   ["/docs/deployment/overview", ["deployment", 3]],
@@ -2735,7 +2734,7 @@ async function cover(ui: UI, name: string) {
     await ui.viewport(1440, 900, "light")
     await photo(ui, name, 1440, 900, "light")
   }
-  if (light || name === "persistence") {
+  if (light) {
     await ui.viewport(390, 844, "dark")
     await photo(ui, name, 390, 844)
     if (name === "home") {
@@ -2934,7 +2933,7 @@ async function checkRejection(ui: UI, reason: string) {
 
 async function checkActivities(ui: UI) {
   const samples = [
-    ["review-02", "resolve", ".pg-inspect", "Accepted"],
+    ["activity-done-02", "resolve", ".pg-inspect", "Accepted"],
     ["completion-and-terminal-lifecycle-04", "resolve", ".pg-running", "Done"],
     ["completion-and-terminal-lifecycle-04", "reject", ".pg-running", "Error"],
     ["draft-03", "resolve", ".pg-inspect", "revision-1"],
@@ -3072,11 +3071,11 @@ async function checkMigrations(ui: UI) {
 }
 
 async function checkEditor(ui: UI, chrome: Chrome) {
-  await editorReady(ui, "compound-states-01")
+  await editorReady(ui, "signal-04")
   await ui.soon(async () => {
     assert.equal(
       await ui.evaluate(get(".pg-title a") + '.getAttribute("href")'),
-      "/docs/state-modeling/compound-states#beat-1",
+      "/docs/state-modeling/atomic-states#beat-4",
     )
     assert(
       await ui.evaluate(
@@ -3084,19 +3083,21 @@ async function checkEditor(ui: UI, chrome: Chrome) {
       ),
     )
   })
-  await ui.click('form[data-pg-event="Connect"] button')
-  await ui.wait(get('.pg-topology [data-state-path="Live"]') + '?.dataset.active === "true"')
-  await ui.click('form[data-pg-event="Mute"] button')
-  await ui.wait(get('.pg-topology [data-state-path="Muted"]') + '?.dataset.active === "true"')
+  await ui.click('form[data-pg-event="ClearSignal"] button')
+  await ui.wait(get('.pg-topology [data-state-path="Proceed"]') + '?.dataset.active === "true"')
+  await ui.click('form[data-pg-event="StopSignal"] button')
+  await ui.wait(get('.pg-topology [data-state-path="Stop"]') + '?.dataset.active === "true"')
   await ui.soon(async () => {
-    assert.match(await read(ui, ".pg-trace"), /03Mute→Muted02Connect→Live01Start→Idle/)
+    assert.match(await read(ui, ".pg-trace"), /03StopSignal→Stop02ClearSignal→Proceed01Start→Stop/)
   })
   await ui.click('[data-pg-action="reset"]')
-  await ui.wait(get('.pg-topology [data-state-path="Idle"]') + '?.dataset.active === "true"')
-  await ui.click(".pg-title a")
-  await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-1"')
   await ui.soon(async () => {
-    assert.equal(await ui.evaluate("location.hash"), "#beat-1")
+    assert.match(await read(ui, ".pg-trace"), /^\D*01Start→Stop/)
+  })
+  await ui.click(".pg-title a")
+  await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-4"')
+  await ui.soon(async () => {
+    assert.equal(await ui.evaluate("location.hash"), "#beat-4")
   })
 
   await chrome.navigate("/playground")
@@ -3172,8 +3173,8 @@ async function checkEditor(ui: UI, chrome: Chrome) {
     })
     await ui.rect('[data-pg-action="download"]')
   }
-  await chrome.navigate("/playground?example=compound-states-01")
-  await editorReady(ui, "compound-states-01")
+  await chrome.navigate("/playground?example=signal-04")
+  await editorReady(ui, "signal-04")
   await ui.soon(async () => {
     assert.equal(await ui.evaluate(all(".monaco-editor") + ".length"), 1)
   })
@@ -3471,8 +3472,7 @@ async function checkHome(ui: UI, chrome: Chrome) {
 async function checkWaveLessons(ui: UI, chrome: Chrome) {
   const results = []
   for (const [id, beat, actions] of [
-    ["state-modeling/compound-states", 3, ["Connect", "DropNetwork", "inside"]],
-    ["state-modeling/parallel-states", 3, ["OpenDoor", "Pay", "Reset"]],
+    ["completion-and-history/done", 3, ["Finish", "keep"]],
     [
       "completion-and-history/deep-history",
       2,
@@ -3541,31 +3541,20 @@ async function checkWaveLessons(ui: UI, chrome: Chrome) {
   return results
 }
 
-async function persistenceFold(ui: UI) {
-  await ui.viewport(390, 844, "dark")
-  await checkDiagramFit(ui, ".ms-lesson-drawing")
-  return ui.soon(async () => {
-    const bottom = (await ui.rect('.ms-lesson-drawing [data-state="state:"]')).bottom
-    const limit = process.platform === "darwin" ? 810 : 840
-    assert(bottom <= limit, "Order below mobile reading budget at " + bottom)
-    return bottom
-  })
-}
-
-async function checkBeatTab(ui: UI) {
-  const heading = get('[data-select-beat="beat-3"]')
+async function checkBeatTab(ui: UI, id = "beat-3") {
+  const heading = get(`[data-select-beat="${id}"]`)
   assert(await ui.evaluate("document.activeElement === " + heading))
   assert.deepEqual(
     await ui.evaluate(
       all("[data-select-beat]") + ".filter(el => el.tabIndex === 0).map(el => el.dataset.selectBeat)",
     ),
-    ["beat-3"],
+    [id],
   )
   await ui.key("Tab")
   await ui.settleLesson()
   assert(await ui.evaluate('document.activeElement.matches(".ms-lesson-tabs [aria-selected=true]")'))
-  assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), "beat-3")
-  assert.equal(await ui.evaluate("location.hash"), "#beat-3")
+  assert.equal(await ui.evaluate(get(".ms-lesson") + ".dataset.beat"), id)
+  assert.equal(await ui.evaluate("location.hash"), "#" + id)
   await ui.key("Tab", 8)
   await ui.wait("document.activeElement === " + heading)
 }
@@ -3626,7 +3615,7 @@ async function checkStackedReading(ui: UI, chrome: Chrome) {
 }
 
 async function checkImportFold(ui: UI, chrome: Chrome) {
-  await chrome.navigate("/docs/run-and-observe/persistence-and-recovery")
+  await chrome.navigate("/docs/observability/provenance-causation-and-tracing")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await ui.click(".ms-lesson-preview button")
   const toggle = ".ms-lesson-source .ms-import-fold"
@@ -3647,7 +3636,7 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
       value: { writeText: async value => { window.copied = value } } })
     return text
   })()`)
-  assert.match(selection, /import \{\n  Rules,/)
+  assert.match(selection, /import \{\n  Provenance,/)
   await ui.click(toggle)
   await ui.wait(expanded + ' === "false"')
   await ui.click(".ms-lesson .ms-copy")
@@ -3661,13 +3650,13 @@ async function checkImportFold(ui: UI, chrome: Chrome) {
       inset: row?.getBoundingClientRect().top - pane.getBoundingClientRect().top,
       padding: parseFloat(getComputedStyle(pane).paddingTop) }
   })()`)
-  await scrollToBeat(ui, "#beat-2")
+  await scrollToBeat(ui, "#beat-3")
   await ui.settleLesson()
   const later = await position()
   await scrollToBeat(ui, "#beat-1")
   await ui.settleLesson()
   const earlier = await position()
-  assert.equal(earlier.line, 18)
+  assert.equal(earlier.line, 29)
   assert(earlier.inset >= 0 && earlier.inset <= earlier.padding + 1, JSON.stringify(earlier))
   assert(later.top > earlier.top, JSON.stringify({ later, earlier }))
 }
@@ -3852,33 +3841,34 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   const source = await finish()
   await ui.capture("scrolly-source-settled", 1440, 900)
   await ui.viewport(1440, 900, "dark")
-  await chrome.navigate("/docs/state-modeling/compound-states")
+  await chrome.navigate("/docs/state-modeling/atomic-states")
+  await scroll(2)
+  await ui.settleLesson()
+  await scroll(3)
+  await ui.settleLesson()
+  await checkSourceAccess(ui)
+  await chrome.navigate("/docs/events-and-transitions/internal-descendant-transitions")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
   await scrollToBeat(ui, "#beat-1")
   await ui.settleLesson()
-  await checkCallRules(ui, 1)
-  await watch("HangUp", "(")
-  await scroll(2)
-  const wrapped = await finish()
-  assert.equal(wrapped.target, "transition:Connected.Live#0")
-  assert(wrapped.diagramMorph, JSON.stringify(wrapped))
-  const darkContrast = await contrast()
-  await checkSourceAccess(ui)
-  await checkCallRules(ui, 2)
-  await ui.click('[data-action="Connect"]')
+  // The rule for SelectProfile moves from Overview up to Workspace.
+  const select = "on(SelectProfile,Profile)"
+  await checkRules(ui, [[select, "transition:Workspace.Overview#0"]])
+  await ui.click('[data-action="SelectProfile"]')
   await ui.settleLesson()
-  await ui.capture("scrolly-wrapped", 1440, 900)
-  await watch("HangUp", "(")
-  await scroll(3)
+  await ui.capture("scrolly-child", 1440, 900)
+  await watch("SelectProfile", "(")
+  await scroll(2)
   const consolidated = await finish()
-  assert.equal(consolidated.target, "transition:Connected#0")
+  assert.equal(consolidated.target, "transition:Workspace#4")
   assert(consolidated.diagramMorph, JSON.stringify(consolidated))
-  await checkCallRules(ui, 3)
-  const lifted = '.ms-source-rows [data-brush-target="transition:Connected#0"]'
+  await checkRules(ui, [[select, "transition:Workspace#4"]])
+  const darkContrast = await contrast()
+  const lifted = '.ms-source-rows [data-brush-target="transition:Workspace#4"]'
   const pos = await ui.rect(lifted)
   await ui.mouse("mouseMoved", { x: pos.left + pos.width / 2, y: pos.top + pos.height / 2 })
   await ui.wait(
-    get('.ms-lesson-drawing [data-route="transition:Connected#0"]') + '?.dataset.emphasis === "primary"',
+    get('.ms-lesson-drawing [data-route="transition:Workspace#4"]') + '?.dataset.emphasis === "primary"',
   )
   await ui.mouse("mouseMoved", { x: 1, y: 1 })
   await ui.wait("!" + get(lifted) + '.hasAttribute("data-brushed")')
@@ -3887,7 +3877,7 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   const key = await ui.evaluate(get(lifted) + ".dataset.brushKey")
   const visual = get('motive-code-morph [data-source-key="' + key + '"]')
   await ui.evaluate("window.lifted = " + visual + "; true")
-  await scroll(2)
+  await scroll(1)
   const reversal = await ui.evaluate(`new Promise(resolve => {
     const node = window.lifted
     const before = node.getBoundingClientRect()
@@ -3908,56 +3898,58 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
     ui.wait(
       `Math.abs(document.getElementById("beat-${n}").getBoundingClientRect().top - ${revealOffset}) < 2`,
     )
-  await ui.wait(selected(3))
-  await landed(3)
+  await ui.wait(selected(2))
+  await landed(2)
   await ui.settleLesson()
-  for (const n of [1, 3, 2]) await scroll(n)
+  for (const n of [1, 2, 1]) await scroll(n)
   await ui.settleLesson()
   await ui.soon(async () => {
     assert.equal(await read(ui, ".ms-lesson-seq"), "#2")
   })
   await ui.wait(
-    get('.ms-lesson-drawing [data-state="state:Connected.Live"]') + '?.dataset.active === "true"',
+    get('.ms-lesson-drawing [data-state="state:Workspace.Profile"]') + '?.dataset.active === "true"',
   )
   await ui.capture("scrolly-return", 1440, 900)
   // Cross an intermediate beat during a long jump from the exercises.
-  await chrome.navigate("/docs/run-and-observe/model-checking")
+  await chrome.navigate("/docs/understand/completion-and-terminal-lifecycle")
   await checkDiagramFit(ui, ".ms-lesson-drawing")
-  const jump = '[data-jump="beat-3"]'
+  const jump = '[data-jump="beat-2"]'
   await ui.evaluate(get(jump) + '.scrollIntoView({block:"center",behavior:"instant"})')
-  await ui.wait(selected(5))
+  await ui.wait(selected(4))
   await ui.evaluate(`window.beatChanges = []
     new MutationObserver(() => window.beatChanges.push(document.querySelector(".ms-lesson").dataset.beat))
       .observe(document.querySelector(".ms-lesson"), {attributeFilter:["data-beat"]})`)
   await ui.click(jump)
-  await landed(3)
+  await landed(2)
   await ui.frames()
   await ui.soon(async () => {
-    assert.deepEqual(await ui.evaluate("window.beatChanges"), ["beat-3"])
+    assert.deepEqual(await ui.evaluate("window.beatChanges"), ["beat-2"])
   })
-  await checkBeatTab(ui)
+  await checkBeatTab(ui, "beat-2")
   await ui.key("ArrowRight")
-  await landed(4)
+  await landed(3)
   await ui.soon(async () => {
-    assert(await ui.evaluate(selected(4)))
+    assert(await ui.evaluate(selected(3)))
   })
   // Verify BrowserRouter stays synchronized with scroll-driven beat changes
   // so re-clicking a previously deep-linked outline item still navigates.
   await chrome.navigate("/")
-  await chrome.navigate("/docs/state-modeling/chart-and-instance#beat-6")
-  await ui.wait(selected(6))
-  await landed(6)
+  await chrome.navigate("/docs/deployment/overview#beat-3")
+  await ui.wait(selected(3))
+  await landed(3)
   await ui.frames()
   await scroll(1)
   await ui.wait('window.location.hash === "#beat-1"')
   await ui.click(".ms-doc-nav .ms-on-page summary")
-  await ui.click('.ms-doc-nav .ms-outline a[href="#beat-6"]')
-  await ui.wait(selected(6))
+  await ui.click('.ms-doc-nav .ms-outline a[href="#beat-3"]')
+  await ui.wait(selected(3))
   await ui.settleLesson()
   await ui.soon(async () => {
-    assert.equal(await ui.evaluate("window.location.hash"), "#beat-6")
+    assert.equal(await ui.evaluate("window.location.hash"), "#beat-3")
   })
-  await scroll(4)
+  await chrome.navigate("/docs/state-modeling/atomic-states#beat-3")
+  await ui.wait(selected(3))
+  await landed(3)
   await ui.settleLesson()
   await ui.send("Emulation.setEmulatedMedia", {
     features: [
@@ -3967,34 +3959,28 @@ async function checkScrollytelling(ui: UI, chrome: Chrome) {
   })
   await watch("const")
   await ui.click("[data-next]")
-  await ui.wait(selected(5))
-  await landed(5)
+  await ui.wait(selected(4))
+  await landed(4)
   await finish(true)
-  await ui.click('[data-action="LockDoor"]')
+  await ui.click('[data-action="StopSignal"]')
   await ui.soon(async () => {
     assert.equal(await read(ui, ".ms-lesson-status [data-outcome]"), "Refused")
   })
   assert.deepEqual(chrome.exceptions, [])
-  return { preview, source, wrapped, consolidated, reversal, lightContrast, darkContrast }
+  return { preview, source, consolidated, reversal, lightContrast, darkContrast }
 }
 
-/** Compound States moves one HangUp rule: a copy on each child, both inside Connected, then one on Connected. */
-async function checkCallRules(ui: UI, n: number) {
-  // The preview has room for nine lines, which leaves out Muted's copy in the first step.
-  const owners = [["Live"], ["Connected.Live", "Connected.Muted"], ["Connected"]][n - 1]!
+/** Hold each rule in the preview to its edge in the diagram, from either side. */
+async function checkRules(ui: UI, rules: readonly (readonly [call: string, edge: string])[]) {
   await ui.soon(async () => {
-    assert.deepEqual(
-      await ui.evaluate(
-        all(".ms-lesson-preview [data-source-key]") +
-          `.flatMap((token,i,tokens) =>
-        token.textContent === "HangUp" && tokens[i-2]?.textContent === "on"
-          ? [tokens.slice(i-2,i+4).map(el=>el.textContent).join("")] : [])`,
-      ),
-      owners.map(() => "on(HangUp,Idle)"),
+    const calls = await ui.evaluate(
+      all(".ms-lesson-preview [data-source-key]") +
+        `.flatMap((token,i,tokens) => token.textContent === "on" && tokens[i+1]?.textContent === "("
+          ? [tokens.slice(i,i+6).map(el=>el.textContent).join("")] : [])`,
     )
+    for (const [call] of rules) assert(calls.includes(call), call + " missing from " + calls.join(" "))
   })
-  for (const owner of owners) {
-    const id = "transition:" + owner + "#0"
+  for (const [, id] of rules) {
     const token = get('.ms-source-rows [data-brush-target="' + id + '"]')
     const route = get('.ms-lesson-drawing [data-route="' + id + '"]')
     const anchor = get('.ms-lesson-drawing [data-anchor="' + id + '"]')
@@ -4009,41 +3995,41 @@ async function checkCallRules(ui: UI, n: number) {
   }
 }
 
-async function checkCompoundStates(ui: UI) {
+async function checkAtomicStates(ui: UI) {
   const stages = []
   const selected = ".ms-lesson-beats [data-selected=true]"
   const active = (path: string) =>
     get('.ms-lesson-drawing svg [data-state="state:' + path + '"]') + '?.dataset.active === "true"'
+  const clear = ["on(ClearSignal,Proceed)", "transition:Stop#0"] as const
+  const stop = ["on(StopSignal,Stop)", "transition:Proceed#0"] as const
   await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
   await ui.frames()
-  for (const n of [1, 2, 3]) {
+  for (const n of [1, 2, 3, 4]) {
     if (n > 1) await ui.click(".ms-lesson [data-next]")
     const id = "beat-" + n
     await ui.wait(get(".ms-lesson") + '?.dataset.beat === "' + id + '"')
-    const program = "compound-states-0" + n
+    const program = "signal-0" + n
     await ui.soon(async () => {
       assert.equal(await ui.evaluate(get(selected) + ".id"), id)
       assert.equal(await ui.evaluate(get(".ms-lesson-playground") + ".search"), "?example=" + program)
     })
     await ui.wait('!!document.querySelector(".ms-lesson-drawing svg[data-motive-diagram]")')
-    await checkCallRules(ui, n)
-    if (n === 1) {
-      for (const [outcome, seq] of [
-        ["Handled", "#2"],
-        ["Refused", "#2"],
-      ]) {
-        await ui.click('[data-action="Connect"]')
+    await checkRules(ui, [...(n > 2 ? [clear] : []), ...(n > 3 ? [stop] : [])])
+    if (n === 4) {
+      for (const [command, outcome, seq, state] of [
+        ["ClearSignal", "Handled", "#2", "Proceed"],
+        ["ClearSignal", "Refused", "#2", "Proceed"],
+        ["StopSignal", "Handled", "#3", "Stop"],
+        ["ClearSignal", "Handled", "#4", "Proceed"],
+      ] as const) {
+        await ui.click('[data-action="' + command + '"]')
         await ui.soon(async () => {
           assert.equal(await read(ui, ".ms-lesson-status [data-outcome]"), outcome)
           assert.equal(await read(ui, ".ms-lesson-seq"), seq)
-          assert(await ui.evaluate(active("Live")))
+          assert(await ui.evaluate(active(state)))
         })
       }
-      await ui.click('[data-action="Mute"]')
-      await ui.soon(async () => {
-        assert(await ui.evaluate(active("Muted")))
-      })
-      await scrollToBeat(ui, "#beat-1")
+      await scrollToBeat(ui, "#beat-4")
       for (const target of [
         ".ms-lesson-drawing svg[data-motive-diagram]",
         ".ms-lesson-preview [data-highlight] .ms-source",
@@ -4064,7 +4050,7 @@ async function checkCompoundStates(ui: UI) {
       })
       await ui.click(".ms-lesson-tabs button:last-child")
       await ui.soon(async () => {
-        assert.match(await read(ui, ".ms-lesson-evidence"), /Connect.*Mute/s)
+        assert.match(await read(ui, ".ms-lesson-evidence"), /ClearSignal.*StopSignal/s)
       })
       await ui.click(".ms-lesson-tabs button:first-child")
     }
@@ -4074,9 +4060,60 @@ async function checkCompoundStates(ui: UI) {
     assert.equal(await ui.evaluate(get(".ms-lesson [data-next]") + ".disabled"), true)
   })
   await ui.click('[data-select-beat="beat-1"]')
-  await ui.wait(active("Muted"))
+  await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-1"')
+  await ui.click('[data-select-beat="beat-4"]')
+  await ui.wait(active("Proceed"))
   await ui.click(".ms-lesson-playground")
   return stages
+}
+
+/** Drive the Session on Compound States through every command. Nothing below its plate may move. */
+async function checkCompoundStates(ui: UI, chrome: Chrome) {
+  const plate = '[data-explorable="session-plate"]'
+  const says = (...lines: string[]) =>
+    ui.wait(
+      `[...${get(plate + ' [role="status"]')}.children].map(line => line.textContent).join("|") === ${JSON.stringify(lines.join("|"))}`,
+    )
+  const online = (lease: number, child: string) => `online Some({ lease: "L-${lease}", child: "${child}" })`
+  const heights: Record<number, number> = {}
+  for (const [width, height, dpr] of [
+    [1440, 900, 1],
+    [390, 844, 1],
+    [320, 700, 2],
+  ] as const) {
+    await ui.viewport(width, height, "dark", dpr)
+    await chrome.navigate("/docs/state-modeling/compound-states")
+    await ui.evaluate(get(plate) + '.scrollIntoView({block:"center",behavior:"instant"})')
+    const { height: tall } = await ui.rect(plate)
+    await says("#1 · Session.Online.Channel.Standby", online(17, "Channel"))
+    for (const [command, ...lines] of [
+      ["Subscribe", "#2 · Session.Online.Channel.Streaming", online(17, "Channel")],
+      ["Drain", "#3 · Session.Online.Draining", online(17, "Draining")],
+      ["Reset", "#4 · Session.Online.Channel.Standby", online(17, "Channel")],
+      ["Disconnect", "#5 · Session.Offline", "online None"],
+      ["Reconnect", "#6 · Session.Online.Channel.Standby", online(18, "Channel")],
+    ] as const) {
+      const chip = `${plate} [data-command="${command}"]`
+      assert((await ui.rect(chip)).height >= (width === 1440 ? 24 : 44), width + " " + command)
+      await ui.click(chip)
+      await says(...lines)
+      assert.equal((await ui.rect(plate)).height, tall, width + " " + command)
+      assert.equal(
+        await ui.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+        0,
+      )
+    }
+    // The marble rests when it arrives. A browser that asks for less motion never rolls it.
+    if (dpr === 2)
+      assert.equal(
+        await ui.evaluate(`getComputedStyle(${get(plate + " .iso-ball")}).animationName`),
+        "none",
+      )
+    await ui.wait(`${get(plate)}.getAnimations({ subtree: true }).every(a => a.playState !== "running")`)
+    heights[width] = tall
+  }
+  await ui.viewport(1440, 900, "dark")
+  return heights
 }
 
 /** Drive the Call on Getting Started with real clicks, wide and narrow, with and without motion. */
@@ -4127,10 +4164,63 @@ async function checkGettingStarted(ui: UI, chrome: Chrome) {
   return heights
 }
 
+async function checkCrashBoundary(ui: UI, chrome: Chrome) {
+  const plate = '[data-explorable="crash-boundary"]'
+  const chip = (command: string) => plate + ' [data-command="' + command + '"]'
+  const status = plate + ' [role="status"]'
+  const says = (...lines: string[]) =>
+    ui.wait(
+      `[...${get(status)}.children].map(line => line.textContent).join("|") === ${JSON.stringify(lines.join("|"))}`,
+    )
+  const heights: Record<number, number> = {}
+  for (const [width, height, dpr] of [
+    [1440, 900, 1],
+    [390, 844, 1],
+    [320, 700, 2],
+  ] as const) {
+    await ui.viewport(width, height, "dark", dpr)
+    await chrome.navigate(recovery)
+    await ui.evaluate(get(plate) + '.scrollIntoView({block:"center",behavior:"instant"})')
+    const { height: line } = await ui.rect(plate)
+    const pending = ["#1 · Pending · epoch 1", "commit waiting for Approve"] as const
+    await says(...pending)
+    const charging = "outbox pay-42-a1 · deadline 14:10"
+    // The second runner commits its own delivery of Charge before the outcome, so it settles at #4.
+    // Neither crash moves the deadline or changes the key, and no answer moves the page.
+    for (const [crash, answer] of [
+      ["Crash before delivery", "recovered pay-42-a1 · deadline 14:10"],
+      ["Crash before outcome", "fenced epoch 1 blocked · resumed pay-42-a1"],
+    ] as const) {
+      for (const [command, path, detail] of [
+        ["Approve", "#2 · Charging · epoch 1", charging],
+        [crash, "#2 · Charging · epoch 2", answer],
+        ["Commit outcome", "#4 · Settled · epoch 2", "settled pay-42-a1 committed on epoch 2"],
+        ["Reset", ...pending],
+      ] as const) {
+        await ui.click(chip(command))
+        await says(path, detail)
+        assert.equal((await ui.rect(plate)).height, line, width + " " + command)
+      }
+    }
+    assert.equal(await ui.evaluate(get(chip("Reset")) + '.getAttribute("aria-disabled")'), "true")
+    await ui.click(chip("Approve"))
+    // The marble rests when it arrives. A browser that asks for less motion never rolls it.
+    if (dpr === 2)
+      assert.equal(
+        await ui.evaluate(`getComputedStyle(${get(plate + " .iso-ball")}).animationName`),
+        "none",
+      )
+    await ui.wait(`${get(plate)}.getAnimations({ subtree: true }).every(a => a.playState !== "running")`)
+    heights[width] = line
+  }
+  await ui.viewport(1440, 900, "dark")
+  return heights
+}
+
 async function checkSearch(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "dark")
   await chrome.navigate("/")
-  const lessonRequests = String.raw`performance.getEntriesByType("resource").map(e=>new URL(e.name).pathname).filter(path=>/\/chunks\/(call|checkout|atomic|guards|queries|resources|activities|migrations|persistence|deployment)-/.test(path))`
+  const lessonRequests = String.raw`performance.getEntriesByType("resource").map(e=>new URL(e.name).pathname).filter(path=>/\/chunks\/(call|checkout|atomic|guards|queries|resources|activities|migrations|deployment)-/.test(path))`
   await ui.soon(async () => {
     assert.deepEqual(await ui.evaluate(lessonRequests), [])
     assert.equal(
@@ -4408,7 +4498,7 @@ async function checkLessonHistory(ui: UI, chrome: Chrome) {
   await ui.viewport(1440, 900, "dark")
   const entries: { move: string; url: string; beat: string; selected: string; link: string }[] = []
   for (const [path, prefix, step, action] of [
-    ["/docs/state-modeling/chart-and-instance", "chart-and-instance", 6, "UnlockDoor"],
+    ["/docs/deployment/overview", "deployment", 3, "Pause"],
     ["/docs/data-and-queries/query-option", "packing", 2, "Finish"],
   ] as const) {
     async function check(move: string, index: number) {
@@ -4569,7 +4659,7 @@ async function checkCouncil(ui: UI, chrome: Chrome) {
     assert((await ui.rect(".ms-iae")).width > 1050)
     assert.equal(await ui.evaluate("new Set(" + all("[data-iae-tab]") + ".map(b=>b.offsetTop)).size"), 1)
   })
-  await chrome.navigate("/docs/state-modeling/chart-and-instance")
+  await chrome.navigate("/docs/state-modeling/atomic-states")
   await ui.evaluate("scrollBy(0,300)")
   await ui.frames()
   await ui.soon(async () => {
@@ -4600,7 +4690,6 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
   const mobileEvidence = []
   const inactiveContrast: Record<string, number> = {}
   const zoom: Record<string, number> = {}
-  let persistenceBottom
   await cover(ui, "workbench")
   await chrome.navigate("/")
   await cover(ui, "home")
@@ -4610,7 +4699,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
   await ui.soon(async () => {
     const links: string[] = await ui.evaluate(all(".ms-guide-list a") + ".map(el => el.pathname)")
     assert.equal(new Set(links.filter((path) => path.split("/").length === 4)).size, 116)
-    for (const path of [gettingStarted, ...flagships.keys()]) assert(links.includes(path), path)
+    for (const path of [gettingStarted, recovery, ...flagships.keys()]) assert(links.includes(path), path)
     assert.equal(
       await ui.evaluate(all(".ms-lesson-sidebar motive-doc-sections [data-section] > h2 > a") + ".length"),
       26,
@@ -4620,7 +4709,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
   })
   await ui.viewport(390, 844, "dark")
   await ui.click(".ms-lesson-drawer > summary")
-  await ui.click('.ms-lesson-drawer a[href="/docs/state-modeling/compound-states"]')
+  await ui.click('.ms-lesson-drawer a[href="/docs/state-modeling/atomic-states"]')
   await ui.wait(get(".ms-lesson") + '?.dataset.beat === "beat-1"')
   await ui.evaluate(get(".ms-lesson") + '.scrollIntoView({block:"start",behavior:"instant"})')
   await ui.click(".ms-lesson [data-next]")
@@ -4637,7 +4726,7 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
       assert(await ui.evaluate(all(".ms-exercises li") + ".length > 0"))
       assert((await ui.evaluate(get(".ms-lesson-sidebar [aria-current=page]") + ".pathname")) === path)
     })
-    if (["persistence", "migrations", "deployment"].includes(name)) {
+    if (["migrations", "deployment"].includes(name)) {
       // The sidebar scrolls to the current lesson a moment after the page hydrates.
       await ui.wait(get(".ms-lesson-sidebar") + ".scrollTop > 0")
       const current = await ui.soon(async () => {
@@ -4683,13 +4772,12 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
         assert((await ui.rect(".ms-lesson-preview .ms-code-line:last-child")).bottom < 900)
       })
     }
-    if (name === "persistence") {
+    if (name === "queries") {
       for (const theme of themes) {
         await ui.viewport(1440, 900, theme)
         const inactive = await activeAudit(ui, '.ms-lesson-beats section[data-selected="false"]')
         inactiveContrast[theme] = inactive.textContrast
       }
-      persistenceBottom = await persistenceFold(ui)
       await ui.viewport(1440, 900, "dark")
     }
     await cover(ui, name)
@@ -4730,8 +4818,10 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
   })
   await cover(ui, "getting-started")
   const start = await checkGettingStarted(ui, chrome)
-  await chrome.navigate("/docs/state-modeling/compound-states")
-  const beats = await checkCompoundStates(ui)
+  const crash = await checkCrashBoundary(ui, chrome)
+  const compound = await checkCompoundStates(ui, chrome)
+  await chrome.navigate("/docs/state-modeling/atomic-states")
+  const beats = await checkAtomicStates(ui)
   const editor = await checkEditor(ui, chrome)
   const history = await checkLessonHistory(ui, chrome)
   const resources = await checkRead(ui, chrome)
@@ -4742,11 +4832,12 @@ async function checkCurriculum(ui: UI, chrome: Chrome) {
     lessons: [...flagships.keys()],
     diagrams,
     zoom,
-    persistenceBottom,
     inactiveContrast,
     mobileEvidence,
     sidebar,
     start,
+    crash,
+    compound,
     beats,
     editor,
     search,
@@ -4758,6 +4849,7 @@ const captureRoutes = new Map([
   ...Array.from(flagships, ([path, [name]]) => [path, "docs-" + name] as const),
   ["/docs", "docs"],
   [gettingStarted, "getting-started"],
+  [recovery, "persistence-and-recovery"],
   ["/playground", "playground"],
   ["/404", "not-found"],
 ])
@@ -5272,7 +5364,7 @@ async function docsGeometry(ui: UI, chrome: Chrome) {
     [320, 700],
   ] as const) {
     await ui.viewport(width, height, "light")
-    await chrome.navigate("/docs/run-and-observe/model-checking")
+    await chrome.navigate("/docs/state-modeling/atomic-states")
     await ui.wait(get(".ms-lesson-configuration .ms-lesson-paths code") + "?.checkVisibility()")
     await ui.evaluate("document.fonts.ready.then(()=>true)")
     await ui.frames()

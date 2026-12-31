@@ -16,12 +16,11 @@ import { Cause, Effect, Option, Result } from "effect"
 import ts from "typescript-ts6"
 import { expect, it, onTestFinished } from "vitest"
 import { edits, inventory } from "./exercisePaths.js"
+import { quotedSession } from "./quotedSession.js"
+import { quotedGate } from "./quotedGate.js"
 import { fullSource, previewRange } from "../src/lessons/authoring.js"
 import { destinationOf, valueOf } from "../src/lessons/runtime.js"
 import { wave2aLessons } from "../src/lessons/wave2a/index.js"
-import { CallChart as joinMuted } from "../src/lessons/wave2a/charts/deepEntry.js"
-import { CallChart as reconnectingInside } from "../src/lessons/wave2a/charts/callInside.js"
-import { program, live, startDoors } from "../src/lessons/wave2a/charts/door.js"
 import { finish } from "../src/lessons/wave2a/charts/facets.js"
 import * as report from "../src/lessons/wave2a/charts/reportTerminal.js"
 import * as keep from "../src/lessons/wave2a/charts/reportAlternate.js"
@@ -76,10 +75,10 @@ it("keeps the whole wave browser safe and follows CS1 through CS6", () => {
   }
 })
 
-it("uses exactly the 35 reserved IDs in reading order", () => {
+it("uses exactly the 21 reserved IDs in reading order", () => {
   expect(wave2aLessons.map(({ lesson }) => lesson.id)).toEqual(inventory.map(([, id]) => id))
   const actual = wave2aLessons.flatMap(({ examples }) => examples.map(({ id }) => id))
-  expect(actual).toHaveLength(35)
+  expect(actual).toHaveLength(21)
   expect(actual).toEqual(
     inventory.flatMap(([, id, , count]) =>
       Array.from({ length: count }, (_, i) => id.split("/")[1] + "-" + String(i + 1).padStart(2, "0")),
@@ -144,104 +143,6 @@ for (const [experiment, id, title, count, solutions] of inventory) {
     }
   })
 }
-
-it("uses separate real clients for the same front door and an independent back door", async () => {
-  const { front, sameDoor, back } = await Effect.runPromise(program)
-  expect(front.configuration).toEqual(["", "Closed", "Closed.Unlocked"])
-  expect(sameDoor.configuration).toEqual(front.configuration)
-  expect(back.configuration).toEqual(["", "Closed", "Closed.Locked"])
-  expect([front.seq, sameDoor.seq, back.seq]).toEqual([2, 2, 1])
-  const handles = await Effect.runPromise(
-    Effect.gen(function* () {
-      const { frontDoor, backDoor, secondHandle } = yield* startDoors
-      expect(secondHandle).not.toBe(frontDoor)
-      yield* secondHandle.send.UnlockDoor()
-      return [yield* frontDoor.snapshot, yield* backDoor.snapshot]
-    }).pipe(Effect.provide(live), Effect.scoped),
-  )
-  expect(handles.map((s) => [s.instanceId, s.seq])).toEqual([
-    ["front-door", 2],
-    ["back-door", 1],
-  ])
-  const run = runtime("chart-and-instance-08")
-  const another = runtime("chart-and-instance-08")
-  run.dispatch("UnlockDoor")
-  const refused = run.dispatch("UnlockDoor")
-  expect(refused.seq).toBe(2)
-  expect(refused.trace.at(-1)?.outcome).toBe("Refused")
-  expect(another.snapshot().seq).toBe(1)
-})
-
-it("follows the deep initial target and preserves bitrate only below Connected", () => {
-  expect(Effect.runSync(Simulator.make(joinMuted)).snapshot.configuration).toEqual([
-    "",
-    "Connected",
-    "Connected.Muted",
-  ])
-  const run = runtime("compound-states-03")
-  run.dispatch("Connect")
-  expect(run.dispatch("Mute").activePaths).toContain("Connected.Muted")
-  const dropped = run.dispatch("DropNetwork")
-  expect(dropped.activePaths).toEqual(["", "Reconnecting"])
-  expect(valueOf(dropped, "Inside · Connected.bitrate")).toBe("48 kbps")
-  expect(valueOf(dropped, "Beside · Connected.bitrate")).toBe("None")
-  const other = run.dispatch("inside")
-  expect(other.seq).toBe(dropped.seq)
-  expect(destinationOf(other.trace.at(-1))).toBe(reconnectingInside)
-  expect(other.activePaths).toEqual(["", "Connected", "Connected.Reconnecting"])
-  const idle = run.dispatch("HangUp")
-  expect(idle.trace.at(-1)?.outcome).toBe("Handled")
-  expect(idle.activePaths).toEqual(["", "Idle"])
-  expect(valueOf(idle, "Inside · Connected.bitrate")).toBe("None")
-  const outside = run.dispatch("outside")
-  expect(outside.trace.at(-1)?.outcome).toBe("Refused")
-  expect(outside.seq).toBe(dropped.seq)
-})
-
-for (const door of ["Closed", "Open"])
-  for (const payment of ["Unpaid", "Paid"]) {
-    it("decides Reset once from " + door + " / " + payment, () => {
-      const run = runtime("parallel-states-03")
-      const winners: string[] = []
-      if (door === "Open") {
-        run.dispatch("OpenDoor")
-        winners.push("Door.Open")
-      }
-      if (payment === "Paid") {
-        run.dispatch("Pay")
-        winners.push("Payment.Paid")
-      }
-      const before = run.snapshot()
-      expect(JSON.parse(valueOf(before, "Query.substates(Order)")!)).toEqual({
-        Door: { _tag: "Door" },
-        Payment: { _tag: "Payment" },
-      })
-      expect(valueOf(before, "Query.substate(Door)")).toBe(door)
-      expect(valueOf(before, "Query.substate(Payment)")).toBe(payment)
-      const after = run.dispatch("Reset")
-      expect(after.seq).toBe(before.seq + (winners.length ? 1 : 0))
-      expect(after.trace).toHaveLength(before.trace.length + 1)
-      expect(after.trace.at(-1)?.outcome).toBe(winners.length ? "Handled" : "Refused")
-      expect(after.trace.at(-1)?.activePaths).toEqual(after.activePaths)
-      expect(after.activePaths).toContain("Door.Closed")
-      expect(after.activePaths).toContain("Payment.Unpaid")
-      for (const key of ["Winning sources", "Exited together"]) {
-        const text = valueOf(after, key)
-        expect(text === "None" ? [] : text?.split(", ").sort()).toEqual(winners)
-      }
-    })
-  }
-
-it("moves each region independently without changing the immediate region values", () => {
-  const run = runtime("parallel-states-02")
-  const initial = run.snapshot()
-  run.dispatch("Pay")
-  run.dispatch("OpenDoor")
-  const closed = run.dispatch("CloseDoor")
-  expect(valueOf(closed, "Query.substate(Payment)")).toBe("Paid")
-  expect(valueOf(closed, "Query.substates(Order)")).toBe(valueOf(initial, "Query.substates(Order)"))
-  expect(run.dispatch("Refund").activePaths).toEqual(initial.activePaths)
-})
 
 it("drops the exited facet in both default and input-seeded orders", () => {
   const { before, after } = Effect.runSync(finish)
@@ -520,7 +421,7 @@ it.each([
   ["typescript-ts6", "6.0.3"],
   ["typescript", "7.0.2"],
 ] as const)(
-  "compiles all 35 programs and prose with %s, then rejects only the documented lines",
+  "compiles all 21 programs and prose with %s, then rejects only the documented lines",
   (compiler, version) => {
     const dir = mkdtempSync(join(workspace, ".wave2a-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
@@ -567,13 +468,22 @@ it.each([
       for (const section of lesson.proseSections)
         for (const block of section.blocks) {
           if (block._tag !== "Code" || block.language !== "ts") continue
-          const { filename: name, code } = block
+          // The page prints one release gate and quotes parts of it. Check each part in its place there.
+          const gate = lesson.id === "state-modeling/parallel-states"
+          const name = gate ? "parallel-states-" + block.filename : block.filename
+          const code = gate ? quotedGate(block.code) : block.code
           if (!name || !/^(?!w2[a-f]-)[\w.-]+\.ts$/u.test(name) || files.has(name))
             throw new Error("Invalid or duplicate prose filename " + name)
           files.add(name)
+          // Compound States prints its chart, then parts of it. Check each part in its place in that chart.
+          const part = quotedSession.get(name)
+          if (part) {
+            write(name, part(code))
+            continue
+          }
           expect(code).toMatch(/^import /u)
           expect(code).toMatch(/^export /mu)
-          checkSource(name, code)
+          checkSource(name, block.code)
           write(name, code)
           const witness =
             /^\/\/ StrictReadMustBeProvablyActive<"(\w+)", "perspective">\n\/\/ export const illegal = /mu.exec(
@@ -604,7 +514,7 @@ it.each([
           }
         }
     }
-    expect(files.size).toBe(8)
+    expect(files.size).toBe(22)
     expect(witnesses).toHaveLength(6)
     expect(compile()).toEqual({ status: 0, diagnostics: "" })
     for (const { name, code } of witnesses) write(name, code)

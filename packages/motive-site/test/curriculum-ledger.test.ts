@@ -43,10 +43,10 @@ const sections = [
 const published: readonly (readonly [string, number, string?])[] = [
   ["start/getting-started", 0],
   ["start/crash-course", 0],
-  ["state-modeling/chart-and-instance", 8],
+  ["state-modeling/chart-and-instance", 0],
   ["state-modeling/atomic-states", 4, "signal"],
-  ["state-modeling/compound-states", 3],
-  ["state-modeling/parallel-states", 3],
+  ["state-modeling/compound-states", 0],
+  ["state-modeling/parallel-states", 0],
   ["data-and-queries/data-and-facets", 3],
   ["data-and-queries/queries", 2],
   ["data-and-queries/query-gen", 2],
@@ -70,7 +70,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["actions/update", 3],
   ["actions/raise", 3],
   ["side-effects/emit", 2],
-  ["side-effects/activities-and-invoke", 2, "review"],
+  ["side-effects/activities-and-invoke", 0],
   ["side-effects/activity-done", 2],
   ["side-effects/activity-error", 2],
   ["time/timers-and-arm", 3],
@@ -98,7 +98,7 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["multiplicity/membership-epochs", 2],
   ["multiplicity/member-outcomes-and-aggregate-barriers", 3],
   ["multiplicity/dynamic-family-views", 2],
-  ["resource-boundaries/overview", 1, "resource-boundaries"],
+  ["resource-boundaries/overview", 0],
   ["resource-boundaries/confidential-and-external-data", 3],
   ["resource-boundaries/durable-keys-and-resource-input", 2],
   ["resource-boundaries/scoped-acquisition-and-release", 3, "draft"],
@@ -121,13 +121,13 @@ const published: readonly (readonly [string, number, string?])[] = [
   ["run-and-observe/overview", 1, "run-and-observe-overview"],
   ["run-and-observe/engines", 3],
   ["run-and-observe/choose-an-engine", 1],
-  ["run-and-observe/persistence-and-recovery", 2, "approval"],
+  ["run-and-observe/persistence-and-recovery", 0],
   ["run-and-observe/client-reads-and-timeline", 3],
   ["run-and-observe/selections-and-perspectives", 3],
   ["run-and-observe/simulation-and-trace", 3],
   ["run-and-observe/virtual-time", 3],
   ["run-and-observe/activity-and-child-outcomes", 3],
-  ["run-and-observe/model-checking", 5],
+  ["run-and-observe/model-checking", 0],
   ["observability/overview", 1, "observability-overview"],
   ["observability/committed-inspection-and-provenance", 3],
   ["observability/inspect-an-instance", 1],
@@ -203,7 +203,7 @@ it("publishes the section inventory exactly once and reserves lesson URLs for re
   coverage(catalog)
   expect(published).toHaveLength(116)
   expect(catalog.lessons.map(({ id }) => id)).toEqual(published.map(([id]) => id))
-  expect(programIds).toHaveLength(273)
+  expect(programIds).toHaveLength(249)
   expect(catalog.playgroundExamples.map(({ id }) => id)).toEqual(programIds)
   expect(catalog.curriculum.filter(({ landing }) => catalog.getLesson(landing))).toHaveLength(26)
   for (const id of programIds) {

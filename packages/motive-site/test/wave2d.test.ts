@@ -110,11 +110,10 @@ it("keeps every browser file and every copied program within the current authori
     expect(analyzeChartStyleSource(filename, sourceCode)).toEqual([])
   }
 })
-it("publishes the canonical nineteen lessons and fifty-five browser programs in reading order", () => {
+it("publishes the canonical nineteen lessons and fifty-four browser programs in reading order", () => {
   expect(wave2dLessons.map((p) => p.lesson.id)).toEqual(syllabus.map(([id]) => id))
-  expect(programs).toHaveLength(55)
+  expect(programs).toHaveLength(54)
   expect(programs.map((p) => p.example.id)).toEqual([
-    "resource-boundaries-01",
     "confidential-and-external-data-01",
     "confidential-and-external-data-02",
     "confidential-and-external-data-03",
@@ -286,21 +285,7 @@ function inspect(key: keyof typeof sources, sequence = "") {
   return Object.fromEntries(run.snapshot().readouts.map((r) => [r.label, r.value]))
 }
 
-it("drops process material, reacquires the saved claim and publishes only a key", () => {
-  expect(inspect("overview01", "input local saved").Classify).toBe("Correct · Saved")
-  expect(inspect("overview01", "output saved").Classify).toBe("Try again · Process-local")
-  expect(inspect("overview01", "input crash")).toMatchObject({
-    "Original grant": "Held",
-    "Draft key": "draft.md",
-    "Local text": "Absent",
-    "Bearer token": "Absent",
-    "File handle": "Absent",
-    "Staging material": "Absent",
-  })
-  expect(inspect("overview01", "crash recover output publish")).toMatchObject({
-    "Original grant": "Released",
-    "Published key": "copy-1",
-  })
+it("keeps the draft text out of every saved surface", () => {
   expect(inspect("private01", "field key")["Snapshot matches"]).toBe("0")
   expect(inspect("private03", "count")).toMatchObject({
     "Handler input": expect.stringContaining(draft.sentinel),

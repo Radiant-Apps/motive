@@ -12,6 +12,7 @@ import {
   type CurriculumGroupId,
   type CurriculumSectionMeta,
   type SectionId,
+  type LessonBeatSnapshot,
   type LessonDefinition,
   type SiteCatalog,
 } from "../src/contracts.js"
@@ -249,9 +250,7 @@ describe("catalog search", () => {
     )
     const call = searchSite(catalog, "playground call")
     expect(call.filter(({ href }) => href.includes("example=call"))).toHaveLength(1)
-    expect(searchSite(catalog, "playground compound-states-02")[0]?.href).toBe(
-      "/playground?example=compound-states-02",
-    )
+    expect(searchSite(catalog, "playground signal-02")[0]?.href).toBe("/playground?example=signal-02")
   })
 
   it("indexes every section and surfaces lesson groups by name", () => {
@@ -510,14 +509,23 @@ describe("machine-readable documentation", () => {
   it("prints each source once, links repeat programs and projects the initial adaptive note", () => {
     const catalog = createSiteCatalog()
     const { full } = generateLlmsTxt(catalog)
-    const source = catalog.getPlaygroundExample("model-checking-01")!.sourceCode.trimEnd()
+    const source = catalog.getPlaygroundExample("virtual-time-01")!.sourceCode.trimEnd()
     expect(full.split(source)).toHaveLength(2)
-    expect(full).toContain("Source in [Can it get stuck?](/docs/run-and-observe/model-checking#beat-1)")
-    expect(full).toContain("Or try to strand the order yourself first.")
-    expect(full).not.toContain("The card was charged, then the item sold out.")
+    expect(full).toContain(
+      "Source in [Virtual deadlines across a fork](/docs/run-and-observe/virtual-time#beat-1)",
+    )
     const programs = Array.from(full.matchAll(/^```ts\n([\s\S]*?)\n```$/gmu), (match) => match[1])
     expect(new Set(programs).size).toBe(programs.length)
     expect(generateLlmsTxt(catalog).full).toBe(full)
+
+    const always = catalog.getLesson("events-and-transitions/always")!
+    const note = ({ seq }: LessonBeatSnapshot) => (seq === 1 ? "Still in Idle." : "Already in Ready.")
+    const adaptive = generateLlmsTxt({
+      ...catalog,
+      lessons: [{ ...always, beats: always.beats.map((beat) => ({ ...beat, note })) }],
+    }).full
+    expect(adaptive).toContain("Still in Idle.")
+    expect(adaptive).not.toContain("Already in Ready.")
   })
 
   it("covers the public packages, boundaries, current APIs and complete authored corpus", () => {
@@ -877,10 +885,8 @@ describe("command palette", () => {
 
   it("closes the mobile drawer when following a long lesson outline", async () => {
     const { host } = await mount(async () => Response.error(), { catalog: createSiteCatalog() }, true)
-    host
-      .querySelector<HTMLAnchorElement>('.ms-doc-nav a[href="/docs/state-modeling/chart-and-instance"]')!
-      .click()
-    await expect.poll(() => host.querySelector("main h1")?.textContent).toBe("State Machines & Instances")
+    host.querySelector<HTMLAnchorElement>('.ms-doc-nav a[href="/docs/deployment/overview"]')!.click()
+    await expect.poll(() => host.querySelector("main h1")?.textContent).toBe("Infrastructure as Effects")
     const drawer = host.querySelector<HTMLDetailsElement>(".ms-lesson-drawer")!
     drawer.open = true
     drawer.querySelector<HTMLAnchorElement>('.ms-outline a[href="#beat-3"]')!.click()
