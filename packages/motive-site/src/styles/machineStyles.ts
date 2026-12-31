@@ -362,7 +362,7 @@ ${loaderStyles}
     @supports (content-visibility: hidden) {
       .ms-drawer pre { content-visibility: hidden; transition: content-visibility 0s 240ms allow-discrete; }
       .ms-drawer code { visibility: visible; }
-      .ms-machine[data-drawer="open"] .ms-drawer pre { content-visibility: visible; transition-delay: 40ms; }
+      .ms-machine[data-drawer="open"] .ms-drawer pre { content-visibility: visible; transition-delay: 0s; }
     }
     .ms-machine[data-drawer="open"] .ms-drawer { visibility: visible; translate: 0 0; transition: translate 240ms ease; }
     .ms-machine[data-drawer="open"] .ms-hero .ms-strip {
@@ -452,11 +452,31 @@ ${loaderStyles}
       .ms-verdict { inset: auto 10px 10px; inline-size: auto; padding: 9px 11px; font-size: 11.5px; line-height: 1.45; }
       .ms-verdict pre { margin-block: 4px 0; }
       .ms-verdict p, .ms-machine[data-shown="nest"] .ms-verdict { display: none; }
-      .ms-drawer { inline-size: 100%; block-size: min(52svh, 430px); inset: auto 0 0 0; border-inline-start: 0; border-block-start: 1px solid var(--ms-hairline); }
-      .ms-drawer dl { grid-template-columns: auto 1fr; }
+      .ms-machine[data-drawer="open"] { z-index: 9; }
+      .ms-drawer {
+        position: fixed; inset: auto 0 0 0; z-index: 20; translate: 0 100%;
+        inline-size: 100%; block-size: max(420px, 48svh);
+        padding-block-end: env(safe-area-inset-bottom, 0px);
+        grid-template-rows: auto auto 1fr auto; overflow: auto;
+        border-inline-start: 0; border-block-start: 1px solid var(--ms-hairline);
+        box-shadow: 0 -8px 28px rgb(0 0 0 / .16);
+      }
+      .ms-drawer, .ms-drawer pre { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+      .ms-drawer-head { padding: 6px 12px; }
+      .ms-drawer-btn { min-block-size: 40px; }
+      .ms-drawer-close { min-inline-size: 40px; }
+      .ms-drawer dl, .ms-drawer ol { padding: 6px 12px; font-size: 11px; line-height: 1.45; }
+      .ms-drawer dl { grid-template-columns: auto minmax(14ch, 1fr) auto minmax(0, 1fr); gap: 2px 10px; }
       .ms-drawer small { display: none; }
+      .ms-drawer pre { min-block-size: 140px; font-size: 11.5px; line-height: 1.55; }
+      .ms-drawer .l { min-block-size: 1.55em; }
+      /* Keep the code pane still while the first three commits arrive. */
+      .ms-drawer ol { display: grid; grid-template-rows: repeat(3, 1lh); min-block-size: 0; }
+      .ms-drawer li { grid-template-columns: 4ch minmax(0, 11ch) minmax(0, 1fr); gap: 6px; }
+      .ms-drawer li:nth-child(n + 4) { display: none; }
       .ms-machine[data-drawer="open"] .ms-hero .ms-strip { margin-inline-end: 0; padding-inline: var(--ms-gutter); }
       .ms-machine[data-drawer="open"] .ms-hero .ms-window { margin-inline-end: 0; }
+      .ms-machine[data-drawer="open"] .ms-latest { display: none; }
       .ms-machine[data-drawer="open"] [data-cues="0"] { visibility: hidden; }
     }
     /* A short screen cannot hold a whole floor, so its text scrolls with the page. */
@@ -470,6 +490,8 @@ ${loaderStyles}
       /* Room for the verdict under the instructions. */
       .ms-floor:not(.ms-hero) .ms-window { min-block-size: 350px; }
       .ms-hero .ms-window { min-block-size: 250px; }
+      /* On short phones the sheet covers the toggle and has its own close button. */
+      .ms-drawer { block-size: clamp(420px, 76svh, 450px); }
     }
     @media (prefers-reduced-motion: reduce) {
       .ms-floor { block-size: auto; }

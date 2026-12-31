@@ -85,7 +85,7 @@ export function createReadout(root: Element, controller: Controller, source: str
   region.querySelector("code")!.replaceChildren(...rows)
 
   let handsOff = 0
-  for (const name of ["wheel", "pointerdown", "keydown"])
+  for (const name of ["wheel", "pointerdown", "touchstart", "keydown"])
     region.addEventListener(name, () => (handsOff = performance.now() + 6000), { passive: true })
   let followed = 0
 
@@ -101,12 +101,15 @@ export function createReadout(root: Element, controller: Controller, source: str
     rows.forEach((row, i) => row.classList.toggle("new", fresh.has(i)))
     const now = performance.now()
     if (goal === undefined || now < handsOff || now - followed < 1100) return
+    const height = region.clientHeight
+    if (!height) return
     const top = rows[goal]!.offsetTop
-    if (top > region.scrollTop + 24 && top < region.scrollTop + region.clientHeight - 150) return
+    const offset = top - region.scrollTop
+    if (offset >= Math.min(24, height * 0.1) && offset <= height - Math.min(150, height * 0.3)) return
     followed = now
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches
     region.scrollTo({
-      top: Math.max(0, top - region.clientHeight * 0.3),
+      top: Math.max(0, top - height * 0.3),
       behavior: still ? "auto" : "smooth",
     })
   }
