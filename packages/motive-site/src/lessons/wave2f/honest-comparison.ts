@@ -78,7 +78,7 @@ const { lesson } = defineLesson({
   title: "Comparing Motive, Effect & XState",
   examplePrefix: "honest-comparison",
   pageLayout: "reference",
-  deck: "Plain Effect reducers, `effect/workflow`, XState v5, and Motive solve overlapping problems. The right choice depends on whether your work is a straight-line workflow, a shared-context state machine, or a long-lived durable tree.",
+  deck: "Plain Effect reducers, `effect/workflow`, XState v5, and Motive solve overlapping problems. They diverge on control-flow shape, state-scoped typing, and how the same machine scales from in-memory UI to durable execution.",
   summary:
     "A direct architectural comparison of plain Effect reducers, effect/workflow, XState v5, and Motive: where each tool fits best and how state lifetimes, typestate queries, and durability diverge.",
   keywords: [
@@ -134,7 +134,7 @@ const { lesson } = defineLesson({
         controlFlowPlate,
         {
           _tag: "Paragraph",
-          text: "Motive diverges when an instance stays open to concurrent external commands over hours or days. Instead of managing fiber interruption, tag checks, and resume bookmarks inside imperative loops, you declare a state tree that enforces those lifetimes structurally.",
+          text: "Motive diverges as soon as states own scoped fields, timers, async work, or nested cancellation, whether that machine drives a live UI in memory (like this website) or stays open to concurrent commands over hours or days on a server. Instead of wiring fiber interruption, tag checks, and resume bookmarks by hand, you declare a state tree that enforces those lifetimes structurally.",
         },
         {
           _tag: "Code",
@@ -184,7 +184,7 @@ const { lesson } = defineLesson({
               "Primary shape",
               "Small in-memory state or request-scoped coordinator",
               "Linear durable scripts with sequential steps and branches",
-              "Long-lived reactive state trees with concurrent signals",
+              "Reactive state trees across in-memory UI, browser workers, and durable Cluster",
             ],
             [
               "Durability",
@@ -299,14 +299,14 @@ const { lesson } = defineLesson({
           headers: ["Need", "Plain Effect", "effect/workflow", "XState v5", "Motive"],
           rows: [
             [
-              "Simple in-memory state",
-              "Direct",
+              "In-memory UI and browser state",
+              "Manual",
               "Journal overhead",
               "Built in",
-              "Built in (`layerMemory`)",
+              "Built in (`layerMemory` + SharedWorker)",
             ],
             ["Top-to-bottom durable job", "Manual", "Best fit", "Manual", "Supported"],
-            ["Non-Effect TypeScript / UI actor", "N/A", "N/A", "Best fit", "Requires Effect"],
+            ["Non-Effect TypeScript codebase", "N/A", "N/A", "Best fit", "Requires Effect"],
             [
               "State-scoped Schemas + typestate queries",
               "Manual unions",
