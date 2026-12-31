@@ -78,9 +78,9 @@ const { lesson } = defineLesson({
   title: "Comparing Motive, Effect & XState",
   examplePrefix: "honest-comparison",
   pageLayout: "reference",
-  deck: "Plain Effect reducers, `effect/workflow`, XState v5, and Motive solve overlapping problems. The right choice depends on whether your work is a straight-line workflow, a shared-context state machine, or a long-lived durable tree.",
+  deck: "Plain Effect reducers, `effect/workflow`, XState v5, and Motive solve overlapping problems. They diverge on control-flow shape, state-scoped typing, and how the same machine scales from in-memory UI to durable execution.",
   summary:
-    "A direct architectural comparison of plain Effect reducers, effect/workflow, XState v5, and Motive: where each tool fits best, how state lifetimes and durability diverge, and when to skip Motive.",
+    "A direct architectural comparison of plain Effect reducers, effect/workflow, XState v5, and Motive: where each tool fits best and how state lifetimes, typestate queries, and durability diverge.",
   keywords: [
     "comparison",
     "effect",
@@ -119,7 +119,7 @@ const { lesson } = defineLesson({
         lifetimeComparisonPlate,
         {
           _tag: "Paragraph",
-          text: "If your work reads top to bottom from start to finish, a durable workflow script is clearer than any transition table. If your state lives in a browser widget or a codebase outside Effect, a shared-context state machine is faster to adopt. Motive targets the third case: long-lived reactive trees where states own scoped data, timers, Activities, and durable Resource authority.",
+          text: "Straight-line jobs read naturally as sequential workflow scripts. Codebases outside Effect often pair a UI with a shared-context state machine. Motive brings state-scoped Schemas, compile-time typestate queries, automatic cancellation, and durable persistence to reactive state trees across memory, browser SharedWorkers, and Effect Cluster.",
         },
       ],
     },
@@ -129,12 +129,12 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "If you already write Effect, reach for the smallest primitive that holds your invariants. A `Ref` with a tagged union reducer takes a few dozen lines, adds zero framework concepts, and fits request-scoped or in-memory state cleanly. When a process must survive crashes across steps, `effect/workflow` gives you linear `Effect.gen` control flow backed by journaled Activities, `DurableClock`, and `DurableDeferred`.",
+          text: "In Effect, a `Ref` with a tagged union reducer takes a few dozen lines and fits request-scoped or small in-memory state cleanly. When a process must survive crashes across steps, `effect/workflow` gives you linear `Effect.gen` control flow backed by journaled Activities, `DurableClock`, and `DurableDeferred`.",
         },
         controlFlowPlate,
         {
           _tag: "Paragraph",
-          text: "Motive diverges when an instance stays open to concurrent external commands over hours or days. Instead of managing fiber interruption, tag checks, and resume bookmarks inside imperative loops, you declare a state tree that enforces those lifetimes structurally.",
+          text: "Motive diverges as soon as states own scoped fields, timers, async work, or nested cancellation, whether that machine drives a live UI in memory (like this website) or stays open to concurrent commands over hours or days on a server. Instead of wiring fiber interruption, tag checks, and resume bookmarks by hand, you declare a state tree that enforces those lifetimes structurally.",
         },
         {
           _tag: "Code",
@@ -184,7 +184,7 @@ const { lesson } = defineLesson({
               "Primary shape",
               "Small in-memory state or request-scoped coordinator",
               "Linear durable scripts with sequential steps and branches",
-              "Long-lived reactive state trees with concurrent signals",
+              "Reactive state trees across in-memory UI, browser workers, and durable Cluster",
             ],
             [
               "Durability",
@@ -220,7 +220,7 @@ const { lesson } = defineLesson({
       blocks: [
         {
           _tag: "Paragraph",
-          text: "XState v5 pioneered hierarchical state machines and the actor model in TypeScript. It brings a mature ecosystem, official bindings for React, Vue, and Svelte, visual authoring in Stately Studio, and zero dependency on Effect. If your project does not use Effect, or you want a lightweight UI state machine with visual tooling, XState v5 is the simpler choice.",
+          text: "XState v5 pioneered hierarchical state machines and the actor model in TypeScript. It brings a mature ecosystem, official bindings for React, Vue, and Svelte, visual authoring in Stately Studio, and zero dependency on Effect. If your project does not use Effect, or you want Stately's visual editor and framework bindings out of the box, XState v5 fits directly into that stack.",
         },
         {
           _tag: "Paragraph",
@@ -241,9 +241,9 @@ const { lesson } = defineLesson({
                 "Motive builds directly on Effect v4 (`Schema`, `Effect`, `Layer`, `Cause`, `Exit`, and Effect Cluster). Durable timers, retries, SQLite and PostgreSQL checkpoints, ownership fencing, outbox delivery, parked-incident supervision, and `Resource` key/handle separation are core engine guarantees rather than persistence layered around an in-memory actor.",
             },
             {
-              lead: "Ecosystem tradeoff:",
+              lead: "Ecosystem fit:",
               detail:
-                "XState v5 works in any JavaScript codebase and gives teams a mature visual editor out of the box. Motive asks you to adopt Effect v4 and class-based Schema states in return for compile-time typestate proofs and crash-safe execution across memory, browser SharedWorkers, and Cluster.",
+                "XState v5 works in any JavaScript codebase and gives teams a mature visual editor out of the box. Motive builds directly on Effect v4 and class-based Schema states to deliver compile-time typestate proofs and crash-safe execution across memory, browser SharedWorkers, and Cluster.",
             },
           ],
         },
@@ -262,35 +262,35 @@ const { lesson } = defineLesson({
     },
     {
       id: "when-to-pick",
-      heading: "How to pick, and when to skip Motive",
+      heading: "How to choose",
       blocks: [
         {
           _tag: "Paragraph",
-          text: "Motive carries real conceptual weight: Effect v4, Schema classes per state, explicit rule tables, and layered engine bindings. Skip it whenever a simpler tool already models your failure modes honestly.",
+          text: "Match the tool to the shape of the work and the runtime you are building on:",
         },
         {
           _tag: "List",
           ordered: false,
           items: [
             {
-              lead: "Pick a plain Effect `Ref` reducer when:",
+              lead: "Plain Effect `Ref` reducer:",
               detail:
-                "State stays in one process, has a handful of transitions, and needs no durable timers, crash recovery, or nested cancellation trees.",
+                "Best for small, single-process state with a few transitions and no timers, nested cancellation, or persistence requirements.",
             },
             {
-              lead: "Pick `effect/workflow` when:",
+              lead: "`effect/workflow`:",
               detail:
-                "You need crash-safe Effect execution for an imperative pipeline (onboarding, billing runs, multi-step jobs) where control flow moves forward step by step.",
+                "Best for sequential, top-to-bottom durable pipelines (onboarding, billing runs, multi-step jobs) where imperative control flow moves forward step by step.",
             },
             {
-              lead: "Pick XState v5 when:",
+              lead: "XState v5:",
               detail:
-                "Your codebase does not use Effect, you want Stately's visual tooling and framework ecosystem, or your machine is primarily an in-memory client actor.",
+                "Best for codebases outside Effect or teams standardized on Stately's visual editor and framework bindings.",
             },
             {
-              lead: "Pick Motive when:",
+              lead: "Motive:",
               detail:
-                "You already build on Effect and need hierarchical or parallel states, compile-time typestate queries, automatic cancellation on exit, durable Cluster or SharedWorker persistence, or `Resource` boundaries that keep secrets and live handles out of checkpoints.",
+                "Best whenever you are modeling reactive state in Effect (in memory, in a browser SharedWorker across tabs, or durably on Effect Cluster) and want state-scoped Schemas, compile-time typestate queries, automatic cancellation on exit, deterministic simulation, or `Resource` boundaries that keep secrets and live handles out of checkpoints.",
             },
           ],
         },
@@ -298,9 +298,15 @@ const { lesson } = defineLesson({
           _tag: "Table",
           headers: ["Need", "Plain Effect", "effect/workflow", "XState v5", "Motive"],
           rows: [
-            ["Zero-framework in-memory state", "Best fit", "Overkill", "Good fit", "Overkill"],
-            ["Top-to-bottom durable job", "Manual", "Best fit", "Manual", "Possible"],
-            ["Non-Effect TypeScript / UI actor", "N/A", "N/A", "Best fit", "Requires Effect"],
+            [
+              "In-memory UI and browser state",
+              "Manual",
+              "Journal overhead",
+              "Built in",
+              "Built in (`layerMemory` + SharedWorker)",
+            ],
+            ["Top-to-bottom durable job", "Manual", "Best fit", "Manual", "Supported"],
+            ["Non-Effect TypeScript codebase", "N/A", "N/A", "Best fit", "Requires Effect"],
             [
               "State-scoped Schemas + typestate queries",
               "Manual unions",
