@@ -384,7 +384,7 @@ describe("Playground presentation", () => {
     return { ...session(example.sourceCode), render, window }
   }
 
-  it.each(["ports-03", "expiration-and-acknowledgement-01", "review-02"])(
+  it.each(["ports-03", "expiration-and-acknowledgement-01", "draft-02"])(
     "explains simulated work in forks even alongside other controls in %s",
     async (id) => {
       const { step, initial, render, window } = simulatorPage(id)
@@ -393,7 +393,7 @@ describe("Playground presentation", () => {
         expect(branch.fork?.runningWork).toHaveLength(id === "ports-03" ? 2 : 1)
         expect(branch.fork?.runningTimers).toEqual([])
         expect(branch.fork?.hasTimers).toBe(id === "expiration-and-acknowledgement-01")
-        expect(Boolean(branch.fork?.acceptedEvents.length)).toBe(id === "review-02")
+        expect(Boolean(branch.fork?.acceptedEvents.length)).toBe(id === "draft-02")
         const explanation = "This fork simulates Activities and child charts"
         const panel = (await render(branch)).querySelector(".pg-events")
         expect(panel?.textContent).toContain(explanation)
@@ -406,11 +406,11 @@ describe("Playground presentation", () => {
     },
   )
 
-  it("does not promise results for a review already cancelled on live", async () => {
-    const { initial, send, step, render, window } = simulatorPage("review-02")
+  it("does not promise results for a read already cancelled on live", async () => {
+    const { initial, send, step, render, window } = simulatorPage("draft-02")
     try {
       const cancelled = send("Cancel")
-      expect(cancelled.activePaths).toContain("Cancelled")
+      expect(cancelled.activePaths).toContain("Closed")
       expect(cancelled.runningWork).toEqual([])
       const branch = step({ type: "forkAt", seq: initial.seq })
       expect(branch.fork?.runningWork).toHaveLength(1)

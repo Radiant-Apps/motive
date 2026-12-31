@@ -144,12 +144,12 @@ describe("static routes", () => {
   })
 
   it("renders the actual Playground, its head styles and the chosen program without starting Monaco", async () => {
-    const html = await render("/playground?example=compound-states-01", "dark")
-    expect(html).toContain('data-playground="compound-states-01"')
-    expect(html).toContain("on(Mute, Muted)")
+    const html = await render("/playground?example=signal-04", "dark")
+    expect(html).toContain('data-playground="signal-04"')
+    expect(html).toContain("on(StopSignal, Stop)")
     expect(html).toContain(".pg-workspace")
     expect(html).not.toContain('src="/assets/playground-editor.js"')
-    expect(html).toContain("/docs/state-modeling/compound-states#beat-1")
+    expect(html).toContain("/docs/state-modeling/atomic-states#beat-4")
   })
 
   it("has a readable workbench before the connection starts", async () => {

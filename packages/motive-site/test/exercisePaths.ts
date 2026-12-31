@@ -3,33 +3,9 @@ import type { sources } from "../src/lessons/wave2c/sources.js"
 export const edits = ["Resume", "EditWorkspace", "BeginEditing", "RenameDraft", "EditBody", "WriteBody"]
 const resume = [...edits, "Pause", "Resume"]
 export const inventory = [
-  [
-    "I002",
-    "state-modeling/chart-and-instance",
-    "State Machines & Instances",
-    8,
-    [["UnlockDoor"], ["UnlockDoor", "OpenDoor", "CloseDoor"]],
-  ],
-  [
-    "I004",
-    "state-modeling/compound-states",
-    "Compound States",
-    3,
-    [
-      ["Connect", "DropNetwork", "inside"],
-      ["Connect", "DropNetwork", "HangUp"],
-    ],
-  ],
-  [
-    "I005",
-    "state-modeling/parallel-states",
-    "Parallel States",
-    3,
-    [
-      ["OpenDoor", "Pay", "Reset"],
-      ["Pay", "Reset"],
-    ],
-  ],
+  ["I002", "state-modeling/chart-and-instance", "State Machines & Instances", 0, []],
+  ["I004", "state-modeling/compound-states", "Compound States", 0, []],
+  ["I005", "state-modeling/parallel-states", "Parallel States", 0, []],
   ["I006", "data-and-queries/data-and-facets", "Data & Facets", 3, [["FinishPacking"], ["order-456"]]],
   ["I007", "data-and-queries/queries", "Queries", 2, [["FinishPacking"], ["FinishPacking"]]],
   ["I008", "data-and-queries/query-gen", "Query.gen", 2, [["FinishPacking"]]],
@@ -135,7 +111,7 @@ export const paths: Record<keyof typeof sources, string> = {
 }
 
 export const resourceSyllabus = [
-  ["resource-boundaries/overview", "overview", 1],
+  ["resource-boundaries/overview", "overview", 0],
   ["resource-boundaries/confidential-and-external-data", "private", 3],
   ["resource-boundaries/durable-keys-and-resource-input", "input", 2],
   ["resource-boundaries/durable-publication-with-resource-output", "output", 3],
@@ -156,7 +132,6 @@ export const resourceSyllabus = [
   ["components/parameterization-safety-and-identity", "identity", 4],
 ] as const
 export const wave2dPaths = {
-  overview01: "crash recover",
   private01: "field",
   private02: "mount",
   private03: "count",

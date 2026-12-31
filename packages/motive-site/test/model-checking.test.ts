@@ -7,32 +7,23 @@ import ts from "typescript-ts6"
 import { describe, expect, it } from "vitest"
 import { diagnose } from "../scripts/type-checks.ts"
 import { channels, wells } from "../src/components/ModelCheckBeat.js"
+import * as Refunded from "../src/data/order/refunded.js"
+import * as Broken from "../src/data/order/stranded.js"
 import { exploreOrder } from "../src/data/orderGraph.js"
-import * as Broken from "../src/lessons/charts/order01.js"
-import * as Refunded from "../src/lessons/charts/order02.js"
-import * as Cancellable from "../src/lessons/charts/order03.js"
-import * as Retrying from "../src/lessons/charts/order04.js"
-import * as Capped from "../src/lessons/charts/order05.js"
-import { modelChecking } from "../src/lessons/modelChecking.js"
-import { sources } from "../src/lessons/sources/modelChecking.js"
 import { builtInPlaygroundExamples } from "../src/playground/PlaygroundExamples.js"
 import { checkLimit, createSandboxSession } from "../src/playground/sandboxWorker.js"
+import { printed, quotedReplay } from "./quotedEscrow.js"
 
 const run = Effect.runSync
 
-describe("the order that every surface shares", () => {
-  it.each(Object.entries(sources))("compiles %s with no type errors and no lint issues", (name, source) => {
-    expect(source).toBe(
-      readFileSync(join(import.meta.dirname, "../src/lessons/charts", name + ".ts"), "utf8").trimEnd(),
-    )
-    expect(diagnose(name + ".ts", source).found).toEqual([])
-    expect(analyzeChartStyleSource(name + ".ts", source)).toEqual([])
-  })
-
+describe("the order on the homepage", () => {
   it("strands a paid customer in two steps, although every outcome is handled", () => {
     expect(issues(Broken.OrderChart)).toEqual([])
-    const report = run(Broken.check)
-    expect(report).toMatchObject({ status: "Violated", states: 7, transitions: 10, bounds: [] })
+    const report = run(
+      ModelCheck.explore(Broken.OrderChart, { ...Broken.model, stopOnFirstViolation: false }),
+    )
+    expect(report).toMatchObject({ status: "Violated", exhaustive: true, states: 7, transitions: 10 })
+    // It is the only dead end in the whole graph, not just the first.
     const [violation, ...others] = report.violations
     expect(others).toEqual([])
     expect(ModelCheck.formatCounterexample(violation!).split("\n").slice(0, 4)).toEqual([
@@ -41,23 +32,11 @@ describe("the order that every surface shares", () => {
       "  1. resolve Charge",
       '  2. reject Reserve "SoldOut"',
     ])
-    expect(violation!.snapshot.configuration).toEqual([
-      "",
-      "Fulfilling",
-      "Fulfilling.Payment",
-      "Fulfilling.Payment.Paid",
-      "Fulfilling.Stock",
-      "Fulfilling.Stock.SoldOut",
-    ])
-    // It is the only dead end in the whole graph, not just the first.
-    const all = run(ModelCheck.explore(Broken.OrderChart, { ...Broken.model, stopOnFirstViolation: false }))
-    expect(all).toMatchObject({ exhaustive: true, states: 7, transitions: 10 })
-    expect(all.violations).toHaveLength(1)
   })
 
   it("passes exhaustively with one more transition once the customer is refunded", () => {
     expect(issues(Refunded.OrderChart)).toEqual([])
-    expect(run(Refunded.check)).toMatchObject({
+    expect(run(ModelCheck.verify(Refunded.OrderChart, Refunded.model))).toMatchObject({
       status: "Passed",
       exhaustive: true,
       states: 7,
@@ -90,54 +69,6 @@ describe("the order that every surface shares", () => {
       [...found, "Paid+SoldOut>Cancelled"].toSorted(),
     )
   })
-
-  it("saves the exact witness it found, and replays it into Refunding", () => {
-    expect(Refunded.stranded).toEqual(run(Broken.check).violations[0]!.trace)
-    expect(run(Refunded.endsIn)).toBe("Refunding")
-  })
-
-  it("catches a paid order cancelled without a refund", () => {
-    const report = run(Cancellable.check)
-    expect(report.violations).toHaveLength(1)
-    expect(report.violations[0]).toMatchObject({
-      kind: "TransitionViolation",
-      name: "refund before cancelling",
-      depth: 2,
-    })
-    expect(report.violations[0]!.trace.map(ModelCheck.formatStep)).toEqual([
-      "resolve Charge",
-      "send Cancel",
-    ])
-    // Every path still ends, so a search for dead ends alone finds nothing.
-    const { transitionInvariants: _, ...model } = Cancellable.model
-    expect(run(ModelCheck.explore(Cancellable.OrderChart, model)).status).toBe("Passed")
-  })
-
-  it("finds the refund that retries forever, and only that", () => {
-    const report = run(Retrying.check)
-    expect(report.violations).toHaveLength(1)
-    const [lasso] = report.violations
-    expect(lasso).toMatchObject({ kind: "LivenessViolation", name: "the order ends", depth: 2 })
-    expect(lasso!.cycle!.map(ModelCheck.formatStep)).toEqual(['reject Refund "Unavailable"'])
-    const again = run(ModelCheck.replay(Retrying.OrderChart, [...lasso!.trace, ...lasso!.cycle!]))
-    expect(ModelCheck.canonicalStateKey(again.snapshot)).toBe(ModelCheck.canonicalStateKey(lasso!.snapshot))
-    const { eventually: _, ...model } = Retrying.model
-    expect(run(ModelCheck.explore(Retrying.OrderChart, model)).status).toBe("Passed")
-  })
-
-  it("proves the capped order, and calls the same search stopped early Partial", () => {
-    expect(run(Capped.check)).toMatchObject({ status: "Passed", exhaustive: true, states: 10 })
-    expect(run(Capped.glance)).toMatchObject({
-      status: "Partial",
-      exhaustive: false,
-      bounds: ["maxDepth"],
-      violations: [],
-    })
-    // The Playground guide says a depth of 5 is enough.
-    const search = (maxDepth: number) =>
-      run(ModelCheck.explore(Capped.OrderChart, { ...Capped.model, maxDepth })).status
-    expect([4, 5].map(search)).toEqual(["Partial", "Passed"])
-  })
 })
 
 const emit = (source: string) =>
@@ -150,6 +81,74 @@ const load = (source: string) => {
 }
 const { sourceCode: stuck } = builtInPlaygroundExamples.find(({ id }) => id === "stuck-order")!
 const hint = "// always(Refunding)"
+
+const read = (file: string) =>
+  readFileSync(join(import.meta.dirname, "../src/demos/model-checking", file), "utf8")
+/** Each state in a program with its rules, however the program is laid out. */
+const states = (code: string) =>
+  Object.fromEntries(
+    code
+      .replace(/^\s*\/\/.*$|^\s*\/\*\*.*\*\/$/gmu, "")
+      .replace(/\b\w+Rules\b/gu, "rules")
+      .split(/^(?=\s*(?:export )?(?:class|const) )/mu)
+      .flatMap((part) => {
+        const [, name, body] = /^\s*(?:export )?class (\w+)([\s\S]*)$/u.exec(part) ?? []
+        return name && body ? [[name, body.replace(/\s+/gu, "").replace(/,(?=[\])}])/gu, "")]] : []
+      }),
+  )
+
+describe("the programs on the Model Checking page", () => {
+  const checks = (filename: string) => {
+    const { first } = load(printed(filename))
+    expect(first.error).toBeUndefined()
+    expect(analyzeChartStyleSource(filename, printed(filename))).toEqual([])
+    return first.checks
+  }
+
+  it("prove the Escrow, and report what each comment says", () => {
+    expect(checks("escrow-check.ts")).toMatchObject([
+      { method: "verify", status: "Passed", states: 5, unreachable: [] },
+    ])
+    expect(checks("untried-events.ts")).toMatchObject([
+      { status: "Partial", bounds: [], untried: ["send “Disconnect” from “Socket”"] },
+    ])
+    expect(checks("state-key.ts")).toMatchObject([{ method: "verify", status: "Passed" }])
+    expect(load(quotedReplay(printed("replay-regression.ts"))).first).toMatchObject({
+      checks: [{ status: "Violated", violation: { steps: ["send OpenDispute", "send Freeze"] } }],
+    })
+  })
+
+  it("find the parent's dead end behind a closed Worker that passes", () => {
+    // The Playground keeps web workers from its programs, and with them the name. It starts the chart that
+    // a program exports, and only the parent can start.
+    const program = printed("open-slot-check.ts")
+      .replace(/\bWorker\b/gu, "Runner")
+      .replace("export const WorkerChart", "const WorkerChart")
+      .replace("const CoordinatorChart", "export const CoordinatorChart")
+    const { first } = load(program)
+    expect(first.error).toBeUndefined()
+    expect(first.checks).toMatchObject([
+      { method: "verify", status: "Passed" },
+      { method: "explore", status: "Violated", violation: { steps: ['rejectChild Runner "Busy"'] } },
+    ])
+  })
+
+  it("are the charts that the plates run", () => {
+    const escrow = states(printed("escrow-check.ts"))
+    expect(states(read("escrow.ts"))).toEqual(escrow)
+    const { Frozen, ...rest } = states(read("buggyEscrow.ts"))
+    expect({ ...rest, Frozen: escrow.Frozen }).toEqual(escrow)
+    expect(Frozen).toBe('extendsState.Atomic<Frozen>()("Frozen"){}')
+
+    // Both Workers share a file on the page, so the closed one has class names of its own there.
+    const closed = read("workerModel.ts")
+      .replace(/\bWorker\b(?!")/gu, "ClosedWorker")
+      .replace(/\b(Working|Blocked|Finished|Failed)\b(?!")/gu, "Model$1")
+    expect({ ...states(read("worker.ts")), ...states(closed) }).toEqual(
+      states(printed("open-slot-check.ts")),
+    )
+  })
+})
 
 describe("checks in the Playground", () => {
   it("shows the stuck order, steps through it, and passes once the line is uncommented", () => {
@@ -188,20 +187,35 @@ describe("checks in the Playground", () => {
   })
 
   it("goes once round a loop, and reports two checks on one chart", () => {
-    const retry = load(sources.order04).session({ type: "witness", check: 0 })
-    expect(retry.steps.map(({ trigger }) => trigger)).toEqual([
-      "Start",
-      "resolve Charge",
-      "send Cancel",
-      'reject Refund "Unavailable"',
-    ])
-    expect(retry.activePaths).toEqual(["", "Refunding"])
-    const { session, first } = load(sources.order05)
+    const refund = `import { Activity, ModelCheck, Rules, State, Statechart, States } from "@radiantops/motive"
+import { Exit, Schema } from "effect"
+const Refund = Activity.make("Refund", { success: Schema.Void, error: Schema.Literal("Unavailable") })
+const rules = Rules.of()
+class Order extends State.Compound()("Order") { static states = States.make(() => [Refunding, Cancelled]) }
+class Refunding extends State.Atomic()("Refunding") {
+  static rules = rules(this, ({ invoke, on }) => [
+    invoke(Refund), on(Refund.Done, Cancelled), on(Refund.Error, Refunding).reenter(),
+  ])
+}
+class Cancelled extends State.Done()("Cancelled") {}
+export const OrderChart = Statechart.make(Order)
+const model = { activities: { Refund: [Exit.void, Exit.fail("Unavailable")] } }
+export const ends = ModelCheck.explore(OrderChart, {
+  ...model, eventually: { "the order ends": (order) => order._tag === "Done" },
+})
+export const check = ModelCheck.verify(OrderChart, model)
+export const glance = ModelCheck.explore(OrderChart, { ...model, maxStates: 1 })
+`
+    const { session, first } = load(refund)
     expect(first.checks).toMatchObject([
+      { name: "ends", status: "Violated", violation: { kind: "LivenessViolation" } },
       { name: "check", method: "verify", status: "Passed" },
-      { name: "glance", method: "explore", status: "Partial", bounds: ["maxDepth"] },
+      { name: "glance", method: "explore", status: "Partial", bounds: ["maxStates"] },
     ])
-    expect(session({ type: "witness", check: 0 }).error).toBe("This check has no steps to show.")
+    const retry = session({ type: "witness", check: 0 })
+    expect(retry.steps.map(({ trigger }) => trigger)).toEqual(["Start", 'reject Refund "Unavailable"'])
+    expect(retry.activePaths).toEqual(["", "Refunding"])
+    expect(session({ type: "witness", check: 1 }).error).toBe("This check has no steps to show.")
   })
 
   it("keeps the chart when the program runs a failing verify itself", () => {
@@ -289,20 +303,5 @@ export const kept = ModelCheck.explore(PageChart, {
     expect(end.error).toBeUndefined()
     expect(end.steps.at(-1)?.trigger).toBe("expire")
     expect(end.now).toBe(first.now)
-  })
-
-  it("documents wrapping an open-slot chart in a parent provider for ModelCheck", () => {
-    const snippet = modelChecking.lesson.proseSections
-      .flatMap((section) => section.blocks)
-      .find((block) => block._tag === "Code" && block.filename === "modelcheck-open-slot.ts")
-    if (snippet?._tag !== "Code") throw new Error("Missing modelcheck-open-slot.ts snippet")
-    expect(analyzeChartStyleSource("modelcheck-open-slot.ts", snippet.code)).toEqual([])
-    const { first } = load(snippet.code)
-    expect(first.error).toBeUndefined()
-    expect(first).toMatchObject({
-      chartName: "Harness",
-      status: "Running",
-      checks: [{ name: "verifyOpenSlot", method: "verify", status: "Passed" }],
-    })
   })
 })

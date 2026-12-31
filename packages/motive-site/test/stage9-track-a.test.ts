@@ -31,12 +31,11 @@ async function mount(path: string) {
   return { host, get, click: (selector: string) => get(selector).click() }
 }
 
-it("keeps source and preview rules tied to the declaring state's edge across wrapping and consolidation", async () => {
-  const { host, get, click } = await mount("/docs/state-modeling/compound-states")
-  for (const [beat, owners] of [
-    ["beat-1", ["Live", "Muted"]],
-    ["beat-2", ["Connected.Live", "Connected.Muted"]],
-    ["beat-3", ["Connected"]],
+it("keeps source and preview rules tied to the declaring state's edge when a rule moves to the parent", async () => {
+  const { host, get, click } = await mount("/docs/events-and-transitions/internal-descendant-transitions")
+  for (const [beat, id] of [
+    ["beat-1", "transition:Workspace.Overview#0"],
+    ["beat-2", "transition:Workspace#4"],
   ] as const) {
     click('[data-select-beat="' + beat + '"]')
     await expect.poll(() => get(".ms-lesson").dataset.beat).toBe(beat)
@@ -45,24 +44,20 @@ it("keeps source and preview rules tied to the declaring state's edge across wra
       await expect.poll(() => get(".ms-lesson-panel").dataset.panel).toBe(tab)
       const rules = Array.from(host.querySelectorAll(".ms-source-rows [data-brush-target]")).filter(
         (node) =>
-          node.textContent === "HangUp" && node.parentElement?.textContent?.includes("on(HangUp, Idle)"),
+          node.textContent === "SelectProfile" &&
+          node.parentElement?.textContent?.includes("on(SelectProfile, Profile)"),
       )
-      // The preview has room for nine lines, so it can leave out the last child.
-      const ids = owners.map((owner) => "transition:" + owner + "#0")
-      const shown = rules.map((rule) => rule.getAttribute("data-brush-target"))
-      expect(shown).toEqual(tab === "Source" ? ids : ids.slice(0, Math.max(1, shown.length)))
-      for (const id of shown) {
-        const token = rules.find((node) => node.getAttribute("data-brush-target") === id) as HTMLElement
-        expect(token.tabIndex).toBe(0)
-        token.focus()
-        await expect.poll(() => token.hasAttribute("data-brushed")).toBe(true)
-        expect(token.closest("[data-line]")?.hasAttribute("data-brushed")).toBe(true)
-        token.blur()
-        await expect.poll(() => token.hasAttribute("data-brushed")).toBe(false)
-        token.dispatchEvent(new PointerEvent("pointerenter"))
-        await expect.poll(() => token.hasAttribute("data-brushed")).toBe(true)
-        token.dispatchEvent(new PointerEvent("pointerleave"))
-      }
+      expect(rules.map((rule) => rule.getAttribute("data-brush-target"))).toEqual([id])
+      const token = rules[0] as HTMLElement
+      expect(token.tabIndex).toBe(0)
+      token.focus()
+      await expect.poll(() => token.hasAttribute("data-brushed")).toBe(true)
+      expect(token.closest("[data-line]")?.hasAttribute("data-brushed")).toBe(true)
+      token.blur()
+      await expect.poll(() => token.hasAttribute("data-brushed")).toBe(false)
+      token.dispatchEvent(new PointerEvent("pointerenter"))
+      await expect.poll(() => token.hasAttribute("data-brushed")).toBe(true)
+      token.dispatchEvent(new PointerEvent("pointerleave"))
     }
     click(".ms-lesson-tabs button:first-child")
     await expect.poll(() => get(".ms-lesson-panel").dataset.panel).toBe("Topology")

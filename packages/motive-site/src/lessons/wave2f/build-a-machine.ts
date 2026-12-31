@@ -65,7 +65,7 @@ export const gallery = defineLesson({
             ],
             [
               "Parallel & crash recovery",
-              "Review Desk in [Deployment](/docs/deployment/overview) and Order in [Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery)",
+              "Review Desk in [Deployment](/docs/deployment/overview) and Payment in [Persistence & Recovery](/docs/run-and-observe/persistence-and-recovery)",
               "Repeated Component placements, outbox deduplication, and crash recovery.",
             ],
             [

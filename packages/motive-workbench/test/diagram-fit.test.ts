@@ -1,16 +1,16 @@
 import { createRequire } from "node:module"
+import { Rules, State, Statechart, States } from "@radiantops/motive"
 import { LayoutElkjs } from "@radiantops/motive-layout-elkjs"
 import { Layout, ReadModel } from "@radiantops/motive-ui"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 import { measureCandidate } from "../../motive-layout-elkjs/src/internal/selection.js"
-import { OrderChart } from "../../motive-site/src/lessons/charts/order04.js"
-import { CallChart } from "../../motive-site/src/lessons/wave2a/charts/callNested.js"
 import { OrderChart as FlatChart } from "../../motive-site/src/lessons/wave2a/charts/orderFlat.js"
 import { DeskChart } from "../../motive-site/src/scenarios/charts/deskChart.js"
 import { TicketChart } from "../../motive-site/src/scenarios/charts/ticketChart.js"
 import * as Diagram from "../src/Diagram.js"
 import { selectionPaint } from "../src/diagram/Paint.js"
+import { OrderChart } from "./order-chart.js"
 import { chart as Incident } from "./workbench-chromium-model.js"
 
 // Use the provider's installed ELK dispatcher in process, including both
@@ -25,6 +25,27 @@ class ElkPort extends Worker implements LayoutElkjs.ElkWorkerPort {
   }
 }
 const live = LayoutElkjs.layerWith({ workerFactory: () => new ElkPort() })
+
+// Two of its three outer edges lead back to Idle, where it starts.
+const CallEvent = Schema.TaggedUnion({ Connect: {}, HangUp: {}, Mute: {}, Unmute: {} })
+const { Connect, HangUp, Mute, Unmute } = CallEvent.cases
+const rules = Rules.of<typeof Call>()
+class Call extends State.Compound<Call>()("Call") {
+  static states = States.make(() => [Idle, Connected])
+}
+class Idle extends State.Atomic<Idle>()("Idle") {
+  static rules = rules(this, ({ on }) => [on(Connect, Connected)])
+}
+class Connected extends State.Compound<Connected>()("Connected") {
+  static states = States.make(() => [Live, Muted])
+}
+class Live extends State.Atomic<Live>()("Live") {
+  static rules = rules(this, ({ on }) => [on(HangUp, Idle), on(Mute, Muted)])
+}
+class Muted extends State.Atomic<Muted>()("Muted") {
+  static rules = rules(this, ({ on }) => [on(HangUp, Idle), on(Unmute, Live)])
+}
+const CallChart = Statechart.make(Call, { accepts: CallEvent })
 
 const desk = ReadModel.projectStatechart(DeskChart)
 const ticket = ReadModel.projectStatechart(TicketChart)

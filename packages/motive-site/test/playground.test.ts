@@ -427,15 +427,15 @@ describe("simulator worker", () => {
     expect(sandboxDocument).toContain('self.origin !== "null"')
   })
 
-  it("resolves review-02 and fences the retired review after cancellation", async () => {
+  it("resolves draft-02 and fences the retired read after cancellation", async () => {
     const run = createSandboxSession()
-    const start = run({ type: "load", javascript: await emit("review-02") })
+    const start = run({ type: "load", javascript: await emit("draft-02") })
     const work = start.runningWork[0]!
-    expect(work.input).toEqual({ orderId: "order-42" })
-    expect(work.outcomes.map((item) => item.type)).toEqual(["resolve"])
-    const command = { type: "resolve", ref: work.ref, payload: { approvalCode: "OK" } } as const
-    expect(run({ ...command, payload: { approvalCode: 4 } }).error).toBeTruthy()
-    expect(run(command).activePaths).toContain("Accepted")
+    expect(work.input).toMatchObject({ draft: { key: "draft-42" } })
+    expect(work.outcomes.map((item) => item.type)).toEqual(["resolve", "reject"])
+    const command = { type: "resolve", ref: work.ref, payload: { characters: 15 } } as const
+    expect(run({ ...command, payload: { characters: "15" } }).error).toBeTruthy()
+    expect(run(command).activePaths).toContain("Counted")
     run({ type: "reset" })
     expect(run({ type: "send", tag: "Cancel" }).runningWork).toEqual([])
     expect(run(command).error).toContain("no longer running")
@@ -735,7 +735,7 @@ describe("playground server rendering", () => {
     for (const text of [
       "Browser Simulator",
       "Run",
-      "Reset",
+      "Restore original",
       "Copy source",
       "Download .ts",
       "Diagnostics",
@@ -762,12 +762,12 @@ describe("playground server rendering", () => {
   it("lists each published beat once and returns to the same lesson anchor", async () => {
     const examples = resolvePlaygroundExamples(catalog)
     expect(new Set(examples.map(({ id }) => id)).size).toBe(programs.length)
-    const html = await render({ exampleId: "compound-states-01" })
+    const html = await render({ exampleId: "signal-04" })
     const options = Array.from(html.matchAll(/<option[^>]* value="([^"]+)"/gu), (match) => match[1])
     expect(options).toHaveLength(programs.length)
     expect(new Set(options)).toEqual(new Set(programs.map(({ id }) => id)))
-    expect(html).toContain('href="/docs/state-modeling/compound-states#beat-1"')
-    expect(html).toContain("on(Unmute, Live)")
+    expect(html).toContain('href="/docs/state-modeling/atomic-states#beat-4"')
+    expect(html).toContain("on(StopSignal, Stop)")
   })
 
   it("lists every host companion for individual download", async () => {

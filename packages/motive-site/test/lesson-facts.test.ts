@@ -60,8 +60,6 @@ it("restores full durations on forks and preserves the deadline on crash", () =>
 })
 
 it("names the actual controls and every reserved event prefix", () => {
-  const parallel = lesson("state-modeling/parallel-states").beats.at(-1)!
-  expect(parallel.note).toContain("`Reset demo`")
   const tags = prose("events-and-transitions/event-schemas")
   for (const prefix of reservedEventPrefixes) expect(tags).toContain("`" + prefix + "`")
   const timer = lesson("time/timers-and-arm").beats.at(-1)!
